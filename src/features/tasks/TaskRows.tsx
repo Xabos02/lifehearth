@@ -238,7 +238,9 @@ export function FrozenSection({
             const project = task.projectId ? projectById.get(task.projectId) : null;
             return (
               <div key={task.id} className="-mx-4 flex items-center gap-3 py-3.5 pr-3 pl-4">
-                <button onClick={() => onEdit(task)} className="min-w-0 flex-1 text-left active:opacity-70">
+                {/* min-h-11: название 17/leading-snug и строка меты дают 43px —
+                    на пиксель меньше нормы зоны касания. */}
+                <button onClick={() => onEdit(task)} className="min-h-11 min-w-0 flex-1 text-left active:opacity-70">
                   <p lang="ru" className="break-words text-pretty hyphens-auto leading-snug">{task.title}</p>
                   {/* Мета через « · », как у строки задачи (макет 02). */}
                   <div className="mt-0.5 flex flex-wrap items-center gap-x-1.5 text-xs text-lh-text-secondary">
