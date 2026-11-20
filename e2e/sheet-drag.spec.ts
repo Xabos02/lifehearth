@@ -10,7 +10,7 @@ import { openApp, test } from './fixtures';
 async function openTaskSheet(page: Page) {
   await page.getByRole('button', { name: 'Добавить', exact: true }).click();
   await page.getByRole('button', { name: 'Новая задача', exact: true }).click();
-  await expect(page.locator('textarea[placeholder="Что нужно сделать?"]')).toBeVisible();
+  await expect(page.locator('textarea[placeholder="Название"]')).toBeVisible();
 }
 
 const panel = (page: Page) => page.locator('[class*="animate-sheet-up"]');
@@ -42,7 +42,7 @@ test('короткое смещение пальца по шапке панел�
   await page.mouse.move(at.x, at.y + 8, { steps: 4 });
   expect(await panel(page).evaluate((el) => el.getBoundingClientRect().top)).toBe(top);
   await page.mouse.up();
-  await expect(page.locator('textarea[placeholder="Что нужно сделать?"]')).toBeVisible();
+  await expect(page.locator('textarea[placeholder="Название"]')).toBeVisible();
 });
 
 test('палец, ушедший вбок, шторку не снимает', async ({ page }) => {
@@ -54,7 +54,7 @@ test('палец, ушедший вбок, шторку не снимает', as
   await page.mouse.move(at.x + 40, at.y + 180, { steps: 8 });
   expect(await panel(page).evaluate((el) => el.getBoundingClientRect().top)).toBe(top);
   await page.mouse.up();
-  await expect(page.locator('textarea[placeholder="Что нужно сделать?"]')).toBeVisible();
+  await expect(page.locator('textarea[placeholder="Название"]')).toBeVisible();
 });
 
 test('протянутая вниз шторка идёт за пальцем без скачка и закрывается', async ({ page }) => {
@@ -68,7 +68,7 @@ test('протянутая вниз шторка идёт за пальцем б
   expect(await panel(page).evaluate((el) => el.getBoundingClientRect().top)).toBeCloseTo(top + 30, 0);
   await page.mouse.move(at.x, at.y + 180, { steps: 10 });
   await page.mouse.up();
-  await expect(page.locator('textarea[placeholder="Что нужно сделать?"]')).toHaveCount(0);
+  await expect(page.locator('textarea[placeholder="Название"]')).toHaveCount(0);
 });
 
 test('панель не уезжает вбок и не пружинит краями', async ({ page }) => {

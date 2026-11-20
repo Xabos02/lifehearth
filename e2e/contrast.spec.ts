@@ -533,6 +533,32 @@ test('ИИ: открытый чат и выбранная модель на зо
   expect(bad, `пар ниже порога: ${bad.length}`).toEqual([]);
 });
 
+// Форма задачи в облике Abacus (макет 03): золото в рядах («За 15 мин»,
+// «Добавить пункт», «Запустить фокус»), выбранные чип и сегмент, отмеченный
+// пункт чеклиста, «Удалить» на своей подложке, теги, раскрытое «Ещё».
+test('форма задачи: ряды, чипы, чеклист и подвал — AA в обеих темах', async ({ page }) => {
+  await openApp(page, '/tasks', { seenHints: ['tasks-quick-add', 'tasks-gestures'] });
+  await page.evaluate(async () => {
+    const { db } = await import('/src/db/db.ts');
+    const { todayKey } = await import('/src/lib/dates.ts');
+    const now = new Date().toISOString();
+    const base = (id: string) => ({ id, createdAt: now, updatedAt: now, deletedAt: null });
+    await db.projects.put({ ...base('fp'), name: 'Работа', color: '#e0b04a', emoji: '💼', sortOrder: 1000, archivedAt: null } as never);
+    await db.tasks.put({
+      ...base('ft'), title: 'Подготовить питч', notes: 'Сверить цифры', projectId: 'fp', goalId: null, priority: 2,
+      dueDate: todayKey(), dueTime: '15:00', duration: 120, remindBefore: 15, completedAt: null,
+      checklist: [{ id: 'c1', text: 'Структура', done: true }, { id: 'c2', text: 'Метрики', done: false }],
+      recurrence: null, tags: ['работа'], sortOrder: 1000, temporary: true,
+    } as never);
+  });
+  await page.goto('/tasks');
+  await page.getByText('Подготовить питч', { exact: true }).first().click();
+  await page.getByRole('button', { name: /^Ещё/ }).last().click();
+  await expect(page.getByRole('switch', { name: /Временная/ })).toBeVisible();
+  const bad = await scanThemes(page, 'форма задачи');
+  expect(bad, `пар ниже порога: ${bad.length}`).toEqual([]);
+});
+
 test('задачи: цель переноса — AA в обеих темах', async ({ page }) => {
   await openApp(page, '/tasks');
   await page.evaluate(async () => {

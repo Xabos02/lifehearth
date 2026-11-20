@@ -15,7 +15,7 @@ test('нумерация продолжается, и следующий пун�
   await page.getByRole('button', { name: 'Добавить', exact: true }).click();
   await page.getByRole('button', { name: 'Новая задача', exact: true }).click();
 
-  const notes = page.locator('textarea[placeholder="Детали…"]');
+  const notes = page.locator('textarea[placeholder="Заметки"]');
   await notes.click();
   await notes.type('1. поправить иконки');
   await notes.press('Enter');
@@ -30,7 +30,7 @@ test('в середине строки регистр не трогаем', asyn
   await page.getByRole('button', { name: 'Добавить', exact: true }).click();
   await page.getByRole('button', { name: 'Новая задача', exact: true }).click();
 
-  const notes = page.locator('textarea[placeholder="Детали…"]');
+  const notes = page.locator('textarea[placeholder="Заметки"]');
   await notes.click();
   await notes.type('купить и т.д. потом');
 
@@ -42,7 +42,7 @@ test('название задачи тоже начинается с загла�
   await page.getByRole('button', { name: 'Добавить', exact: true }).click();
   await page.getByRole('button', { name: 'Новая задача', exact: true }).click();
 
-  const title = page.locator('textarea[placeholder="Что нужно сделать?"]');
+  const title = page.locator('textarea[placeholder="Название"]');
   await title.click();
   await title.type('позвонить в сервис');
 

@@ -14,6 +14,12 @@ interface Props {
   /** Строка под заголовком — откуда форма: «Новая тренировка по шаблону»
    *  (канва design/template-title, А). */
   subtitle?: string;
+  /** Своё содержимое шапки вместо заголовка — крошки формы задачи (макет
+   *  Abacus 03). Заголовок h2 тогда ставит сама форма. */
+  header?: ReactNode;
+  /** Подвал, прибитый к низу панели: кнопки формы видны при любой прокрутке
+   *  (макет Abacus 03). Отступ под home-индикатор берёт он, а не панель. */
+  footer?: ReactNode;
   children: ReactNode;
 }
 
@@ -40,7 +46,7 @@ let scrollLocks = 0;
 
 /** Bottom sheet — стандартный контейнер быстрых форм создания/редактирования.
  *  Закрывается свайпом вниз по «ручке»/шапке. */
-export function Sheet({ open, onClose, title, subtitle, children }: Props) {
+export function Sheet({ open, onClose, title, subtitle, header, footer, children }: Props) {
   const panelRef = useRef<HTMLDivElement>(null);
   // Клавиатура накрывала нижнюю часть панели: она прибита к низу
   // layout-вьюпорта, а клавиатура живёт поверх него. Под ней оказывались
@@ -221,8 +227,12 @@ export function Sheet({ open, onClose, title, subtitle, children }: Props) {
         // минимальную ширину), и вся форма уезжала пальцем вбок. Владелец
         // (20.09): «это окно должно быть мёртвым и никуда не двигаться
         // вправо-влево, не плавать».
-        className="absolute inset-x-0 bottom-0 mx-auto max-h-[88dvh] w-full max-w-lg animate-sheet-up overflow-y-auto overflow-x-hidden overscroll-none rounded-t-3xl border-t border-lh-border-strong bg-lh-surface pb-[calc(env(safe-area-inset-bottom)+16px)] shadow-[var(--shadow-pop)]"
+        className={`absolute inset-x-0 bottom-0 mx-auto max-h-[88dvh] w-full max-w-lg animate-sheet-up overflow-y-auto overflow-x-hidden overscroll-none rounded-t-3xl border-t border-lh-border-strong bg-lh-surface shadow-[var(--shadow-pop)] ${footer ? '' : 'pb-[calc(env(safe-area-inset-bottom)+16px)]'}`}
         style={{
+          // Под липким подвалом поле в фокусе не должно прятаться: докрутка к
+          // нему (клавиатура, фокус) учитывает высоту подвала — 81px плюс
+          // home-индикатор, с запасом.
+          scrollPaddingBottom: footer ? 'calc(env(safe-area-inset-bottom) + 96px)' : undefined,
           // Панель поднимается ровно на высоту клавиатуры, а её потолок на ту
           // же величину опускается — иначе поднятая панель упёрлась бы в
           // верхний край экрана и нижние поля всё равно остались бы за кадром.
@@ -251,14 +261,14 @@ export function Sheet({ open, onClose, title, subtitle, children }: Props) {
           <div className="flex items-center justify-between gap-3">
             {/* Без заголовка (меню «⋯» заметок) — без пустого h2: читалка
                 объявляла бы безымянный заголовок. ml-auto держит крестик справа. */}
-            {title && (
+            {header ?? (title && (
               // Заголовок бывает пользовательским (имя шаблона, привычки, цели):
               // слово без пробелов рвётся, а не выталкивает крестик за край.
               <div className="min-w-0">
                 <h2 className="text-lg font-semibold text-lh-text-primary wrap-anywhere">{title}</h2>
                 {subtitle && <p className="text-sm text-lh-text-secondary">{subtitle}</p>}
               </div>
-            )}
+            ))}
             {/* Крестик остаётся мелким (30px): визуально он служебный и
                 раздувать его незачем. А вот зону касания псевдоэлемент
                 добирает до 44×44 — палец мимо служебной кнопки промахивается
@@ -275,6 +285,11 @@ export function Sheet({ open, onClose, title, subtitle, children }: Props) {
           </div>
         </div>
         <div className="px-4 pt-1">{children}</div>
+        {footer && (
+          <div className="sticky bottom-0 z-30 border-t border-lh-border bg-lh-surface px-4 pt-3 pb-[calc(env(safe-area-inset-bottom)+16px)]">
+            {footer}
+          </div>
+        )}
       </div>
     </div>,
     document.body,
