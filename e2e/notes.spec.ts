@@ -823,12 +823,50 @@ test.describe('карточка списка', () => {
     await page.reload();
 
     // У обычной — превью без дубля заголовка: текст после первой строки.
-    const usual = page.locator('.card', { hasText: 'Список покупок' });
+    // Строка — ряд общей карточки-списка (облик Abacus, макет 04), а не своя .card.
+    const usual = page.locator('.card > div', { hasText: 'Список покупок' });
     await expect(usual.getByText('молоко, хлеб, сыр')).toBeVisible();
     await expect(usual.getByText('Список покупок')).toHaveCount(1);
     // У именованной — превью есть и начинается с первой строки контента.
-    const named = page.locator('.card', { hasText: 'Поставщик' });
+    const named = page.locator('.card > div', { hasText: 'Поставщик' });
     await expect(named.getByText('Предоплата 100%')).toBeVisible();
+  });
+
+  // Облик Abacus, макет 04 (решение Влада 20.11.2026): дата относительная,
+  // у заметки с фото — миниатюра, без заголовка — «Без названия», над списком
+  // переключатель порядка, и выбор переживает перезагрузку.
+  test('строка: относительная дата, миниатюра, «Без названия»; «По названию» запоминается', async ({ page }) => {
+    await openApp(page, '/notes');
+    await page.evaluate(async (png) => {
+      const { db } = await import('/src/db/db.ts');
+      const ago = (days: number) => {
+        const d = new Date();
+        d.setDate(d.getDate() - days);
+        return d.toISOString();
+      };
+      const note = (id: string, days: number, title: string, content: string) => ({
+        id, createdAt: ago(days), updatedAt: ago(days), deletedAt: null, title, content, tags: [], pinned: false, folderId: null,
+      });
+      await db.notes.bulkPut([
+        note('r1', 0, 'Банк', `<p>Банк</p><p><img src="${png}"></p>`),
+        note('r2', 1, 'Арбуз', '<p>Арбуз</p><p>сладкий</p>'),
+        note('r3', 10, '', '<p>Голосовая заметка</p>'),
+      ] as never[]);
+    }, `data:image/png;base64,${PNG_1PX.toString('base64')}`);
+    await page.reload();
+
+    const rows = page.locator('.card > div');
+    // По дате: новые сверху; сегодня — время, вчера — «Вчера».
+    await expect(rows).toHaveText([/^Банк\d{2}:\d{2}/, /^АрбузВчера · сладкий/, /^Без названия\d+ .+ · Голосовая заметка/]);
+    await expect(rows.first().locator('img')).toHaveAttribute('src', /^data:image\/png/);
+
+    await page.getByRole('button', { name: 'По дате' }).click();
+    await page.getByRole('button', { name: 'По названию' }).click();
+    // А→Я, «Без названия» — в конце.
+    await expect(rows).toHaveText([/^Арбуз/, /^Банк/, /^Без названия/]);
+    await page.reload();
+    await expect(page.getByRole('button', { name: 'По названию' })).toBeVisible();
+    await expect(rows).toHaveText([/^Арбуз/, /^Банк/, /^Без названия/]);
   });
 });
 

@@ -71,17 +71,23 @@ export function toggleChecklist(root: HTMLElement): void {
   }
 }
 
-/** Сколько пунктов сделано и сколько всего — для превью в списке заметок.
+/** Сколько пунктов сделано и сколько всего — для превью в списке заметок;
+ *  first — первые три пункта для плитки закреплённой заметки (макет Abacus 04).
  *
  *  html может не быть вовсе: запись приезжает синком с устройства другой
  *  версии или из восстановленной копии. Падение здесь означало бы пустой
  *  экран вместо всего списка заметок. */
-export function checklistProgress(html: string | null | undefined): { done: number; total: number } | null {
+export function checklistProgress(
+  html: string | null | undefined,
+): { done: number; total: number; first: { text: string; done: boolean }[] } | null {
   if (!html?.includes(CHECKLIST_CLASS)) return null;
   const doc = new DOMParser().parseFromString(html, 'text/html');
-  const items = doc.querySelectorAll(`ul.${CHECKLIST_CLASS} > li`);
+  const items = [...doc.querySelectorAll(`ul.${CHECKLIST_CLASS} > li`)];
   if (items.length === 0) return null;
-  let done = 0;
-  for (const li of items) if (li.getAttribute(DONE_ATTR) === '1') done++;
-  return { done, total: items.length };
+  const isDone = (li: Element) => li.getAttribute(DONE_ATTR) === '1';
+  return {
+    done: items.filter(isDone).length,
+    total: items.length,
+    first: items.slice(0, 3).map((li) => ({ text: li.textContent?.trim() ?? '', done: isDone(li) })),
+  };
 }

@@ -43,8 +43,9 @@ for (const path of SCREENS) {
 // действия по 17px — «Выбрать», «Новая папка», «Изменить», 208px, — и имени
 // оставалось 72px на 320 и 145px на 393: «Документы и счета» резалось до
 // «🏠 / Док…» на ВСЕХ трёх ширинах, а не только на узкой. Теперь справа одна
-// «⋯» (design/notes-header). Число строк имени не сверяем: ширина эмодзи
-// зависит от системного шрифта, а дефект — именно обрезка.
+// «⋯» (design/notes-header), а эмодзи перед именем нет — значок папки живёт в
+// её строке (облик Abacus, 20.11.2026). Число строк имени не сверяем: дефект —
+// именно обрезка.
 for (const width of [320, 375, 393]) {
   test(`шапка «Заметок»: имя папки и «Выбрано: N» не обрезаны, ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 700 });
@@ -69,7 +70,7 @@ for (const width of [320, 375, 393]) {
         clamped: el.scrollHeight > el.clientHeight + 1,
         lines: Math.round(el.getBoundingClientRect().height / parseFloat(getComputedStyle(el).lineHeight)),
       }));
-    await expect(title).toHaveText('🏠 Документы и счета');
+    await expect(title).toHaveText('Документы и счета');
     expect((await shape()).clamped, 'имя папки обрезано').toBe(false);
 
     // Режим выбора: «Выбрано: 0» — в одну строку рядом с «Все» и «Готово»

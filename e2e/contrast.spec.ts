@@ -588,6 +588,39 @@ test('задачи: спящая задача ручного повтора и �
   expect(bad, `пар ниже порога: ${bad.length}`).toEqual([]);
 });
 
+// Папки «Заметок» — значок на подложке цвета папки 14% (облик Abacus, макет 04,
+// 20.11.2026). Обход SCREENS видит пустые «Заметки»: ни папок, ни закреплённых,
+// ни списка. Все 27 цветов палитры: в тёмной значок цветом папки, худший —
+// «камень», 3.21 при пороге иконки 3; в светлой он серый, как счётчик
+// проекта (PROTOCOL §1.8), — цветом проваливал 3 у 22 цветов из 27.
+test('заметки: папки всех цветов палитры, закреплённые и список — AA в обеих темах', async ({ page }) => {
+  await openApp(page, '/notes');
+  await page.evaluate(async () => {
+    const { db } = await import('/src/db/db.ts');
+    const { PRESET_COLORS } = await import('/src/lib/colors.ts');
+    const { FOLDER_ICONS } = await import('/src/features/notes/folderIcon.ts');
+    const now = new Date().toISOString();
+    const base = (id: string) => ({ id, createdAt: now, updatedAt: now, deletedAt: null });
+    await db.noteFolders.bulkPut(PRESET_COLORS.map((color, i) => ({
+      ...base(`cf${i}`), name: `Папка ${i}`, emoji: FOLDER_ICONS[i % FOLDER_ICONS.length].emoji, color,
+      parentId: null, sortOrder: i,
+    })) as never[]);
+    const note = (id: string, title: string, content: string, pinned: boolean) =>
+      ({ ...base(id), title, content, tags: [], pinned, folderId: null });
+    await db.notes.bulkPut([
+      note('cn1', 'Покупки', '<p>Покупки</p><ul class="cl"><li data-done="1">Овсянка</li><li>Авокадо</li></ul>', true),
+      note('cn2', 'Подарки', '<p>Подарки</p><p>Маме — абонемент в бассейн</p>', true),
+      note('cn3', 'Сочи', '<p>Сочи</p><ul class="cl"><li data-done="1">Паспорт</li><li>Билеты</li></ul>', false),
+      note('cn4', '', '<p>Голосовая заметка</p>', false),
+    ] as never[]);
+  });
+  await page.goto('/notes');
+  await expect(page.getByText('Папка 26', { exact: true })).toBeVisible();
+  await expect(page.getByText('Без названия')).toBeVisible();
+  const bad = await scanThemes(page, 'заметки с папками');
+  expect(bad, `пар ниже порога: ${bad.length}`).toEqual([]);
+});
+
 // Кнопки, перекрашенные через className, проигрывали классу варианта Button:
 // классы склеиваются строкой, оба в одном слое, и побеждает тот, что ниже в
 // собранном CSS. «Исключить» (primary) выходила белым по золоту — 2.29:1,
