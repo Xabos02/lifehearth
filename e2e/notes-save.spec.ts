@@ -79,9 +79,12 @@ test.describe('быстрый выход из новой заметки', () => 
     expect((await notes(page)).map((n) => n.content)).toEqual(['Быстрая']);
   });
 
-  test('корзина сразу после набора удаляет заметку, а не открывает снова (N4)', async ({ page }) => {
+  test('«Удалить» сразу после набора удаляет заметку, а не открывает снова (N4)', async ({ page }) => {
     await startNew(page);
     await page.keyboard.type('Слово', { delay: 30 });
+    // Корзина с 20.11.2026 — в меню «⋯» шапки (облик Abacus, макет 05). Тап
+    // по «⋯» так же снимает фокус и начинает запись новой заметки.
+    await page.getByRole('button', { name: 'Ещё', exact: true }).tap();
     await page.getByRole('button', { name: 'Удалить', exact: true }).tap();
     await expect(page).toHaveURL(/\/notes$/);
     await page.waitForTimeout(1500);

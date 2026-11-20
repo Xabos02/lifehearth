@@ -760,3 +760,78 @@ test('тёмная тема: карточка отличается от фона
 
   expect(ratio, `карточка сливается с фоном: ${ratio.toFixed(2)}:1`).toBeGreaterThanOrEqual(1.12);
 });
+
+// Редактор заметки в облике Abacus (макет 05, 20.11.2026): полоса на холсте
+// нижнего меню, золотая «Скрыть клавиатуру», плашка «Сохранено» на surface-2,
+// вложение на surface с плиткой surface-2, подпись даты, меню «⋯» с красным
+// «Удалить». Обход SCREENS видит только /notes — редактор живёт по адресу с id.
+// Кольцо пункта чек-листа — рамка псевдоэлемента, обычный замер её не видит:
+// меряется отдельно, графика — от 3:1 (у #4A4945 макета было 1.98 и 2.70).
+test('редактор заметки: полоса, плашка «Сохранено», вложение, меню и кольцо чек-листа — AA в обеих темах', async ({ page }) => {
+  await openApp(page, '/notes', { seenHints: ['note-editor-tricks'] });
+  await page.evaluate(async () => {
+    const { db } = await import('/src/db/db.ts');
+    const ts = new Date().toISOString();
+    await db.noteFolders.put({ id: 'cf1', name: 'Работа', emoji: '💼', color: '#5b7cfa', parentId: null, sortOrder: 1000, createdAt: ts, updatedAt: ts, deletedAt: null } as never);
+    await db.notes.put({
+      id: 'cn1', createdAt: ts, updatedAt: ts, deletedAt: null, title: 'Конференция', pinned: true, folderId: 'cf1', tags: [],
+      content: 'Конференция<div>Главное за день.</div><h2>Что забрать</h2>'
+        + '<ul class="cl"><li data-done="1">Разбор когорт</li><li>Один показатель</li></ul>'
+        + '<blockquote>Продукт — это привычка</blockquote><ol><li>Написать Игорю</li></ol>',
+    } as never);
+    await db.noteFiles.put({
+      id: 'cnf1', createdAt: ts, updatedAt: ts, deletedAt: null, noteId: 'cn1', fileId: 'cnf', idx: 0, total: 1,
+      name: 'retention.pdf', mime: 'application/pdf', size: 4_404_019, data: 'data:application/pdf;base64,JVBERi0=',
+    } as never);
+  });
+  await page.goto('/notes/cn1');
+  await expect(page.getByText('· Работа')).toBeVisible();
+  // Плашка гаснет сама через 2 с — держим её анимацию, чтобы замер застал
+  // плашку видимой в обеих темах.
+  await page.locator('.note-editor h2').click();
+  await page.keyboard.press('End');
+  await page.keyboard.type('!');
+  const saved = page.getByText('Сохранено', { exact: true });
+  await expect(saved).toHaveClass(/opacity-100/);
+  await saved.evaluate((el) => el.getAnimations().forEach((a) => a.pause()));
+  const bad = await scanThemes(page, 'редактор заметки');
+
+  for (const theme of ['dark', 'light'] as const) {
+    await page.evaluate((t) => document.documentElement.classList.toggle('light', t === 'light'), theme);
+    await page.waitForTimeout(400);
+    const ring = await page.evaluate(() => {
+      const cv = document.createElement('canvas');
+      cv.width = cv.height = 1;
+      const ctx = cv.getContext('2d', { willReadFrequently: true })!;
+      const lum = (css: string) => {
+        ctx.clearRect(0, 0, 1, 1);
+        ctx.fillStyle = '#000';
+        ctx.fillStyle = css;
+        ctx.fillRect(0, 0, 1, 1);
+        const [r, g, b] = ctx.getImageData(0, 0, 1, 1).data;
+        const ch = (v: number) => (v / 255 <= 0.03928 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4);
+        return 0.2126 * ch(r) + 0.7152 * ch(g) + 0.0722 * ch(b);
+      };
+      const li = document.querySelector('.note-editor ul.cl > li:not([data-done])')!;
+      const ringColor = getComputedStyle(li, '::before').borderTopColor;
+      // Фон под кольцом — первый непрозрачный фон вверх по предкам.
+      let bg = 'rgb(0, 0, 0)';
+      for (let n: Element | null = li; n; n = n.parentElement) {
+        const c = getComputedStyle(n).backgroundColor;
+        if (c && !/rgba?\(0, 0, 0, 0\)|transparent/.test(c)) {
+          bg = c;
+          break;
+        }
+      }
+      const [hi, lo] = [lum(ringColor), lum(bg)].sort((a, b) => b - a);
+      return +((hi + 0.05) / (lo + 0.05)).toFixed(2);
+    });
+    if (ring < 3) bad.push(`кольцо чек-листа (${theme}) — ${ring}:1 (нужно 3)`);
+  }
+
+  await page.getByRole('button', { name: 'Ещё', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Удалить', exact: true })).toBeVisible();
+  bad.push(...(await scanThemes(page, 'меню «⋯» редактора')));
+
+  expect(bad, `пар ниже порога: ${bad.length}`).toEqual([]);
+});

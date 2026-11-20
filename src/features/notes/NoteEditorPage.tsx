@@ -9,16 +9,21 @@ import {
 } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { format } from 'date-fns';
-import { dateLocale } from '../../lib/dates';
+import { addDaysKey, dateLocale, todayKey, toKey } from '../../lib/dates';
 import { getLang, t } from '../../lib/i18n';
 import { marked } from 'marked';
 import {
   GFaBold,
+  GFaCamera,
+  GFaCheck,
+  GFaEllipsis,
   GFaFont,
   GFaHeading,
   GFaItalic,
+  GFaKeyboard,
   GFaListOl,
   GFaListUl,
+  GFaMicrophone,
   GFaPaperclip,
   GFaRotateLeft,
   GFaSquareCheck,
@@ -29,7 +34,9 @@ import {
 import { useNavigate, useParams, useSearchParams } from 'react-router';
 import { Screen } from '../../components/layout/Screen';
 import { useKeyboardInset } from '../../hooks/useKeyboardInset';
-import { MicButton } from '../../components/ui/MicButton';
+import { isIOS, useSpeechInput } from '../../hooks/useSpeechInput';
+import { askConsent, hasConsent } from '../../lib/consent';
+import { Sheet } from '../../components/ui/Sheet';
 import { Hint } from '../../components/ui/Hint';
 import { db } from '../../db/db';
 import {
@@ -95,11 +102,32 @@ function openLink(href: string): void {
   else window.location.href = href;
 }
 
+/** «Изменено сегодня в 12:40» — подпись под шапкой (облик Abacus, макет 05).
+ *  День относительный: сегодня / вчера / «12 нояб.»;
+ *  год — только у прошлогодних, внутри года он шум. */
+function editedLabel(iso: string): string {
+  const d = new Date(iso);
+  const key = toKey(d);
+  const today = todayKey();
+  const ru = getLang() === 'ru';
+  const sameYear = key.slice(0, 4) === today.slice(0, 4);
+  const when =
+    key === today
+      ? t('сегодня')
+      : key === addDaysKey(today, -1)
+        ? t('вчера')
+        : format(d, ru ? (sameYear ? 'd MMM' : 'd MMM yyyy') : sameYear ? 'MMM d' : 'MMM d, yyyy', {
+            locale: dateLocale(),
+          });
+  return t('Изменено {when} в {time}', { when, time: format(d, 'HH:mm') });
+}
+
 function ToolBtn({
   onClick,
   label,
   active,
   bare,
+  gold,
   className = '',
   children,
 }: {
@@ -110,6 +138,9 @@ function ToolBtn({
   /** Кнопка полосы: без собственной подложки — полоса спокойная, подложка
    *  появляется только у активного состояния (как в Apple Notes). */
   bare?: boolean;
+  /** Золотой глиф — «Скрыть клавиатуру», как в макете 05. Пропом, а не
+   *  className: цвет из className проигрывал бы цвету варианта. */
+  gold?: boolean;
   className?: string;
   children: ReactNode;
 }) {
@@ -121,12 +152,11 @@ function ToolBtn({
       // не отдаём фокус из редактора — иначе пропадёт выделение
       onMouseDown={(e) => e.preventDefault()}
       onClick={onClick}
-      className={`flex size-11 items-center justify-center rounded-xl transition-colors ${
+      // rounded-lh-sm (10px) — скругление кнопок полосы в макете 05.
+      className={`flex size-11 items-center justify-center rounded-lh-sm transition-colors ${
         active
           ? 'bg-lh-accent-dim text-lh-accent'
-          : bare
-            ? 'text-lh-text-primary active:bg-lh-surface-2'
-            : 'bg-lh-surface-2 text-lh-text-primary active:bg-lh-surface-2'
+          : `${gold ? 'text-lh-accent' : 'text-lh-text-primary'} ${bare ? '' : 'bg-lh-surface-2'} active:bg-lh-surface-2`
       } ${className}`}
     >
       {children}
@@ -194,8 +224,39 @@ export function NoteEditorPage() {
     strike: false, h2: false, quote: false, checklist: false,
   });
   // Панель «Aa»: стили текста спрятаны за одной кнопкой, как в Apple Notes, —
-  // полоса остаётся из пяти понятных входов без горизонтального скролла.
+  // полоса остаётся из семи понятных входов без горизонтального скролла.
   const [formatOpen, setFormatOpen] = useState(false);
+  // Меню «⋯» шапки: диктовка и удаление (облик Abacus, макет 05, решение Влада
+  // 20.11.2026 — корзина и микрофон ушли из шапки сюда).
+  const [menuOpen, setMenuOpen] = useState(false);
+
+  // Заголовок, приехавший блоком. Заголовок заметки — её первая строка
+  // (deriveTitle), и обычно это «голый» текст до первого блока: стиль ему даёт
+  // база .note-editor. Но у заметок со старых версий, из синка и из фикстур
+  // первая строка лежит в <div>/<p> — список показывал её заголовком, а
+  // редактор рисовал обычным текстом. Атрибут на самом редакторе включает
+  // стиль заголовка у такого первого блока (index.css); в текст заметки он не
+  // попадает, структура документа не меняется. Второй атрибут — заголовок
+  // «голым» текстом: по нему тело отступает от заголовка на 16px (макет 05) —
+  // у текстового узла своего края нет. Наблюдаем только детей корня: любая
+  // правка, меняющая первый блок, проходит через них.
+  useEffect(() => {
+    const el = editorRef.current;
+    if (!el) return;
+    const mark = () => {
+      let first = el.firstChild;
+      while (first?.nodeType === Node.TEXT_NODE && !first.textContent?.trim()) first = first.nextSibling;
+      el.toggleAttribute(
+        'data-title-block',
+        first instanceof HTMLElement && (first.tagName === 'DIV' || first.tagName === 'P'),
+      );
+      el.toggleAttribute('data-bare-title', first?.nodeType === Node.TEXT_NODE);
+    };
+    mark();
+    const observer = new MutationObserver(mark);
+    observer.observe(el, { childList: true });
+    return () => observer.disconnect();
+  }, []);
 
   // Пересчитываем активные форматы по текущему выделению (в обработчике, не в
   // рендере). Тротл: selectionchange стреляет на каждый символ, а 4 вызова
@@ -372,6 +433,15 @@ export function NoteEditorPage() {
     setRemoteChanged(false);
   }, [liveNote, isNew]);
 
+  // Имя папки в подписи под шапкой («Изменено сегодня в 12:40 · Работа»).
+  // Новая заметка ещё не в базе — её папка пока только в адресе (?folder=).
+  const folderId = liveNote ? liveNote.folderId : searchParams.get('folder');
+  const folderName = useLiveQuery(async () => {
+    if (!folderId) return null;
+    const f = await db.noteFolders.get(folderId);
+    return f && !f.deletedAt ? f.name : null;
+  }, [folderId]);
+
   // Записать текст заметки. Снимок берётся СРАЗУ, синхронно: при уходе с
   // экрана редактора к моменту записи уже нет. Сама запись встаёт в очередь
   // за идущей. Возвращает обещание всей очереди.
@@ -459,6 +529,9 @@ export function NoteEditorPage() {
   // === Фото и файлы ===
 
   const fileInputRef = useRef<HTMLInputElement>(null);
+  // «Камера» полосы (макет 05): своё поле с capture — сразу съёмка, а выбор из
+  // медиатеки и файлы остаются за скрепкой.
+  const cameraInputRef = useRef<HTMLInputElement>(null);
   // Куда смотрела каретка в момент нажатия кнопки: системный пикер уводит
   // фокус, и к возвращению выбранного файла выделение уже потеряно.
   const caretBeforePickRef = useRef<number | null>(null);
@@ -606,7 +679,8 @@ export function NoteEditorPage() {
       const vv = window.visualViewport;
       const vvBottom = vv ? vv.offsetTop + vv.height : window.innerHeight;
       const toolbarTop = toolbarRef.current?.getBoundingClientRect().top ?? Infinity;
-      const bottom = Math.min(vvBottom, toolbarTop) - 36; // 36: над панелью ещё метка «Сохранено»
+      // 52: над панелью ещё плашка «Сохранено» — 36px высоты и 12px до панели.
+      const bottom = Math.min(vvBottom, toolbarTop) - 52;
       const top = (vv?.offsetTop ?? 0) + 108;
       if (rect.bottom > bottom) scroller.scrollTop += rect.bottom - bottom;
       else if (rect.top < top) scroller.scrollTop -= top - rect.top;
@@ -746,6 +820,23 @@ export function NoteEditorPage() {
     [touch],
   );
 
+  // Диктовка — пункт меню «⋯», а не кнопка шапки (решение Влада 20.11.2026).
+  // Поведение прежней кнопки микрофона (MicButton): распознавание браузера —
+  // после согласия, на iPhone — подсказка про микрофон клавиатуры, где нет ни
+  // того, ни другого — пункта нет. Своя копия вместо MicButton: запуск здесь
+  // из меню, а остановка — с места «⋯» в шапке, пока идёт запись.
+  const voice = useSpeechInput({ onResult: appendVoice });
+  const canDictate = voice.supported || isIOS();
+  const dictate = () => {
+    setMenuOpen(false);
+    if (!voice.supported) {
+      toast(t('Для диктовки нажмите 🎤 на клавиатуре iPhone (рядом с пробелом) и говорите — текст появится в поле.'));
+      return;
+    }
+    if (hasConsent()) voice.start();
+    else void askConsent('voice').then((ok) => ok && voice.start());
+  };
+
   /** Выполнить блочную операцию, сохранив позицию каретки.
    *
    *  Обёртка, а не копипаста внутрь exec(): чек-лист — не execCommand-команда,
@@ -766,6 +857,7 @@ export function NoteEditorPage() {
       el.focus();
       if (before !== null) setCaretAtOffset(el, before);
     }
+    activeThrottle.current = 0; // мимо тротла — см. exec ниже
     syncActive();
     touch();
   };
@@ -823,6 +915,10 @@ export function NoteEditorPage() {
       // каретку значило бы снимать выделение после каждого нажатия.
       if (BLOCK_COMMANDS.has(command) && before !== null) setCaretAtOffset(el, before);
     }
+    // Подсветку — сразу, мимо тротла: selectionchange от набора секунду назад
+    // съел бы этот вызов, а следующего события может не быть — кнопка
+    // «Маркированный» на полосе оставалась бы погашенной на готовом списке.
+    activeThrottle.current = 0;
     syncActive();
     touch();
   };
@@ -865,19 +961,35 @@ export function NoteEditorPage() {
       backTo="/notes"
       backLabel={t('Заметки')}
       right={
+        // Облик Abacus, макет 05: закрепить, «⋯» и «Готово». Микрофон и
+        // корзина — в меню «⋯» (решение Влада 20.11.2026).
         // gap-4: у IconButton -mx-1 и зона касания 44 — при gap-1 центры
-        // соседей стояли в 32px, и зона «Удалить» ложилась на «Готово».
+        // соседей стояли в 32px, и зона одной кнопки ложилась на «Готово».
         <div className="flex items-center gap-4">
-          <MicButton onText={appendVoice} />
+          {/* Залитая кнопка в обоих состояниях (во Free у thumbtack нет
+              контура): закреплённую отличает золото, а не заливка. */}
           <IconButton
             icon={GFaThumbtack}
-            size={ICON.action}
+            size={ICON.base}
             label={pinned ? t('Открепить') : t('Закрепить')}
             onClick={togglePin}
             tone={pinned ? 'accent' : 'muted'}
-            filled={pinned}
           />
-          <IconButton icon={GFaTrashCan} size={ICON.base} label={t('Удалить')} onClick={() => void handleDelete()} tone="danger" />
+          {/* Пока идёт диктовка, на месте «⋯» — её остановка, как была у
+              кнопки микрофона: красная и пульсирует. Своё место в шапке ей не
+              заводим — на 320px четвёртой кнопке не хватило бы ширины. */}
+          {voice.listening ? (
+            <IconButton
+              icon={GFaMicrophone}
+              size={ICON.base}
+              label={t('Остановить')}
+              onClick={voice.stop}
+              tone="danger"
+              className="animate-pulse bg-danger/20"
+            />
+          ) : (
+            <IconButton icon={GFaEllipsis} size={ICON.base} label={t('Ещё')} onClick={() => setMenuOpen(true)} tone="muted" />
+          )}
           <button
             onClick={() => void handleDone()}
             className={`pl-1 pr-1 font-semibold text-lh-accent active:opacity-60 ${HIT_SLOP_44}`}
@@ -888,14 +1000,12 @@ export function NoteEditorPage() {
       }
     >
       {/* Дата изменения по центру над текстом — фирменная строка Apple Notes:
-          тихий факт вместо интерфейса, живёт прямо в листе заметки. */}
+          тихий факт вместо интерфейса, живёт прямо в листе заметки. Вид —
+          макет 05: «Изменено сегодня в 12:40 · Работа». */}
       {editedAt && (
-        <p className="mb-4 text-center text-2xs tabular-nums text-lh-text-secondary">
-          {format(
-            new Date(editedAt),
-            getLang() === 'ru' ? "d MMMM yyyy 'г'., HH:mm" : 'MMMM d, yyyy · HH:mm',
-            { locale: dateLocale() },
-          )}
+        <p className="mb-5 text-center text-2xs tabular-nums text-lh-text-secondary">
+          {editedLabel(editedAt)}
+          {folderName ? ` · ${folderName}` : ''}
         </p>
       )}
 
@@ -1046,7 +1156,10 @@ export function NoteEditorPage() {
           вложением. accept не ставим: без него системное меню даёт и
           «Медиатеку», и «Снять фото», и «Выбрать файл» — все пути из одного
           места. value сбрасывается, чтобы повторный выбор того же файла
-          сработал. */}
+          сработал.
+
+          «Камера» (макет 05) той путаницы не возвращает: capture открывает
+          съёмку сразу, без системного меню, и снимок всегда идёт в текст. */}
       <input
         ref={fileInputRef}
         type="file"
@@ -1059,21 +1172,43 @@ export function NoteEditorPage() {
           else void addFile(f);
         }}
       />
+      <input
+        ref={cameraInputRef}
+        type="file"
+        accept="image/*"
+        capture="environment"
+        className="hidden"
+        data-testid="note-camera-input"
+        onChange={(e) => {
+          const f = e.target.files?.[0];
+          e.target.value = '';
+          if (f) void addPhoto(f);
+        }}
+      />
 
       {/* Распорка под перекрытие снизу: панель форматирования + клавиатура.
           Без неё скролл упирается, когда последние строки ещё лежат под
-          панелью, — низ заметки физически нельзя было увидеть. 76px — полоса
-          (~64px с safe-area) с запасом, раскрытая панель «Aa» добавляет свои
-          ~124px; клавиатурная часть — живая, от useKeyboardInset. */}
-      {/* +24 — под метку «Сохранено» над панелью: без запаса она ложилась на последнюю строку. */}
-      <div aria-hidden style={{ height: keyboardInset + 100 + (formatOpen ? 124 : 0) }} />
+          панелью, — низ заметки физически нельзя было увидеть. Полоса — 58px
+          (6 + кнопка 44 + 8) плюс нижняя safe-area, над ней плашка
+          «Сохранено» — 48px (36 + 12 до полосы), 8px запаса; раскрытая панель
+          «Aa» добавляет свои ~124px; клавиатурная часть — живая, от
+          useKeyboardInset. Safe-area — в calc: без неё на iPhone с полоской
+          «Домой» последние строки оставались под полосой. */}
+      <div
+        aria-hidden
+        style={{ height: `calc(env(safe-area-inset-bottom) + ${keyboardInset + 114 + (formatOpen ? 124 : 0)}px)` }}
+      />
 
       {/* Панель форматирования над клавиатурой (таб-бар на этом экране скрыт).
           fixed bottom-0 на iOS клавиатура просто накрывает (fixed живёт в
           layout-вьюпорте) — поднимаем панель на её высоту через translateY. */}
+      {/* Фон и линия — как у нижнего меню приложения (TabBar): холст 92% с
+          размытием (макет 05: #111118 = --lh-canvas). px-1 на узких: семь
+          кнопок по 44 = 308px встают на 320 без налезания зон; с 340px — px-3,
+          как в макете. */}
       <div
         ref={toolbarRef}
-        className="fixed inset-x-0 bottom-0 z-40 border-t border-lh-border bg-lh-surface p-2 pb-[calc(env(safe-area-inset-bottom)+8px)]"
+        className="fixed inset-x-0 bottom-0 z-40 border-t border-lh-border bg-[color-mix(in_srgb,var(--lh-canvas)_92%,transparent)] px-1 pt-1.5 pb-[calc(env(safe-area-inset-bottom)+8px)] backdrop-blur-[20px] min-[340px]:px-3"
         style={{ position: 'fixed', transform: keyboardInset > 0 ? `translateY(-${keyboardInset}px)` : undefined }}
       >
         {/* Панель «Aa»: стили абзаца показаны собственной типографикой —
@@ -1140,16 +1275,18 @@ export function NoteEditorPage() {
           </div>
         )}
 
-        {/* Полоса: пять входов без скролла — стили за «Aa», рядом чек-лист,
-            фото, файл и отмена. Ровно то, что нужно чаще всего. */}
-        <div className="mx-auto flex w-full max-w-lg items-center justify-around">
+        {/* Полоса: семь входов без скролла (макет 05, решение Влада
+            20.11.2026) — стили за «Aa», чек-лист, маркированный список,
+            камера, вложение, отмена и «Скрыть клавиатуру». */}
+        <div className="mx-auto flex w-full max-w-lg items-center justify-between">
           <ToolBtn
             onClick={() => setFormatOpen((v) => !v)}
             label={t('Формат')}
             active={formatOpen}
             bare
           >
-            <span className="text-[19px] font-semibold leading-none tracking-tight">Aa</span>
+            {/* Макет — 16/600; 16 вне шкалы, ближайшая ступень — base (17). */}
+            <span className="text-base leading-none font-semibold">Aa</span>
           </ToolBtn>
           <ToolBtn
             onClick={() =>
@@ -1167,6 +1304,23 @@ export function NoteEditorPage() {
           >
             <GFaSquareCheck size={ICON.base} />
           </ToolBtn>
+          {/* Та же команда, что «Маркированный список» в панели «Aa»: строка
+              становится пунктом списка, повторное нажатие снимает его. */}
+          <ToolBtn onClick={() => exec('insertUnorderedList')} label={t('Маркированный')} active={active.ul} bare>
+            <GFaListUl size={ICON.base} />
+          </ToolBtn>
+          <ToolBtn
+            onClick={() => {
+              // Каретку — до съёмки: камера уведёт фокус, а снимок встаёт туда,
+              // где человек был (тот же путь, что у фото через скрепку).
+              caretBeforePickRef.current = editorRef.current ? caretOffset(editorRef.current) : null;
+              cameraInputRef.current?.click();
+            }}
+            label={t('Фото')}
+            bare
+          >
+            <GFaCamera size={ICON.base} />
+          </ToolBtn>
           <ToolBtn
             onClick={() => {
               // Позицию каретки запоминаем сейчас: пикер уведёт фокус, и к
@@ -1183,15 +1337,55 @@ export function NoteEditorPage() {
           <ToolBtn onClick={() => exec('undo')} label={t('Отменить')} bare>
             <GFaRotateLeft size={ICON.base} />
           </ToolBtn>
+          {/* Снимает фокус с текста — клавиатура уходит, уход фокуса
+              сохраняет заметку (onBlur). */}
+          <ToolBtn onClick={() => editorRef.current?.blur()} label={t('Скрыть клавиатуру')} bare gold>
+            <GFaKeyboard size={ICON.base} />
+          </ToolBtn>
         </div>
+        {/* Плашка «Сохранено» над полосой (макет 05). Загорается после
+            записи последней правки и сама гаснет через 2 с (saved-out в
+            index.css): постоянная капсула посреди экрана закрывала бы текст
+            при прокрутке. Класс opacity-100 остаётся, пока правка записана, —
+            по нему ждут тесты. Гашение — задержкой анимации, а не длительностью:
+            «уменьшение движения» обнуляет длительность, задержку — нет. */}
         <span
-          className={`pointer-events-none absolute right-3 -top-6 text-xs font-medium text-lh-text-secondary transition-opacity ${
-            saved ? 'opacity-100' : 'opacity-0'
+          className={`pointer-events-none absolute bottom-full left-1/2 mb-3 flex h-9 -translate-x-1/2 items-center gap-2 rounded-full border border-lh-border bg-lh-surface-2 px-4 text-xs whitespace-nowrap text-lh-text-primary transition-opacity ${
+            saved ? 'animate-saved-out opacity-100' : 'opacity-0'
           }`}
         >
+          <GFaCheck size={ICON.inline} className="shrink-0 text-success" />
           {t('Сохранено')}
         </span>
       </div>
+
+      <Sheet open={menuOpen} onClose={() => setMenuOpen(false)}>
+        <div className="card divide-y divide-lh-border">
+          {canDictate && (
+            <button
+              type="button"
+              onClick={dictate}
+              className="flex w-full items-center gap-3 px-4 py-3 text-left active:opacity-80"
+            >
+              <GFaMicrophone size={ICON.inline} className="shrink-0 text-lh-accent" />
+              <span className="min-w-0 flex-1 font-medium">{t('Диктовать')}</span>
+            </button>
+          )}
+          {/* Тот же поток, что у прежней корзины в шапке: сразу в «Корзину»,
+              тост с «Вернуть». */}
+          <button
+            type="button"
+            onClick={() => {
+              setMenuOpen(false);
+              void handleDelete();
+            }}
+            className="flex w-full items-center gap-3 px-4 py-3 text-left text-danger active:opacity-80"
+          >
+            <GFaTrashCan size={ICON.inline} className="shrink-0" />
+            <span className="min-w-0 flex-1 font-medium">{t('Удалить')}</span>
+          </button>
+        </div>
+      </Sheet>
     </Screen>
   );
 }
