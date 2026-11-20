@@ -1,8 +1,10 @@
-import { Fragment, useMemo, useRef, useState, type PointerEvent } from 'react';
+import { Fragment, useMemo, useRef, useState, type CSSProperties, type PointerEvent } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useLoaded } from '../../hooks/useLoaded';
+import { updateSettings, useSettings } from '../../hooks/useSettings';
 import {
   GFaCheck,
+  GFaChevronDown,
   GFaChevronLeft,
   GFaChevronRight,
   GFaCircleCheck,
@@ -11,6 +13,9 @@ import {
   GFaFolderOpen,
   GFaMagnifyingGlass,
   GFaPen,
+  GFaSquare,
+  GFaSquareCheck,
+  GFaSquareCheckSolid,
   GFaThumbtack,
   GFaTrashCan,
 } from '../../components/ui/glyphs';
@@ -24,10 +29,12 @@ import { SearchField } from '../../components/ui/Input';
 import { db } from '../../db/db';
 import { alive, remove, restore, update } from '../../db/repo';
 import type { Note, NoteFolder } from '../../db/types';
-import { formatRu, toKey } from '../../lib/dates';
-import { t, tPlur } from '../../lib/i18n';
+import { toKey, todayKey } from '../../lib/dates';
+import { getLang, t, tPlur } from '../../lib/i18n';
+import { previewWhen } from '../family/chats';
 import { HIT_SLOP_44 } from '../../components/ui/hitSlop';
 import { FolderSheet } from './FolderSheet';
+import { folderIcon } from './folderIcon';
 import { checklistProgress } from './checklist';
 import { countNotesDeep, flattenTree, folderMoveTargets, reorderWithin } from './folderTree';
 import { useHoldToReorder } from '../tasks/useHoldToReorder';
@@ -61,8 +68,40 @@ function htmlToText(html: string | null | undefined): string {
     .trim();
 }
 
+/** Порядок «По названию»: А→Я по языку интерфейса, «Без названия» — в конец
+ *  (пустая строка иначе встала бы первой). */
+function byTitle(a: Note, b: Note): number {
+  const x = (a.title || '').trim();
+  const y = (b.title || '').trim();
+  return Number(!x) - Number(!y) || x.localeCompare(y, getLang());
+}
+
 /** Строка заметки со свайпом влево для удаления (pointer events — тач и мышь). */
 const EMPTY_SET: ReadonlySet<string> = new Set();
+
+/** Плитка папки: значок Font Awesome на подложке цвета папки 14% (облик
+ *  Abacus, макет 04, решение Влада 20.11.2026: значок вместо эмодзи; в базе
+ *  эмодзи остаётся, значок выводится из него — folderIcon).
+ *
+ *  Цвет значка — правило пользовательского цвета на тексте (PROTOCOL §1.8),
+ *  класс .project-count: в тёмной теме цвет папки, в светлой серый. Замер по
+ *  27 цветам палитры: в тёмной худший — «камень», 3.21 на своей подложке
+ *  (порог иконки 3), в светлой цвет папки проваливает 3 у 22 цветов из 27
+ *  (белый — 1.0). Страж — тест «папки заметок» в contrast.spec. */
+function FolderTile({ folder }: { folder: NoteFolder }) {
+  const Icon = folderIcon(folder.emoji);
+  // Цвет — на плитке, а не на svg: style значка перебил бы overflow:visible,
+  // который fa() ставит широким значкам (дом, самолёт), и их края срезались бы.
+  return (
+    <span
+      className="project-count flex size-8 shrink-0 items-center justify-center rounded-lh-sm"
+      style={{ background: `${folder.color}24`, '--project-color': folder.color } as CSSProperties}
+    >
+      {/* eslint-disable-next-line react-hooks/static-components -- folderIcon отдаёт постоянный значок из реестра модуля: тип между рендерами не меняется */}
+      <Icon size={ICON.inline} className="shrink-0" aria-hidden />
+    </span>
+  );
+}
 
 /** Строка папки: тап открывает, удержание — берёт для перестановки.
  *
@@ -91,18 +130,14 @@ function FolderRow({
       // Узел строки для замера при переносе ищется по этому атрибуту:
       // второй ref на кнопку не повесить — ref уже принадлежит хуку.
       data-folder-id={folder.id}
-      className={`flex w-full items-center gap-3 px-4 py-3 text-left select-none active:opacity-80 [-webkit-touch-callout:none] [-webkit-user-select:none] ${
+      // min-h, а не h-14 макета: длинное имя переносится, а не режется.
+      className={`flex min-h-14 w-full items-center gap-3 px-4 py-2 text-left select-none active:opacity-80 [-webkit-touch-callout:none] [-webkit-user-select:none] ${
         dimmed ? 'opacity-40' : ''
       }`}
     >
-      <span
-        className="flex size-9 shrink-0 items-center justify-center rounded-xl text-lg"
-        style={{ background: `${folder.color}26` }}
-      >
-        {folder.emoji}
-      </span>
+      <FolderTile folder={folder} />
       <span className="min-w-0 flex-1 break-words">{folder.name}</span>
-      <span className="shrink-0 text-xs tabular-nums text-lh-text-secondary">{count}</span>
+      <span className="shrink-0 text-sm tabular-nums text-lh-text-secondary">{count}</span>
       <GFaChevronRight size={ICON.inline} className="shrink-0 text-lh-text-secondary" aria-hidden />
     </button>
   );
@@ -143,7 +178,10 @@ function NoteRow({
   const drag = useRef({ x: 0, dx: 0, moved: false });
 
   const text = useMemo(() => htmlToText(note.content), [note.content]);
-  const title = note.title || text.split('\n')[0] || t('Без названия');
+  // Без заголовка — «Без названия» серым, а текст целиком уходит в превью
+  // (облик Abacus, макет 04, решение Влада 20.11.2026). Раньше заголовком
+  // становилась первая строка текста.
+  const title = (note.title || '').trim();
   const progress = useMemo(() => checklistProgress(note.content), [note.content]);
   // Первую строку текста режем, только когда она и есть заголовок (редактор
   // выводит note.title из первой строки — deriveTitle). Если контент
@@ -153,7 +191,18 @@ function NoteRow({
   // startsWith, а не равенство: заголовок режется на 300 символов, и у
   // длинной первой строки (например, строки вставленной таблицы) он никогда
   // не совпадал целиком — в карточке под заголовком шло его же начало.
-  const preview = (lines[0]?.trim().startsWith(title.trim()) ? lines.slice(1).join(' ') : text).trim();
+  const preview = (title && lines[0]?.trim().startsWith(title) ? lines.slice(1).join(' ') : text).trim();
+  // Миниатюра — первая картинка заметки. Только встроенная (data:): чужой
+  // адрес в старой или синкнутой записи потянул бы сеть прямо из списка.
+  const thumb = useMemo(() => /<img[^>]+src="(data:image\/[^"]+)"/i.exec(note.content ?? '')?.[1], [note.content]);
+  // Даты относительные, как у Abacus: в строке сегодня — время, вчера —
+  // «Вчера», раньше — «12 нояб.»; на плитке сегодня — «сегодня».
+  const locale = getLang() === 'ru' ? 'ru-RU' : 'en-US';
+  const when = tile
+    ? toKey(new Date(note.updatedAt)) === todayKey()
+      ? t('сегодня')
+      : previewWhen(note.updatedAt, new Date(), locale, t('вчера'))
+    : previewWhen(note.updatedAt, new Date(), locale, t('Вчера'));
 
   const holdRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const heldRef = useRef(false);
@@ -205,8 +254,17 @@ function NoteRow({
     onOpen();
   };
 
+  const titleEl = (cls: string) => (
+    <p className={`break-words leading-snug ${cls} ${title ? '' : 'text-lh-text-secondary'}`}>
+      {title || t('Без названия')}
+    </p>
+  );
+  const count = progress && t('{done} из {total}', { done: progress.done, total: progress.total });
+
   return (
-    <div className={`relative overflow-hidden rounded-lh-card ${tile ? 'h-full' : ''}`}>
+    // Плитка — своя карточка; строка списка — ряд внутри общей карточки
+    // (облик Abacus, макет 04): углы ей обрезает карточка-список.
+    <div className={`relative overflow-hidden ${tile ? 'h-full rounded-lh-card' : ''}`}>
       {/* Кнопку рендерим ТОЛЬКО при свайпе. В покое (dx=0) её нет в DOM —
           значит ничему просвечивать в скруглённых углах карточки (на iOS
           overflow:hidden не клипает строку с transform, и красный угол торчал
@@ -215,7 +273,9 @@ function NoteRow({
         <button
           type="button"
           onClick={onDelete}
-          className="absolute inset-y-0 right-0 flex w-[88px] items-center justify-center rounded-r-lh-card bg-danger-fill text-sm font-medium text-white"
+          className={`absolute inset-y-0 right-0 flex w-[88px] items-center justify-center bg-danger-fill text-sm font-medium text-white ${
+            tile ? 'rounded-r-lh-card' : ''
+          }`}
         >
           {t('Удалить')}
         </button>
@@ -229,8 +289,9 @@ function NoteRow({
         // select-none — саму подсветку.
         role={selecting ? 'checkbox' : undefined}
         aria-checked={selecting ? selected : undefined}
-        className={`card relative flex touch-pan-y items-start gap-2 p-4 select-none ${tile ? 'h-full' : ''} [-webkit-touch-callout:none] [-webkit-user-select:none] ${
-          selecting && selected ? 'ring-1 ring-lh-accent/45' : ''
+        // Фон у строки свой: под ней во время свайпа лежит красная кнопка.
+        className={`relative flex touch-pan-y items-start select-none [-webkit-touch-callout:none] [-webkit-user-select:none] ${
+          tile ? 'card h-full gap-2 p-4' : 'gap-3 bg-lh-surface px-4 py-3.5'
         }`}
         style={{
           // transform только во время свайпа: translateX(0px) в покое сам по
@@ -256,33 +317,64 @@ function NoteRow({
         )}
         {note.pinned && !tile && <GFaThumbtack size={ICON.inline} className="mt-1 shrink-0 text-lh-accent" />}
         {tile ? (
-          <div className="flex min-h-36 min-w-0 flex-1 flex-col">
-            <p className="line-clamp-3 break-words text-sm font-semibold leading-snug">{title}</p>
+          <div className="min-w-0 flex-1">
+            {titleEl('line-clamp-3 text-sm font-semibold')}
             {progress ? (
-              <p className="mt-2 text-xs tabular-nums text-lh-text-secondary">
-                {t('{done} из {total}', { done: progress.done, total: progress.total })}
-              </p>
+              // Первые три пункта — как в макете: сделанный зачёркнут серым
+              // с золотой галочкой.
+              <ul className="mt-2.5 space-y-1.5 text-xs">
+                {progress.first.map((it, i) => (
+                  <li
+                    key={i}
+                    className={`flex items-center gap-2 ${it.done ? 'text-lh-text-secondary line-through' : ''}`}
+                  >
+                    {it.done ? (
+                      <GFaSquareCheckSolid size={ICON.inline} className="shrink-0 text-lh-accent" aria-hidden />
+                    ) : (
+                      <GFaSquare size={ICON.inline} className="shrink-0 text-lh-text-secondary" aria-hidden />
+                    )}
+                    <span className="min-w-0 truncate">{it.text}</span>
+                  </li>
+                ))}
+              </ul>
             ) : (
-              preview && <p className="mt-2 line-clamp-5 break-words text-xs leading-relaxed text-lh-text-secondary">{preview}</p>
+              preview && (
+                <p className="mt-2.5 line-clamp-4 break-words text-xs leading-snug text-lh-text-secondary">{preview}</p>
+              )
             )}
-            <p className="mt-auto pt-3 text-2xs text-lh-text-secondary">{formatRu(toKey(new Date(note.updatedAt)))}</p>
+            <p className="mt-3 text-2xs tabular-nums text-lh-text-secondary">
+              {count ? `${count} · ${when}` : when}
+            </p>
           </div>
         ) : (
-        <div className="min-w-0 flex-1">
-          <p className="line-clamp-2 break-words leading-snug">{title}</p>
-          <p className="mt-0.5 flex items-center gap-1.5 text-sm text-lh-text-secondary">
-            <span className="shrink-0">{formatRu(toKey(new Date(note.updatedAt)))}</span>
-            {/* У списка задач важно не начало текста, а сколько осталось —
-                ради этого в него и заглядывают из общего списка. */}
-            {progress ? (
-              <span className="shrink-0 tabular-nums">
-                {t('{done} из {total}', { done: progress.done, total: progress.total })}
-              </span>
-            ) : (
-              preview && <span className="truncate">{preview}</span>
+          <>
+            <div className="min-w-0 flex-1">
+              {titleEl('line-clamp-2')}
+              {/* У списка задач важно не начало текста, а сколько осталось —
+                  ради этого в него и заглядывают из общего списка. */}
+              {count ? (
+                <p className="mt-1 flex items-center gap-1.5 text-xs text-lh-text-secondary">
+                  <span className="tabular-nums">{when} ·</span>
+                  <GFaSquareCheck size={ICON.inline} className="shrink-0" aria-hidden />
+                  <span className="tabular-nums">{count}</span>
+                </p>
+              ) : (
+                <p className="mt-1 line-clamp-2 break-words text-xs leading-snug text-lh-text-secondary">
+                  <span className="tabular-nums">{when}</span>
+                  {preview && ` · ${preview}`}
+                </p>
+              )}
+            </div>
+            {thumb && (
+              <img
+                src={thumb}
+                alt=""
+                loading="lazy"
+                decoding="async"
+                className="size-14 shrink-0 rounded-lh-sm object-cover"
+              />
             )}
-          </p>
-        </div>
+          </>
         )}
       </div>
     </div>
@@ -386,6 +478,11 @@ export function NotesPage() {
     [allNotes],
   );
 
+  // Порядок «По дате» / «По названию» — переключатель над списком (облик
+  // Abacus, макет 04). Хранится в settings, как свёрнутость проектов.
+  const sort = useSettings().notesSort ?? 'date';
+  const [sortOpen, setSortOpen] = useState(false);
+
   const q = query.trim().toLowerCase();
   const visibleIds = useMemo(() => new Set(notes.map((n) => n.id)), [notes]);
   const filtered = useMemo(
@@ -394,9 +491,12 @@ export function NotesPage() {
         .filter((x) => (q ? x.haystack.includes(q) : visibleIds.has(x.note.id)))
         .map((x) => x.note)
         .sort(
-          (a, b) => Number(b.pinned) - Number(a.pinned) || b.updatedAt.localeCompare(a.updatedAt),
+          (a, b) =>
+            Number(b.pinned) - Number(a.pinned) ||
+            (sort === 'title' ? byTitle(a, b) : 0) ||
+            b.updatedAt.localeCompare(a.updatedAt),
         ),
-    [index, q, visibleIds],
+    [index, q, visibleIds, sort],
   );
 
   const pinned = filtered.filter((n) => n.pinned);
@@ -455,8 +555,10 @@ export function NotesPage() {
     toast(t('Заметка удалена'), { action: { label: t('Вернуть'), onClick: () => void restore(db.notes, note.id) } });
   }
 
+  // Список — одна карточка с разделителями, а не карточка на заметку (облик
+  // Abacus, макет 04, решение Влада 20.11.2026).
   const renderList = (items: Note[], tile = false) => (
-    <div className={tile ? 'grid grid-cols-2 gap-3' : 'flex flex-col gap-2'}>
+    <div className={tile ? 'grid grid-cols-2 gap-3' : 'card divide-y divide-lh-border'}>
       {items.map((n) => (
         <NoteRow
           key={n.id}
@@ -486,23 +588,41 @@ export function NotesPage() {
    *  вообще есть, — иначе он объясняет разделение, которого человек не видит.
    *  При поиске заголовков нет вовсе: найденное лежит где угодно, и делить
    *  результат на «вне папок» и остальное значило бы врать о том, где оно. */
+  //  Справа над списком — порядок («По дате ⌄»), когда есть что упорядочивать;
+  //  без заголовка слева он стоит один.
+  const showHeading = pinned.length > 0 || levelFolders.length > 0;
+  const canSort = rest.length > 1 || pinned.length > 1;
   const renderFound = () => (
     <>
       {pinned.length > 0 && (
-        <div className="mb-4">
-          <h2 className="lh-section mb-2 flex items-center gap-1.5 px-1">
-            <GFaThumbtack size={ICON.inline} className="text-lh-accent" aria-hidden />
+        <div className="mb-6">
+          <h2 className="lh-section mb-2.5 flex items-center gap-2 px-1">
+            <GFaThumbtack size={ICON.inline} className="shrink-0 text-lh-accent" aria-hidden />
             {t('Закреплённые')}
           </h2>
           {renderList(pinned, !selecting)}
         </div>
       )}
       {rest.length > 0 && (
-        <div className="mb-4">
-          {!q && (pinned.length > 0 || levelFolders.length > 0) && (
-            <h2 className="lh-section mb-2 px-1">
-              {!current && levelFolders.length > 0 ? t('Вне папок') : t('Заметки')}
-            </h2>
+        <div className="mb-6">
+          {!q && (showHeading || canSort) && (
+            <div className="mb-2.5 flex items-center justify-between gap-3 px-1">
+              {showHeading ? (
+                <h2 className="lh-section">{!current && levelFolders.length > 0 ? t('Вне папок') : t('Заметки')}</h2>
+              ) : (
+                <span />
+              )}
+              {canSort && (
+                <button
+                  type="button"
+                  onClick={() => setSortOpen(true)}
+                  className={`flex shrink-0 items-center gap-1 text-xs text-lh-text-secondary active:opacity-60 ${HIT_SLOP_44}`}
+                >
+                  {sort === 'title' ? t('По названию') : t('По дате')}
+                  <GFaChevronDown size={ICON.inline} className="shrink-0" aria-hidden />
+                </button>
+              )}
+            </div>
           )}
           {renderList(rest)}
         </div>
@@ -573,8 +693,10 @@ export function NotesPage() {
             onClick={() => void moveTo(null)}
             className="flex w-full items-center gap-3 px-4 py-3 text-left active:opacity-80"
           >
-            <span className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-lh-surface-2 text-lg">
-              📄
+            {/* Знак раздела вместо эмодзи 📄 — рядом со значками папок (облик
+                Abacus, решение Влада 20.11.2026). */}
+            <span className="flex size-8 shrink-0 items-center justify-center rounded-lh-sm bg-lh-surface-2 text-lh-text-secondary">
+              <NotesIcon size={ICON.inline} className="shrink-0" aria-hidden />
             </span>
             <span className="min-w-0 flex-1 font-medium">{t('Все заметки')}</span>
             {movingParent === null && <GFaCheck size={ICON.inline} className="shrink-0 text-lh-accent" />}
@@ -589,12 +711,7 @@ export function NotesPage() {
               className="flex w-full items-center gap-3 px-4 py-3 text-left active:opacity-80"
               style={depth > 0 ? { paddingLeft: `${16 + depth * 24}px` } : undefined}
             >
-              <span
-                className="flex size-9 shrink-0 items-center justify-center rounded-xl text-lg"
-                style={{ background: `${f.color}26` }}
-              >
-                {f.emoji}
-              </span>
+              <FolderTile folder={f} />
               <span className="min-w-0 flex-1 truncate font-medium">{f.name}</span>
               {movingParent === f.id && <GFaCheck size={ICON.inline} className="shrink-0 text-lh-accent" />}
             </button>
@@ -616,8 +733,10 @@ export function NotesPage() {
       title={
         selecting
           ? t('Выбрано: {n}', { n: selected.size })
-          : current
-            ? `${current.emoji} ${current.name}`
+          : // Имя папки без эмодзи: значок папки живёт в её строке (облик
+            // Abacus, решение Влада 20.11.2026).
+            current
+            ? current.name
             : t('Заметки')
       }
       subtitle={
@@ -664,7 +783,8 @@ export function NotesPage() {
           // действия по 17px занимали 208px, и имени папки оставалось 72px на
           // 320 и 145px на 393: «Документы и счета» резалось до «🏠 / Док…».
           // Как в Apple Notes: «Выбрать заметки» там тоже в меню «Ещё».
-          <IconButton icon={GFaEllipsis} size={ICON.base} label={t('Ещё')} onClick={() => setMenuOpen(true)} />
+          // Серая, а не золотая — облик Abacus, макет 04 (решение Влада 20.11.2026).
+          <IconButton icon={GFaEllipsis} size={ICON.base} tone="muted" label={t('Ещё')} onClick={() => setMenuOpen(true)} />
         )
       }
     >
@@ -675,19 +795,25 @@ export function NotesPage() {
         >
           {/* Назад — на уровень выше, а не всегда в корень: внутри вложенной
               папки «Все заметки» перепрыгивал бы родителя. */}
-          <GFaChevronLeft size={ICON.action} /> {parent ? `${parent.emoji} ${parent.name}` : t('Все заметки')}
+          <GFaChevronLeft size={ICON.action} /> {parent ? parent.name : t('Все заметки')}
         </button>
       )}
 
-      <SearchField value={query} onChange={setQuery} className="mb-3" />
+      {/* Поле 44px, как в макете 04: py-3 общего поля давал 48. */}
+      <SearchField
+        value={query}
+        onChange={setQuery}
+        placeholder={t('Поиск по заметкам')}
+        className="mb-4 [&_input]:h-11 [&_input]:py-0"
+      />
 
       {/* Папки текущего уровня — и только когда не ищут: во время поиска нужен
           результат по всем заметкам, а не разбивка по хранилищам. */}
       {!q && levelFolders.length > 0 && (
-        <h2 className="lh-section mb-2 px-1">{t('Папки')}</h2>
+        <h2 className="lh-section mb-2.5 px-1">{t('Папки')}</h2>
       )}
       {!q && levelFolders.length > 0 && (
-        <div className="card mb-5 divide-y divide-lh-border">
+        <div className="card mb-6 divide-y divide-lh-border">
           {levelFolders.map((f, i) => (
             <Fragment key={f.id}>
               {reorderFolder && folderInsertIndex === i && <FolderDropLine />}
@@ -815,6 +941,26 @@ export function NotesPage() {
               <span className="min-w-0 flex-1 font-medium">{t('Изменить папку')}</span>
             </button>
           )}
+        </div>
+      </Sheet>
+      {/* Порядок списка — шторкой, как меню «⋯»: шеврон у «По дате ⌄» обещает
+          выбор, а не молчаливое переключение. */}
+      <Sheet open={sortOpen} onClose={() => setSortOpen(false)} title={t('Сортировка')}>
+        <div className="card divide-y divide-lh-border">
+          {(['date', 'title'] as const).map((k) => (
+            <button
+              key={k}
+              aria-pressed={sort === k}
+              onClick={() => {
+                setSortOpen(false);
+                void updateSettings({ notesSort: k });
+              }}
+              className="flex w-full items-center gap-3 px-4 py-3 text-left active:opacity-80"
+            >
+              <span className="min-w-0 flex-1 font-medium">{k === 'date' ? t('По дате') : t('По названию')}</span>
+              {sort === k && <GFaCheck size={ICON.inline} className="shrink-0 text-lh-accent" aria-hidden />}
+            </button>
+          ))}
         </div>
       </Sheet>
       <FolderSheet
