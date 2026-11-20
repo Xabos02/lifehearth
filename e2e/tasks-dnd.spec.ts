@@ -644,7 +644,11 @@ test('между соседними подпроектами цель не пе�
   const to = (await page.locator('[data-task-id="t2"]').boundingBox())!;
   const s1 = (await page.locator('[data-drop-key="s1"]').boundingBox())!;
   const s2 = (await page.locator('[data-drop-key="s2"]').boundingBox())!;
-  expect(s2.y - (s1.y + s1.height), 'между подпроектами нет зазора — сценарий не воспроизвёлся').toBeGreaterThan(4);
+  // С 20.11.2026 подпроекты стоят вплотную внутри карточки родителя (облик
+  // Abacus, макет 02): зазора, где побеждал родитель, больше нет. Тест держит
+  // то же обещание на новой раскладке: палец едет из «Рекламы» в «Поставщиков»,
+  // папка «Бизнес» по пути не вспыхивает и строки не сдвигаются.
+  expect(Math.abs(s2.y - (s1.y + s1.height)), 'подпроекты не вплотную — раскладка не та').toBeLessThanOrEqual(1);
 
   await startFrames(page);
   await glide(page, from.x + 60, from.y + from.height / 2, to.y + to.height / 2);
@@ -658,7 +662,7 @@ test('между соседними подпроектами цель не пе�
   }
   expect(
     frames.filter((f) => f.lit.includes('p1')).length,
-    'в зазоре между подпроектами подсветилась вся папка «Бизнес»',
+    'между подпроектами подсветилась вся папка «Бизнес»',
   ).toBe(0);
   await page.mouse.up();
 });
