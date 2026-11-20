@@ -5,11 +5,11 @@ import { differenceInCalendarDays } from 'date-fns';
 import { db } from '../../db/db';
 import { alive } from '../../db/repo';
 import type { Task } from '../../db/types';
-import { fromKey } from '../../lib/dates';
-import { goalProgress } from '../../lib/progress';
-import { compareAhead, deadlineLabel, remainingLabel } from '../../lib/goalsAhead';
-import { GCheck } from '../../components/ui/glyphs';
-import { t } from '../../lib/i18n';
+import { formatRu, fromKey } from '../../lib/dates';
+import { goalProgress, goalProgressLabel } from '../../lib/progress';
+import { compareAhead, deadlineLabel } from '../../lib/goalsAhead';
+import { GFaCheck } from '../../components/ui/glyphs';
+import { getLang, t } from '../../lib/i18n';
 import { ICON } from '../../components/ui/icons';
 import { HIT_SLOP_44 } from '../../components/ui/hitSlop';
 
@@ -26,9 +26,10 @@ import { HIT_SLOP_44 } from '../../components/ui/hitSlop';
  * задачи за первый экран — то есть ради напоминания о цели мешал бы к ней
  * идти. Горизонтальная лента занимает одну строку при любом числе целей.
  *
- * ЧТО ИМЕННО МОТИВИРУЕТ. Не процент — он абстрактен и на 62% выглядит так же,
- * как на 58%. Мотивирует ОСТАТОК: «осталось 3 задачи» — это дистанция, которую
- * видно и можно пройти сегодня. Процент оставлен как второй план, мелким.
+ * ЧТО ВНИЗУ КАРТОЧКИ. С 20.11.2026 — по макету 02: пройденное и срок одной
+ * строкой, «5 из 8 задач · до 20 дек.» (было «Осталось 5 задач»). Срок, который
+ * поджимает, остаётся словами и цветом — «Срок сегодня», «Осталось 3 дня»:
+ * нейтральное «до …» там спрятало бы тревогу.
  */
 
 export function GoalsProgress() {
@@ -70,9 +71,10 @@ export function GoalsProgress() {
   // задач была бы упрёком, а не помощью: человек пришёл сюда работать.
   if (items.length === 0) return null;
 
-  // Макет «Задачи»: рубрика со ссылкой «Все цели», под ней карточки по две
-  // в ряд — название и процент, тонкая полоса, остаток и срок мелко. Лента
-  // осталась лентой (см. выше), просто карточка — ровно половина экрана.
+  // Макет 02: рубрика со ссылкой «Все цели», под ней карточки по две в ряд —
+  // название и процент, тонкая золотая полоса, пройденное и срок мелко. Лента
+  // осталась лентой (см. выше): при двух целях она и есть сетка в две
+  // колонки, третья и дальше уходят вправо, а не растят экран вниз.
   return (
     <section className="mb-5" aria-label={t('Приближение к целям')}>
       <div className="mb-2.5 flex items-center justify-between px-1">
@@ -85,36 +87,62 @@ export function GoalsProgress() {
         <div className="flex gap-3">
           {items.map(({ goal, linked, value, days }) => {
             const reached = value >= 100;
-            const deadline = deadlineLabel(days);
+            const urgent = reached ? null : deadlineLabel(days);
             const pct = Number.isFinite(value) ? Math.max(0, Math.min(100, value)) : 0;
+            // «5 из 8 задач» / «76 из 200 км»; у ручной цели процент уже стоит
+            // справа вверху — повторять его внизу незачем. «0 из 0 задач»
+            // ничего не говорит — там прежняя подсказка.
+            const done =
+              goal.progressMode === 'manual'
+                ? null
+                : goal.progressMode === 'tasks' && linked.length === 0
+                  ? t('Привяжите задачи')
+                  : goalProgressLabel(goal, linked);
+            const by =
+              goal.targetDate && !reached && !urgent
+                ? t('до {date}', { date: formatRu(goal.targetDate, getLang() === 'ru' ? 'd MMM' : 'MMM d') })
+                : null;
             return (
               <Link
                 key={goal.id}
                 to={`/goals/${goal.id}`}
                 className="card block w-[calc(50%-6px)] shrink-0 p-3.5 transition-transform active:scale-[0.98]"
               >
-                <div className="flex items-start justify-between gap-2">
-                  <span className="min-w-0 break-words text-xs text-lh-text-secondary">{goal.title}</span>
+                {/* Название — в одну строку с обрезкой (макет: короткое имя;
+                    у нас имена целей длинные, полное — в самой цели). */}
+                <div className="flex items-center justify-between gap-2">
+                  <span className="min-w-0 truncate text-xs text-lh-text-secondary">{goal.title}</span>
                   {reached ? (
-                    <GCheck size={ICON.inline} className="shrink-0 text-success" strokeWidth={2.4} aria-label={t('Цель достигнута')} />
+                    <GFaCheck size={ICON.inline} className="shrink-0 text-success" aria-label={t('Цель достигнута')} />
                   ) : (
                     <span className="shrink-0 text-xs font-semibold tabular-nums">{pct}%</span>
                   )}
                 </div>
+                {/* Полоса всегда золотая (макет 02): цвет цели здесь не читался
+                    на дорожке и спорил с соседней карточкой. */}
                 <div className="mt-2.5 h-1 overflow-hidden rounded-full bg-lh-surface-2" aria-hidden>
                   <div
-                    className="h-1 rounded-full transition-[width] duration-500 motion-reduce:transition-none"
-                    style={{ width: `${pct}%`, background: reached ? 'var(--app-success)' : goal.color || 'var(--lh-accent)' }}
+                    className="h-1 rounded-full bg-lh-accent transition-[width] duration-500 motion-reduce:transition-none"
+                    style={{ width: `${pct}%` }}
                   />
                 </div>
-                <p className={`mt-2 text-2xs ${reached ? 'text-success' : 'text-lh-text-secondary'}`}>
-                  {remainingLabel(goal, linked, value)}
+                <p className="mt-2 truncate text-2xs text-lh-text-secondary tabular-nums">
+                  {reached ? (
+                    <span className="text-success">{t('Цель достигнута')}</span>
+                  ) : (
+                    <>
+                      {[done, by].filter(Boolean).join(' · ')}
+                      {urgent && (
+                        <>
+                          {done ? ' · ' : ''}
+                          <span className={`font-medium ${urgent.tone === 'danger' ? 'text-danger' : 'text-warning'}`}>
+                            {urgent.text}
+                          </span>
+                        </>
+                      )}
+                    </>
+                  )}
                 </p>
-                {!reached && deadline && (
-                  <p className={`text-2xs font-medium ${deadline.tone === 'danger' ? 'text-danger' : 'text-warning'}`}>
-                    {deadline.text}
-                  </p>
-                )}
               </Link>
             );
           })}

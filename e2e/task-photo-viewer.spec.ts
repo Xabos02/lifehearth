@@ -60,7 +60,13 @@ test('при нескольких снимках виден счётчик и р
   await seed(page, [PNG, PNG, PNG]);
 
   // Открываем второй — просмотрщик обязан открыться именно на нём, а не с начала.
-  await page.getByRole('button', { name: 'Открыть фото' }).nth(1).click();
+  // С 20.11.2026 в строке не миниатюры, а подпись «3 фото» (макет 02) —
+  // она открывает первый снимок, дальше листают стрелками.
+  await expect(page.getByRole('button', { name: 'Открыть фото' })).toHaveCount(1);
+  await expect(page.getByRole('button', { name: 'Открыть фото' })).toContainText('3 фото');
+  await page.getByRole('button', { name: 'Открыть фото' }).click();
+  await expect(page.getByTestId('photo-viewer')).toContainText('1 / 3');
+  await page.keyboard.press('ArrowRight');
   await expect(page.getByTestId('photo-viewer')).toContainText('2 / 3');
 
   await page.keyboard.press('ArrowRight');

@@ -65,7 +65,6 @@ async function markHintSeen(id: string): Promise<void> {
  *  соврёт. Тест держит список в соответствии с кодом. */
 export const HINT_IDS = [
   'tasks-quick-add',
-  'tasks-gestures',
   'task-notes-tricks',
   'chat-gestures',
   'note-editor-tricks',

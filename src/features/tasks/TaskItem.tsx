@@ -1,12 +1,6 @@
-import { memo, useEffect, useRef, useState, type PointerEvent } from 'react';
-import {
-  Bell,
-  Repeat,
-  SkipForward,
-} from 'lucide-react';
+import { Fragment, memo, useEffect, useRef, useState, type PointerEvent, type ReactNode } from 'react';
 import type { Project, Task } from '../../db/types';
 import { HIT_SLOP_44, TaskCheck } from '../../components/ui/Checkbox';
-import { ProgressBar } from '../../components/ui/ProgressBar';
 import { PhotoViewer } from '../../components/ui/PhotoViewer';
 import { useToast } from '../../components/ui/toastContext';
 import { db } from '../../db/db';
@@ -14,14 +8,18 @@ import { remove, restore, update } from '../../db/repo';
 import { cancelReminder, scheduleReminder } from '../../lib/push';
 import { addDaysKey, formatDueDate, formatRu, toKey, todayKey } from '../../lib/dates';
 import { formatDueRange } from '../../lib/taskDates';
-import { describeRecurrence } from '../../lib/recurrence';
-import { t } from '../../lib/i18n';
+import { describeRecurrence, nextOccurrence } from '../../lib/recurrence';
+import { getLang, t, tPlur } from '../../lib/i18n';
 import { isSleeping, launchTasks, skipTask, toggleTask } from './taskActions';
 import { ICON } from '../../components/ui/icons';
 import { buzz } from '../../lib/feedback';
 import {
-  GRepeat as RepeatG,
-  GSnowflake as Snowflake,
+  GFaBell,
+  GFaForwardStep,
+  GFaImageSolid,
+  GFaRepeat,
+  GFaSnowflake,
+  GFaSquareCheck,
 } from '../../components/ui/glyphs';
 
 const PRIORITY_BAR: Record<number, string> = {
@@ -40,9 +38,15 @@ function addMinutesToTime(hhmm: string, add: number): string {
 
 /** «сегодня» / «вчера» / «20 октября» — день отметки в середине фразы. */
 function doneOn(iso: string): string {
-  const key = toKey(new Date(iso));
+  return midPhraseDay(toKey(new Date(iso)));
+}
+
+/** «Сегодня»/«Завтра»/«Вчера» приходят с заглавной — в середине фразы строчная.
+ *  short — «14 дек.» для узкой строки меты (макет 02: «Повторится 14 дек.»). */
+function midPhraseDay(key: string, short = false): string {
   const d = formatDueDate(key);
-  return d === formatRu(key) ? d : d.toLowerCase();
+  if (d !== formatRu(key)) return d.toLowerCase();
+  return short ? formatRu(key, getLang() === 'ru' ? 'd MMM' : 'MMM d') : d;
 }
 
 const ACTIONS_WIDTH = 152; // ширина блока действий слева (две кнопки)
@@ -102,16 +106,7 @@ export const TaskItem = memo(function TaskItem({
   const frozen = task.frozenAt != null;
   const overdue = !done && !frozen && task.dueDate !== null && task.dueDate < todayKey();
   const checklistDone = task.checklist.filter((i) => i.done).length;
-  const checklistPct = task.checklist.length
-    ? (checklistDone / task.checklist.length) * 100
-    : 0;
-  const hasMeta =
-    Boolean(task.dueDate) ||
-    Boolean(task.recurrence) ||
-    showProject ||
-    task.checklist.length > 0 ||
-    task.tags.length > 0 ||
-    frozen;
+  const photoCount = task.photos?.length ?? 0;
 
   const [dx, setDx] = useState(0);
   const [dragging, setDragging] = useState(false);
@@ -312,6 +307,86 @@ export const TaskItem = memo(function TaskItem({
     onEdit?.(task);
   };
 
+  // Части меты по порядку макета 02. Срок: сегодня — золотом, просрочено —
+  // предупреждением «Просрочено · вчера»; у отмеченной цвета нет.
+  const meta: ReactNode[] = [];
+  if (frozen)
+    meta.push(
+      <span className="flex items-center gap-1 text-frost">
+        <GFaSnowflake size={ICON.inline} />
+        {t('заморожено')}
+      </span>,
+    );
+  if (task.dueDate) {
+    const time = task.dueTime
+      ? `, ${task.dueTime}${task.duration ? `–${addMinutesToTime(task.dueTime, task.duration)}` : ''}`
+      : '';
+    const when = task.startDate ? formatDueRange(task.startDate, task.dueDate) : formatDueDate(task.dueDate);
+    meta.push(
+      overdue ? (
+        <span className="text-warning">
+          {t('Просрочено')} · {task.startDate ? when : midPhraseDay(task.dueDate)}
+          {time}
+        </span>
+      ) : (
+        <span className={!done && task.dueDate === todayKey() ? 'text-lh-accent' : ''}>
+          {when}
+          {time}
+        </span>
+      ),
+    );
+  }
+  if (sleeping && task.completedAt) meta.push(<span>{t('сделано {date}', { date: doneOn(task.completedAt) })}</span>);
+  if (task.skippedCount)
+    meta.push(
+      <span className="text-warning">
+        {t('пропущено')}
+        {task.skippedCount > 1 ? ` ×${task.skippedCount}` : ''}
+      </span>,
+    );
+  if (task.recurrence)
+    // Ручной повтор даты не знает — его запускают сами: значок и «Вручную».
+    meta.push(
+      task.recurrence.type === 'manual' ? (
+        <span className="flex items-center gap-1">
+          <GFaRepeat size={ICON.inline} />
+          {describeRecurrence(task.recurrence)}
+        </span>
+      ) : (
+        <span>{t('Повторится {date}', { date: midPhraseDay(nextOccurrence(task.recurrence, task.dueDate), true) })}</span>
+      ),
+    );
+  if (showProject && project) meta.push(<span className="truncate">{project.name}</span>);
+  if (task.checklist.length > 0)
+    meta.push(
+      <span className="flex items-center gap-1 tabular-nums">
+        <GFaSquareCheck size={ICON.inline} />
+        {t('{a} из {b}', { a: checklistDone, b: task.checklist.length })}
+      </span>,
+    );
+  if (photoCount > 0)
+    meta.push(
+      // Снимки — подписью «2 фото», а не миниатюрами (макет 02). Подпись —
+      // кнопка: тап открывает просмотр, а не форму задачи — прикрепляют фото
+      // именно чтобы его рассмотреть.
+      <button
+        type="button"
+        aria-label={t('Открыть фото')}
+        onClick={(e) => {
+          e.stopPropagation();
+          // Удержание и свайп заканчиваются кликом тоже — но это не
+          // тап по фото, и просмотрщик им открывать нельзя.
+          if (drag.current.longPressed || drag.current.moved) return;
+          setViewerAt(0);
+        }}
+        className={`flex items-center gap-1 active:opacity-70 ${HIT_SLOP_44}`}
+      >
+        <GFaImageSolid size={ICON.inline} />
+        {tPlur(photoCount, ['фото', 'фото', 'фото'])}
+      </button>,
+    );
+  for (const tag of task.tags) meta.push(<span>#{tag}</span>);
+
   return (
     <div className="relative -mx-4 overflow-hidden">
       {/* inset-x-4 — ширина прежней линии (по контенту карточки, а не от края
@@ -367,9 +442,10 @@ export const TaskItem = memo(function TaskItem({
           }
         }}
         // gap-3, а не gap-2.5: зона касания чекбокса выходит за него на 11px,
-        // и при зазоре 10px ложилась на миниатюру фото в строке (1px — но
-        // сторож перекрытий считает честно).
-        className={`relative flex touch-pan-y items-start gap-3 bg-lh-surface px-4 py-3 ${
+        // и при зазоре 10px ложилась на соседнюю кнопку (тогда — миниатюру
+        // фото, теперь — «2 фото» в начале меты; сторож перекрытий считает
+        // честно). Отступы строки — макет 02: pl-4 pr-3 py-3.5.
+        className={`relative flex touch-pan-y items-start gap-3 bg-lh-surface py-3.5 pr-3 pl-4 ${
           draggable ? 'select-none [-webkit-user-select:none] [-webkit-touch-callout:none]' : ''
         } ${isDragSource ? 'scale-[0.97] opacity-40' : ''}`}
         style={{
@@ -387,7 +463,10 @@ export const TaskItem = memo(function TaskItem({
         {/* Макет: приоритет — полоса у самого левого края карточки, а не
             отдельная колонка внутри строки. */}
         <span aria-hidden className={`absolute inset-y-3 left-0 w-1 rounded-r ${PRIORITY_BAR[task.priority]}`} />
-        <TaskCheck checked={done} onChange={handleToggle} color={project?.color} />
+        {/* mt-0.5 — квадрат 22 по центру первой строки названия (17/leading-snug). */}
+        <span className="mt-0.5 flex shrink-0">
+          <TaskCheck checked={done} onChange={handleToggle} color={project?.color} />
+        </span>
         <div className="min-w-0 flex-1">
           {/* text-pretty + hyphens-auto: длинные слова переносятся по слогам с
               дефисом, а не прыгают целиком на новую строку, оставляя дыры. */}
@@ -402,116 +481,23 @@ export const TaskItem = memo(function TaskItem({
               {task.notes}
             </p>
           )}
-          {task.photos && task.photos.length > 0 && (
-            <div className="mt-1.5 flex gap-1.5">
-              {/* Снимок — кнопка, а не картинка. Раньше тап по нему всплывал в
-                  строку и открывал форму задачи: рассмотреть фото было нельзя
-                  вовсе, хотя прикрепляют его именно для этого. */}
-              {task.photos.slice(0, 4).map((src, i) => (
-                <button
-                  key={i}
-                  type="button"
-                  aria-label={t('Открыть фото')}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    // Удержание и свайп заканчиваются кликом тоже — но это не
-                    // тап по фото, и просмотрщик им открывать нельзя.
-                    if (drag.current.longPressed || drag.current.moved) return;
-                    setViewerAt(i);
-                  }}
-                  className="size-12 shrink-0 overflow-hidden rounded-lg border border-lh-border active:opacity-70"
-                >
-                  <img src={src} alt="" className="size-full object-cover" />
-                </button>
+          {meta.length > 0 && (
+            // Мета одной строкой через « · » (макет 02): срок, повтор, чек-лист,
+            // фото, теги текстом; колокольчик — в конце без точки.
+            <div className="mt-0.5 flex flex-wrap items-center gap-x-1.5 text-xs text-lh-text-secondary">
+              {meta.map((part, i) => (
+                <Fragment key={i}>
+                  {i > 0 && <span aria-hidden>·</span>}
+                  {part}
+                </Fragment>
               ))}
-              {task.photos.length > 4 && (
-                <button
-                  type="button"
-                  aria-label={t('Открыть фото')}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    if (drag.current.longPressed || drag.current.moved) return;
-                    setViewerAt(4);
-                  }}
-                  className="flex size-12 shrink-0 items-center justify-center rounded-lg bg-lh-surface-2 text-xs text-lh-text-secondary active:opacity-70"
-                >
-                  +{task.photos.length - 4}
-                </button>
-              )}
-            </div>
-          )}
-          {hasMeta && (
-            <div className="mt-0.5 flex flex-wrap items-center gap-x-2 text-xs text-lh-text-secondary">
-              {frozen && (
-                <span className="flex items-center gap-0.5 text-frost">
-                  <Snowflake size={ICON.inline} />
-                  {t('заморожено')}
-                </span>
-              )}
-              {task.dueDate && (
-                <span className={overdue ? 'text-warning' : ''}>
-                  {task.startDate
-                    ? formatDueRange(task.startDate, task.dueDate)
-                    : formatDueDate(task.dueDate)}
-                  {task.dueTime
-                    ? `, ${task.dueTime}${
-                        task.duration ? `–${addMinutesToTime(task.dueTime, task.duration)}` : ''
-                      }`
-                    : ''}
-                </span>
-              )}
-              {sleeping && task.completedAt && (
-                <span>
-                  {t('сделано {date}', { date: doneOn(task.completedAt) })}
-                </span>
-              )}
-              {task.skippedCount ? (
-                <span className="text-warning">
-                  {t('пропущено')}
-                  {task.skippedCount > 1 ? ` ×${task.skippedCount}` : ''}
-                </span>
-              ) : null}
               {/* Без условия на dueTime: напоминание у задачи без времени
                   приходит утром, и колокольчик обязан это показывать. */}
               {task.remindBefore != null && task.dueDate && (
                 <span className="flex items-center" aria-label={t('Напоминание включено')}>
-                  <Bell size={ICON.inline} />
+                  <GFaBell size={ICON.inline} />
                 </span>
               )}
-              {task.recurrence && (
-                <span className="flex items-center gap-0.5">
-                  <Repeat size={ICON.inline} />
-                  {describeRecurrence(task.recurrence)}
-                </span>
-              )}
-              {showProject && project && (
-                <span className="truncate">
-                  {project.emoji} {project.name}
-                </span>
-              )}
-              {task.checklist.length > 0 && (
-                <span className="flex items-center gap-1.5">
-                  {checklistDone}/{task.checklist.length}
-                  <span className="w-16">
-                    <ProgressBar
-                      value={checklistPct}
-                      color={
-                        checklistDone === task.checklist.length
-                          ? 'var(--app-success)'
-                          : undefined
-                      }
-                    />
-                  </span>
-                </span>
-              )}
-              {task.tags.map((tag) => (
-                <span
-                  key={tag}
-                  className="rounded-full bg-lh-surface-2 px-1.5 py-0.5 text-2xs text-lh-text-secondary"
-                >
-                  #{tag}
-                </span>
-              ))}
             </div>
           )}
         </div>
@@ -529,7 +515,7 @@ export const TaskItem = memo(function TaskItem({
             aria-label={t('Запустить снова')}
             className={`flex size-9 shrink-0 items-center justify-center self-center rounded-full bg-lh-accent-dim text-lh-accent active:opacity-70 ${HIT_SLOP_44}`}
           >
-            <RepeatG size={ICON.action} />
+            <GFaRepeat size={ICON.action} />
           </button>
         )}
         {overdue && (
@@ -551,7 +537,7 @@ export const TaskItem = memo(function TaskItem({
             className={`mt-0.5 flex size-[22px] shrink-0 items-center justify-center rounded-[6px] active:scale-90 ${HIT_SLOP_44}`}
             style={{ color: 'var(--app-warning)' }}
           >
-            <SkipForward size={ICON.base} />
+            <GFaForwardStep size={ICON.base} />
           </button>
         )}
       </div>
