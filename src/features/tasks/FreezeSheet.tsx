@@ -1,10 +1,6 @@
 import { useMemo, useState, type ReactNode } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import {
-  GCheck as Check,
-  GFolder as Folder,
-  GSnowflake as Snowflake,
-} from '../../components/ui/glyphs';
+import { GFaCheck, GFaFolder, GFaSnowflake } from '../../components/ui/glyphs';
 import { db } from '../../db/db';
 import { alive } from '../../db/repo';
 import type { Project, Task } from '../../db/types';
@@ -16,7 +12,8 @@ import { formatDueDate } from '../../lib/dates';
 import { formatDueRange } from '../../lib/taskDates';
 import { freezeTasks } from './taskActions';
 import { unlinkDeadProjects } from './projectTree';
-import { ICON, STROKE, STROKE_HEAVY } from '../../components/ui/icons';
+import { ICON } from '../../components/ui/icons';
+import { ProjectDot } from './TaskRows';
 import { t } from '../../lib/i18n';
 
 // Строки списка: заголовок группы (проект/подпроект/«Без проекта») или задача.
@@ -24,20 +21,11 @@ type Row =
   | { type: 'header'; key: string; project: Project | null; depth: number; count: number }
   | { type: 'task'; task: Task; depth: number };
 
-/** Иконка папки — как в разделе задач: стандартная 📁 → папка в цвете проекта. */
-function GroupIcon({ project, size = 15 }: { project: Project | null; size?: number }) {
-  if (!project) return <Folder size={size} aria-hidden className="text-lh-text-secondary" />;
-  const emoji = project.emoji?.trim();
-  if (emoji && emoji !== '📁')
-    return <span style={{ fontSize: size - 1 }} className="leading-none">{emoji}</span>;
-  return (
-    <Folder
-      size={size}
-      aria-hidden
-      strokeWidth={STROKE}
-      style={{ color: project.color, fill: project.color }}
-    />
-  );
+/** Знак группы — как в разделе задач: цветная точка проекта (облик Abacus,
+ *  20.11.2026); у «Без проекта» — серая папка. */
+function GroupIcon({ project }: { project: Project | null }) {
+  if (!project) return <GFaFolder size={ICON.inline} aria-hidden className="text-lh-text-secondary" />;
+  return <ProjectDot color={project.color} />;
 }
 
 /** Лист выбора задач для заморозки: та же структура, что в разделе «Задачи» —
@@ -160,7 +148,7 @@ export function FreezeSheet({ open, onClose }: { open: boolean; onClose: () => v
             on ? 'border-frost-fill bg-frost-fill text-on-light' : 'border-lh-border-strong'
           }`}
         >
-          {on && <Check size={ICON.inline} strokeWidth={STROKE_HEAVY} />}
+          {on && <GFaCheck size={ICON.inline} />}
         </span>
         <span className="min-w-0 flex-1">
           <span lang="ru" className="block break-words text-pretty hyphens-auto font-medium">
@@ -211,7 +199,7 @@ export function FreezeSheet({ open, onClose }: { open: boolean; onClose: () => v
           disabled={selected.size === 0}
           onClick={() => void confirm()}
         >
-          <Snowflake size={ICON.base} />
+          <GFaSnowflake size={ICON.base} />
           {t('Заморозить')}
           {selected.size > 0 ? ` (${selected.size})` : ''}
         </Button>

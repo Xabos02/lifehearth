@@ -76,11 +76,19 @@ test('задача из быстрого ввода докручивается �
   expect(box.y + box.height, 'новая задача должна быть в пределах экрана').toBeLessThanOrEqual(vh);
 });
 
-test('подсказка жестов говорит, как вложить папку в другую', async ({ page }) => {
+// С 20.11.2026 подсказка жестов — постоянная строка под списком (облик
+// Abacus, макет 02), а не закрываемая карточка над ним: её нельзя потерять
+// закрытием, и она не опускает список в зону автопрокрутки переноса.
+test('подсказка жестов — постоянной строкой под списком, без карточки', async ({ page }) => {
   await openApp(page, '/tasks', { seenHints: ['tasks-quick-add'] });
   await seed(page, 1);
-  await expect(page.getByText('Жесты списка')).toBeVisible();
-  await expect(page.getByText(/вправо — вложить/)).toBeVisible();
+  await expect(page.getByText('Жесты списка')).toHaveCount(0);
+  const line = page.getByText(/вправо — выполнить, влево — «Завтра» или «Удалить»/);
+  await expect(line).toBeVisible();
+  await expect(line).toContainText('чтобы перенести');
+  // Под списком: ниже последней задачи.
+  const last = (await page.locator('[data-task-id]').last().boundingBox())!;
+  expect((await line.boundingBox())!.y).toBeGreaterThan(last.y + last.height);
 });
 
 test('на чистом приложении есть «Новый проект», а форма задачи видит папки третьего уровня', async ({ page }) => {

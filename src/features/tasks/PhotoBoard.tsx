@@ -1,9 +1,7 @@
-import { useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState, type Ref } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { db } from '../../db/db';
-import { IconButton } from '../../components/ui/IconButton';
 import { PhotoViewer } from '../../components/ui/PhotoViewer';
-import { GPhoto } from '../../components/ui/glyphs';
 import { useToast } from '../../components/ui/toastContext';
 import { confirmAction } from '../../components/ui/confirmStore';
 import { compressImage, ImageTooLargeError, MAX_INPUT_BYTES } from '../../lib/image';
@@ -27,8 +25,8 @@ function useBoardPhotos() {
 /**
  * Фото-панель наверху «Задач».
  *
- * Пустая — не занимает ни пикселя: добавляют её кнопкой в шапке экрана, и
- * тем, кому панель не нужна, она не мешает. С фото — снимки раскладываются по
+ * Пустая — не занимает ни пикселя: снимки добавляют из шторки «+» («Фото на
+ * доску»), и тем, кому панель не нужна, она не мешает. С фото — снимки раскладываются по
  * ширине экрана целиком, без обрезки (lib/photoBoard.ts). Тап — снимок на весь
  * экран, оттуда же его и убирают. Раскладка — вариант А канвы
  * design/photo-board (выбран 16.11.2026).
@@ -132,11 +130,12 @@ function aspectOf(src: string): Promise<number> {
   });
 }
 
-/** Кнопка «Добавить фото на панель» — в шапку экрана «Задачи». */
-export function AddBoardPhotoButton() {
+/** Скрытое поле выбора снимков для панели. Открывает его «Фото на доску» в
+ *  шторке «+» экрана «Задачи» (до 20.11.2026 — кнопка в шапке, макет 02 её
+ *  убрал). Поле — снаружи шторки: она закрывается в тот же тап. */
+export function BoardPhotoInput({ ref }: { ref: Ref<HTMLInputElement> }) {
   const photos = useBoardPhotos();
   const toast = useToast();
-  const input = useRef<HTMLInputElement>(null);
 
   const add = async (files: FileList | null) => {
     if (!files?.length) return;
@@ -165,20 +164,18 @@ export function AddBoardPhotoButton() {
   };
 
   return (
-    <>
-      <IconButton icon={GPhoto} label={t('Добавить фото на панель')} onClick={() => input.current?.click()} />
-      <input
-        ref={input}
-        type="file"
-        accept="image/*"
-        multiple
-        className="hidden"
-        onChange={(e) => {
-          void add(e.target.files);
-          // Тот же файл можно выбрать снова — иначе change не придёт.
-          e.target.value = '';
-        }}
-      />
-    </>
+    <input
+      ref={ref}
+      type="file"
+      accept="image/*"
+      multiple
+      aria-label={t('Добавить фото на панель')}
+      className="hidden"
+      onChange={(e) => {
+        void add(e.target.files);
+        // Тот же файл можно выбрать снова — иначе change не придёт.
+        e.target.value = '';
+      }}
+    />
   );
 }

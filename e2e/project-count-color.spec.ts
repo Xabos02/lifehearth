@@ -26,16 +26,25 @@ async function seed(page: import('@playwright/test').Page, extra: Record<string,
 function countColorOf(page: import('@playwright/test').Page, projectName: string) {
   return page.evaluate((name) => {
     const h = [...document.querySelectorAll('h2, h3, span')].find((el) => el.textContent?.trim() === name)!;
-    const count = h.parentElement!.querySelector('.project-count') as HTMLElement;
+    // У проекта счётчик — .project-count, у подпроекта — простой серый span рядом.
+    const count = (h.parentElement!.querySelector('.project-count') ?? h.nextElementSibling) as HTMLElement;
     return getComputedStyle(count).color;
   }, projectName);
 }
 
-test('тёмная тема: цифра в цвете проекта — у проекта и у подпроекта', async ({ page }) => {
+// У подпроекта цифра серая — облик Abacus (макет 02, решение Влада
+// 20.11.2026): строка подпроекта целиком приглушённая, «РАЗРАБОТКА 3».
+test('тёмная тема: цифра в цвете проекта, у подпроекта — серая', async ({ page }) => {
   await openApp(page, '/tasks');
   await seed(page);
   expect(await countColorOf(page, 'ИИ')).toBe('rgb(245, 158, 11)');
-  expect(await countColorOf(page, 'Разработка')).toBe('rgb(239, 68, 68)');
+  const sub = await countColorOf(page, 'Разработка');
+  expect(sub).not.toBe('rgb(239, 68, 68)');
+  const name = await page.evaluate(() => {
+    const h = [...document.querySelectorAll('h3')].find((el) => el.textContent?.trim() === 'Разработка')!;
+    return getComputedStyle(h).color;
+  });
+  expect(sub).toBe(name);
 });
 
 test('светлая тема: цифра остаётся серой — цветная не читается', async ({ page }) => {

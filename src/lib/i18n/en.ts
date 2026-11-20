@@ -1548,22 +1548,16 @@ export const EN: Record<string, string> = {
   'Станет отдельным проектом': 'Becomes a separate project',
   'Внутрь «{name}»': 'Into “{name}”',
   'Заморозить задачи': 'Freeze tasks',
-  'Все теги': 'All tags',
   'Пока нет задач': 'No tasks yet',
   'Нажмите «+», чтобы добавить первую задачу': 'Tap “+” to add your first task',
-  'Жесты списка': 'List gestures',
-  'Свайп по задаче вправо — выполнить': 'Swipe a task right to complete it',
-  'Свайп влево — «Завтра» или «Удалить»': 'Swipe left for “Tomorrow” or “Delete”',
-  'Удержание задачи — перенести в другую папку': 'Hold a task to move it to another folder',
-  'Удержание заголовка папки — перенести её; вправо — вложить в другую, влево — вынести наружу':
-    'Hold a folder header to move it; drag right to nest it in another, left to move it out',
-  'Потяните задачу мышью вправо — выполнить': 'Drag a task right to complete it',
-  'Влево — «Завтра» или «Удалить»': 'Left for “Tomorrow” or “Delete”',
-  'Зажмите задачу — перенести в другую папку': 'Hold a task to move it to another folder',
-  'Зажмите заголовок папки — перенести; вправо — вложить в другую, влево — вынести наружу':
-    'Hold a folder header to move it; right nests it in another, left moves it out',
+  'Свайп вправо — выполнить, влево — «Завтра» или «Удалить». Удерживайте задачу, чтобы перенести.':
+    'Swipe right to complete, left for “Tomorrow” or “Delete”. Hold a task to move it.',
+  'Потяните задачу мышью вправо — выполнить, влево — «Завтра» или «Удалить». Зажмите задачу, чтобы перенести.':
+    'Drag a task right with the mouse to complete it, left for “Tomorrow” or “Delete”. Press and hold a task to move it.',
+  'Время для них остановлено с {date}': 'Time has stood still for them since {date}',
   'Новый проект': 'New project',
   'Новая задача': 'New task',
+  'Фото на доску': 'Photo to the board',
   'Что создать?': 'What would you like to create?',
   'Скопировать название': 'Copy title',
   'Что нужно сделать?': 'What needs to be done?',

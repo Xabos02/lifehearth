@@ -1,8 +1,4 @@
 import { useMemo, useRef, useState, type ChangeEvent, type KeyboardEvent } from 'react';
-import {
-  CircleX,
-  CornerDownLeft,
-} from 'lucide-react';
 import { isTouch } from '../../lib/platform';
 import { db } from '../../db/db';
 import { create } from '../../db/repo';
@@ -16,14 +12,12 @@ import { describeParsed, parseQuickTask } from '../../lib/nlDate';
 import { t } from '../../lib/i18n';
 import { ICON } from '../../components/ui/icons';
 import {
-  GSparkle as Sparkles,
-  GSend as Send,
-  GPlus as Plus,
+  GFaArrowUp,
+  GFaCircleXmarkSolid,
+  GFaKeyboard,
+  GFaLightbulb,
+  GFaPlus,
 } from '../../components/ui/glyphs';
-
-/** Подсказка живёт под этим ключом и в разметке, и в скрытии по факту
- *  использования — поэтому одна константа, а не два одинаковых литерала. */
-const QUICK_ADD_HINT = 'tasks-quick-add';
 
 /**
  * Быстрый ввод задачи в стиле TickTick: одна строка без открытия формы.
@@ -73,8 +67,11 @@ export function QuickAddBar({
     });
     setText('');
     // Задача добавлена этой строкой — значит подсказка про неё свою работу
-    // сделала и больше не занимает 165px над списком.
-    void dismissHintOnUse(QUICK_ADD_HINT);
+    // сделала и больше не занимает 165px над списком. Ключ — тот же литерал,
+    // что у <Hint id> ниже: реестр подсказок (useHint.test.ts) ищет его в
+    // разметке строкой — константу он не видит, а useHint с этим ключом,
+    // через который его находил, ушёл из TasksPage вместе с карточкой жестов.
+    void dismissHintOnUse('tasks-quick-add');
     wrapRef.current?.querySelector('input')?.focus();
     onCreated?.(created.id);
   }
@@ -90,8 +87,10 @@ export function QuickAddBar({
 
   return (
     <div className="mb-4">
-      {/* Макет: строка ввода r12 на втором уровне поверхности, «+» слева,
-          микрофон справа — без карточки вокруг. */}
+      {/* Макет 02: строка ввода r12 на втором уровне поверхности, «+» слева
+          серым, микрофон справа серым — без карточки вокруг. «Отправить» в
+          макете нет, у нас она остаётся (Enter на телефоне не у всех под
+          рукой): той же ступени, что микрофон, серая до первой буквы. */}
       <div ref={wrapRef} className="rounded-xl border border-lh-border bg-lh-surface-2 py-1 pr-1.5 pl-4">
         {/* gap-3 (12.75px), а не gap-2: микрофон и «отправить» — по 37px,
             их зоны 44x44 вылезают на 3.5px в каждую сторону, поэтому при зазоре
@@ -101,7 +100,7 @@ export function QuickAddBar({
             8.5px (на 320px остаётся 167.5px) — это только обрезка плейсхолдера,
             min-w-0 у обёртки Input не даёт строке уехать за карточку. */}
         <div className="flex min-h-11 items-center gap-3">
-          <Plus size={ICON.inline} className="shrink-0 text-lh-text-secondary" aria-hidden />
+          <GFaPlus size={ICON.inline} className="shrink-0 text-lh-text-secondary" aria-hidden />
           <Input
             value={text}
             onChange={(e: ChangeEvent<HTMLInputElement>) => setText(e.target.value)}
@@ -123,21 +122,21 @@ export function QuickAddBar({
               canSend ? 'text-lh-accent' : 'text-lh-text-secondary opacity-40'
             }`}
           >
-            <Send size={ICON.header} />
+            <GFaArrowUp size={ICON.action} />
           </button>
         </div>
         {hint && <p className="px-1 pt-0.5 pb-1 text-xs text-lh-accent">{hint}</p>}
       </div>
       <Hint
-        id={QUICK_ADD_HINT}
+        id="tasks-quick-add"
         title={t('Быстрое добавление')}
         className="mt-2"
         items={[
-          { icon: Sparkles, text: <>{t('Пишите естественно: «завтра в 10 позвонить маме» — дата и время подставятся сами')}</> },
+          { icon: GFaLightbulb, text: <>{t('Пишите естественно: «завтра в 10 позвонить маме» — дата и время подставятся сами')}</> },
           isTouch
-            ? { icon: Send, text: <>{t('Стрелка справа — добавить задачу')}</> }
-            : { icon: CornerDownLeft, text: <>{t('Enter — добавить задачу')}</> },
-          { icon: CircleX, text: <>{t('Крестик слева стирает всё написанное')}</> },
+            ? { icon: GFaArrowUp, text: <>{t('Стрелка справа — добавить задачу')}</> }
+            : { icon: GFaKeyboard, text: <>{t('Enter — добавить задачу')}</> },
+          { icon: GFaCircleXmarkSolid, text: <>{t('Крестик слева стирает всё написанное')}</> },
         ]}
       />
     </div>

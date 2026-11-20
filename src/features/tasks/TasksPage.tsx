@@ -11,20 +11,17 @@ import {
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useLoaded } from '../../hooks/useLoaded';
 import {
-  ArrowLeft,
-  ArrowRight,
-  GripVertical,
-  Hand,
-  ListChecks,
-} from 'lucide-react';
-import {
-  GChevronDown as ChevronDown,
-  GPencil as Pencil,
-  GFolderPlus as FolderPlus,
-  GPlus as Plus,
-  GRepeat as RepeatG,
-  GSnowflake as Snowflake,
+  GFaCalendar,
+  GFaChevronDown,
+  GFaFolderPlus,
+  GFaImage,
+  GFaPen,
+  GFaPlus,
+  GFaRepeat,
+  GFaSnowflake,
+  GFaSquareCheck,
 } from '../../components/ui/glyphs';
+import { SECTION_BY_ID } from '../../lib/sections';
 import { db } from '../../db/db';
 import { isTouch } from '../../lib/platform';
 import { alive, update, updateMany } from '../../db/repo';
@@ -33,11 +30,8 @@ import { Screen } from '../../components/layout/Screen';
 import { Fab } from '../../components/layout/Fab';
 import { Sheet } from '../../components/ui/Sheet';
 import { Button } from '../../components/ui/Button';
-import { HIT_SLOP_44 } from '../../components/ui/Checkbox';
 import { Chip, ChipRow } from '../../components/ui/Chip';
 import { EmptyState } from '../../components/ui/EmptyState';
-import { Hint } from '../../components/ui/Hint';
-import { useHint } from '../../hooks/useHint';
 import { updateSettings } from '../../hooks/useSettings';
 import { useToast } from '../../components/ui/toastContext';
 import { t, tPlur } from '../../lib/i18n';
@@ -49,8 +43,8 @@ import { QuickAddBar } from './QuickAddBar';
 import { TaskEditSheet } from './TaskEditSheet';
 import { FreezeSheet } from './FreezeSheet';
 import { GoalsProgress } from './GoalsProgress';
-import { AddBoardPhotoButton, PhotoBoard } from './PhotoBoard';
-import { ICON, STROKE_STRONG } from '../../components/ui/icons';
+import { BoardPhotoInput, PhotoBoard } from './PhotoBoard';
+import { ICON } from '../../components/ui/icons';
 import { IconButton } from '../../components/ui/IconButton';
 import { autoScrollStep } from './autoScroll';
 import { buzz } from '../../lib/feedback';
@@ -74,8 +68,8 @@ import {
   CompletedSubsection,
   DropLine,
   FrozenSection,
-  ProjectFolderIcon,
-  TaskCard,
+  ProjectDot,
+  TaskRowList,
 } from './TaskRows';
 
 /** Счётчик у заголовка — что осталось сделать: спящие задачи ручного повтора
@@ -89,6 +83,7 @@ function SubSection({
   onToggle,
   onEdit,
   onAdd,
+  onAddSubproject,
   onLaunch,
   dropRef,
   highlight = false,
@@ -96,6 +91,7 @@ function SubSection({
   isReorderSource = false,
   children,
   nested,
+  after,
 }: {
   project: Project;
   count: number;
@@ -104,6 +100,8 @@ function SubSection({
   onEdit: () => void;
   /** «+» у заголовка — добавить задачу в подпроект. */
   onAdd?: () => void;
+  /** Завести подпроект внутри этого — пока позволяет глубина (MAX_DEPTH). */
+  onAddSubproject?: () => void;
   /** ↻ у заголовка — запустить все спящие задачи подпроекта. */
   onLaunch?: () => void;
   dropRef: (el: HTMLElement | null) => void;
@@ -111,120 +109,97 @@ function SubSection({
   /** Удержание заголовка — перенести подпроект. */
   onReorderStart?: (at: { x: number; y: number; pointerId: number }) => void;
   isReorderSource?: boolean;
+  /** Строки задач подпроекта. */
   children: ReactNode;
   /** Подпроекты — видны и у свёрнутого (см. Section). */
   nested?: ReactNode;
+  /** «Выполненные» подпроекта — под его задачами и подпроектами. */
+  after?: ReactNode;
 }) {
   const { reorderable, headerProps } = useHoldToReorder(onReorderStart, onToggle);
+  const own = !collapsed && children;
+  const tail = !collapsed && after;
+  // Тихие кнопки строки подпроекта: в макете их нет, но функции остаются.
+  // Настоящие 44×44 без невидимой зоны — соседние стоят вплотную и не
+  // налезают друг на друга.
+  const quiet = 'flex size-11 shrink-0 items-center justify-center text-lh-text-secondary active:opacity-60';
   return (
+    // Подпроект — ВНУТРИ карточки родителя (облик Abacus, макет 02, решение
+    // Влада 20.11.2026; заменило решение 10.09 «рельс цвета подпроекта со
+    // скруглением слева»): строка «⌄ РАУНД A 3», под ней его задачи в
+    // контейнере с золотой линией слева. Вложенность держат отступ и линия;
+    // e2e/subproject-rail.spec.ts проверяет, что подпроект в карточке родителя
+    // и линия на месте.
+    //
+    // -mx-4: родитель — карточка с px-4, строка подпроекта на всю её ширину.
+    // Цель переноса — кольцо внутрь (ring-inset): снаружи его срезал бы
+    // overflow карточки.
     <div
       ref={dropRef}
       data-drop-key={project.id}
       data-sub-of={project.parentId ?? ''}
-      // Рельс слева красится цветом самого подпроекта, а не волосяной линией:
-      // у той контраст к фону около 1.1 — она есть в разметке и отсутствует на
-      // экране. Вложенность держалась на одном отступе в 20px, который ни с чем
-      // на экране не совпадает, и цель для пальца была ничем не обозначена.
-      style={highlight ? undefined : { borderLeftColor: project.color }}
-      // rounded-L-2xl: скругление только на ЛЕВЫХ углах — решение владельца
-      // от 10.09.2026, и обе половины решения важны.
-      //
-      // Загнутые концы цветной полосы ему нравятся, их трогать нельзя: он
-      // выбрал их из трёх показанных вариантов. А вот справа скругления
-      // держать незачем — там ничего не нарисовано (замерено: границы 0px,
-      // фон прозрачный), но на его экране правые углы всё равно проступали
-      // еле заметными дугами и мозолили глаз. Прямые правые углы убирают их
-      // независимо от того, что именно там подсвечивалось.
-      //
-      // Не «чинить» ни ту, ни другую половину: тест e2e/subproject-rail.spec.ts
-      // держит и загибы слева, и прямые углы справа.
-      //
-      // Цель переноса — кольцо без заливки: под ней остаются серые строки
-      // (имя, «Выполненные», «Подпроект»), а серый на золотой подложке — 4.30
-      // в светлой теме (канва design/muted-on-gold).
-      className={`mt-3 ml-1.5 rounded-l-2xl border-l-2 border-lh-border pl-3 transition-opacity ${
-        highlight ? 'border-lh-accent ring-2 ring-lh-accent' : ''
-      } ${isReorderSource ? 'opacity-40' : ''}`}
+      className={`-mx-4 py-1 transition-opacity ${highlight ? 'ring-2 ring-lh-accent ring-inset' : ''} ${
+        isReorderSource ? 'opacity-40' : ''
+      }`}
     >
-      {/* gap-3 по той же причине, что и у проекта: зона карандаша вылезает
-          влево на 8.6px и при зазоре в 4px накрывала правый край заголовка. */}
-      <div className="mb-1.5 flex items-center gap-3 pr-1">
+      <div className="flex h-11 items-center pr-1">
         <button
           {...headerProps}
           aria-expanded={!collapsed}
-          // py-3, а не py-2.5: заголовок стал мельче кеглем, и высота зоны
-          // касания просела с 44 до 42. Отступ добирает норму обратно.
-          className={`flex min-w-0 flex-1 items-center gap-1.5 py-3 text-left ${
+          className={`flex h-11 min-w-0 flex-1 items-center gap-2 pl-4 text-left ${
             reorderable ? 'select-none [-webkit-touch-callout:none] [-webkit-user-select:none]' : ''
           }`}
         >
-          <ChevronDown
-            size={ICON.action}
+          <GFaChevronDown
+            size={ICON.inline}
             className={`shrink-0 text-lh-text-secondary transition-transform ${collapsed ? '-rotate-90' : ''}`}
           />
-          <span className="flex shrink-0 items-center">
-            <ProjectFolderIcon project={project} size={ICON.action} />
-          </span>
-          {/* Регистром и цветом, а не жирностью. От названия задачи заголовок
-              отличался ровно на одну ступень веса при том же кегле — папка
-              читалась как чуть более жирная задача, а не как контейнер. Кегль
-              трогать нельзя: этот заголовок ещё и ручка переноса, его высоту
-              специально поднимали до нормы зоны касания. */}
-          <h3 className="truncate text-sm font-medium tracking-[0.05em] text-lh-text-secondary uppercase">
+          {/* Капсом, серым, с трекингом — контейнер, а не ещё одна задача. */}
+          <h3 className="truncate text-xs font-semibold tracking-[0.08em] text-lh-text-secondary uppercase">
             {project.name}
           </h3>
-          <span
-            className="project-count text-xs opacity-70"
-            style={{ '--project-color': project.color } as CSSProperties}
-          >
-            {count}
-          </span>
+          <span className="shrink-0 text-xs text-lh-text-secondary tabular-nums">{count}</span>
         </button>
-        <div className="flex items-center gap-5">
-          {onLaunch && (
-            <button
-              onClick={onLaunch}
-              aria-label={t('Запустить все')}
-              className={`p-1.5 text-lh-accent active:opacity-60 ${HIT_SLOP_44}`}
-            >
-              <RepeatG size={ICON.inline} />
-            </button>
-          )}
-          {onAdd && (
-            <button
-              onClick={onAdd}
-              aria-label={t('Добавить задачу в подпроект')}
-              className={`p-1.5 text-lh-text-secondary active:opacity-60 ${HIT_SLOP_44}`}
-            >
-              <Plus size={ICON.inline} />
-            </button>
-          )}
-          <button
-            onClick={onEdit}
-            aria-label={t('Редактировать подпроект')}
-            className={`p-1.5 text-lh-text-secondary active:opacity-60 ${HIT_SLOP_44}`}
-          >
-            <Pencil size={ICON.inline} />
+        {onLaunch && (
+          <button onClick={onLaunch} aria-label={t('Запустить все')} className={quiet}>
+            <GFaRepeat size={ICON.inline} />
           </button>
-        </div>
+        )}
+        {onAddSubproject && (
+          <button onClick={onAddSubproject} aria-label={t('Добавить подпроект')} className={quiet}>
+            <GFaFolderPlus size={ICON.inline} />
+          </button>
+        )}
+        <button onClick={onEdit} aria-label={t('Редактировать подпроект')} className={quiet}>
+          <GFaPen size={ICON.inline} />
+        </button>
+        {onAdd && (
+          <button onClick={onAdd} aria-label={t('Добавить задачу в подпроект')} className={quiet}>
+            <GFaPlus size={ICON.inline} />
+          </button>
+        )}
       </div>
-      {!collapsed && children}
-      {nested}
+      {(own || nested || tail) && (
+        <div className="ml-5 divide-y divide-lh-border border-l-2 border-lh-accent-border px-4">
+          {own}
+          {nested}
+          {tail}
+        </div>
+      )}
     </div>
   );
 }
 
-/** Сворачиваемая секция с заголовком, счётчиком и (опц.) карандашом.
+/** Сворачиваемая секция проекта: заголовок, карточка с задачами, подпроектами
+ *  и «+ Добавить задачу», под карточкой — «Выполненные».
  *  dropRef/dropKey/highlight — для drag-and-drop: вся секция служит drop-зоной,
  *  ключ цели читается из data-drop-key узла. */
-// Высота заголовков задана вертикальными отступами, а не невидимым
-// расширителем зоны: рядом с заголовком стоит карандаш, и два невидимых
-// прямоугольника по 44px налезли бы друг на друга — палец по заголовку
-// открывал бы правку. Настоящая высота этого не допускает и заодно читается
-// глазами: до сих пор строка папки была ниже строки задачи под ней.
+// Заголовок — по макету 02: шеврон, цветная точка, имя 15/600, число цветом
+// проекта; справа [↻] карандаш и золотой «+» у края. Кнопки — настоящие
+// 44×44 (-my-3 прячет их высоту из строки, как в макете), поэтому соседние
+// не налезают друг на друга и на строку задачи под ними.
 function Section({
   title,
-  icon,
   count,
   collapsed,
   onToggle,
@@ -239,10 +214,10 @@ function Section({
   isReorderSource = false,
   children,
   nested,
+  addRow,
+  after,
 }: {
   title: string;
-  /** Иконка перед заголовком (цветная папка проекта / эмодзи). */
-  icon?: ReactNode;
   count: number;
   collapsed: boolean;
   onToggle: () => void;
@@ -251,7 +226,7 @@ function Section({
   onAdd?: () => void;
   /** ↻ у заголовка — запустить все спящие задачи ручного повтора секции. */
   onLaunch?: () => void;
-  /** Цвет проекта — для счётчика (в светлой теме не применяется, см. index.css). */
+  /** Цвет проекта — точка и счётчик (в светлой теме счётчик серый, см. index.css). */
   color?: string;
   dropRef?: (el: HTMLElement | null) => void;
   dropKey?: string;
@@ -260,14 +235,22 @@ function Section({
   onReorderStart?: (at: { x: number; y: number; pointerId: number }) => void;
   /** Этот проект сейчас перетаскивают — приглушаем. */
   isReorderSource?: boolean;
+  /** Строки задач — в карточке, первыми. */
   children: ReactNode;
-  /** Подпроекты. Рисуются и у свёрнутой секции: сворачивание прячет только
-   *  её собственные задачи. Раньше подпроекты лежали в children и уходили
-   *  вместе с ними — владелец: «если я сворачиваю проект — сворачиваются и
-   *  подпроекты». У каждого подпроекта своя свёрнутость (collapsedProjects). */
+  /** Подпроекты — в той же карточке под задачами. Рисуются и у свёрнутой
+   *  секции: сворачивание прячет только её собственные задачи. Раньше
+   *  подпроекты уходили вместе с ними — владелец: «если я сворачиваю проект —
+   *  сворачиваются и подпроекты». У каждого подпроекта своя свёрнутость
+   *  (collapsedProjects). */
   nested?: ReactNode;
+  /** «+ Добавить задачу» — последняя строка карточки. */
+  addRow?: ReactNode;
+  /** «Выполненные» — под карточкой (наше, не макет: прогресс проекта). */
+  after?: ReactNode;
 }) {
   const { reorderable, headerProps } = useHoldToReorder(onReorderStart, onToggle);
+  const own = !collapsed && children;
+  const add = !collapsed && addRow;
 
   return (
     <section
@@ -279,87 +262,76 @@ function Section({
         highlight ? 'ring-2 ring-lh-accent' : ''
       } ${isReorderSource ? 'opacity-40' : ''}`}
     >
-      {/* gap-3 (12.75px). Восьми не хватило: зона касания карандаша вылезает
-          на 8.6px влево, и остаток перекрытия держался на десятых долях —
-          промах открывал бы редактирование проекта вместо сворачивания
-          секции. Двенадцать дают честный зазор, а не ноль в пределах
-          округления. Проверяется тестом перекрытия зон в e2e/touch.spec.ts. */}
-      <div className="mb-2 flex items-center gap-3 px-1">
+      <div className="mb-2.5 flex items-center gap-2 px-1">
         <button
           {...headerProps}
           aria-expanded={!collapsed}
-          className={`flex min-h-11 flex-1 items-center gap-1.5 py-2.5 text-left ${
+          className={`-my-3 flex h-11 min-w-0 flex-1 items-center gap-2 text-left ${
             reorderable ? 'select-none [-webkit-touch-callout:none] [-webkit-user-select:none]' : ''
           }`}
         >
-          <ChevronDown
-            size={ICON.base}
+          <GFaChevronDown
+            size={ICON.inline}
             className={`shrink-0 text-lh-text-secondary transition-transform ${collapsed ? '-rotate-90' : ''}`}
           />
-          {icon && <span className="flex shrink-0 items-center">{icon}</span>}
-          <h2 className="text-sm font-semibold">{title}</h2>
+          {color && <ProjectDot color={color} />}
+          <h2 className="truncate text-sm font-semibold">{title}</h2>
           <span
-            className="project-count text-sm"
+            className="project-count shrink-0 text-xs tabular-nums"
             style={color ? ({ '--project-color': color } as CSSProperties) : undefined}
           >
             {count}
           </span>
         </button>
         {/* «+» у заголовка. Владелец: «когда много задач, мне приходится
-            листать в самый низ, чтобы добавить задачу в этот проект». Стоит
-            ПЕРЕД карандашом, чтобы карандаш остался у края, где к нему
-            привыкли. Зазор gap-5 (20px): у обеих кнопок невидимая зона 44px
-            вылезает за видимый край, и тест зон касания (e2e/touch.spec.ts)
-            поймал перекрытие в 2px даже при gap-4 — палец по «+» открывал бы
-            правку проекта. Двадцать дают честный запас. Нижняя «+ Задача»
-            остаётся: она удобна, когда список дочитан до конца. */}
-        {(onAdd || onEdit || onLaunch) && (
-          <div className="flex items-center gap-5">
-            {onLaunch && (
-              <button
-                onClick={onLaunch}
-                aria-label={t('Запустить все')}
-                className={`p-1.5 text-lh-accent active:opacity-60 ${HIT_SLOP_44}`}
-              >
-                <RepeatG size={ICON.inline} />
-              </button>
-            )}
-            {onAdd && (
-              <button
-                onClick={onAdd}
-                aria-label={t('Добавить задачу в проект')}
-                className={`p-1.5 text-lh-accent active:opacity-60 ${HIT_SLOP_44}`}
-              >
-                <Plus size={ICON.inline} />
-              </button>
-            )}
-            {onEdit && (
-              <button
-                onClick={onEdit}
-                aria-label={t('Редактировать проект')}
-                // Карандаш в шапке секции — 26.75px: растить его нельзя, шапка
-                // потеряет плотность. Добираем до минимума 44x44 невидимой зоной —
-                // у section нет overflow:hidden, а до правого края колонки 21px,
-                // так что зона не срезается ни рамкой, ни overflow-x у #app-scroll.
-                className={`p-1.5 text-lh-text-secondary active:opacity-60 ${HIT_SLOP_44}`}
-              >
-                <Pencil size={ICON.inline} />
-              </button>
-            )}
-          </div>
+            листать в самый низ, чтобы добавить задачу в этот проект». По
+            макету 02 он золотой и у самого края, карандаш — серый перед ним.
+            «+ Добавить задачу» в карточке остаётся: она удобна, когда список
+            дочитан до конца. */}
+        {onLaunch && (
+          <button
+            onClick={onLaunch}
+            aria-label={t('Запустить все')}
+            className="-my-3 flex size-11 shrink-0 items-center justify-center text-lh-text-secondary active:opacity-60"
+          >
+            <GFaRepeat size={ICON.inline} />
+          </button>
+        )}
+        {onEdit && (
+          <button
+            onClick={onEdit}
+            aria-label={t('Редактировать проект')}
+            className="-my-3 flex size-11 shrink-0 items-center justify-center text-lh-text-secondary active:opacity-60"
+          >
+            <GFaPen size={ICON.inline} />
+          </button>
+        )}
+        {onAdd && (
+          <button
+            onClick={onAdd}
+            aria-label={t('Добавить задачу в проект')}
+            // -mr-3: глиф встаёт к краю карточки, 44 зоны выходят в поле
+            // экрана (до края 16px — не срезается overflow-x у #app-scroll).
+            className="-my-3 -mr-3 flex size-11 shrink-0 items-center justify-center text-lh-accent active:opacity-60"
+          >
+            <GFaPlus size={ICON.action} />
+          </button>
         )}
       </div>
-      {!collapsed && children}
-      {nested}
+      {(own || nested || add) && (
+        <div className="card divide-y divide-lh-border px-4">
+          {own}
+          {nested}
+          {add}
+        </div>
+      )}
+      {!collapsed && after}
     </section>
   );
 }
 
 export function TasksPage() {
   const toast = useToast();
-  // Подсказки показываем по одной: жесты — после закрытия «Быстрого добавления»,
-  // иначе две обучающие карточки подряд прячут сам список задач за складкой.
-  const quickAddHint = useHint('tasks-quick-add');
   const [taskSheetOpen, setTaskSheetOpen] = useState(false);
   const [editingTask, setEditingTask] = useState<Task | null>(null);
   const [taskDefaultProject, setTaskDefaultProject] = useState<string | null>(null);
@@ -371,8 +343,13 @@ export function TasksPage() {
   const [freezeSheetOpen, setFreezeSheetOpen] = useState(false);
   // Кнопка «+» сперва спрашивает, что заводим: задачу или проект — раньше
   // она сразу открывала задачу, и завести проект можно было только найдя
-  // отдельную кнопку «Новый проект» ниже по списку.
+  // отдельную кнопку «Новый проект» ниже по списку. С 20.11.2026 там же
+  // «Фото на доску»: кнопка фотопанели ушла из шапки (облик Abacus, макет 02).
   const [createChoiceOpen, setCreateChoiceOpen] = useState(false);
+  // Выбор снимков для фотопанели живёт вне шторки «Что создать?»: шторка
+  // закрывается в тот же тап, и поле внутри неё размонтировалось бы раньше,
+  // чем придут выбранные файлы.
+  const boardPhotoInput = useRef<HTMLInputElement>(null);
 
   // --- Drag-and-drop переноса задачи между секциями-проектами ---
   // Задача, которую сейчас тащим (захвачена long-press внутри TaskItem).
@@ -503,9 +480,9 @@ export function TasksPage() {
       // (mt-3) — нет в их собственных. Палец в таком зазоре попадал в
       // родителя: кольцо на миг вспыхивало на всей папке, линия улетала в
       // конец его списка — «дёргается» при каждом переходе между соседними
-      // подпроектами. Своё у родителя — шапка и (у развёрнутого) задачи с
-      // «+ Задача»: всё это стоит НАД подпроектами. Ниже — ближайший прямой
-      // подпроект.
+      // подпроектами. Своё у родителя — шапка и (у развёрнутого) задачи над
+      // подпроектами, «+ Добавить задачу» и «Выполненные» под ними. Между
+      // первым и последним подпроектом — ближайший прямой подпроект.
       //
       // У свёрнутой папки своё — только шапка: задача, отпущенная между
       // «Поставщиками» и «Рекламой», уходила в скрытый список родителя и
@@ -516,10 +493,12 @@ export function TasksPage() {
       let near = best;
       let d = Infinity;
       let firstTop = Infinity;
+      let lastBottom = -Infinity;
       for (const [key, sub] of sectionNodes.current) {
         if (!sub.isConnected || sub.dataset.subOf !== best) continue;
         const r = sub.getBoundingClientRect();
         firstTop = Math.min(firstTop, r.top);
+        lastBottom = Math.max(lastBottom, r.bottom);
         const dist = Math.max(r.top - y, y - r.bottom, 0);
         if (dist < d) {
           near = key;
@@ -530,7 +509,10 @@ export function TasksPage() {
         const below = y - (head?.getBoundingClientRect().bottom ?? y);
         return below > 0 && d < below ? near : best;
       }
-      return y >= firstTop ? near : best;
+      // С 20.11.2026 подпроекты стоят ВНУТРИ карточки родителя, и под ними
+      // снова его своё — «+ Добавить задачу» и «Выполненные». Палец ниже
+      // последнего подпроекта — это родитель, а не ближайший подпроект.
+      return y >= firstTop && y <= lastBottom ? near : best;
     }
     // Промах в зазор между папками (SECTION_GAP) — цель та, чей край ближе.
     // Свёрнутая папка — это 45px заголовка, а полосы над и под ней уходили
@@ -1349,6 +1331,9 @@ export function TasksPage() {
   const renderSubtree = (parent: Project, depth: number): ReactNode => {
     if (depth >= MAX_DEPTH + 1) return null;
     const subs = childrenByParent.get(parent.id) ?? [];
+    // Нет подпроектов — null, а не пустой фрагмент: по нему секция решает,
+    // рисовать ли карточку у свёрнутого проекта.
+    if (!subs.length) return null;
     return (
       <>
         {subs.map((sub, si) => {
@@ -1356,7 +1341,7 @@ export function TasksPage() {
           const subDone = completedByProject.get(sub.id) ?? [];
           return (
             <Fragment key={sub.id}>
-              {reorderingSubs && dropParent === parent.id && subInsertIndex === si && <DropLine />}
+              {reorderingSubs && dropParent === parent.id && subInsertIndex === si && <DropLine inCard />}
               <SubSection
                 project={sub}
                 count={activeCount(subList)}
@@ -1364,15 +1349,30 @@ export function TasksPage() {
                 onToggle={() => toggle(sub.id)}
                 onEdit={() => openProject(sub)}
                 onAdd={() => openTask(null, sub.id)}
+                onAddSubproject={depth < MAX_DEPTH - 1 ? () => openProject(null, sub.id) : undefined}
                 onLaunch={launchOf(subList)}
                 dropRef={registerSection}
                 highlight={Boolean(draggingTask) && dropKey === sub.id}
                 onReorderStart={(at) => onProjectReorderStart(sub, at)}
                 isReorderSource={draggingProject?.id === sub.id}
                 nested={renderSubtree(sub, depth + 1)}
+                after={
+                  subDone.length > 0 && (
+                    <CompletedSubsection
+                      tasks={subDone}
+                      projectById={projectById}
+                      onEdit={editTask}
+                      expanded={expandedCompleted.has(sub.id)}
+                      onToggle={() => toggleCompleted(sub.id)}
+                      progress={projectProgress(subList, subDone)}
+                      color={sub.color}
+                      inCard
+                    />
+                  )
+                }
               >
                 {subList.length > 0 && (
-                  <TaskCard
+                  <TaskRowList
                     tasks={subList}
                     projectById={projectById}
                     onEdit={editTask}
@@ -1382,26 +1382,11 @@ export function TasksPage() {
                     dividerAt={dividerOf(subList)}
                   />
                 )}
-                {subDone.length > 0 && (
-                  <CompletedSubsection
-                    tasks={subDone}
-                    projectById={projectById}
-                    onEdit={editTask}
-                    expanded={expandedCompleted.has(sub.id)}
-                    onToggle={() => toggleCompleted(sub.id)}
-                    progress={projectProgress(subList, subDone)}
-                    color={sub.color}
-                  />
-                )}
-                <AddTaskRow
-                  onClick={() => openTask(null, sub.id)}
-                  onAddSubproject={depth < MAX_DEPTH - 1 ? () => openProject(null, sub.id) : undefined}
-                />
               </SubSection>
             </Fragment>
           );
         })}
-        {reorderingSubs && dropParent === parent.id && subInsertIndex === subs.length && <DropLine />}
+        {reorderingSubs && dropParent === parent.id && subInsertIndex === subs.length && <DropLine inCard />}
       </>
     );
   };
@@ -1423,9 +1408,21 @@ export function TasksPage() {
         dropRef={registerSection}
         dropKey={NONE}
         highlight={Boolean(draggingTask) && dropKey === NONE}
+        addRow={<AddTaskRow onClick={() => openTask(null, null)} />}
+        after={
+          noProjectCompleted.length > 0 && (
+            <CompletedSubsection
+              tasks={noProjectCompleted}
+              projectById={projectById}
+              onEdit={editTask}
+              expanded={expandedCompleted.has(NONE)}
+              onToggle={() => toggleCompleted(NONE)}
+            />
+          )
+        }
       >
         {noProjectTasks.length > 0 && (
-          <TaskCard
+          <TaskRowList
             tasks={noProjectTasks}
             projectById={projectById}
             onEdit={editTask}
@@ -1435,16 +1432,6 @@ export function TasksPage() {
             dividerAt={dividerOf(noProjectTasks)}
           />
         )}
-        {noProjectCompleted.length > 0 && (
-          <CompletedSubsection
-            tasks={noProjectCompleted}
-            projectById={projectById}
-            onEdit={editTask}
-            expanded={expandedCompleted.has(NONE)}
-            onToggle={() => toggleCompleted(NONE)}
-          />
-        )}
-        <AddTaskRow onClick={() => openTask(null, null)} />
       </Section>
     );
 
@@ -1453,19 +1440,19 @@ export function TasksPage() {
       title={t('Задачи')}
       subtitle={headerStats}
       right={
+        // Шапка по макету 02: календарь и снежинка — две серые кнопки без
+        // заливки (решение Влада 20.11.2026; голубой круг снежинки и кнопка
+        // фотопанели ушли, «Фото на доску» — в шторке «+»).
         // gap-4: у IconButton -mx-1 и зона касания 44 — при меньшем зазоре
         // центры соседних кнопок сходятся ближе 44px (PROTOCOL §5.1).
         <div className="flex items-center gap-4">
-          <AddBoardPhotoButton />
-          {/* Голубой «морозный» кружок со свечением — видно, что это кнопка.
-              Метрика и зона касания 44×44 — из IconButton; здесь только заливка. */}
+          <IconButton icon={GFaCalendar} size={ICON.base} tone="muted" label={t('Календарь')} to="/calendar" />
           <IconButton
-            icon={Snowflake}
+            icon={GFaSnowflake}
+            size={ICON.base}
+            tone="muted"
             label={t('Заморозить задачи')}
             onClick={() => setFreezeSheetOpen(true)}
-            tone="frost"
-            strokeWidth={STROKE_STRONG}
-            className="bg-frost/15 transition-transform active:scale-90"
           />
         </div>
       }
@@ -1479,15 +1466,24 @@ export function TasksPage() {
         <div className="mb-4">
           <ChipRow>
             <Chip active={activeTag === null} hapticOff={activeTag === null} onClick={() => setActiveTag(null)}>
-              {t('Все теги')}
+              {t('Все')}
             </Chip>
+            {/* Макет 02: «#» серым, имя тега — основным цветом. У выбранного —
+                всё цветом заливки: серое на золоте не читается. */}
             {tagOptions.map((tag) => (
               <Chip
                 key={tag}
                 active={activeTag === tag}
                 onClick={() => setActiveTag(activeTag === tag ? null : tag)}
               >
-                #{tag}
+                {activeTag === tag ? (
+                  `#${tag}`
+                ) : (
+                  <>
+                    <span className="mr-0.5 text-lh-text-secondary">#</span>
+                    <span className="text-lh-text-primary">{tag}</span>
+                  </>
+                )}
               </Chip>
             ))}
           </ChipRow>
@@ -1503,7 +1499,7 @@ export function TasksPage() {
       {empty ? (
         <>
           <EmptyState
-            icon={ListChecks}
+            icon={SECTION_BY_ID.get('tasks')!.icon}
             title={t('Пока нет задач')}
             hint={t('Напишите задачу в строке выше или нажмите «+». Проекты — папки для задач.')}
           />
@@ -1514,33 +1510,11 @@ export function TasksPage() {
             onClick={() => openProject(null)}
             className="mt-2 flex w-full items-center justify-center gap-1.5 rounded-lh-btn border border-dashed border-lh-border-strong py-3 text-sm font-medium text-lh-text-secondary active:opacity-70"
           >
-            <FolderPlus size={ICON.action} /> {t('Новый проект')}
+            <GFaFolderPlus size={ICON.action} /> {t('Новый проект')}
           </button>
         </>
       ) : (
         <>
-          {allTasks.length > 0 && !quickAddHint.visible && (
-            <Hint
-              id="tasks-gestures"
-              title={t('Жесты списка')}
-              className="mb-4"
-              items={
-                isTouch
-                  ? [
-                      { icon: ArrowRight, text: <>{t('Свайп по задаче вправо — выполнить')}</> },
-                      { icon: ArrowLeft, text: <>{t('Свайп влево — «Завтра» или «Удалить»')}</> },
-                      { icon: Hand, text: <>{t('Удержание задачи — перенести в другую папку')}</> },
-                      { icon: GripVertical, text: <>{t('Удержание заголовка папки — перенести её; вправо — вложить в другую, влево — вынести наружу')}</> },
-                    ]
-                  : [
-                      { icon: ArrowRight, text: <>{t('Потяните задачу мышью вправо — выполнить')}</> },
-                      { icon: ArrowLeft, text: <>{t('Влево — «Завтра» или «Удалить»')}</> },
-                      { icon: Hand, text: <>{t('Зажмите задачу — перенести в другую папку')}</> },
-                      { icon: GripVertical, text: <>{t('Зажмите заголовок папки — перенести; вправо — вложить в другую, влево — вынести наружу')}</> },
-                    ]
-              }
-            />
-          )}
           {noProjectOnTop && noProjectSection}
           {topProjects.map((p, i) => {
             const list = activeByProject.get(p.id) ?? [];
@@ -1556,7 +1530,6 @@ export function TasksPage() {
                 {reorderingTop && projInsertIndex === i && <DropLine />}
                 <Section
                   title={p.name}
-                  icon={<ProjectFolderIcon project={p} />}
                   count={activeCount(list)}
                   collapsed={collapsed.has(p.id)}
                   onToggle={() => toggle(p.id)}
@@ -1573,15 +1546,34 @@ export function TasksPage() {
                   onReorderStart={(at) => onProjectReorderStart(p, at)}
                   isReorderSource={draggingProject?.id === p.id}
                   nested={renderSubtree(p, 1)}
+                  addRow={
+                    <AddTaskRow
+                      onClick={() => openTask(null, p.id)}
+                      onAddSubproject={() => openProject(null, p.id)}
+                    />
+                  }
+                  after={
+                    doneList.length > 0 && (
+                      <CompletedSubsection
+                        tasks={doneList}
+                        projectById={projectById}
+                        onEdit={editTask}
+                        expanded={expandedCompleted.has(p.id)}
+                        onToggle={() => toggleCompleted(p.id)}
+                        progress={projectProgress(list, doneList)}
+                        color={p.color}
+                      />
+                    )
+                  }
                 >
-                  {/* Живые задачи ПЕРВЫМИ, выполненные — под ними.
+                  {/* Живые задачи ПЕРВЫМИ, выполненные — под карточкой.
                       
                       Было наоборот: первое, что видно под названием папки, —
                       сделанное. А рядом с ним счётчик самой папки считает
                       только активные, и в одной строке стояли два числа про
                       разное. Список открывают, чтобы увидеть, что осталось. */}
                   {list.length > 0 && (
-                    <TaskCard
+                    <TaskRowList
                       tasks={list}
                       projectById={projectById}
                       onEdit={editTask}
@@ -1591,21 +1583,6 @@ export function TasksPage() {
                       dividerAt={dividerOf(list)}
                     />
                   )}
-                  {doneList.length > 0 && (
-                    <CompletedSubsection
-                      tasks={doneList}
-                      projectById={projectById}
-                      onEdit={editTask}
-                      expanded={expandedCompleted.has(p.id)}
-                      onToggle={() => toggleCompleted(p.id)}
-                      progress={projectProgress(list, doneList)}
-                      color={p.color}
-                    />
-                  )}
-                  <AddTaskRow
-                    onClick={() => openTask(null, p.id)}
-                    onAddSubproject={() => openProject(null, p.id)}
-                  />
                 </Section>
               </Fragment>
             );
@@ -1613,11 +1590,17 @@ export function TasksPage() {
           {reorderingTop && projInsertIndex === topProjects.length && <DropLine />}
           {!noProjectOnTop && noProjectSection}
 
+          {/* В списке — тихой строкой, как «+ Добавить задачу» (облик Abacus,
+              20.11.2026); пунктирная кнопка осталась только в пустом
+              состоянии, где она — главный путь. */}
           <button
             onClick={() => openProject(null)}
-            className="mt-1 flex w-full items-center justify-center gap-1.5 rounded-lh-btn border border-dashed border-lh-border-strong py-3 text-sm font-medium text-lh-text-secondary active:opacity-70"
+            className="flex h-12 w-full items-center gap-3 px-4 text-left text-sm text-lh-text-secondary active:opacity-60"
           >
-            <FolderPlus size={ICON.action} /> {t('Новый проект')}
+            <span className="flex w-[22px] shrink-0 justify-center">
+              <GFaFolderPlus size={ICON.inline} />
+            </span>
+            {t('Новый проект')}
           </button>
 
           {frozenTasks.length > 0 && (
@@ -1630,6 +1613,17 @@ export function TasksPage() {
                 onEdit={editTask}
               />
             </div>
+          )}
+
+          {/* Подсказка жестов — постоянной строкой внизу (макет 02) вместо
+              закрываемой карточки над списком: та опускала список в зону
+              автопрокрутки переноса и пряталась навсегда после закрытия. */}
+          {allTasks.length > 0 && (
+            <p className="mt-8 px-6 text-center text-xs leading-snug text-lh-text-secondary">
+              {isTouch
+                ? t('Свайп вправо — выполнить, влево — «Завтра» или «Удалить». Удерживайте задачу, чтобы перенести.')
+                : t('Потяните задачу мышью вправо — выполнить, влево — «Завтра» или «Удалить». Зажмите задачу, чтобы перенести.')}
+            </p>
           )}
         </>
       )}
@@ -1649,7 +1643,7 @@ export function TasksPage() {
               openTask(null, null);
             }}
           >
-            <ListChecks size={ICON.action} /> {t('Новая задача')}
+            <GFaSquareCheck size={ICON.action} /> {t('Новая задача')}
           </Button>
           <Button
             variant="secondary"
@@ -1659,10 +1653,22 @@ export function TasksPage() {
               openProject(null);
             }}
           >
-            <FolderPlus size={ICON.action} /> {t('Новый проект')}
+            <GFaFolderPlus size={ICON.action} /> {t('Новый проект')}
+          </Button>
+          <Button
+            variant="secondary"
+            className="w-full"
+            onClick={() => {
+              // click() — в том же касании, иначе iOS не откроет выбор файлов.
+              boardPhotoInput.current?.click();
+              setCreateChoiceOpen(false);
+            }}
+          >
+            <GFaImage size={ICON.action} /> {t('Фото на доску')}
           </Button>
         </div>
       </Sheet>
+      <BoardPhotoInput ref={boardPhotoInput} />
 
       <TaskEditSheet
         open={taskSheetOpen}
@@ -1712,8 +1718,9 @@ export function TasksPage() {
           className="pointer-events-none fixed top-0 left-0 z-[70] will-change-transform"
         >
           <div className="max-w-[78vw] -translate-y-1/2 translate-x-3 rounded-xl border border-lh-accent bg-lh-surface-2 px-3 py-2 opacity-95 shadow-lg shadow-black/30">
-          <span className="block truncate text-sm font-semibold">
-            {draggingProject.emoji} {draggingProject.name}
+          <span className="flex items-center gap-2 text-sm font-semibold">
+            <ProjectDot color={draggingProject.color} />
+            <span className="truncate">{draggingProject.name}</span>
           </span>
           {/* Что произойдёт при отпускании — словами, на самой плашке.
               Уровень задаётся горизонталью пальца, а горизонталь — вещь
