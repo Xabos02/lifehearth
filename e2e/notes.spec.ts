@@ -521,6 +521,10 @@ test.describe('вставка простого текста — буквальн
 // Фото и файлы в заметке. Фото — инлайн в тексте (сжатый JPEG dataURL, как в
 // чате), файлы — вложения чанками в noteFiles (лимит D1-колонки — 2 МБ на
 // запись синка, файл целиком в неё не лезет).
+/** Поле скрепки — без accept. Рядом с 20.11.2026 второе, камеры
+ *  (accept="image/*" capture): голый input[type="file"] нашёл бы оба. */
+const CLIP_INPUT = 'input[type="file"]:not([accept])';
+
 const PNG_1PX = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
   'base64',
@@ -530,7 +534,7 @@ test.describe('фото и файлы в заметке', () => {
   test('заметка из одного фото сохраняется и переживает перезагрузку', async ({ page }) => {
     await newNote(page);
     await page
-      .locator('input[type="file"]')
+      .locator(CLIP_INPUT)
       .setInputFiles({ name: 'фото.png', mimeType: 'image/png', buffer: PNG_1PX });
     // Сжатие кладёт фото в текст встроенным JPEG.
     await expect(page.locator('.note-editor img')).toHaveAttribute('src', /^data:image\//);
@@ -564,7 +568,7 @@ test.describe('фото и файлы в заметке', () => {
     // выбранное через «Файл» фото приезжало карточкой вложения вместо текста.
     await newNote(page);
     await page
-      .locator('input[type="file"]')
+      .locator(CLIP_INPUT)
       .setInputFiles({ name: 'снимок.png', mimeType: 'image/png', buffer: PNG_1PX });
 
     await expect(page.locator('.note-editor img')).toHaveAttribute('src', /^data:image\//);
@@ -574,7 +578,7 @@ test.describe('фото и файлы в заметке', () => {
   test('файл прикладывается карточкой, переживает перезагрузку и удаляется', async ({ page }) => {
     await newNote(page);
     await page
-      .locator('input[type="file"]')
+      .locator(CLIP_INPUT)
       .setInputFiles({
         name: 'отчёт.txt',
         mimeType: 'text/plain',
@@ -582,7 +586,10 @@ test.describe('фото и файлы в заметке', () => {
       });
     const card = page.getByTestId('note-attachments');
     await expect(card).toContainText('отчёт.txt');
-    await expect(card).toContainText('Текст');
+    // Размер и «Скачать» (облик Abacus, макет 05); тип файла теперь
+    // показывает значок в плитке, а не слово.
+    await expect(card).toContainText(/28\sБ/);
+    await expect(card.getByRole('button', { name: 'Скачать отчёт.txt' })).toBeEnabled();
     // Вложение к пустой заметке создаёт саму заметку — иначе файлу не к чему
     // прикрепиться и перезагрузка его потеряла бы.
     await expect(page).toHaveURL(/\/notes\/[0-9a-f-]{36}/, { timeout: 5000 });
@@ -735,7 +742,8 @@ test.describe('панель инструментов', () => {
   test('полоса помещается без скролла, «Aa» открывает и закрывает стили', async ({ page }) => {
     await newNote(page);
     // Кнопки полосы видны сразу.
-    for (const name of ['Формат', 'Список задач', 'Вложить', 'Отменить']) {
+    // Семь входов макета 05 (решение Влада 20.11.2026).
+    for (const name of ['Формат', 'Список задач', 'Маркированный', 'Фото', 'Вложить', 'Отменить', 'Скрыть клавиатуру']) {
       await expect(page.getByRole('button', { name, exact: true })).toBeVisible();
     }
     // Контейнер полосы не скроллится вбок.
@@ -783,6 +791,37 @@ test.describe('панель инструментов', () => {
       // Первая буква строки поднимается в заглавную самим редактором —
       // ожидаем ровно то, что человек видит на экране.
       .toBe('Важное слово');
+  });
+
+  // Новые входы полосы (макет 05): маркированный список одной кнопкой, снимок
+  // камеры — в текст, «Скрыть клавиатуру» снимает фокус и этим сохраняет.
+  test('маркированный список, камера и «Скрыть клавиатуру» с полосы', async ({ page }) => {
+    await newNote(page);
+    await page.keyboard.type('Покупки');
+    await page.keyboard.press('Enter');
+    await page.keyboard.type('хлеб');
+    const bullets = page.getByRole('button', { name: 'Маркированный', exact: true });
+    await bullets.click();
+    await expect(page.locator('.note-editor ul:not(.cl) > li')).toHaveText(['Хлеб']);
+    await expect(bullets).toHaveAttribute('aria-pressed', 'true');
+    // Повторное нажатие снимает список, текст строки остаётся.
+    await bullets.click();
+    await expect(page.locator('.note-editor ul')).toHaveCount(0);
+    await expect(page.locator('.note-editor')).toContainText('Хлеб');
+
+    // Камера: съёмка (capture), снимок встаёт в текст, а не вложением.
+    await expect(page.getByTestId('note-camera-input')).toHaveAttribute('capture', 'environment');
+    const chooser = page.waitForEvent('filechooser');
+    await page.getByRole('button', { name: 'Фото', exact: true }).click();
+    await (await chooser).setFiles({ name: 'снимок.png', mimeType: 'image/png', buffer: PNG_1PX });
+    await expect(page.locator('.note-editor img')).toHaveAttribute('src', /^data:image\//);
+    await expect(page.getByTestId('note-attachments')).toHaveCount(0);
+
+    await page.locator('.note-editor').click();
+    await expect(page.locator('.note-editor')).toBeFocused();
+    await page.getByRole('button', { name: 'Скрыть клавиатуру' }).click();
+    await expect(page.locator('.note-editor')).not.toBeFocused();
+    await expect(page).toHaveURL(/\/notes\/[0-9a-f-]{36}/, { timeout: 5000 });
   });
 
   test('«Обычный» возвращает заголовок к тексту', async ({ page }) => {

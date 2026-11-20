@@ -773,3 +773,46 @@ test('фотопанель «Задач» и просмотр снимка: зо
   for (const o of await overlapsOn(page, '[data-testid="photo-viewer"]')) bad.push(`просмотр: ${o}`);
   expect(bad).toEqual([]);
 });
+
+// Редактор заметки в облике Abacus (макет 05, 20.11.2026): в шапке закрепить,
+// «⋯» и «Готово», внизу семь кнопок по 44 — на 320px им остаётся 4px запаса;
+// у вложения рядом «Скачать» и тихий крестик удаления.
+test('редактор заметки на 320px: шапка, полоса, вложение и меню «⋯» — не меньше 44 и не налезают', async ({ page }) => {
+  const bad: string[] = [];
+  const check = async (where: string, root?: string) => {
+    for (const b of await small(page, root)) bad.push(`${where}: ${b}`);
+    for (const o of await overlapsOn(page, root)) bad.push(`${where}: ${o}`);
+  };
+  await page.setViewportSize({ width: 320, height: 660 });
+  // Без подсказки редактора: ниже лента докручивается до конца, и её крестик
+  // ушёл бы под липкую шапку — замер принял бы это за налезание.
+  await openApp(page, '/notes', { seenHints: ['note-editor-tricks'] });
+  await page.evaluate(async () => {
+    const { db } = await import('/src/db/db.ts');
+    const ts = new Date().toISOString();
+    await db.notes.put({
+      id: 'te1', createdAt: ts, updatedAt: ts, deletedAt: null, title: 'Счёт за свет',
+      content: 'Счёт за свет<div>Оплатить до 25-го</div>', tags: [], pinned: true, folderId: null,
+    } as never);
+    await db.noteFiles.put({
+      id: 'tef1', createdAt: ts, updatedAt: ts, deletedAt: null, noteId: 'te1', fileId: 'tef', idx: 0, total: 1,
+      name: 'квитанция-за-ноябрь-2026.pdf', mime: 'application/pdf', size: 120_000,
+      data: 'data:application/pdf;base64,JVBERi0=',
+    } as never);
+  });
+  await page.goto('/notes/te1');
+  await expect(page.getByRole('button', { name: 'Скачать квитанция-за-ноябрь-2026.pdf' })).toBeVisible();
+  // Вложение стоит под текстом, а полоса прибита к низу экрана: в начале
+  // ленты они лежат друг на друге по координатам, хотя пальцу полоса
+  // закрывает вложение. Докручиваем до конца — так человек до него и доходит.
+  await page.evaluate(() => {
+    const s = document.getElementById('app-scroll')!;
+    s.scrollTop = s.scrollHeight;
+  });
+  await check('редактор заметки');
+  await page.getByRole('button', { name: 'Ещё', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Удалить', exact: true })).toBeVisible();
+  await check('меню «⋯» редактора', SHEET);
+
+  expect(bad, `мелких зон и перекрытий: ${bad.length}`).toEqual([]);
+});

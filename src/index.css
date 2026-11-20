@@ -562,6 +562,17 @@ select {
   animation: fade-in 0.2s ease;
 }
 
+/* Плашка «Сохранено» в редакторе заметки гаснет сама через 2 с. Гашение —
+   задержкой, а не длительностью: «уменьшение движения» обнуляет длительность
+   (ниже), и с ней плашка не показалась бы вовсе; задержку оно не трогает. */
+@keyframes saved-out {
+  to { opacity: 0; }
+}
+
+.animate-saved-out {
+  animation: saved-out 0.3s ease-in 2s forwards;
+}
+
 /* ── Раздел ИИ: разметка ответа в духе Claude Code ──────────────── */
 /* Моно только на машинном слое (код, метаданные) — в CLI моно всё, но на
    телефоне это нечитаемо. Тело ответа обычным текстом. */
@@ -649,8 +660,10 @@ select {
      первую ВИЗУАЛЬНУЮ строку, поэтому длинный заголовок обрывался, а перенос
      выглядел как тело. Теперь крупным/жирным становится весь ведущий текст —
      заголовок переносится целиком, без ограничения в одну строку. */
-  /* Макет редактора: заголовок 26/600, трекинг −0.3px. */
-  font-size: 1.625rem;
+  /* Макет 05 (облик Abacus): заголовок 26/600, интерлиньяж 1.25, трекинг
+     −0.3px. В px, а не в rem: при корне 17px 1.625rem давало 27.6px — мимо
+     шкалы (PROTOCOL §2.2). */
+  font-size: 26px;
   font-weight: 600;
   line-height: 1.25;
   letter-spacing: -0.3px;
@@ -667,6 +680,24 @@ select {
   font-weight: 400;
   line-height: 1.55;
   letter-spacing: normal;
+}
+/* Первая строка, приехавшая блоком (<div>/<p>), — тоже заголовок: атрибут
+   ставит редактор (NoteEditorPage, data-title-block), когда первым в заметке
+   стоит такой блок, а не «голый» текст. Значения — те же, что у базы выше. */
+.note-editor[data-title-block] > :is(div, p):first-child {
+  font-size: 26px;
+  font-weight: 600;
+  line-height: 1.25;
+  letter-spacing: -0.3px;
+}
+/* Макет 05: тело начинается в 16px под заголовком. У «голого» заголовка
+   своего края нет, поэтому отступает первый блок после него (атрибуты ставит
+   редактор). Только строки и списки: у подзаголовка, цитаты и фото свои 24px.
+   Заголовок с инлайновой разметкой в начале (<b>…) отступа не получит —
+   первым ребёнком там стоит сама разметка. */
+.note-editor[data-bare-title] > :is(div, p, ul, ol):first-child,
+.note-editor[data-title-block] > :first-child + :is(div, p, ul, ol) {
+  margin-top: 16px;
 }
 .note-editor:empty::before {
   content: attr(data-placeholder);
@@ -686,14 +717,23 @@ select {
 .note-editor li {
   margin: 0.15em 0;
 }
-/* Инлайн-фото в тексте заметки. Блочная строка со скруглением, как пузырь
-   фото в чате; max-width держит его в колонке текста на любом экране. */
+/* Макет 05: пункты нумерованного списка — через 8px, номер серым. */
+.note-editor ol > li + li {
+  margin-top: 8px;
+}
+.note-editor ol > li::marker {
+  color: var(--lh-text-secondary);
+}
+/* Инлайн-фото в тексте заметки. Блочная строка; max-width держит её в
+   колонке текста на любом экране. Макет 05: скругление карточки 16, рамка
+   линией и 24px до соседних блоков. */
 .note-editor img {
   display: block;
   max-width: 100%;
   height: auto;
-  border-radius: 12px;
-  margin: 0.35em 0;
+  border-radius: var(--lh-radius-card);
+  border: 1px solid var(--lh-border);
+  margin: 24px 0;
 }
 
 /* Чек-лист. Пункт — обычный <li>, состояние в атрибуте, галочка нарисована
@@ -709,17 +749,23 @@ select {
   padding-left: 34px;
   min-height: 26px;
 }
+/* Макет 05: пункты чек-листа — через 12px. */
+.note-editor ul.cl > li + li {
+  margin-top: 12px;
+}
+/* Кружок 22px (макет 05) по центру первой строки: 0.775em — половина
+   интерлиньяжа 1.55. */
 .note-editor ul.cl > li::before {
   content: '';
   position: absolute;
   left: 0;
-  top: 0.18em;
-  width: 21px;
-  height: 21px;
-  /* --app-border стал линией 7% — кружок на нём пропал бы; третичный текст
-     заметнее прежнего (тёмная 1.57 → 1.98:1, светлая 1.25 → 2.70:1), но до
-     3:1 для графики не дотягивает. */
-  border: 2px solid var(--lh-text-tertiary);
+  top: calc(0.775em - 11px);
+  width: 22px;
+  height: 22px;
+  /* Кольцо — вторичным серым, а не #4A4945 макета (= --lh-text-tertiary):
+     третичный давал 1.98:1 в тёмной и 2.70:1 в светлой — ниже 3:1 для графики
+     (WCAG 1.4.11, PROTOCOL §1.2). Вторичный держит ≥4.5 на фонах темы. */
+  border: 2px solid var(--lh-text-secondary);
   /* Круг, не скруглённый квадрат: чек-лист заметок равняется на Apple Notes —
      круглая отметка и есть его визуальная подпись. */
   border-radius: 50%;
@@ -733,35 +779,41 @@ select {
 }
 /* Галочка — две линии через границы повёрнутого блока: рисовать её символом
    нельзя, шрифтовая галка прыгает по вертикали между платформами. Цвет —
-   тёмный --lh-bg на золотой заливке: белый дал бы 2.29:1 при норме 3. */
+   тёмный --lh-bg на золотой заливке: белый дал бы 2.29:1 при норме 3.
+   Размер — как у fa-check 10px макета 05 (≈9×6 после поворота); блок стоит
+   на 0.7px выше центра кружка: после поворота масса галки уходит вниз. */
 .note-editor ul.cl > li[data-done='1']::after {
   content: '';
   position: absolute;
-  left: 7px;
-  top: 0.42em;
-  width: 6px;
-  height: 11px;
+  left: 8.5px;
+  top: calc(0.775em - 5.2px);
+  width: 5px;
+  height: 9px;
   border: solid var(--lh-bg);
-  border-width: 0 2.5px 2.5px 0;
+  border-width: 0 2px 2px 0;
   transform: rotate(45deg);
 }
 .note-editor ul.cl > li[data-done='1'] {
-  color: var(--app-muted);
+  color: var(--lh-text-secondary);
   text-decoration: line-through;
 }
 
-/* Подзаголовок внутри заметки: третья ступень после заголовка и тела. */
+/* Подзаголовок внутри заметки: третья ступень после заголовка и тела.
+   Макет 05: 20/600, 24px сверху, 12px до следующего блока. */
 .note-editor h2 {
-  font-size: 1.25rem;
+  font-size: 20px;
   font-weight: 600;
   line-height: 1.3;
-  margin: 0.6em 0 0.2em;
+  margin: 24px 0 12px;
 }
+/* Цитата (макет 05): золотая линия 2px, отступ 16px, светлое начертание.
+   Цвет у макета почти белый #D9D6CE — ближайший токен основной текст, а не
+   вторичный серый, каким цитата была до 20.11.2026. */
 .note-editor blockquote {
-  margin: 0.6em 0;
-  padding-left: 1em;
+  margin: 24px 0;
+  padding-left: 16px;
   border-left: 2px solid var(--app-accent);
-  color: var(--lh-text-secondary);
+  color: var(--lh-text-primary);
   font-weight: 300;
 }
 /* Ссылка в тексте заметки. Золото — тот же токен, которым набраны ссылочные

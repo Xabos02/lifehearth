@@ -45,42 +45,55 @@ export function NoteAttachments({
   onDelete: (fileId: string) => void;
 }) {
   if (files.length === 0) return null;
+  // Облик Abacus, макет 05: плашка h-14 на surface с рамкой, плитка 36 со
+  // значком-контуром, имя 15 и размер 13, справа «Скачать» золотом. Тот же
+  // компонент — у файлов в форме задачи (TaskEditSheet), поэтому отступ сверху
+  // прежний mt-4, а не 24px макета: под подписью «Файлы» формы он был бы
+  // лишним.
   return (
     <div className="mt-4 space-y-2" data-testid="note-attachments">
       {files.map((f) => {
-        const kind = fileKindLabel(f.mime, f.name);
-        const Icon = iconFor(kind);
+        const Icon = iconFor(fileKindLabel(f.mime, f.name));
         const ready = Boolean(f.data);
         return (
-          <div key={f.fileId} className="card flex items-center gap-3 p-3">
+          <div
+            key={f.fileId}
+            className="flex h-14 items-center gap-3 rounded-xl border border-lh-border bg-lh-surface px-3.5"
+          >
+            {/* Вся плашка до крестика — одна кнопка скачивания: и по «Скачать»,
+                и по имени. Две кнопки с одним действием диктор читал бы
+                дважды. */}
             <button
               type="button"
-              className="flex min-w-0 flex-1 items-center gap-3 text-left active:opacity-60"
+              className="flex h-full min-w-0 flex-1 items-center gap-3 text-left active:opacity-60"
               onClick={() => download(f)}
               disabled={!ready}
               aria-label={t('Скачать {name}', { name: f.name })}
             >
-              <span className="flex size-10 shrink-0 items-center justify-center rounded-xl tile-lh text-lh-accent">
+              <span className="flex size-9 shrink-0 items-center justify-center rounded-lh-sm bg-lh-surface-2 text-lh-text-secondary">
                 <Icon size={ICON.action} />
               </span>
-              <span className="min-w-0">
-                <span className="block truncate text-base font-medium">{f.name}</span>
-                <span className="block text-xs text-lh-text-secondary">
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-sm">{f.name}</span>
+                <span className="block text-xs tabular-nums text-lh-text-secondary">
                   {/* Чанки ещё едут синком с другого устройства — честное
-                      «получение», а не карточка, притворяющаяся готовой. */}
-                  {/* t(kind): fileKindLabel отдаёт русскую подпись-ключ — по ней
-                      же iconFor выбирает иконку, поэтому переводим на экране. */}
-                  {ready ? `${t(kind)} · ${formatFileSize(f.size)}` : t('Получение…')}
+                      «получение», а не карточка, притворяющаяся готовой.
+                      Тип файла словом больше не пишем (макет 05): его
+                      показывает значок в плитке. */}
+                  {ready ? formatFileSize(f.size) : t('Получение…')}
                 </span>
               </span>
+              {ready && <span className="shrink-0 text-sm text-lh-accent">{t('Скачать')}</span>}
             </button>
+            {/* Удаление вложения в макете не нарисовано, а другого пути убрать
+                файл нет — тихий крестик остаётся последним в плашке. */}
             <button
               type="button"
               aria-label={t('Удалить {name}', { name: f.name })}
-              className={`shrink-0 rounded-lg p-2 text-lh-text-secondary active:bg-lh-surface-2 ${HIT_SLOP_44}`}
+              className={`-mr-1.5 flex size-8 shrink-0 items-center justify-center rounded-full text-lh-text-secondary active:bg-lh-surface-2 ${HIT_SLOP_44}`}
               onClick={() => onDelete(f.fileId)}
             >
-              <GFaXmark size={ICON.action} />
+              <GFaXmark size={ICON.inline} />
             </button>
           </div>
         );
