@@ -7,7 +7,7 @@ import { db } from '../../db/db';
 import { remove, restore, update } from '../../db/repo';
 import { cancelReminder, scheduleReminder } from '../../lib/push';
 import { addDaysKey, formatDueDate, formatRu, toKey, todayKey } from '../../lib/dates';
-import { formatDueRange } from '../../lib/taskDates';
+import { addMinutesToTime, formatDueRange } from '../../lib/taskDates';
 import { describeRecurrence, nextOccurrence } from '../../lib/recurrence';
 import { getLang, t, tPlur } from '../../lib/i18n';
 import { isSleeping, launchTasks, skipTask, toggleTask } from './taskActions';
@@ -28,13 +28,6 @@ const PRIORITY_BAR: Record<number, string> = {
   1: 'bg-lh-text-tertiary',
   0: 'bg-transparent',
 };
-
-/** Прибавляет минуты к 'HH:mm', сворачивая в пределах суток — для конца интервала. */
-function addMinutesToTime(hhmm: string, add: number): string {
-  const [h, m] = hhmm.split(':').map(Number);
-  const total = (((h * 60 + m + add) % 1440) + 1440) % 1440;
-  return `${String(Math.floor(total / 60)).padStart(2, '0')}:${String(total % 60).padStart(2, '0')}`;
-}
 
 /** «сегодня» / «вчера» / «20 октября» — день отметки в середине фразы. */
 function doneOn(iso: string): string {
@@ -72,6 +65,7 @@ export const TaskItem = memo(function TaskItem({
   dropEdge = null,
   hideProject = false,
   launchable = false,
+  inDay = false,
 }: {
   task: Task;
   project?: Project | null;
@@ -94,6 +88,10 @@ export const TaskItem = memo(function TaskItem({
    *  она стоит на своём месте. В приглушённых списках («Сделано» на «Сегодня»,
    *  opacity-60) кнопка теряет контраст, а запуск — дело проекта. */
   launchable?: boolean;
+  /** Список одного дня («Сегодня», день «Календаря»): день и так назван над
+   *  списком — в мете только время, без «Сегодня» золотом в каждой строке
+   *  (макет Abacus 01). Просрочка и срок-период пишутся как везде. */
+  inDay?: boolean;
 }) {
   const toast = useToast();
   const done = Boolean(task.completedAt);
@@ -317,7 +315,7 @@ export const TaskItem = memo(function TaskItem({
         {t('заморожено')}
       </span>,
     );
-  if (task.dueDate) {
+  if (task.dueDate && !(inDay && !overdue && !task.startDate && !task.dueTime)) {
     const time = task.dueTime
       ? `, ${task.dueTime}${task.duration ? `–${addMinutesToTime(task.dueTime, task.duration)}` : ''}`
       : '';
@@ -328,6 +326,8 @@ export const TaskItem = memo(function TaskItem({
           {t('Просрочено')} · {task.startDate ? when : midPhraseDay(task.dueDate)}
           {time}
         </span>
+      ) : inDay && !task.startDate ? (
+        <span className="tabular-nums">{time.slice(2)}</span>
       ) : (
         <span className={!done && task.dueDate === todayKey() ? 'text-lh-accent' : ''}>
           {when}

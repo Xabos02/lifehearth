@@ -56,6 +56,7 @@ import { MAX_FILE_BYTES, formatFileSize, groupTaskAttachments, planTaskFileChunk
 import { NoteAttachments } from '../notes/NoteAttachments';
 import { HIT_SLOP_44, HIT_SLOP_44_POSITIONED } from '../../components/ui/hitSlop';
 import { formatDuration } from '../../lib/duration';
+import { addMinutesToTime } from '../../lib/taskDates';
 import { t, tPlur } from '../../lib/i18n';
 import { useAutoCapitalizeTextarea } from '../../lib/useAutoCapitalizeTextarea';
 import { usePomodoroActions } from '../focus/pomodoro';
@@ -629,19 +630,22 @@ function TaskEditForm({ onClose, onCreated, task, defaults }: TaskEditProps) {
 
   const toggleExpanded = (key: 'time' | 'repeat') => setExpanded((cur) => (cur === key ? null : key));
 
-  // Кнопка справа от названия и заметок — только у поля в фокусе: пустое —
-  // микрофон, с текстом — крестик «стереть всё». В покое форма чистая, как в
-  // макете, а две кнопки друг под другом не налезают зонами касания. Место
-  // под кнопку держим всегда: иначе поле сужалось бы при фокусе, и текст
-  // перескакивал бы на другую строку прямо под пальцем. Нажатие не забирает
-  // фокус у поля — иначе кнопка исчезла бы раньше, чем сработает.
+  // Кнопки справа от названия и заметок — только у поля в фокусе: микрофон
+  // всегда (диктовка дописывает к набранному), крестик «стереть всё» — когда
+  // есть текст. В покое форма чистая, как в макете. Место под обе кнопки
+  // держим всегда: иначе поле сужалось бы при фокусе или с первой буквой, и
+  // текст перескакивал бы на другую строку прямо под пальцем. Зазор gap-3:
+  // у микрофона (IconButton) поля -mx-1, и центры кнопок встают ровно в 44
+  // друг от друга — зоны касания не налезают (PROTOCOL §5.1).
+  // Нажатие не забирает фокус у поля — иначе кнопки исчезли бы раньше, чем
+  // сработают.
   const fieldTail = (field: 'title' | 'notes', value: string, set: Dispatch<SetStateAction<string>>) => (
     <span
-      className={`flex size-9 shrink-0 ${field === 'title' ? '-mb-2.5' : '-mb-3'}`}
+      className={`flex h-9 w-20 shrink-0 justify-end gap-3 ${field === 'title' ? '-mb-2.5' : '-mb-3'}`}
       onPointerDown={(e) => e.preventDefault()}
       onMouseDown={(e) => e.preventDefault()}
     >
-      {focused !== field ? null : value ? (
+      {focused === field && value && (
         <button
           type="button"
           aria-label={t('Очистить поле')}
@@ -650,9 +654,8 @@ function TaskEditForm({ onClose, onCreated, task, defaults }: TaskEditProps) {
         >
           <GFaCircleXmarkSolid size={ICON.action} />
         </button>
-      ) : (
-        <MicButton onText={(spoken) => set((prev) => (prev ? `${prev} ${spoken}` : spoken))} />
       )}
+      {focused === field && <MicButton onText={(spoken) => set((prev) => (prev ? `${prev} ${spoken}` : spoken))} />}
     </span>
   );
 
@@ -692,11 +695,13 @@ function TaskEditForm({ onClose, onCreated, task, defaults }: TaskEditProps) {
   const project = projectPath.at(-1);
   const goal = goals.find((g) => g.id === goalId);
 
-  // Значения рядов «Когда» — словами, как в настройках iPhone. Длительность
-  // не рвётся посередине («1 ч / 30 мин»): переносится только после «·».
+  // Значения рядов «Когда» — словами, как в настройках iPhone. Время с
+  // длительностью — интервалом «11:00–12:30», как в строке задачи списка:
+  // «11:00 · 1 ч 30 мин» на 393 px уходил на вторую строку.
   const timeLabel =
-    [dueTime, duration ? formatDuration(duration).replace(/ /g, '\u00A0') : null].filter(Boolean).join(' · ') ||
-    t('Не задано');
+    dueTime && duration
+      ? `${dueTime}–${addMinutesToTime(dueTime, duration)}`
+      : (dueTime ?? (duration ? formatDuration(duration) : t('Не задано')));
   const remindLabel =
     remindBefore == null
       ? t('Нет')
@@ -1367,17 +1372,21 @@ function TaskEditForm({ onClose, onCreated, task, defaults }: TaskEditProps) {
                   <span className="mb-2 block text-xs text-lh-text-secondary">{t('Файлы')}</span>
                   {/* Записанные — общей карточкой с заметками: тап скачивает, крестик
                       удаляет. Только что прикреплённые — отдельным списком, они ещё не
-                      в базе и уйдут туда при сохранении. */}
+                      в базе и уйдут туда при сохранении; плашка та же, что у
+                      записанных (макет 05), чтобы два вида файла не спорили. */}
                   <NoteAttachments files={savedFiles} onDelete={(id) => void deleteSavedFile(id)} />
                   {pendingFiles.length > 0 && (
                     <div className="mt-2 space-y-2" data-testid="task-pending-files">
                       {pendingFiles.map((f, i) => (
-                        <div key={i} className="card flex items-center gap-3 p-3">
-                          <span className="flex size-10 shrink-0 items-center justify-center rounded-xl tile-lh text-lh-accent">
+                        <div
+                          key={i}
+                          className="flex h-14 items-center gap-3 rounded-xl border border-lh-border bg-lh-surface px-3.5"
+                        >
+                          <span className="flex size-9 shrink-0 items-center justify-center rounded-lh-sm bg-lh-surface-2 text-lh-text-secondary">
                             <GFaPaperclip size={ICON.action} />
                           </span>
                           <span className="min-w-0 flex-1">
-                            <span className="block truncate text-base font-medium">{f.name}</span>
+                            <span className="block truncate text-sm">{f.name}</span>
                             <span className="block text-xs text-lh-text-secondary">
                               {formatFileSize(f.size)} · {t('добавится при сохранении')}
                             </span>
@@ -1386,7 +1395,7 @@ function TaskEditForm({ onClose, onCreated, task, defaults }: TaskEditProps) {
                             type="button"
                             aria-label={t('Убрать файл')}
                             onClick={() => setPendingFiles((prev) => prev.filter((_, j) => j !== i))}
-                            className={`p-1.5 text-lh-text-secondary active:opacity-60 ${HIT_SLOP_44}`}
+                            className={`-mr-1.5 flex size-8 shrink-0 items-center justify-center rounded-full text-lh-text-secondary active:bg-lh-surface-2 ${HIT_SLOP_44}`}
                           >
                             <GFaXmark size={ICON.inline} />
                           </button>

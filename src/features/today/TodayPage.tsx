@@ -59,6 +59,7 @@ function TaskList({
       {tasks.map((t) => (
         <TaskItem
           key={t.id}
+          inDay
           task={t}
           project={t.projectId ? projectById.get(t.projectId) : null}
           onEdit={onEdit}
