@@ -1,30 +1,53 @@
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import {
+  Fragment,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type Dispatch,
+  type KeyboardEvent,
+  type SetStateAction,
+} from 'react';
 import { useNavigate } from 'react-router';
 import { useLiveQuery } from 'dexie-react-hooks';
 import {
+  GFaBell,
+  GFaCalendar,
+  GFaCheck,
+  GFaChevronDown,
+  GFaChevronRight,
   GFaCircleXmarkSolid,
+  GFaClock,
   GFaCopy,
+  GFaFlag,
+  GFaFolder,
   GFaHourglass,
   GFaImage,
   GFaListOl,
   GFaPaperclip,
+  GFaPlus,
+  GFaRepeat,
+  GFaSliders,
+  GFaTrashCan,
   GFaXmark,
 } from '../../components/ui/glyphs';
+import type { LucideIcon } from 'lucide-react';
 import { db } from '../../db/db';
 import { alive, create, remove, restore, uid, update } from '../../db/repo';
 import type { ChecklistItem, Priority, Project, Recurrence, Task } from '../../db/types';
 import { MAX_DEPTH } from './dragTuning';
 import { Sheet } from '../../components/ui/Sheet';
 import { Button } from '../../components/ui/Button';
-import { ClearFieldButton, Field, Input, Select } from '../../components/ui/Input';
+import { Field, Input, Select } from '../../components/ui/Input';
 import { Hint } from '../../components/ui/Hint';
 import { useToast } from '../../components/ui/toastContext';
-import { Chip, ChipRow } from '../../components/ui/Chip';
+import { Chip } from '../../components/ui/Chip';
 import { SegmentedControl } from '../../components/ui/SegmentedControl';
 import { Switch } from '../../components/ui/Switch';
 import { TaskCheck } from '../../components/ui/Checkbox';
 import { MicButton } from '../../components/ui/MicButton';
-import { addDaysKey, todayKey, WEEKDAY_LABELS } from '../../lib/dates';
+import { addDaysKey, formatDueDate, formatRu, todayKey, WEEKDAY_LABELS } from '../../lib/dates';
+import { describeRecurrence } from '../../lib/recurrence';
 import { PRESET_COLORS } from '../../lib/colors';
 import { ALLDAY_REMIND_TIME, cancelReminder, scheduleReminder } from '../../lib/push';
 import { compressImage } from '../../lib/image';
@@ -33,21 +56,38 @@ import { MAX_FILE_BYTES, formatFileSize, groupTaskAttachments, planTaskFileChunk
 import { NoteAttachments } from '../notes/NoteAttachments';
 import { HIT_SLOP_44, HIT_SLOP_44_POSITIONED } from '../../components/ui/hitSlop';
 import { formatDuration } from '../../lib/duration';
-import { t } from '../../lib/i18n';
+import { t, tPlur } from '../../lib/i18n';
 import { useAutoCapitalizeTextarea } from '../../lib/useAutoCapitalizeTextarea';
 import { usePomodoroActions } from '../focus/pomodoro';
 import { ICON } from '../../components/ui/icons';
-import { isSleeping, newSortOrder, newTaskSortOrder, scheduleNext } from './taskActions';
+import { isSleeping, newSortOrder, newTaskSortOrder, scheduleNext, toggleTask } from './taskActions';
 import { confirmAction } from '../../components/ui/confirmStore';
 import { Haptic } from '../../components/ui/Haptic';
 
 type RecType = 'none' | 'daily' | 'weekly' | 'monthly' | 'yearly' | 'manual';
 type PriorityStr = '0' | '1' | '2' | '3';
 
-// Стили Input для авто-grow textarea названия (#7) — компонент Textarea не
-// прокидывает ref, поэтому используем нативный textarea с теми же классами.
-const inputBase =
-  'w-full rounded-lh-btn bg-lh-surface-2 border border-lh-border px-3.5 py-3 text-lh-text-primary placeholder:text-lh-text-secondary outline-none transition-[border-color,box-shadow] focus:border-lh-accent focus:ring-2 focus:ring-lh-accent/25';
+// Облик Abacus, макет 03 (решение Влада 20.11.2026): форма — ряды, как в
+// настройках iPhone. Подпись слева, значение справа, тап открывает выбор.
+//
+// Группа рядов: подложка surface-2, тонкая рамка, разделители. Радиус макета
+// 14px — ближе всего ступень карточки 16 (и концентрично треку приоритета 12).
+const GROUP = 'divide-y divide-lh-border rounded-lh-card border border-lh-border bg-lh-surface-2';
+// Ряд 52px, значок в колонке 20px — по макету.
+const ROW = 'flex min-h-13 w-full items-center gap-3 px-3.5 text-left';
+// Невидимый нативный выбор поверх ряда: тап по ряду открывает системный список
+// (колесо iOS). Своё колесо писать незачем, а подпись и значение рисует ряд.
+const OVERLAY_SELECT = 'absolute inset-0 size-full cursor-pointer opacity-0';
+// Сам выбор невидим — фокус с клавиатуры показывает ряд.
+const FOCUS_RING = 'has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-inset has-[:focus-visible]:ring-lh-accent-border';
+// Поле внутри группы — на холсте, как трек приоритета в макете: на той же
+// подложке, что и группа, его выдавала бы одна тонкая рамка.
+const ON_CANVAS = 'bg-lh-canvas!';
+// Название и заметки — текст без рамки поверх шторки (макет 03).
+const BARE =
+  'min-w-0 flex-1 resize-none overflow-hidden bg-transparent p-0 text-lh-text-primary placeholder:text-lh-text-secondary outline-none';
+// Пункт «+ Новый проект» в списке проектов — действие, а не значение.
+const NEW_PROJECT = '__new__';
 
 const PRIORITY_OPTIONS: { value: PriorityStr; label: string }[] = [
   { value: '0', label: 'Нет' },
@@ -111,6 +151,47 @@ type TaskEditProps = {
 // остальные поля задачи.
 const PHOTOS_MAX_CHARS = 1_200_000;
 
+/** Теги из набранного: «#работа, дом» → «работа», «дом». Решётку набирают по
+ *  привычке — в базе её нет; повтор уже стоящего тега не добавляется. */
+function addTags(list: string[], text: string): string[] {
+  const out = [...list];
+  for (const raw of text.split(',')) {
+    const tag = raw.trim().replace(/^#+/, '').trim();
+    if (tag && !out.includes(tag)) out.push(tag);
+  }
+  return out;
+}
+
+/** Ряд группы: значок, подпись слева, значение справа (макет 03). Значение —
+ *  выбранное, поэтому переносится, а не режется (PROTOCOL §2.3). */
+function RowBody({
+  icon: Icon,
+  size = ICON.action,
+  label,
+  value,
+  accent = false,
+}: {
+  icon: LucideIcon;
+  size?: number;
+  label: string;
+  value: string;
+  accent?: boolean;
+}) {
+  return (
+    <>
+      <span className="flex w-5 shrink-0 justify-center text-lh-text-secondary">
+        <Icon size={size} />
+      </span>
+      <span className="shrink-0 text-sm">{label}</span>
+      <span
+        className={`ml-auto min-w-0 py-2 text-right text-sm break-words tabular-nums ${accent ? 'text-lh-accent' : 'text-lh-text-secondary'}`}
+      >
+        {value}
+      </span>
+    </>
+  );
+}
+
 export function TaskEditSheet({ open, ...rest }: TaskEditProps & { open: boolean }) {
   // Форма монтируется заново на каждое открытие: состояние инициализируется
   // из props, поэтому сброс через эффект не нужен.
@@ -157,7 +238,17 @@ function TaskEditForm({ onClose, onCreated, task, defaults }: TaskEditProps) {
   const rec = task?.recurrence;
   const [title, setTitle] = useState(task?.title ?? '');
   const [notes, setNotes] = useState(task?.notes ?? '');
-  const [tagsText, setTagsText] = useState(task ? task.tags.join(', ') : '');
+  const [tags, setTags] = useState<string[]>(task ? [...task.tags] : []);
+  // Набираемый тег: null — поле свёрнуто в «+ тег».
+  const [tagDraft, setTagDraft] = useState<string | null>(null);
+  // Отметка выполнения в шапке формы (только у существующей задачи).
+  const [done, setDone] = useState(Boolean(task?.completedAt));
+  // Какое из двух полей текста в фокусе — у него справа появляется кнопка.
+  const [focused, setFocused] = useState<'title' | 'notes' | null>(null);
+  // Раскрытый составной ряд «Когда»: время и длительность или повторение.
+  const [expanded, setExpanded] = useState<'time' | 'repeat' | null>(null);
+  // Ряд «Ещё»: фото, файлы, временная, копирование.
+  const [more, setMore] = useState(false);
   const [projectId, setProjectId] = useState<string | null>(
     task ? task.projectId : (defaults?.projectId ?? null),
   );
@@ -321,13 +412,14 @@ function TaskEditForm({ onClose, onCreated, task, defaults }: TaskEditProps) {
         checklist: fullChecklist,
         photos,
         recurrence: buildRecurrence(),
-        tags: tagsText
-          .split(',')
-          .map((tag) => tag.trim())
-          .filter(Boolean),
+        // Тег, набранный без Enter, — тоже тег (как пункт чеклиста выше).
+        tags: tagDraft ? addTags(tags, tagDraft) : tags,
       };
       let savedId: string;
       if (task) {
+        // Отметку могли поставить прямо в форме — берём строку из базы, а не
+        // снимок, с которым форма открылась.
+        const current = (await db.tasks.get(task.id)) ?? task;
         // Высокий приоритет выбрали только что — задача встаёт наверх списка.
         const changes =
           priority === 3 && task.priority !== 3 ? { ...data, sortOrder: newSortOrder() } : data;
@@ -337,7 +429,7 @@ function TaskEditForm({ onClose, onCreated, task, defaults }: TaskEditProps) {
         // следующий круг заводим сразу, как сделала бы отметка. Копия берёт
         // и поднятое место: иначе наверх встала бы выполненная, а не она.
         const rec = data.recurrence;
-        if (isSleeping(task) && rec && rec.type !== 'manual') await scheduleNext({ ...task, ...changes }, rec);
+        if (isSleeping(current) && rec && rec.type !== 'manual') await scheduleNext({ ...current, ...changes }, rec);
       } else {
         const created = await create(db.tasks, {
           ...data,
@@ -509,7 +601,60 @@ function TaskEditForm({ onClose, onCreated, task, defaults }: TaskEditProps) {
     toast(t('Скопировано'));
   };
 
-  const tomorrow = addDaysKey(todayKey(), 1);
+  const today = todayKey();
+  const tomorrow = addDaysKey(today, 1);
+
+  // Отметка в шапке формы — тем же путём, что галочка строки списка
+  // (TaskItem.handleToggle): повтор заводит следующий круг, ручной засыпает,
+  // напоминание снимается. Строку берём из базы: после первой отметки у неё
+  // появился spawnedId, которого нет в снимке, с которым открылась форма.
+  // Форма остаётся открытой — правки в ней сохраняются как обычно.
+  const toggleDone = async () => {
+    if (!task) return;
+    const fresh = await db.tasks.get(task.id);
+    if (!fresh) return;
+    setDone(!fresh.completedAt);
+    const next = await toggleTask(fresh);
+    if (!fresh.completedAt && fresh.recurrence?.type === 'manual') toast(t('Сделано · запустите снова, когда пора'));
+    if (next) {
+      const d = formatDueDate(next);
+      toast(t('Повторится {date}', { date: d === formatRu(next) ? d : d.toLowerCase() }));
+    }
+  };
+
+  const commitTagDraft = () => {
+    if (tagDraft) setTags((list) => addTags(list, tagDraft));
+    setTagDraft(null);
+  };
+
+  const toggleExpanded = (key: 'time' | 'repeat') => setExpanded((cur) => (cur === key ? null : key));
+
+  // Кнопка справа от названия и заметок — только у поля в фокусе: пустое —
+  // микрофон, с текстом — крестик «стереть всё». В покое форма чистая, как в
+  // макете, а две кнопки друг под другом не налезают зонами касания. Место
+  // под кнопку держим всегда: иначе поле сужалось бы при фокусе, и текст
+  // перескакивал бы на другую строку прямо под пальцем. Нажатие не забирает
+  // фокус у поля — иначе кнопка исчезла бы раньше, чем сработает.
+  const fieldTail = (field: 'title' | 'notes', value: string, set: Dispatch<SetStateAction<string>>) => (
+    <span
+      className={`flex size-9 shrink-0 ${field === 'title' ? '-mb-2.5' : '-mb-3'}`}
+      onPointerDown={(e) => e.preventDefault()}
+      onMouseDown={(e) => e.preventDefault()}
+    >
+      {focused !== field ? null : value ? (
+        <button
+          type="button"
+          aria-label={t('Очистить поле')}
+          onClick={() => set('')}
+          className={`flex size-9 items-center justify-center rounded-full text-lh-text-secondary active:opacity-60 ${HIT_SLOP_44}`}
+        >
+          <GFaCircleXmarkSolid size={ICON.action} />
+        </button>
+      ) : (
+        <MicButton onText={(spoken) => set((prev) => (prev ? `${prev} ${spoken}` : spoken))} />
+      )}
+    </span>
+  );
 
   // Закрыть свайпом или тапом мимо можно было молча — набранное название,
   // заметки и вложения пропадали. Теперь, если в форме есть несохранённое,
@@ -527,494 +672,463 @@ function TaskEditForm({ onClose, onCreated, task, defaults }: TaskEditProps) {
     (task ? priority !== task.priority : priority !== 0) ||
     (task ? projectId !== (task.projectId ?? null) : projectId !== (defaults?.projectId ?? null)) ||
     (task ? remindBefore !== (task.remindBefore ?? null) : remindBefore !== null) ||
-    tagsText.trim() !== (task?.tags ?? []).join(', ').trim();
+    tags.join(', ') !== (task?.tags ?? []).join(', ') ||
+    (tagDraft ?? '').trim() !== '';
   const requestClose = async () => {
     if (dirty && !(await confirmAction({ title: t('Закрыть без сохранения?'), confirmLabel: t('Закрыть без сохранения') }))) return;
     onClose();
   };
 
+  const projectPath = (() => {
+    const byId = new Map(projects.map((p) => [p.id, p]));
+    const path: Project[] = [];
+    let p = projectId ? byId.get(projectId) : undefined;
+    while (p && path.length < MAX_DEPTH) {
+      path.unshift(p);
+      p = p.parentId ? byId.get(p.parentId) : undefined;
+    }
+    return path;
+  })();
+  const project = projectPath.at(-1);
+  const goal = goals.find((g) => g.id === goalId);
+
+  // Значения рядов «Когда» — словами, как в настройках iPhone. Длительность
+  // не рвётся посередине («1 ч / 30 мин»): переносится только после «·».
+  const timeLabel =
+    [dueTime, duration ? formatDuration(duration).replace(/ /g, '\u00A0') : null].filter(Boolean).join(' · ') ||
+    t('Не задано');
+  const remindLabel =
+    remindBefore == null
+      ? t('Нет')
+      : remindBefore === 0
+        ? dueTime
+          ? t('Вовремя')
+          : t('В день задачи')
+        : t('За {d}', { d: formatRemind(remindBefore) });
+  const recurrence = buildRecurrence();
+  const repeatLabel = recurrence ? describeRecurrence(recurrence) : t('Не повторять');
+  // Свой срок (не «сегодня» и не «завтра») показывает чип календаря — иначе
+  // выбранную дату не было бы видно нигде в форме.
+  const customDue = dueDate !== null && dueDate !== today && dueDate !== tomorrow;
+
+  const fileCount = savedFiles.length + pendingFiles.length;
+  const moreCount = [
+    photos.length ? tPlur(photos.length, ['фото', 'фото', 'фото']) : '',
+    fileCount ? tPlur(fileCount, ['файл', 'файла', 'файлов']) : '',
+    temporary ? t('временная') : '',
+  ]
+    .filter(Boolean)
+    .join(' · ');
+
+  // Шапка — крошки вместо слова «Задача» (макет 03): точка цвета папки и путь
+  // к ней. Заголовок для читалки остаётся: «Задача: Работа › Раунд A».
+  const crumbs = (
+    <h2 className="flex min-w-0 flex-wrap items-center gap-x-2 text-xs text-lh-text-secondary">
+      {!task ? (
+        t('Новая задача')
+      ) : (
+        <>
+          <span className="sr-only">{`${t('Задача')}: `}</span>
+          {project ? (
+            <>
+              <span aria-hidden="true" className="size-2 shrink-0 rounded-full" style={{ backgroundColor: project.color }} />
+              {projectPath.map((p, i) => (
+                <Fragment key={p.id}>
+                  {i > 0 && <GFaChevronRight size={ICON.inline} className="shrink-0" />}
+                  <span className="min-w-0 break-words">{p.name}</span>
+                </Fragment>
+              ))}
+            </>
+          ) : (
+            t('Без проекта')
+          )}
+        </>
+      )}
+    </h2>
+  );
+
+  // Подвал прибит к низу шторки: «Сохранить» видно при любой прокрутке,
+  // поэтому отдельная «Создать» под заметками больше не нужна.
+  const footer = (
+    <div className="flex gap-3">
+      {task && (
+        <Button variant="danger" className="h-13 text-sm" onClick={handleDelete}>
+          <GFaTrashCan size={ICON.action} />
+          {t('Удалить')}
+        </Button>
+      )}
+      <Button className="h-13 flex-1 text-base" disabled={!title.trim()} onClick={handleSave}>
+        {t('Сохранить')}
+      </Button>
+    </div>
+  );
+
   return (
-    <Sheet open onClose={requestClose} title={task ? t('Задача') : t('Новая задача')}>
-      <div className="flex flex-col gap-4 pb-2">
-        <div>
-          {/* Значок копирования стоит рядом с подписью, а не у правого края:
-              у правого края прямо под ним микрофон с зоной касания 44, и
-              зоны двух кнопок налезали друг на друга на 9px. */}
-          <div className="mb-1.5 flex items-center gap-1">
-            <span className="text-sm font-medium text-lh-text-secondary">{t('Название')}</span>
-            <button
-              type="button"
-              aria-label={t('Скопировать название')}
-              onClick={() => copyText(title)}
-              className={`p-1 text-lh-text-secondary active:opacity-60 ${HIT_SLOP_44}`}
-            >
-              <GFaCopy size={ICON.inline} />
-              {title.length > 0 && <Haptic />}
-            </button>
-          </div>
-          <div className="flex items-start gap-2">
-            <div className="relative min-w-0 flex-1">
-              {title.length > 0 && (
-                <ClearFieldButton onClick={() => setTitle('')} className="top-3" />
-              )}
+    <Sheet open onClose={requestClose} header={crumbs} footer={footer}>
+      <div className="flex flex-col gap-5 pb-4">
+        {/* Верх: отметка, название, заметки, теги — без рамок, как в макете. */}
+        <div className="flex items-start gap-3">
+          {/* У новой задачи отметки нет: отмечать ещё нечего, а пустой
+              квадрат, который ничего не делает, обещал бы действие. */}
+          {task && (
+            <div className="mt-0.5 flex shrink-0">
+              <TaskCheck checked={done} onChange={toggleDone} />
+            </div>
+          )}
+          <div className="min-w-0 flex-1">
+            <div className="flex items-start gap-2">
               <textarea
                 ref={titleRef}
                 rows={1}
                 value={title}
-                placeholder={t('Что нужно сделать?')}
+                aria-label={t('Название')}
+                placeholder={t('Название')}
                 onChange={(e) => setTitle(e.target.value)}
                 onKeyDown={handleTitleKey}
-                className={`${inputBase} resize-none overflow-hidden`}
-                style={title ? { paddingLeft: '2.5rem' } : undefined}
+                onFocus={() => setFocused('title')}
+                onBlur={() => setFocused(null)}
+                // text-lg! — поля держат 16px правилом вне слоёв (index.css),
+                // крупному названию нужен важный кегль.
+                className={`${BARE} text-lg! font-semibold`}
               />
+              {fieldTail('title', title, setTitle)}
             </div>
-            <MicButton
-              onText={(spoken) => setTitle((prev) => (prev ? `${prev} ${spoken}` : spoken))}
-            />
-          </div>
-        </div>
-
-        <div>
-          <div className="mb-1.5 flex items-center gap-1">
-            <span className="text-sm font-medium text-lh-text-secondary">{t('Заметки')}</span>
-            <button
-              type="button"
-              aria-label={t('Скопировать заметки')}
-              onClick={() => copyText(notes)}
-              className={`p-1 text-lh-text-secondary active:opacity-60 ${HIT_SLOP_44}`}
-            >
-              <GFaCopy size={ICON.inline} />
-              {notes.length > 0 && <Haptic />}
-            </button>
-          </div>
-          <div className="flex items-start gap-2">
-            <div className="relative min-w-0 flex-1">
-              {notes.length > 0 && (
-                <ClearFieldButton onClick={() => setNotes('')} className="top-3" />
-              )}
+            <div className="mt-2 flex items-start gap-2">
+              {/* Заметки 16px, а не 15 из макета: мельче iOS зумит страницу
+                  при фокусе (PROTOCOL §2.2). */}
               <textarea
                 ref={notesRef}
-                rows={2}
+                rows={1}
                 value={notes}
-                placeholder={t('Детали…')}
+                aria-label={t('Заметки')}
+                placeholder={t('Заметки')}
                 onChange={(e) => setNotes(e.target.value)}
                 onKeyDown={handleNotesKey}
-                className={`${inputBase} resize-none overflow-hidden whitespace-pre-wrap font-mono`}
-                style={notes ? { paddingLeft: '2.5rem' } : undefined}
+                onFocus={() => setFocused('notes')}
+                onBlur={() => setFocused(null)}
+                className={`${BARE} whitespace-pre-wrap text-lh-text-secondary`}
               />
+              {fieldTail('notes', notes, setNotes)}
             </div>
-            <MicButton
-              onText={(spoken) => setNotes((prev) => (prev ? `${prev} ${spoken}` : spoken))}
+            <Hint
+              id="task-notes-tricks"
+              title={t('Удобный ввод')}
+              className="mt-3"
+              items={[
+                { icon: GFaListOl, text: <>{t('Начните строку с «1. » — Enter продолжит нумерацию сам')}</> },
+                { icon: GFaCircleXmarkSolid, text: <>{t('Пока печатаете, крестик справа стирает всё поле')}</> },
+              ]}
             />
-          </div>
-          <Hint
-            id="task-notes-tricks"
-            title={t('Удобный ввод')}
-            className="mt-2"
-            items={[
-              { icon: GFaListOl, text: <>{t('Начните строку с «1. » — Enter продолжит нумерацию сам')}</> },
-              { icon: GFaCircleXmarkSolid, text: <>{t('Крестик в начале текста стирает всё поле')}</> },
-            ]}
-          />
-          {/* Для простой задачи (без фото/файлов/чек-листа) незачем листать
-              форму до самого низа — «Создать» доступно сразу после заметок. */}
-          {!task && (
-            <Button
-              className="mt-3 w-full"
-              disabled={!title.trim()}
-              onClick={handleSave}
-            >
-              {t('Создать')}
-            </Button>
-          )}
-        </div>
-
-        <div>
-          <span className="mb-1.5 block text-sm font-medium text-lh-text-secondary">{t('Фото')}</span>
-          {/* gap-4: крестик сидит на углу миниатюры и выходит за неё на 6px,
-              зона касания 44 — ещё на 10px дальше. При зазоре 8px она
-              ложилась на соседнюю миниатюру, 16px убирают перекрытие. */}
-          <div className="flex flex-wrap gap-4">
-            {photos.map((src, i) => (
-              <div key={i} className="relative">
-                <button type="button" onClick={() => setViewPhoto(src)} aria-label={t('Открыть фото')}>
-                  <img
-                    src={src}
-                    alt=""
-                    className="size-20 rounded-xl border border-lh-border object-cover"
-                  />
+            {/* Теги чипами. Тап по чипу снимает тег; «+ тег» раскрывается в
+                поле (Enter или тап мимо — тег добавлен, запятая — несколько).
+                gap-y-3: зоны 44 у чипов 32px выступают на 6px вверх и вниз,
+                при зазоре 8px соседние ряды налезали бы. */}
+            <div className="mt-3 flex flex-wrap items-center gap-x-2 gap-y-3">
+              {tags.map((tag) => (
+                <button
+                  key={tag}
+                  type="button"
+                  aria-label={t('Убрать тег «{tag}»', { tag })}
+                  onClick={() => setTags((list) => list.filter((x) => x !== tag))}
+                  className={`flex h-8 items-center gap-1.5 rounded-full bg-lh-surface-2 px-3 text-xs active:opacity-60 ${HIT_SLOP_44}`}
+                >
+                  <span>
+                    <span className="mr-0.5 text-lh-text-secondary">#</span>
+                    {tag}
+                  </span>
+                  <GFaXmark size={ICON.inline} className="shrink-0 text-lh-text-secondary" />
                 </button>
+              ))}
+              {tagDraft === null ? (
                 <button
                   type="button"
-                  aria-label={t('Удалить фото')}
-                  onClick={() => setPhotos((prev) => prev.filter((_, j) => j !== i))}
-                  className={`absolute -right-1.5 -top-1.5 flex size-6 items-center justify-center rounded-full border border-lh-border-strong bg-lh-surface-2 text-lh-text-secondary active:opacity-60 ${HIT_SLOP_44_POSITIONED}`}
+                  onClick={() => setTagDraft('')}
+                  className={`flex h-8 items-center rounded-full border border-dashed border-lh-border-strong px-3 text-xs text-lh-text-secondary active:opacity-60 ${HIT_SLOP_44}`}
                 >
-                  <GFaXmark size={ICON.inline} />
+                  {t('+ тег')}
                 </button>
-              </div>
-            ))}
-            <button
-              type="button"
-              aria-label={t('Добавить фото')}
-              onClick={() => photoInputRef.current?.click()}
-              className="flex size-20 items-center justify-center rounded-xl border border-dashed border-lh-border-strong text-lh-text-secondary active:opacity-60"
-            >
-              <GFaImage size={ICON.header} />
-            </button>
-          </div>
-          <input
-            ref={photoInputRef}
-            type="file"
-            accept="image/*"
-            multiple
-            className="hidden"
-            onChange={(e) => {
-              void addPhotos(e.target.files);
-              e.target.value = ''; // позволяет выбрать те же файлы повторно
-            }}
-          />
-        </div>
-
-        <div>
-          <span className="mb-1.5 block text-sm font-medium text-lh-text-secondary">{t('Файлы')}</span>
-          {/* Записанные — общей карточкой с заметками: тап скачивает, крестик
-              удаляет. Только что прикреплённые — отдельным списком, они ещё не
-              в базе и уйдут туда при сохранении. */}
-          <NoteAttachments files={savedFiles} onDelete={(id) => void deleteSavedFile(id)} />
-          {pendingFiles.length > 0 && (
-            <div className="mt-2 space-y-2" data-testid="task-pending-files">
-              {pendingFiles.map((f, i) => (
-                <div key={i} className="card flex items-center gap-3 p-3">
-                  <span className="flex size-10 shrink-0 items-center justify-center rounded-xl tile-lh text-lh-accent">
-                    <GFaPaperclip size={ICON.action} />
-                  </span>
-                  <span className="min-w-0 flex-1">
-                    <span className="block truncate text-base font-medium">{f.name}</span>
-                    <span className="block text-xs text-lh-text-secondary">{formatFileSize(f.size)} · {t('добавится при сохранении')}</span>
-                  </span>
-                  <button
-                    type="button"
-                    aria-label={t('Убрать файл')}
-                    onClick={() => setPendingFiles((prev) => prev.filter((_, j) => j !== i))}
-                    className={`p-1.5 text-lh-text-secondary active:opacity-60 ${HIT_SLOP_44}`}
-                  >
-                    <GFaXmark size={ICON.inline} />
-                  </button>
-                </div>
-              ))}
-            </div>
-          )}
-          <button
-            type="button"
-            onClick={() => fileInputRef.current?.click()}
-            className="mt-2 flex w-full items-center justify-center gap-2 rounded-lh-btn border border-dashed border-lh-border-strong py-3 text-sm font-medium text-lh-text-secondary active:opacity-60"
-          >
-            <GFaPaperclip size={ICON.inline} />
-            {t('Прикрепить файл')}
-          </button>
-          <input
-            ref={fileInputRef}
-            type="file"
-            multiple
-            className="hidden"
-            onChange={(e) => {
-              void addFiles(e.target.files);
-              e.target.value = '';
-            }}
-          />
-        </div>
-
-        <Field label={t('Теги')}>
-          <Input
-            value={tagsText}
-            placeholder={t('через запятую: работа, дом')}
-            onChange={(e) => setTagsText(e.target.value)}
-            onClear={() => setTagsText('')}
-          />
-        </Field>
-
-        <section className="flex flex-col gap-4">
-          <h3 className="lh-section flex items-baseline justify-between px-1">
-            <span>{t('Когда')}</span>
-          </h3>
-          <div>
-            {/* Период: «сдать с 10 по 25». Начало — отдельным полем над сроком,
-                срок остаётся дедлайном (просрочка и напоминание — по нему). */}
-            {startDate !== null && (
-              <Field label={t('Начало')} className="mb-3">
-                <Input
-                  type="date"
-                  value={startDate}
-                  onChange={(e) => setStartDate(e.target.value || null)}
+              ) : (
+                <input
+                  autoFocus
+                  value={tagDraft}
+                  aria-label={t('Новый тег')}
+                  placeholder={t('тег')}
+                  onChange={(e) => setTagDraft(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key !== 'Enter') return;
+                    e.preventDefault();
+                    setTags((list) => addTags(list, tagDraft));
+                    setTagDraft('');
+                  }}
+                  onBlur={commitTagDraft}
+                  className="h-8 w-36 rounded-full border border-lh-accent-border bg-lh-surface-2 px-3 text-lh-text-primary outline-none placeholder:text-lh-text-secondary"
                 />
-              </Field>
-            )}
-            <Field label={startDate !== null ? t('Сдать до') : t('Срок')}>
-              <Input
+              )}
+            </div>
+          </div>
+        </div>
+
+        <section>
+          <h3 className="lh-section mb-2 px-1">{t('Когда')}</h3>
+          {/* Перенос, а не прокрутка: пятый чип «Убрать» не влезает в строку
+              на 393px, а скрытую полосу прокрутки не угадать. «Убрать» — только
+              когда есть что убирать: пустой срок и так пуст. gap-y-3: зоны 44
+              у чипов 36px выступают на 4px, и ряды не должны их сводить. */}
+          <div className="mb-2.5 flex flex-wrap gap-x-2 gap-y-3">
+            <Chip active={dueDate === today} hapticOff={dueDate === today} onClick={() => setDueDate(today)}>
+              {t('Сегодня')}
+            </Chip>
+            <Chip active={dueDate === tomorrow} hapticOff={dueDate === tomorrow} onClick={() => setDueDate(tomorrow)}>
+              {t('Завтра')}
+            </Chip>
+            <Chip
+              active={startDate !== null}
+              onClick={() => {
+                if (startDate !== null) {
+                  setStartDate(null);
+                  return;
+                }
+                // Типовой период начинается сегодня; без дедлайна период не
+                // имеет смысла — ставим и его, человек поправит оба поля.
+                if (!dueDate) setDueDate(today);
+                setStartDate(today);
+              }}
+            >
+              {t('Период')}
+            </Chip>
+            {/* Свой срок — нативный выбор даты поверх чипа: колесо iOS,
+                календарь браузера. Пустое поле даты WebKit рисовал бы
+                сегодняшним числом — здесь его не видно вовсе. */}
+            <label
+              className={`relative flex min-h-9 shrink-0 cursor-pointer items-center gap-1.5 rounded-full border px-3.5 py-1.5 text-sm font-medium transition-colors active:scale-95 ${HIT_SLOP_44} ${
+                customDue ? 'border-lh-accent bg-lh-accent text-lh-bg' : 'border-lh-border bg-lh-surface text-lh-text-secondary'
+              }`}
+            >
+              <GFaCalendar size={ICON.inline} className="shrink-0" />
+              {customDue && formatDueDate(dueDate)}
+              <input
                 type="date"
+                aria-label={t('Срок')}
                 value={dueDate ?? ''}
                 onChange={(e) => setDueDate(e.target.value || null)}
+                onClick={(e) => {
+                  // На компьютере поле даты открывает календарь только по своему
+                  // значку, а значок здесь невидим.
+                  try {
+                    e.currentTarget.showPicker?.();
+                  } catch {
+                    /* старый браузер — остаётся обычный ввод */
+                  }
+                }}
+                className="absolute inset-0 size-full cursor-pointer opacity-0"
               />
-            </Field>
-            {/* Перенос, а не прокрутка: четвёртый чип «Убрать» уезжал за правый
-                край на 393px, а полоса прокрутки скрыта — догадаться нельзя. */}
-            <div className="mt-2">
-              <div className="flex flex-wrap gap-2">
-                <Chip active={dueDate === todayKey()} hapticOff={dueDate === todayKey()} onClick={() => setDueDate(todayKey())}>
-                  {t('Сегодня')}
-                </Chip>
-                <Chip active={dueDate === tomorrow} hapticOff={dueDate === tomorrow} onClick={() => setDueDate(tomorrow)}>
-                  {t('Завтра')}
-                </Chip>
-                <Chip
-                  active={startDate !== null}
-                  onClick={() => {
-                    if (startDate !== null) {
-                      setStartDate(null);
-                      return;
-                    }
-                    // Типовой период начинается сегодня; без дедлайна период не
-                    // имеет смысла — ставим и его, человек поправит оба поля.
-                    if (!dueDate) setDueDate(todayKey());
-                    setStartDate(todayKey());
-                  }}
-                >
-                  {t('Период')}
-                </Chip>
-                <Chip
-                  hapticOff={!dueDate && !dueTime && !startDate}
-                  onClick={() => {
-                    setDueDate(null);
-                    setDueTime(null);
-                    setStartDate(null);
-                  }}
-                >
-                  {t('Убрать')}
-                </Chip>
-              </div>
-            </div>
+            </label>
+            {(dueDate || startDate || dueTime) && (
+              <Chip
+                onClick={() => {
+                  setDueDate(null);
+                  setDueTime(null);
+                  setStartDate(null);
+                }}
+              >
+                {t('Убрать')}
+              </Chip>
+            )}
           </div>
-
-          {dueDate && (
-            <>
-              <Field label={t('Время начала')}>
-                <div className="flex items-center gap-2">
-                  <Input
-                    type="time"
-                    className="flex-1"
-                    value={dueTime ?? ''}
-                    onChange={(e) => setDueTime(e.target.value || null)}
-                  />
-                  {dueTime && (
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.preventDefault();
-                        setDueTime(null);
-                        // «за 30 мин» без времени невозможно — сбрасываем, чтобы
-                        // поле не показывало «Выкл» при живом значении в state.
-                        if (remindBefore != null && !REMIND_PRESETS_ALLDAY.includes(remindBefore)) setRemindBefore(null);
-                      }}
-                      className="shrink-0 rounded-lh-btn border border-lh-border-strong px-3.5 py-3 text-sm text-lh-text-secondary active:opacity-60"
-                    >
-                      {t('Убрать')}
-                    </button>
+          {/* Период: «сдать с 10 по 25». Срок остаётся дедлайном (просрочка и
+              напоминание — по нему), начало — отдельным полем. */}
+          {startDate !== null && (
+            <div className="mb-2.5 flex flex-col gap-3">
+              <Field label={t('Начало')}>
+                <Input type="date" value={startDate} onChange={(e) => setStartDate(e.target.value || null)} />
+              </Field>
+              <Field label={t('Сдать до')}>
+                <Input type="date" value={dueDate ?? ''} onChange={(e) => setDueDate(e.target.value || null)} />
+              </Field>
+            </div>
+          )}
+          <div className={GROUP}>
+            {/* Время, длительность и напоминание — только при сроке: «за 15
+                минут» до чего, если дня нет. Напоминание при этом доступно и
+                задаче без времени: «завтра сдать отчёт» пишут без часа, и
+                именно ей оно нужнее всего. */}
+            {dueDate && (
+              <>
+                <div>
+                  <button
+                    type="button"
+                    aria-expanded={expanded === 'time'}
+                    onClick={() => toggleExpanded('time')}
+                    className={ROW}
+                  >
+                    <RowBody icon={GFaClock} label={t('Время и длительность')} value={timeLabel} />
+                  </button>
+                  {expanded === 'time' && (
+                    <div className="flex flex-col gap-3 px-3.5 pb-3.5">
+                      <Field label={t('Время начала')}>
+                        <div className="flex items-center gap-2">
+                          <Input
+                            type="time"
+                            className={`flex-1 ${ON_CANVAS}`}
+                            value={dueTime ?? ''}
+                            onChange={(e) => setDueTime(e.target.value || null)}
+                          />
+                          {dueTime && (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.preventDefault();
+                                setDueTime(null);
+                                // «за 30 мин» без времени невозможно — сбрасываем, чтобы
+                                // ряд не показывал напоминание, которого не будет.
+                                if (remindBefore != null && !REMIND_PRESETS_ALLDAY.includes(remindBefore)) setRemindBefore(null);
+                              }}
+                              className="shrink-0 rounded-lh-btn border border-lh-border-strong px-3.5 py-3 text-sm text-lh-text-secondary active:opacity-60"
+                            >
+                              {t('Убрать')}
+                            </button>
+                          )}
+                        </div>
+                      </Field>
+                      <Field label={t('Длительность')}>
+                        <Select
+                          className={ON_CANVAS}
+                          value={duration ?? ''}
+                          onChange={(e) => setDuration(e.target.value ? Number(e.target.value) : null)}
+                        >
+                          <option value="">{t('Нет')}</option>
+                          {DURATION_PRESETS.map((m) => (
+                            <option key={m} value={m}>
+                              {formatDuration(m)}
+                            </option>
+                          ))}
+                        </Select>
+                      </Field>
+                    </div>
                   )}
                 </div>
-              </Field>
-              <Field label={t('Длительность')}>
-                <Select
-                  value={duration ?? ''}
-                  onChange={(e) => setDuration(e.target.value ? Number(e.target.value) : null)}
-                >
-                  <option value="">{t('Нет')}</option>
-                  {DURATION_PRESETS.map((m) => (
-                    <option key={m} value={m}>
-                      {formatDuration(m)}
-                    </option>
-                  ))}
-                </Select>
-              </Field>
-              {/* Напоминание доступно любой задаче со сроком, а не только той, у
-                  которой задано время. «Завтра сдать отчёт» пишут без часа — и
-                  именно такой задаче напоминание нужнее всего; раньше поле для
-                  неё просто не показывалось. */}
-              <Field label={t('Напоминание')}>
-                <Select
-                  value={remindBefore ?? ''}
-                  onChange={(e) =>
-                    setRemindBefore(e.target.value === '' ? null : Number(e.target.value))
-                  }
-                >
-                  <option value="">{t('Выкл')}</option>
-                  {/* Порядок — по ходу времени: от самого дальнего «за неделю» к
-                      самому близкому «за 5 минут», и в конце — момент задачи.
-                      Так человек и думает о напоминании: издалека к сроку.
-                      Раньше список шёл наоборот, и чтобы поставить «за неделю»,
-                      надо было пролистать его до дна. Массивы не перевёрнуты
-                      намеренно — их порядок читают и другие места; меняется
-                      только вывод. «Выкл» остаётся первым: это не точка на шкале,
-                      а «напоминания нет», и место ему как у значения по
-                      умолчанию. */}
-                  {[...(dueTime ? REMIND_PRESETS : REMIND_PRESETS_ALLDAY)].reverse().map((m) => (
-                    <option key={m} value={m}>
-                      {t('за {d}', { d: formatRemind(m) })}
-                    </option>
-                  ))}
-                  <option value="0">{dueTime ? t('Вовремя') : t('В день задачи')}</option>
-                </Select>
-                {!dueTime && remindBefore != null && (
-                  <p className="mt-1.5 text-xs leading-snug text-lh-text-secondary">
-                    {t('У задачи без времени напоминание приходит утром, в {time}', {
-                      time: ALLDAY_REMIND_TIME,
-                    })}
-                  </p>
-                )}
-              </Field>
-            </>
-          )}
-
-          <Field label={t('Повторение')}>
-            <SegmentedControl
-              options={REC_OPTIONS.map((o) => ({ ...o, label: t(o.label) }))}
-              // Шесть сегментов в строку на 320px не влезают (315 из 288) —
-              // две строки по три, слова целиком (канва design/manual-repeat).
-              columns={3}
-              value={recType}
-              onChange={setRecType}
-            />
-            {recType === 'manual' && (
-              <p className="mt-1.5 text-xs leading-snug text-lh-text-secondary">
-                {t('Отмеченная задача останется на месте в списке. Когда снова пора — запустите её кнопкой справа.')}
-              </p>
-            )}
-          </Field>
-
-          {recType !== 'none' && recType !== 'manual' && (
-            <Field label={t(REC_INTERVAL_LABELS[recType])}>
-              <Input
-                type="number"
-                min={1}
-                inputMode="numeric"
-                value={recInterval}
-                onChange={(e) => setRecInterval(e.target.value)}
-              />
-            </Field>
-          )}
-
-          {recType === 'weekly' && (
-            <ChipRow>
-              {WEEKDAY_LABELS.map((label, i) => {
-                const day = i + 1;
-                const on = recWeekdays.includes(day);
-                return (
-                  <Chip
-                    key={day}
-                    active={on}
-                    onClick={() =>
-                      setRecWeekdays(
-                        on ? recWeekdays.filter((d) => d !== day) : [...recWeekdays, day],
-                      )
-                    }
+                <div className={`relative ${ROW} ${FOCUS_RING}`}>
+                  <RowBody icon={GFaBell} label={t('Напомнить')} value={remindLabel} accent={remindBefore != null} />
+                  <select
+                    aria-label={t('Напоминание')}
+                    value={remindBefore ?? ''}
+                    onChange={(e) => setRemindBefore(e.target.value === '' ? null : Number(e.target.value))}
+                    className={OVERLAY_SELECT}
                   >
-                    {t(label)}
-                  </Chip>
-                );
-              })}
-            </ChipRow>
-          )}
-
-          {recType === 'monthly' && (
-            <Field label={t('День месяца')}>
-              <Input
-                type="number"
-                min={1}
-                max={31}
-                inputMode="numeric"
-                value={recDayOfMonth}
-                onChange={(e) => setRecDayOfMonth(e.target.value)}
-              />
-            </Field>
+                    <option value="">{t('Нет')}</option>
+                    {/* Порядок — по ходу времени: от самого дальнего «за неделю» к
+                        самому близкому «за 5 минут», и в конце — момент задачи.
+                        Так человек и думает о напоминании: издалека к сроку.
+                        Массивы не перевёрнуты намеренно — их порядок читают и
+                        другие места; меняется только вывод. «Нет» первым: это не
+                        точка на шкале, а «напоминания нет». */}
+                    {[...(dueTime ? REMIND_PRESETS : REMIND_PRESETS_ALLDAY)].reverse().map((m) => (
+                      <option key={m} value={m}>
+                        {t('за {d}', { d: formatRemind(m) })}
+                      </option>
+                    ))}
+                    <option value="0">{dueTime ? t('Вовремя') : t('В день задачи')}</option>
+                  </select>
+                </div>
+              </>
+            )}
+            <div>
+              <button
+                type="button"
+                aria-expanded={expanded === 'repeat'}
+                onClick={() => toggleExpanded('repeat')}
+                className={ROW}
+              >
+                <RowBody icon={GFaRepeat} size={ICON.inline} label={t('Повторение')} value={repeatLabel} />
+              </button>
+              {expanded === 'repeat' && (
+                <div className="flex flex-col gap-3 px-3.5 pb-3.5">
+                  <SegmentedControl
+                    options={REC_OPTIONS.map((o) => ({ ...o, label: t(o.label) }))}
+                    // Шесть сегментов в строку на 320px не влезают (315 из 288) —
+                    // две строки по три, слова целиком (канва design/manual-repeat).
+                    columns={3}
+                    value={recType}
+                    onChange={setRecType}
+                  />
+                  {recType === 'manual' && (
+                    <p className="text-xs leading-snug text-lh-text-secondary">
+                      {t('Отмеченная задача останется на месте в списке. Когда снова пора — запустите её кнопкой справа.')}
+                    </p>
+                  )}
+                  {recType !== 'none' && recType !== 'manual' && (
+                    <Field label={t(REC_INTERVAL_LABELS[recType])}>
+                      <Input
+                        type="number"
+                        min={1}
+                        inputMode="numeric"
+                        className={ON_CANVAS}
+                        value={recInterval}
+                        onChange={(e) => setRecInterval(e.target.value)}
+                      />
+                    </Field>
+                  )}
+                  {/* Дни недели — переносом, а не прокруткой: полоса во всю
+                      ширину экрана вылезла бы за края группы. gap-y-3 — зоны
+                      44 у чипов 36px не налезают между рядами. */}
+                  {recType === 'weekly' && (
+                    <div className="flex flex-wrap gap-x-2 gap-y-3">
+                      {WEEKDAY_LABELS.map((label, i) => {
+                        const day = i + 1;
+                        const on = recWeekdays.includes(day);
+                        return (
+                          <Chip
+                            key={day}
+                            active={on}
+                            onClick={() => setRecWeekdays(on ? recWeekdays.filter((d) => d !== day) : [...recWeekdays, day])}
+                          >
+                            {t(label)}
+                          </Chip>
+                        );
+                      })}
+                    </div>
+                  )}
+                  {recType === 'monthly' && (
+                    <Field label={t('День месяца')}>
+                      <Input
+                        type="number"
+                        min={1}
+                        max={31}
+                        inputMode="numeric"
+                        className={ON_CANVAS}
+                        value={recDayOfMonth}
+                        onChange={(e) => setRecDayOfMonth(e.target.value)}
+                      />
+                    </Field>
+                  )}
+                </div>
+              )}
+            </div>
+          </div>
+          {dueDate && !dueTime && remindBefore != null && (
+            <p className="mt-2 px-1 text-xs leading-snug text-lh-text-secondary">
+              {t('У задачи без времени напоминание приходит утром, в {time}', { time: ALLDAY_REMIND_TIME })}
+            </p>
           )}
         </section>
 
-        <section className="flex flex-col gap-4">
-          <h3 className="lh-section flex items-baseline justify-between px-1">
-            <span>{t('Основное')}</span>
-          </h3>
-          <div>
-            <div className="mb-1.5 flex items-center justify-between">
-              <span className="text-sm font-medium text-lh-text-secondary">{t('Проект')}</span>
-              {!showNewProject && (
-                <button
-                  type="button"
-                  className={`text-sm font-medium text-lh-accent ${HIT_SLOP_44}`}
-                  onClick={() => setShowNewProject(true)}
-                >
-                  {t('+ Новый')}
-                </button>
-              )}
-            </div>
-            {showNewProject ? (
-              <div className="flex flex-col gap-3 rounded-lh-card border border-lh-border bg-lh-surface p-3">
-                <div className="flex items-center gap-2">
-                  <Input
-                    value={newProjectEmoji}
-                    placeholder="📁"
-                    onChange={(e) => setNewProjectEmoji(e.target.value)}
-                    className="w-14! shrink-0 text-center"
-                  />
-                  <Input
-                    value={newProjectName}
-                    placeholder={t('Название проекта')}
-                    autoFocus
-                    onChange={(e) => setNewProjectName(e.target.value)}
-                    onClear={() => setNewProjectName('')}
-                    className="min-w-0 flex-1"
-                  />
-                </div>
-                {/* gap-4: кружки по 28px, зона касания у каждого 44 — при
-                    зазоре 10px зоны соседей налезали на 6px. 16px дают шаг
-                    сетки ровно 44 в обе стороны. */}
-                <div className="flex flex-wrap gap-4">
-                  {PRESET_COLORS.map((c) => (
-                    <button
-                      key={c}
-                      type="button"
-                      aria-label={t('Цвет {c}', { c })}
-                      onClick={() => setNewProjectColor(c)}
-                      className={`size-7 rounded-full transition-transform active:scale-90 ${HIT_SLOP_44}`}
-                      style={{
-                        backgroundColor: c,
-                        outline: newProjectColor === c ? `2px solid ${c}` : 'none',
-                        outlineOffset: '2px',
-                      }}
-                    />
-                  ))}
-                </div>
-                <div className="flex gap-2">
-                  <Button
-                    variant="secondary"
-                    className="flex-1"
-                    onClick={() => {
-                      setShowNewProject(false);
-                      setNewProjectName('');
-                    }}
-                  >
-                    {t('Отмена')}
-                  </Button>
-                  <Button
-                    className="flex-1"
-                    disabled={!newProjectName.trim()}
-                    onClick={handleCreateProject}
-                  >
-                    {t('Создать')}
-                  </Button>
-                </div>
-              </div>
-            ) : (
-              <Select value={projectId ?? ''} onChange={(e) => setProjectId(e.target.value || null)}>
+        <section>
+          <h3 className="lh-section mb-2 px-1">{t('Основное')}</h3>
+          <div className={GROUP}>
+            <div className={`relative ${ROW} ${FOCUS_RING}`}>
+              <RowBody icon={GFaFolder} label={t('Проект')} value={project?.name ?? t('Нет')} />
+              {/* Новый проект заводится пунктом списка (#1): отдельной кнопки
+                  в облике макета нет, а список проектов — то место, где его
+                  и ищут. */}
+              <select
+                aria-label={t('Проект')}
+                value={projectId ?? ''}
+                onChange={(e) => {
+                  if (e.target.value === NEW_PROJECT) setShowNewProject(true);
+                  else setProjectId(e.target.value || null);
+                }}
+                className={OVERLAY_SELECT}
+              >
                 <option value="">{t('Без проекта')}</option>
                 {orderedProjects.map(({ p, depth }) => (
                   <option key={p.id} value={p.id}>
@@ -1023,108 +1137,333 @@ function TaskEditForm({ onClose, onCreated, task, defaults }: TaskEditProps) {
                     {p.emoji} {p.name}
                   </option>
                 ))}
-              </Select>
-            )}
+                <option value={NEW_PROJECT}>{t('+ Новый проект')}</option>
+              </select>
+            </div>
+            <div className={`relative ${ROW} ${FOCUS_RING}`}>
+              <RowBody icon={GFaFlag} label={t('Цель')} value={goal?.title ?? t('Нет')} />
+              <select
+                aria-label={t('Цель')}
+                value={goalId ?? ''}
+                onChange={(e) => setGoalId(e.target.value || null)}
+                className={OVERLAY_SELECT}
+              >
+                <option value="">{t('Без цели')}</option>
+                {goals.map((g) => (
+                  <option key={g.id} value={g.id}>
+                    {g.title}
+                  </option>
+                ))}
+              </select>
+            </div>
+            {/* Приоритет — свой трек на холсте, как в макете: сегменты 36px и
+                13px. Зону 44 добирает HIT_SLOP_44 (выступ 4px уходит в отступ
+                трека), сегменты шире 44 — соседние зоны не налезают. */}
+            <div className="px-3.5 py-3">
+              <p className="mb-2 text-xs text-lh-text-secondary">{t('Приоритет')}</p>
+              <div className="grid grid-cols-4 rounded-lh-btn bg-lh-canvas p-1">
+                {PRIORITY_OPTIONS.map((o) => {
+                  const on = String(priority) === o.value;
+                  return (
+                    <button
+                      key={o.value}
+                      type="button"
+                      aria-pressed={on}
+                      onClick={() => setPriority(Number(o.value) as Priority)}
+                      className={`h-9 rounded-lg text-xs transition-colors ${HIT_SLOP_44} ${
+                        on ? 'bg-lh-accent font-semibold text-lh-bg' : 'text-lh-text-secondary active:text-lh-text-primary'
+                      }`}
+                    >
+                      {t(o.label)}
+                      {/* Смена выбора щёлкает (§6.4), тап по выбранному — нет. */}
+                      <Haptic off={on} />
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
           </div>
-
-          <Field label={t('Цель')}>
-            <Select value={goalId ?? ''} onChange={(e) => setGoalId(e.target.value || null)}>
-              <option value="">{t('Без цели')}</option>
-              {goals.map((g) => (
-                <option key={g.id} value={g.id}>
-                  {g.title}
-                </option>
-              ))}
-            </Select>
-          </Field>
-
-          <Field label={t('Приоритет')}>
-            <SegmentedControl
-              options={PRIORITY_OPTIONS.map((o) => ({ ...o, label: t(o.label) }))}
-              value={String(priority) as PriorityStr}
-              onChange={(v) => setPriority(Number(v) as Priority)}
-            />
-          </Field>
-
-          {/* Разовое поручение. Пометка ставится руками, а не угадывается по
-              сроку: дедлайн у постоянной задачи бывает не реже, чем у разовой,
-              и догадка врала бы ровно на них. */}
-          <div className="flex items-center justify-between gap-3 py-1">
-            <span className="min-w-0">
-              <span className="block text-sm font-medium">{t('Временная')}</span>
-              <span className="block text-xs leading-snug text-lh-text-secondary">
-                {t('Соберётся отдельной группой внизу проекта')}
-              </span>
-            </span>
-            <Switch
-              checked={temporary}
-              onChange={setTemporary}
-              label={t('Временная')}
-            />
-          </div>
+          {showNewProject && (
+            <div className="mt-2.5 flex flex-col gap-3 rounded-lh-card border border-lh-border bg-lh-surface-2 p-3">
+              <div className="flex items-center gap-2">
+                <Input
+                  value={newProjectEmoji}
+                  placeholder="📁"
+                  onChange={(e) => setNewProjectEmoji(e.target.value)}
+                  className={`w-14! shrink-0 text-center ${ON_CANVAS}`}
+                />
+                <Input
+                  value={newProjectName}
+                  placeholder={t('Название проекта')}
+                  autoFocus
+                  onChange={(e) => setNewProjectName(e.target.value)}
+                  onClear={() => setNewProjectName('')}
+                  className={`min-w-0 flex-1 ${ON_CANVAS}`}
+                />
+              </div>
+              {/* gap-4: кружки по 28px, зона касания у каждого 44 — при
+                  зазоре 10px зоны соседей налезали на 6px. 16px дают шаг
+                  сетки ровно 44 в обе стороны. */}
+              <div className="flex flex-wrap gap-4">
+                {PRESET_COLORS.map((c) => (
+                  <button
+                    key={c}
+                    type="button"
+                    aria-label={t('Цвет {c}', { c })}
+                    onClick={() => setNewProjectColor(c)}
+                    className={`size-7 rounded-full transition-transform active:scale-90 ${HIT_SLOP_44}`}
+                    style={{
+                      backgroundColor: c,
+                      outline: newProjectColor === c ? `2px solid ${c}` : 'none',
+                      outlineOffset: '2px',
+                    }}
+                  />
+                ))}
+              </div>
+              <div className="flex gap-2">
+                <Button
+                  variant="secondary"
+                  className="flex-1"
+                  onClick={() => {
+                    setShowNewProject(false);
+                    setNewProjectName('');
+                  }}
+                >
+                  {t('Отмена')}
+                </Button>
+                <Button className="flex-1" disabled={!newProjectName.trim()} onClick={handleCreateProject}>
+                  {t('Создать')}
+                </Button>
+              </div>
+            </div>
+          )}
         </section>
 
-        <section className="flex flex-col gap-4">
-          <h3 className="lh-section flex items-baseline justify-between px-1">
-            <span>{t('Чеклист')}</span>
-            {checklist.length > 0 && <span className="tabular-nums normal-case tracking-normal">{t('{done} из {n}', { done: String(checklist.filter((i) => i.done).length), n: String(checklist.length) })}</span>}
-          </h3>
-          <div>
-            {/* min-h-11: строка 32px ставила чекбоксы и крестики соседних
-                пунктов в 32px друг от друга — зоны касания 44 налезали. */}
+        <section>
+          <div className="mb-2 flex items-center justify-between px-1">
+            <h3 className="lh-section">{t('Чеклист')}</h3>
+            {checklist.length > 0 && (
+              <span className="text-xs tabular-nums text-lh-text-secondary">
+                {t('{done} из {n}', { done: String(checklist.filter((i) => i.done).length), n: String(checklist.length) })}
+              </span>
+            )}
+          </div>
+          <div className={GROUP}>
+            {/* Квадрат пункта — свой, не TaskCheck: пустой обведён серым
+                (рамка цвета папки читалась бы как ещё одна задача), заливка
+                у выполненного — золото. Серый — secondary, а не #4A4945 из
+                макета: тот не держит 3:1 для графики (PROTOCOL §1.2). */}
             {checklist.map((item) => (
-              <div key={item.id} className="flex min-h-11 items-center gap-2.5">
-                <TaskCheck
-                  size={20}
-                  checked={item.done}
-                  onChange={() =>
-                    setChecklist((arr) =>
-                      arr.map((i) => (i.id === item.id ? { ...i, done: !i.done } : i)),
-                    )
+              <div key={item.id} className={ROW}>
+                <button
+                  type="button"
+                  aria-label={item.done ? t('Снять отметку') : t('Выполнить')}
+                  onClick={() =>
+                    setChecklist((arr) => arr.map((i) => (i.id === item.id ? { ...i, done: !i.done } : i)))
                   }
-                />
-                <span className={`flex-1 text-sm ${item.done ? 'text-lh-text-secondary line-through' : ''}`}>
+                  className={`flex size-5 shrink-0 items-center justify-center rounded-md transition-transform active:scale-90 ${HIT_SLOP_44} ${
+                    item.done ? 'bg-lh-accent text-lh-bg' : 'border-2 border-lh-text-secondary'
+                  }`}
+                >
+                  {item.done && <GFaCheck size={ICON.inline} />}
+                  <Haptic />
+                </button>
+                <span
+                  className={`min-w-0 flex-1 py-2 text-sm break-words ${item.done ? 'text-lh-text-secondary line-through' : ''}`}
+                >
                   {item.text}
                 </span>
                 <button
+                  type="button"
                   aria-label={t('Удалить пункт')}
-                  className={`shrink-0 p-1 text-lh-text-secondary ${HIT_SLOP_44}`}
+                  className={`-mr-1 shrink-0 p-1 text-lh-text-secondary active:opacity-60 ${HIT_SLOP_44}`}
                   onClick={() => setChecklist((arr) => arr.filter((i) => i.id !== item.id))}
                 >
-                  <GFaXmark size={ICON.action} />
+                  <GFaXmark size={ICON.inline} />
                 </button>
               </div>
             ))}
-            <Input
-              className="mt-1"
-              value={newItem}
-              placeholder={t('Добавить пункт')}
-              onChange={(e) => setNewItem(e.target.value)}
-              onKeyDown={handleNewItemKey}
-              onClear={() => setNewItem('')}
-            />
+            {/* «+ Добавить пункт» — сразу поле: тап ставит курсор, Enter
+                добавляет, лишнего шага «раскрыть поле» нет. */}
+            <label className={`${ROW} cursor-text text-lh-accent`}>
+              <span className="flex w-5 shrink-0 justify-center">
+                <GFaPlus size={ICON.inline} />
+              </span>
+              <input
+                value={newItem}
+                placeholder={t('Добавить пункт')}
+                onChange={(e) => setNewItem(e.target.value)}
+                onKeyDown={handleNewItemKey}
+                className="min-w-0 flex-1 bg-transparent text-lh-text-primary outline-none placeholder:text-lh-accent"
+              />
+            </label>
           </div>
         </section>
 
-        {task && (
-          <Button
-            variant="secondary"
-            className="w-full"
-            onClick={handleFocus}
-          >
-            <GFaHourglass size={ICON.inline} /> {t('Запустить фокус')}
-          </Button>
-        )}
+        <div className={GROUP}>
+          <div>
+            <button type="button" aria-expanded={more} onClick={() => setMore((v) => !v)} className={`${ROW} py-2`}>
+              <span className="flex w-5 shrink-0 justify-center text-lh-text-secondary">
+                <GFaSliders size={ICON.inline} />
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="block text-sm">{t('Ещё')}</span>
+                <span className="block text-xs text-lh-text-secondary">
+                  {t('Фото, файлы, временная задача, копирование')}
+                </span>
+              </span>
+              {moreCount && <span className="shrink-0 text-xs tabular-nums text-lh-text-secondary">{moreCount}</span>}
+              <GFaChevronDown
+                size={ICON.inline}
+                className={`shrink-0 text-lh-text-secondary transition-transform ${more ? 'rotate-180' : ''}`}
+              />
+            </button>
+            {more && (
+              <div className="flex flex-col gap-4 px-3.5 pt-1 pb-3.5">
+                <div>
+                  <span className="mb-2 block text-xs text-lh-text-secondary">{t('Фото')}</span>
+                  {/* gap-4: крестик сидит на углу миниатюры и выходит за неё на 6px,
+                      зона касания 44 — ещё на 10px дальше. При зазоре 8px она
+                      ложилась на соседнюю миниатюру, 16px убирают перекрытие. */}
+                  <div className="flex flex-wrap gap-4">
+                    {photos.map((src, i) => (
+                      <div key={i} className="relative">
+                        <button type="button" onClick={() => setViewPhoto(src)} aria-label={t('Открыть фото')}>
+                          <img src={src} alt="" className="size-20 rounded-xl border border-lh-border object-cover" />
+                        </button>
+                        <button
+                          type="button"
+                          aria-label={t('Удалить фото')}
+                          onClick={() => setPhotos((prev) => prev.filter((_, j) => j !== i))}
+                          className={`absolute -right-1.5 -top-1.5 flex size-6 items-center justify-center rounded-full border border-lh-border-strong bg-lh-surface text-lh-text-secondary active:opacity-60 ${HIT_SLOP_44_POSITIONED}`}
+                        >
+                          <GFaXmark size={ICON.inline} />
+                        </button>
+                      </div>
+                    ))}
+                    <button
+                      type="button"
+                      aria-label={t('Добавить фото')}
+                      onClick={() => photoInputRef.current?.click()}
+                      className="flex size-20 items-center justify-center rounded-xl border border-dashed border-lh-border-strong text-lh-text-secondary active:opacity-60"
+                    >
+                      <GFaImage size={ICON.header} />
+                    </button>
+                  </div>
+                  <input
+                    ref={photoInputRef}
+                    type="file"
+                    accept="image/*"
+                    multiple
+                    className="hidden"
+                    onChange={(e) => {
+                      void addPhotos(e.target.files);
+                      e.target.value = ''; // позволяет выбрать те же файлы повторно
+                    }}
+                  />
+                </div>
 
-        <div className="mt-1 flex gap-2">
+                <div>
+                  <span className="mb-2 block text-xs text-lh-text-secondary">{t('Файлы')}</span>
+                  {/* Записанные — общей карточкой с заметками: тап скачивает, крестик
+                      удаляет. Только что прикреплённые — отдельным списком, они ещё не
+                      в базе и уйдут туда при сохранении. */}
+                  <NoteAttachments files={savedFiles} onDelete={(id) => void deleteSavedFile(id)} />
+                  {pendingFiles.length > 0 && (
+                    <div className="mt-2 space-y-2" data-testid="task-pending-files">
+                      {pendingFiles.map((f, i) => (
+                        <div key={i} className="card flex items-center gap-3 p-3">
+                          <span className="flex size-10 shrink-0 items-center justify-center rounded-xl tile-lh text-lh-accent">
+                            <GFaPaperclip size={ICON.action} />
+                          </span>
+                          <span className="min-w-0 flex-1">
+                            <span className="block truncate text-base font-medium">{f.name}</span>
+                            <span className="block text-xs text-lh-text-secondary">
+                              {formatFileSize(f.size)} · {t('добавится при сохранении')}
+                            </span>
+                          </span>
+                          <button
+                            type="button"
+                            aria-label={t('Убрать файл')}
+                            onClick={() => setPendingFiles((prev) => prev.filter((_, j) => j !== i))}
+                            className={`p-1.5 text-lh-text-secondary active:opacity-60 ${HIT_SLOP_44}`}
+                          >
+                            <GFaXmark size={ICON.inline} />
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => fileInputRef.current?.click()}
+                    className="mt-2 flex w-full items-center justify-center gap-2 rounded-lh-btn border border-dashed border-lh-border-strong py-3 text-sm font-medium text-lh-text-secondary active:opacity-60"
+                  >
+                    <GFaPaperclip size={ICON.inline} />
+                    {t('Прикрепить файл')}
+                  </button>
+                  <input
+                    ref={fileInputRef}
+                    type="file"
+                    multiple
+                    className="hidden"
+                    onChange={(e) => {
+                      void addFiles(e.target.files);
+                      e.target.value = '';
+                    }}
+                  />
+                </div>
+
+                {/* Разовое поручение. Пометка ставится руками, а не угадывается по
+                    сроку: дедлайн у постоянной задачи бывает не реже, чем у разовой,
+                    и догадка врала бы ровно на них. */}
+                <div className="flex items-center justify-between gap-3">
+                  <span className="min-w-0">
+                    <span className="block text-sm">{t('Временная')}</span>
+                    <span className="block text-xs leading-snug text-lh-text-secondary">
+                      {t('Соберётся отдельной группой внизу проекта')}
+                    </span>
+                  </span>
+                  <Switch checked={temporary} onChange={setTemporary} label={t('Временная')} />
+                </div>
+
+                {/* Копирование — здесь, а не у полей: у поля в фокусе справа уже
+                    микрофон или крестик, вторая кнопка рядом отняла бы у
+                    названия ещё 44px ширины. */}
+                <div className="flex flex-col">
+                  {(
+                    [
+                      [t('Скопировать название'), title],
+                      [t('Скопировать заметки'), notes],
+                    ] as const
+                  ).map(([label, text]) => (
+                    <button
+                      key={label}
+                      type="button"
+                      onClick={() => copyText(text)}
+                      className="flex min-h-11 items-center gap-3 text-left text-sm active:opacity-60"
+                    >
+                      <span className="flex w-5 shrink-0 justify-center text-lh-text-secondary">
+                        <GFaCopy size={ICON.inline} />
+                      </span>
+                      {label}
+                      {/* Копировать нечего — и щелчка нет. */}
+                      {text.length > 0 && <Haptic />}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
           {task && (
-            <Button variant="danger" onClick={handleDelete}>
-              {t('Удалить')}
-            </Button>
+            <button type="button" onClick={handleFocus} className={`${ROW} text-lh-accent`}>
+              <span className="flex w-5 shrink-0 justify-center">
+                <GFaHourglass size={ICON.inline} />
+              </span>
+              <span className="flex-1 text-sm">{t('Запустить фокус по этой задаче')}</span>
+              <GFaChevronRight size={ICON.inline} className="shrink-0 text-lh-text-secondary" />
+            </button>
           )}
-          <Button className="flex-1" disabled={!title.trim()} onClick={handleSave}>
-            {t('Сохранить')}
-          </Button>
         </div>
       </div>
 
@@ -1134,11 +1473,7 @@ function TaskEditForm({ onClose, onCreated, task, defaults }: TaskEditProps) {
           className="fixed inset-0 z-[70] flex items-center justify-center bg-black/90 p-4"
           onClick={() => setViewPhoto(null)}
         >
-          <img
-            src={viewPhoto}
-            alt=""
-            className="max-h-full max-w-full rounded-xl object-contain"
-          />
+          <img src={viewPhoto} alt="" className="max-h-full max-w-full rounded-xl object-contain" />
         </div>
       )}
     </Sheet>

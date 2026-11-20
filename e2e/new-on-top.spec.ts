@@ -68,7 +68,7 @@ test('новая задача из карточки встаёт первой в
 
   // «Дом» — первый проект на экране.
   await page.getByRole('button', { name: 'Добавить задачу в проект' }).first().click();
-  await page.locator('textarea[placeholder="Что нужно сделать?"]').fill('Позвонить мастеру');
+  await page.locator('textarea[placeholder="Название"]').fill('Позвонить мастеру');
   await page.getByRole('button', { name: 'Сохранить' }).click();
   await expect(page.getByRole('button', { name: 'Сохранить' })).toHaveCount(0);
 
@@ -128,7 +128,7 @@ test('нижняя «+ Задача» длинного проекта: экра�
   const add = page.locator('section[data-drop-key="p1"]').getByRole('button', { name: 'Добавить задачу', exact: true });
   await add.scrollIntoViewIfNeeded();
   await add.click();
-  await page.locator('textarea[placeholder="Что нужно сделать?"]').fill('Позвонить мастеру');
+  await page.locator('textarea[placeholder="Название"]').fill('Позвонить мастеру');
   await page.getByRole('button', { name: 'Сохранить' }).click();
   await expect(page.getByRole('button', { name: 'Сохранить' })).toHaveCount(0);
 

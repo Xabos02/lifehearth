@@ -257,6 +257,18 @@ async function overlapsOn(page: Page, rootSel = '#root'): Promise<string[]> {
           return pos === 'fixed' || pos === 'sticky';
         };
         if (floating(btns[i]) || floating(btns[j])) continue;
+        // Липкий подвал шторки (форма задачи, макет Abacus 03) — так же поверх
+        // ленты: ряды под ним он закрывает. Его кнопки сравниваем только между
+        // собой. Узнаём по липкому предку, прибитому к низу: шапка прибита к
+        // верху, и её крестик по-прежнему сравнивается со всем содержимым.
+        const footerOf = (el: Element) => {
+          for (let cur = el.parentElement; cur && cur !== root; cur = cur.parentElement) {
+            const cs = getComputedStyle(cur);
+            if (cs.position === 'sticky' && cs.bottom !== 'auto') return cur;
+          }
+          return null;
+        };
+        if (footerOf(a) !== footerOf(b)) continue;
         // И только соседей ВНУТРИ одной прокручиваемой области. Зона нижней
         // видимой строки списка вылезает за его край и формально накрывает
         // таб-бар — но там она обрезана и пальцу недоступна: это артефакт
@@ -415,9 +427,15 @@ test('шиты и экраны с содержимым: зоны не меньш
   await expect(page.getByText('Заморожено')).toBeVisible();
   await check('задачи с заморозкой');
   await page.getByText('Позвонить поставщику', { exact: true }).click();
+  // Фото — под рядом «Ещё», новый проект — пунктом списка проектов (макет
+  // Abacus 03). Раскрыт и составной ряд повторения: сегменты и дни недели.
+  await page.getByRole('button', { name: /^Ещё/ }).last().click();
   await expect(page.getByRole('button', { name: 'Удалить фото' }).first()).toBeVisible();
-  await page.getByRole('button', { name: '+ Новый' }).click();
+  await page.getByLabel('Проект', { exact: true }).selectOption({ label: '+ Новый проект' });
   await expect(page.getByRole('button', { name: /^Цвет / }).first()).toBeVisible();
+  await page.getByRole('button', { name: /^Повторение/ }).click();
+  await page.getByRole('button', { name: 'Неделя', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Пн', exact: true })).toBeVisible();
   await check('шит задачи', SHEET);
 
   await page.goto('/more/trash');

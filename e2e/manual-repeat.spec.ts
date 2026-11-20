@@ -84,6 +84,8 @@ test('спящую перевели в редакторе на расписан�
   await openApp(page, '/tasks');
   await seed(page, ['t1']);
   await section(page).getByText('Генеральная уборка').click();
+  // Сегменты повтора — в раскрытом ряду «Повторение» (макет Abacus 03).
+  await page.getByRole('button', { name: /^Повторение/ }).click();
   await page.getByRole('button', { name: 'День', exact: true }).click();
   await page.getByRole('button', { name: 'Сохранить' }).click();
   // Отмеченная ушла в историю, на её месте — следующий круг на завтра.
@@ -98,6 +100,7 @@ test('в редакторе «Вручную» убирает интервал �
   await openApp(page, '/tasks');
   await seed(page);
   await page.getByText('Заменить фильтр').click();
+  await page.getByRole('button', { name: /^Повторение/ }).click();
   await page.getByRole('button', { name: 'Неделя', exact: true }).click();
   await expect(page.getByText('Интервал (недель)')).toBeVisible();
 

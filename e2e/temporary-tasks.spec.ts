@@ -116,6 +116,8 @@ test('пометка ставится из формы задачи и сразу
   await seed(page);
 
   await page.getByText('Снять деньги', { exact: true }).first().click();
+  // Пометка — под рядом «Ещё» (макет Abacus 03).
+  await page.getByRole('button', { name: /^Ещё/ }).last().click();
   await page.getByRole('switch', { name: 'Временная' }).click();
   await page.getByRole('button', { name: 'Сохранить' }).click();
 

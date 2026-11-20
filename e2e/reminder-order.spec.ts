@@ -5,12 +5,12 @@ import { test, expect, openApp } from './fixtures';
 // Владелец: «Надо начинать сначала с прошлого, за сколько, а потом показывать
 // настоящее». Раньше список шёл от момента задачи в прошлое: Вовремя → за 5
 // мин → … → за неделю, и самый дальний вариант был на дне. Теперь наоборот:
-// сверху «за неделю», ниже всё ближе, в конце — сам момент. «Выкл» первым —
+// сверху «за неделю», ниже всё ближе, в конце — сам момент. «Нет» первым —
 // это не точка на шкале, а «напоминания нет».
 
 async function reminderOptions(page: import('@playwright/test').Page) {
-  return page.locator('select').filter({ has: page.locator('option', { hasText: 'Выкл' }) })
-    .first().locator('option').allInnerTexts()
+  // Ряд «Напомнить» — невидимый нативный список поверх ряда (макет Abacus 03).
+  return page.getByLabel('Напоминание', { exact: true }).locator('option').allInnerTexts()
     // Подписи используют неразрывный пробел («за 5\u00A0мин») — сравниваем как обычный.
     .then((list) => list.map((x) => x.replace(/\u00A0/g, ' ')));
 }
@@ -19,13 +19,14 @@ test('задача со временем: от «за неделю» к «за 5
   await openApp(page, '/tasks');
   await page.getByRole('button', { name: 'Добавить', exact: true }).click();
   await page.getByRole('button', { name: 'Новая задача', exact: true }).click();
-  await expect(page.locator('textarea[placeholder="Что нужно сделать?"]')).toBeVisible();
+  await expect(page.locator('textarea[placeholder="Название"]')).toBeVisible();
   await page.getByRole('button', { name: 'Сегодня', exact: true }).click();
-  // Время нужно, чтобы появились минутные варианты.
-  await page.locator('input[type="time"]').first().fill('12:00');
+  // Время нужно, чтобы появились минутные варианты. Поле — в раскрытом ряду.
+  await page.getByRole('button', { name: /^Время и длительность/ }).click();
+  await page.getByLabel('Время начала').fill('12:00');
 
   const opts = await reminderOptions(page);
-  expect(opts[0]).toBe('Выкл');
+  expect(opts[0]).toBe('Нет');
   expect(opts[1]).toBe('за неделю');
   expect(opts[opts.length - 2]).toBe('за 5 мин');
   expect(opts[opts.length - 1]).toBe('Вовремя');
@@ -38,9 +39,9 @@ test('задача без времени: от «за неделю» к «за 1
   await openApp(page, '/tasks');
   await page.getByRole('button', { name: 'Добавить', exact: true }).click();
   await page.getByRole('button', { name: 'Новая задача', exact: true }).click();
-  await expect(page.locator('textarea[placeholder="Что нужно сделать?"]')).toBeVisible();
+  await expect(page.locator('textarea[placeholder="Название"]')).toBeVisible();
   await page.getByRole('button', { name: 'Сегодня', exact: true }).click();
 
   const opts = await reminderOptions(page);
-  expect(opts).toEqual(['Выкл', 'за неделю', 'за 3 дня', 'за 2 дня', 'за 1 день', 'В день задачи']);
+  expect(opts).toEqual(['Нет', 'за неделю', 'за 3 дня', 'за 2 дня', 'за 1 день', 'В день задачи']);
 });
