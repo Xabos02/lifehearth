@@ -74,6 +74,44 @@ describe('push-sw: адреса из области действия SW', () => 
   });
 });
 
+describe('push-sw: уведомления семьи', () => {
+  const SCOPE = 'https://xabos02.github.io/lifehearth/';
+  const optsOf = (sw: ReturnType<typeof bootSw>) => sw.shown[0].opts as unknown as { renotify: boolean; tag?: string; requireInteraction: boolean };
+
+  it('каждое сообщение звучит, даже если прошлое ещё лежит в шторке', async () => {
+    // Без renotify Android и компьютер молча подменяют карточку с тем же тегом.
+    const sw = bootSw(SCOPE);
+    await sw.fire('push', pushOf({ title: 'Семья', body: 'Новое сообщение', family: true, familyId: 'g1', tag: 'family-chat:g1' }));
+    expect(optsOf(sw).renotify).toBe(true);
+    expect(optsOf(sw).tag).toBe('family-chat:g1');
+  });
+
+  it('«Пропущенный звонок» заменяет «Входящий» молча', async () => {
+    const sw = bootSw(SCOPE);
+    await sw.fire('push', pushOf({ title: 'Пропущенный звонок', family: true, familyId: 'g1', missed: true, tag: 'family-call:c1' }));
+    expect(optsOf(sw).renotify).toBe(false);
+    expect(optsOf(sw).requireInteraction).toBe(false);
+  });
+
+  it('напоминание о своей задаче звук повторно не включает', async () => {
+    const sw = bootSw(SCOPE);
+    await sw.fire('push', pushOf({ title: 'Напоминание', taskId: 't1' }));
+    expect(optsOf(sw).renotify).toBe(false);
+  });
+
+  it('пуш о задаче открывает «Общие задачи» группы, а не чат', async () => {
+    const sw = bootSw(SCOPE);
+    await sw.fire('push', pushOf({ title: 'Семья', body: 'Новая общая задача', family: true, familyId: 'g1', tag: 'family-task:g1' }));
+    await sw.fire('push', pushOf({ title: 'Семья', body: 'Общая задача выполнена', family: true, familyId: 'g1', tag: 'family-task-done:g1' }));
+    await sw.fire('push', pushOf({ title: 'Семья', body: 'Новое сообщение', family: true, familyId: 'g1', tag: 'family-chat:g1' }));
+    expect(sw.shown.map((x) => x.opts.data.url)).toEqual([
+      '/lifehearth/more/family?g=g1&t=tasks',
+      '/lifehearth/more/family?g=g1&t=tasks',
+      '/lifehearth/more/family?g=g1',
+    ]);
+  });
+});
+
 // Текст напоминания на сервере — только шифротекстом (reminderSeal.ts), а
 // расшифровывает его этот же файл SW ключом из базы устройства. Сторож на всю
 // цепочку: что уходит в /schedule и что человек видит на экране.

@@ -28,25 +28,36 @@ async function sha256hex(s: string): Promise<string> {
 /** Аккаунт acc-1 с токеном tok-1 уже зарегистрирован. */
 async function makeEnv(extra: Record<string, unknown> = {}) {
   const hash = await sha256hex('tok-1');
-  const DB = {
-    prepare: () => ({ bind: () => ({ first: async () => ({ token_hash: hash }), run: async () => ({}) }) }),
-  };
+  const stmt = (sql: string, args: unknown[] = []) => ({
+    sql,
+    args,
+    bind: (...a: unknown[]) => stmt(sql, a),
+    first: async () => ({ token_hash: hash }),
+    run: async () => ({}),
+  });
+  const DB = { prepare: (sql: string) => stmt(sql), batch: async () => [] };
   return { ALLOW_ORIGIN: ORIGIN, DB, ...extra };
 }
 
-function chat(env: unknown, model: string, tools?: unknown[]) {
+function post(env: unknown, body: string, headers: Record<string, string> = {}) {
   return worker.default.fetch(
     new Request('https://life-hub-push.workers.dev/ai/chat', {
       method: 'POST',
-      headers: { Origin: ORIGIN, 'X-Account': 'acc-1', Authorization: 'Bearer tok-1' },
-      body: JSON.stringify({ model, messages: [{ role: 'user', content: 'привет' }], systemPrompt: 'кратко', tools }),
+      headers: { Origin: ORIGIN, 'X-Account': 'acc-1', Authorization: 'Bearer tok-1', ...headers },
+      body,
     }),
     env,
     { waitUntil: () => {} },
   );
 }
 
-afterEach(() => vi.unstubAllGlobals());
+function chat(env: unknown, model: string, tools?: unknown[]) {
+  return post(env, JSON.stringify({ model, messages: [{ role: 'user', content: 'привет' }], systemPrompt: 'кратко', tools }));
+}
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
 
 describe('/ai/chat', () => {
   it('пустой список разрешённых — платной модели отказ, бесплатная отвечает', async () => {
@@ -89,7 +100,7 @@ describe('/ai/chat', () => {
     expect(run).not.toHaveBeenCalled();
   });
 
-  it('дневной лимит Workers AI (3036) — 429 quota; прочий сбой — 502 provider', async () => {
+  it('дневной лимит Workers AI (3036) — 429 quota; перегрузка (3040) — 503 busy; прочий сбой — 502 provider', async () => {
     const env = await makeEnv({ AI: { run: vi.fn() } });
     env.AI.run.mockRejectedValueOnce(new Error('3036: You have used up your daily free allocation of 10,000 neurons.'));
     const limited = await chat(env, GEMMA);
@@ -98,7 +109,23 @@ describe('/ai/chat', () => {
 
     env.AI.run.mockRejectedValueOnce(new Error('3040: Capacity temporarily exceeded'));
     const busy = await chat(env, GEMMA);
-    expect(busy.status).toBe(502);
-    expect((await busy.json()).error).toBe('provider');
+    expect(busy.status).toBe(503);
+    expect((await busy.json()).error).toBe('busy');
+
+    env.AI.run.mockRejectedValueOnce(new Error('5007: No such model'));
+    const failed = await chat(env, GEMMA);
+    expect(failed.status).toBe(502);
+    expect((await failed.json()).error).toBe('provider');
+  });
+
+  it('тело больше 1 000 000 байт — 413, хотя символов меньше (кириллица — два байта)', async () => {
+    const run = vi.fn();
+    const env = await makeEnv({ AI: { run } });
+    const body = JSON.stringify({ model: GEMMA, messages: [{ role: 'user', content: 'я'.repeat(600_000) }] });
+    expect(body.length).toBeLessThan(1_000_000);
+    // Браузер ставит Content-Length сам, Request в Node — нет.
+    const res = await post(env, body, { 'Content-Length': String(new TextEncoder().encode(body).length) });
+    expect(res.status).toBe(413);
+    expect(run).not.toHaveBeenCalled();
   });
 });

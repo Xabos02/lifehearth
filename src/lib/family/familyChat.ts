@@ -11,13 +11,13 @@ import { db } from '../../db/db';
 import { noteUndecrypted } from './undecrypted';
 import { decryptBatch } from './decryptBatch';
 import type { FamilyConfig, FamilyMessage, FamilySystemEvent, FamilyTask, FamilyMember } from '../../db/types';
-import { getPushSubscription } from '../push';
+import { getPushSubscription, pushEndpoint } from '../push';
 import { getFamilyConfig, patchFamilyConfig, listFamilyConfigs } from './familyState';
 import { assembleFile, splitDataUrl } from './fileTransfer';
 import { PRESET_COLORS } from '../colors';
 import { systemEventText } from './systemMessage';
 import { t } from '../i18n';
-import { importBoxPrivate, importBoxPublic, openFrom } from '../crypto';
+import { importBoxPrivate, importBoxPublic, openFrom, sha256hex } from '../crypto';
 import {
   WORKER_URL,
   adoptSealedKey,
@@ -425,12 +425,27 @@ class FamilyEngine {
     // fileId'ы, которых коснулась эта пачка (пришёл чанк или манифест) — после
     // транзакции по каждому пробуем собрать файл заново.
     const touchedFileIds = new Set<string>();
+    // Сообщения, которых на устройстве ещё не было, — только о них звук.
+    // Правка и удаление старого приходят той же записью с новым seq, и
+    // раньше звенели, как новое сообщение.
+    const fresh = new Set<string>();
     await db.transaction('rw', db.familyMessages, db.familyTasks, db.familyMembers, async () => {
       for (const { it, p } of decoded) {
         if (it.channel === 'msg') {
           const local = await db.familyMessages.get(it.itemId);
-          if (local && local.seq != null && it.seq <= local.seq) continue;
+          // Версия — verSeq у правленого, иначе seq.
+          const ver = local?.verSeq ?? local?.seq;
+          if (local && ver != null && it.seq <= ver) continue;
+          if (!local) fresh.add(it.itemId);
           const row = msgRowFromWire(this.familyId, it, p, local?.fileData ?? null);
+          // Правка уже показанного сообщения остаётся на его месте: сервер
+          // выдаёт ей новый seq, и раньше она уезжала в конец ленты, снова
+          // считалась непрочитанной и становилась последней в списке чатов.
+          // Место — прежний seq, версия — verSeq.
+          if (local?.seq != null) {
+            row.seq = local.seq;
+            row.verSeq = it.seq;
+          }
           if (row.file) touchedFileIds.add(row.file.fileId);
           if (row.fileChunk) touchedFileIds.add(row.fileChunk.fileId);
           await db.familyMessages.put(row);
@@ -456,6 +471,7 @@ class FamilyEngine {
       decoded.some(
         ({ it, p }) =>
           it.channel === 'msg' &&
+          fresh.has(it.itemId) &&
           it.senderMemberId &&
           it.senderMemberId !== c.selfMemberId &&
           !p.system &&
@@ -521,11 +537,12 @@ class FamilyEngine {
       }));
     }
     for (const t of (await db.familyTasks.where('familyId').equals(this.familyId).toArray()).filter((x) => x.seq === 0)) {
-      // Отметку «выполнена», не ушедшую из-за отсутствия сети, помечаем снова —
-      // иначе она доедет молча. Флаг снимаем сразу: повтор пуша не нужен.
+      // Отметку «выполнена», не подтверждённую сервером, помечаем снова —
+      // иначе она доедет молча. Флаг снимет эхо записи (applyBatch заменяет
+      // строку целиком), а не сама отправка: сокет бывает мёртвым, оставаясь
+      // открытым.
       const notify = t.pendingNotify;
       this.ws.send(JSON.stringify({ type: 'send', channel: 'task', itemId: t.id, senderMemberId: c.selfMemberId, ...(notify ? { notify } : {}), ciphertext: await encFamily(c, stripMeta(t)) }));
-      if (notify) await db.familyTasks.update(t.id, { pendingNotify: undefined });
     }
     for (const mem of (await db.familyMembers.where('familyId').equals(this.familyId).toArray()).filter((x) => x.seq === 0)) {
       this.ws.send(JSON.stringify({ type: 'send', channel: 'member', itemId: mem.id, senderMemberId: c.selfMemberId, ciphertext: await encFamily(c, stripMeta(mem)) }));
@@ -585,6 +602,7 @@ class FamilyEngine {
       // ключей прямо здесь, и без перечитывания тикет просили бы без неё.
       await registerMember(this.familyId, connectDeadline());
       c = (await this.cfg()) ?? c;
+      await refreshDevice().catch(() => {}); // уйдёт в hello — см. refreshDevice
       let { res: tr, rejected } = await this.fetchTicket(c);
       // 401 после смены ключа группы — обычное дело: пока нас не было, кого-то
       // исключили, и токен сменился. Новый лежит в личном конверте.
@@ -642,7 +660,7 @@ class FamilyEngine {
       sock.onopen = () => {
         if (this.ws !== sock) return; // нас уже заменили — этот сокет осиротел
         this.connecting = false;
-        sock.send(JSON.stringify({ type: 'hello', lastSeq: c.lastSeq, memberId: c.selfMemberId }));
+        sock.send(JSON.stringify({ type: 'hello', lastSeq: c.lastSeq, memberId: c.selfMemberId, device: deviceHash }));
       };
       sock.onmessage = async (ev) => {
         if (this.ws !== sock) return; // событие осиротевшего сокета — игнор
@@ -659,10 +677,17 @@ class FamilyEngine {
           this.setState('online');
           if (Array.isArray(m.online)) this.setPresence(m.online);
           this.setLastSeen(m.lastSeen);
-          if (Array.isArray(m.reads)) this.setAllReads(m.reads);
+          if (Array.isArray(m.reads)) {
+            this.setAllReads(m.reads);
+            // Своё прочтение сервер помнит по участнику, а не по устройству.
+            // Без него новое устройство считало непрочитанной всю историю,
+            // а прочитанное на телефоне висело бейджем на маке.
+            const mine = (m.reads as { memberId: string; seq: number }[]).find((r) => r.memberId === c.selfMemberId);
+            if (mine) this.adoptRead(mine.seq);
+          }
           if (m.name) void patchFamilyConfig(this.familyId, { familyName: String(m.name) });
           this.startPing(sock);
-          if (away) this.trySendFrame({ type: 'away' }); // новый сокет поднялся в фоне
+          if (away) this.sendAway(); // новый сокет поднялся в фоне
           this.flushSignals(); // сигналы звонка — первыми: звонок ждёт их секунды, а не минуты
           // Ключ на сервере уже зарегистрирован — до тикета, см. connect().
           await publishBoxPub(this.familyId);
@@ -674,11 +699,16 @@ class FamilyEngine {
         } else if (m.type === 'name') {
           void patchFamilyConfig(this.familyId, { familyName: String(m.name ?? '') });
         } else if (m.type === 'read') {
-          if (m.memberId && typeof m.seq === 'number') this.setReadFor(m.memberId, m.seq);
+          if (m.memberId && typeof m.seq === 'number') {
+            this.setReadFor(m.memberId, m.seq);
+            if (m.memberId === c.selfMemberId) this.adoptRead(m.seq); // прочитал на другом своём устройстве
+          }
         } else if (m.type === 'item') {
           this.queueItem(m); // батчим — пачка item за 50мс применяется одной транзакцией
         } else if (m.type === 'ack' && m.clientMsgId) {
-          await db.familyMessages.update(m.clientMsgId, { status: 'acked', seq: m.seq });
+          // Правка подтверждена — место в ленте прежнее, новый seq — её версия.
+          const row = await db.familyMessages.get(m.clientMsgId);
+          await db.familyMessages.update(m.clientMsgId, row?.seq != null ? { status: 'acked', verSeq: m.seq } : { status: 'acked', seq: m.seq });
         } else if (m.type === 'signal') {
           this.signalListeners.forEach((l) => l(m as SignalFrame));
         } else if (m.type === 'typing' && typeof m.memberId === 'string') {
@@ -820,6 +850,10 @@ class FamilyEngine {
         headers: { Authorization: `Bearer ${cfg.familyToken}`, 'Content-Type': 'application/json' },
         body: JSON.stringify({ memberId: cfg.selfMemberId, subscription: sub, ...(answer ?? {}) }),
       });
+      // Подписку могли завести уже после hello (включили уведомления) — сервер
+      // узнаёт устройство этого сокета из кадра away/back.
+      await refreshDevice();
+      this.sendAway();
     } catch {
       /* офлайн — переедет при следующем ready */
     }
@@ -829,13 +863,19 @@ class FamilyEngine {
    *  локальные данные (а с ними токен) будут стёрты. */
   async unregisterPush(c?: FamilyConfig) {
     const cfg = c ?? (await this.cfg());
-    if (!cfg) return;
+    // Снимаем подписку этого устройства, а не всех устройств участника: вышли
+    // из группы здесь — остальные его устройства уведомления получают дальше.
+    // Своей подписки нет (на маке не включали уведомления) — снимать нечего.
+    // Запрос без адреса сервер понял бы как прежнюю версию приложения и снял
+    // бы подписки ВСЕХ устройств участника, iPhone в том числе.
+    const endpoint = pushEndpoint();
+    if (!cfg || !endpoint) return;
     try {
       const answer = await this.proof(cfg);
       await fetch(`${WORKER_URL}/family/push-unsub?familyId=${cfg.familyId}`, {
         method: 'POST',
         headers: { Authorization: `Bearer ${cfg.familyToken}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ memberId: cfg.selfMemberId, ...(answer ?? {}) }),
+        body: JSON.stringify({ memberId: cfg.selfMemberId, endpoint, ...(answer ?? {}) }),
       });
     } catch {
       /* нет сети — уведомления перестанут доходить сами, когда истечёт
@@ -920,7 +960,7 @@ class FamilyEngine {
     const m = await db.familyMessages.get(clientMsgId);
     if (!m) return;
     const editedAt = new Date().toISOString();
-    await db.familyMessages.update(clientMsgId, { text, editedAt, status: 'pending', seq: null });
+    await db.familyMessages.update(clientMsgId, { text, editedAt, status: 'pending' });
     const ciphertext = await encFamily(c, msgPayload({ ...m, text, editedAt }));
     this.trySendFrame({ type: 'send', channel: 'msg', clientMsgId, senderMemberId: m.senderMemberId, createdAt: m.createdAt, edit: true, ciphertext });
     if (!this.ws || this.ws.readyState !== WebSocket.OPEN) void this.connect();
@@ -932,7 +972,7 @@ class FamilyEngine {
     const m = await db.familyMessages.get(clientMsgId);
     if (!m) return;
     const deletedAt = new Date().toISOString();
-    await db.familyMessages.update(clientMsgId, { deletedAt, status: 'pending', seq: null });
+    await db.familyMessages.update(clientMsgId, { deletedAt, status: 'pending' });
     const ciphertext = await encFamily(c, msgPayload({ ...m, deletedAt }));
     this.trySendFrame({ type: 'send', channel: 'msg', clientMsgId, senderMemberId: m.senderMemberId, createdAt: m.createdAt, edit: true, ciphertext });
     if (!this.ws || this.ws.readyState !== WebSocket.OPEN) void this.connect();
@@ -1077,6 +1117,11 @@ class FamilyEngine {
   markSeen(seq: number): void {
     if (seq <= 0) return;
     this.trySendFrame({ type: 'seen', seq });
+    this.adoptRead(seq);
+  }
+
+  /** Отметка прочтения на этом устройстве — без кадра серверу. */
+  private adoptRead(seq: number): void {
     if (seq > this.lastReadSeqMem) {
       this.lastReadSeqMem = seq;
       void patchFamilyConfig(this.familyId, { lastReadSeq: seq });
@@ -1084,7 +1129,7 @@ class FamilyEngine {
   }
 
   sendAway(): void {
-    this.trySendFrame({ type: away ? 'away' : 'back' });
+    this.trySendFrame({ type: away ? 'away' : 'back', device: deviceHash });
   }
 
   /** Возвращает, ушёл ли кадр прямо сейчас: вызывающий решает, помечать ли повтор. */
@@ -1115,6 +1160,22 @@ export function setAway(v: boolean): void {
   if (away === v) return;
   away = v;
   for (const [, e] of engines) e.sendAway();
+}
+
+// Какое это устройство для сервера — sha256 адреса его push-подписки. По нему
+// сервер не шлёт пуш туда, где приложение открыто на виду, и шлёт остальным
+// устройствам того же участника: открытый мак больше не глушит iPhone. Сам
+// адрес в каждый кадр не кладём — для сверки хватает хэша. Без подписки — null.
+let deviceEndpoint: string | null = null;
+let deviceHash: string | null = null;
+async function refreshDevice(): Promise<void> {
+  const ep = pushEndpoint();
+  if (!ep) {
+    deviceEndpoint = deviceHash = null;
+  } else if (ep !== deviceEndpoint) {
+    deviceHash = await sha256hex(ep);
+    deviceEndpoint = ep;
+  }
 }
 
 // === Реестр движков (по одному на семью) ===

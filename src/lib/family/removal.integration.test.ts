@@ -565,6 +565,82 @@ describe('права в комнате: клиент несёт доказате
     vi.unstubAllGlobals();
   });
 
+  /** Подключённое устройство с поддельным сокетом: кадры сервера подаём сами. */
+  async function openDevice() {
+    const { connectFamily, disconnectFamily } = await import('./familyChat');
+    connectFamily(FAMILY_ID);
+    for (let i = 0; i < 200 && !FakeWS.last; i++) await new Promise((r) => setTimeout(r, 10));
+    const ws = FakeWS.last!;
+    ws.readyState = FakeWS.OPEN;
+    ws.onopen?.();
+    const serve = (f: Record<string, unknown>) => ws.onmessage?.({ data: JSON.stringify(f) });
+    return { serve, close: () => disconnectFamily(FAMILY_ID) };
+  }
+
+  it('правка старого сообщения остаётся на месте, не звенит и не становится непрочитанной', async () => {
+    // Сервер выдаёт правке новый seq. Раньше у получателей она уезжала в
+    // конец ленты, снова считалась непрочитанной и звенела, как новое.
+    await makeMember({ owner: true, token: TOKEN });
+    const { subscribeIncoming } = await import('./familyChat');
+    const { countUnread } = await import('./unread');
+    const rings: string[] = [];
+    const off = subscribeIncoming((f) => rings.push(f));
+    const dev = await openDevice();
+    try {
+      const c = (await getFamilyConfig(FAMILY_ID))!;
+      const id = `edit-${newAccountId()}`;
+      const item = async (seq: number, payload: Record<string, unknown>) => ({
+        type: 'item', seq, channel: 'msg', itemId: id, clientMsgId: id, senderMemberId: 'someone-else',
+        createdAt: '2026-11-19T10:00:00.000Z', ciphertext: await encFamily(c, { deletedAt: null, ...payload }),
+      });
+      dev.serve(await item(5, { text: 'привет' }));
+      await until(async () => (await db.familyMessages.get(id))?.text === 'привет');
+      expect(rings, 'новое сообщение звучит').toHaveLength(1);
+      await patchFamilyConfig(FAMILY_ID, { lastReadSeq: 5 }); // прочитал
+
+      dev.serve(await item(9, { text: 'привет!', editedAt: '2026-11-19T11:00:00.000Z' }));
+      await until(async () => (await db.familyMessages.get(id))?.text === 'привет!');
+      const row = (await db.familyMessages.get(id))!;
+      expect(row.seq, 'правка уехала в конец ленты').toBe(5);
+      expect(row.verSeq).toBe(9);
+      expect(await countUnread((await getFamilyConfig(FAMILY_ID))!), 'правка снова непрочитанная').toBe(0);
+      expect(rings, 'правка звенит').toHaveLength(1);
+
+      // Запоздавшая прежняя версия правку не затирает.
+      dev.serve(await item(7, { text: 'привет?' }));
+      await new Promise((r) => setTimeout(r, 120));
+      expect((await db.familyMessages.get(id))?.text).toBe('привет!');
+    } finally {
+      off();
+      dev.close();
+    }
+  });
+
+  it('прочитанное на другом своём устройстве гасит непрочитанное здесь', async () => {
+    // Сервер помнит прочтение участника. Раньше устройство его не брало:
+    // новое считало непрочитанной всю историю, а прочитанное на телефоне
+    // висело бейджем на маке.
+    await makeMember({ owner: true, token: TOKEN });
+    const self = (await getFamilyConfig(FAMILY_ID))!.selfMemberId;
+    // ready регистрирует подписку на уведомления — её у этого устройства нет.
+    vi.stubGlobal('localStorage', { getItem: () => null, setItem: () => {}, removeItem: () => {} });
+    const dev = await openDevice();
+    try {
+      dev.serve({ type: 'ready', headSeq: 40, online: [], reads: [{ memberId: self, seq: 30 }, { memberId: 'other', seq: 40 }], lastSeen: {} });
+      await until(async () => (await getFamilyConfig(FAMILY_ID))?.lastReadSeq === 30);
+      expect((await getFamilyConfig(FAMILY_ID))?.lastReadSeq, 'своё прочтение с сервера не взято').toBe(30);
+      dev.serve({ type: 'read', memberId: 'other', seq: 45 });
+      dev.serve({ type: 'read', memberId: self, seq: 35 });
+      await until(async () => (await getFamilyConfig(FAMILY_ID))?.lastReadSeq === 35);
+      expect((await getFamilyConfig(FAMILY_ID))?.lastReadSeq).toBe(35);
+      dev.serve({ type: 'read', memberId: self, seq: 20 }); // назад не откатывается
+      await new Promise((r) => setTimeout(r, 50));
+      expect((await getFamilyConfig(FAMILY_ID))?.lastReadSeq).toBe(35);
+    } finally {
+      dev.close();
+    }
+  });
+
   it('давно не открывавшееся устройство с первого же подключения получает привязанный тикет', async () => {
     // Группа на сервере есть, а у этого устройства ни пары ключей, ни
     // регистрации: вошло до появления ключей и с тех пор не открывалось.
@@ -741,6 +817,35 @@ describe('права в комнате: клиент несёт доказате
       .toArray()[0];
     if (row) expect(JSON.parse(row.v).nonce).toBe(nonce);
     else expect(nonce).toBeTruthy(); // сервер уже погасил задачу, приняв ответ
+  });
+
+  // Подписки на пуши — по устройству. Вышли из группы на маке, где не включали
+  // уведомления, — у iPhone того же участника подписка должна остаться: запрос
+  // без адреса сервер понимает как прежнюю версию и снимает все подписки.
+  it('выход из группы снимает подписку только этого устройства, а без своей подписки не трогает ничьих', async () => {
+    const me = await makeMember({ owner: true, token: TOKEN });
+    const sql = (room as unknown as { sql: { exec: (q: string, ...p: unknown[]) => { toArray: () => { endpoint: string }[] } } }).sql;
+    for (const ep of ['https://push.example/phone', 'https://push.example/mac']) {
+      sql.exec('INSERT INTO push_subs (endpoint, member_id, sub) VALUES (?, ?, ?)', ep, me, JSON.stringify({ endpoint: ep }));
+    }
+    const left = () => sql.exec('SELECT endpoint FROM push_subs ORDER BY endpoint').toArray().map((r) => r.endpoint);
+    const store = new Map<string, string>();
+    vi.stubGlobal('localStorage', {
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => void store.set(k, v),
+      removeItem: (k: string) => void store.delete(k),
+    });
+    const { unregisterFamilyPush } = await import('./familyChat');
+
+    seen = [];
+    await unregisterFamilyPush(FAMILY_ID); // мак без уведомлений
+    expect(seen.some((s) => s.path.endsWith('/push-unsub')), 'запрос ушёл без адреса').toBe(false);
+    expect(left()).toEqual(['https://push.example/mac', 'https://push.example/phone']);
+
+    store.set('life-hub-push-sub', JSON.stringify({ endpoint: 'https://push.example/mac' }));
+    await unregisterFamilyPush(FAMILY_ID); // мак с уведомлениями
+    expect(seen.find((s) => s.path.endsWith('/push-unsub'))?.body).toMatchObject({ endpoint: 'https://push.example/mac' });
+    expect(left()).toEqual(['https://push.example/phone']);
   });
 
   // Аудит 18.11, S1/F1 — проба keyhijack: участник подменяет профиль Алисы

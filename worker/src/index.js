@@ -967,8 +967,9 @@ export default {
         if (!accountId) return json({ error: 'unauthorized' }, 401, origin);
         let body;
         try {
-          body = await request.json();
-        } catch {
+          body = await readJsonCapped(request, AI_CHAT_MAX_BYTES, origin);
+        } catch (e) {
+          if (e instanceof Response) return e; // 413 от потолка
           return json({ error: 'bad_request', message: 'тело не JSON' }, 400, origin);
         }
         const messages = Array.isArray(body?.messages) ? body.messages : [];
@@ -1027,6 +1028,9 @@ export default {
           const cf = CF_MODELS[model];
           if (!cf) return json({ error: 'bad_request', message: 'модель не поддерживается' }, 400, origin);
           if (!env.AI) return json({ error: 'provider', message: 'Workers AI не подключён' }, 500, origin);
+          // Личного суточного потолка нет (решение Влада 20.11.2026: «убери
+          // лимиты для каждого пользователя»; ставили его в тот же день). Общие
+          // 10 000 Neurons в сутки — на всех, и один человек может их выбрать.
           let stream;
           try {
             stream = await env.AI.run(model, {
@@ -1039,8 +1043,12 @@ export default {
           } catch (e) {
             const msg = String(e?.message ?? e).slice(0, 500);
             // 3036 — кончились бесплатные 10 000 Neurons, сброс в 00:00 UTC.
-            // 3040 (перегрузка) тоже приходит как 429, но ждать до утра не надо.
+            // 3040 (перегрузка) тоже приходит как 429, но ждать до утра не надо:
+            // отдельный 503, чтобы клиент не путал его ни с лимитом, ни с отказом.
             if (msg.includes('3036')) return json({ error: 'quota', message: msg }, 429, origin);
+            if (msg.includes('3040')) {
+              return json({ error: 'busy', message: 'модель сейчас перегружена, попробуйте через минуту' }, 503, origin);
+            }
             return json({ error: 'provider', message: msg }, 502, origin);
           }
           return new Response(stream, { status: 200, headers: sseHeaders });
@@ -1147,6 +1155,14 @@ const CF_MODELS = {
   '@cf/google/gemma-4-26b-a4b-it': { max_tokens: 8192 },
   '@cf/qwen/qwen3.8-27b': { max_tokens: 8192, reasoning_effort: 'low' },
 };
+
+/** Тело /ai/chat в байтах: readJsonCapped сверяет Content-Length, а кириллица
+ *  в UTF-8 — два байта на букву, так что это около 500 000 русских символов.
+ *  Без заголовка readJsonCapped сверяет число символов, и потолок мягче.
+ *  Своё приложение шлёт до 30 последних реплик (CONTEXT_LIMIT) и выдачу
+ *  инструментов до 300 задач на вызов; без потолка request.json() читал тело
+ *  любого размера. */
+const AI_CHAT_MAX_BYTES = 1_000_000;
 
 /**
  * Заглушка вместо языковой модели. Отвечает разметкой, чтобы на клиенте сразу

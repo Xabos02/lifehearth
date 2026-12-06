@@ -19,8 +19,7 @@ import { HIT_SLOP_44 } from '../../components/ui/hitSlop';
 import { useToast } from '../../components/ui/toastContext';
 import { countUnread, isNotable } from '../../lib/family/unread';
 import { systemMessageText } from '../../lib/family/systemMessage';
-import { registerAllFamilyPush } from '../../lib/family/familyChat';
-import { enablePush, isStandalone, pushEnabled, pushSupported } from '../../lib/push';
+import { enablePush, isIOS, isStandalone, pushEnabled, pushSupported } from '../../lib/push';
 import { getLang, t, tPlur } from '../../lib/i18n';
 import { ManageGroupsSheet } from './ManageGroupsSheet';
 import { NewChatSheet } from './NewChatSheet';
@@ -286,7 +285,9 @@ function PushBanner() {
       toast(t('Уведомления не поддерживаются этим браузером.'));
       return;
     }
-    if (!isStandalone()) {
+    // Установка нужна только iPhone: на Android и компьютере уведомления
+    // работают и во вкладке браузера (как в настройках).
+    if (isIOS() && !isStandalone()) {
       toast(t('Уведомления работают только в установленном приложении. Добавьте LifeHearth на экран «Домой» и откройте оттуда.'));
       return;
     }
@@ -297,7 +298,6 @@ function PushBanner() {
       toast(res.reason === 'denied' ? t('Разрешение не выдано. Включите в настройках устройства.') : t('Не удалось включить уведомления. Проверьте разрешения в настройках устройства'));
       return;
     }
-    await registerAllFamilyPush();
     setPushOn(true);
   }
 

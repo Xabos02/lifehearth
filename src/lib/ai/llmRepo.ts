@@ -9,9 +9,10 @@
 
 import { db } from '../../db/db';
 import { now, uid, alive } from '../../db/repo';
-import type { LlmChat, LlmMessage } from '../../db/types';
+import type { AiAction, LlmChat, LlmMessage } from '../../db/types';
 import { DEFAULT_MODEL, costRub } from './models';
 import type { AiReply } from './aiClient';
+import { t } from '../i18n';
 
 /** Заголовок чата из первого вопроса — короткая первая строка без хвостов. */
 export function autoTitle(text: string): string {
@@ -29,6 +30,13 @@ export async function listChats(): Promise<LlmChat[]> {
 export async function getChat(id: string): Promise<LlmChat | undefined> {
   const c = await db.llmChats.get(id);
   return c && !c.deletedAt ? c : undefined;
+}
+
+/** Название для показа. Новый чат хранится русской строкой — по ней
+ *  addUserMessage узнаёт, что пора дать автоназвание, — поэтому переводим её
+ *  только при показе, а не при записи. */
+export function chatTitle(chat: { title: string }): string {
+  return chat.title === 'Новый чат' ? t('Новый чат') : chat.title;
 }
 
 export async function createChat(model: string = DEFAULT_MODEL, dataTools = false): Promise<LlmChat> {
@@ -96,7 +104,7 @@ export async function addUserMessage(chat: LlmChat, content: string): Promise<Ll
 
 export async function addAssistantMessage(
   chatId: string,
-  reply: AiReply & { toolTrace?: { tool: string; count: number }[] },
+  reply: AiReply & { toolTrace?: { tool: string; count: number }[]; actions?: AiAction[] },
 ): Promise<LlmMessage> {
   return addMessage({
     chatId,
@@ -110,6 +118,7 @@ export async function addAssistantMessage(
     error: null,
     finishReason: reply.finishReason ?? null,
     toolTrace: reply.toolTrace?.length ? reply.toolTrace : null,
+    actions: reply.actions?.length ? reply.actions : null,
   });
 }
 
@@ -139,18 +148,38 @@ export async function removeMessage(id: string): Promise<void> {
  *  до бесконечности. 30 сообщений ≈ 15 обменов: за глаза для связности. */
 const CONTEXT_LIMIT = 30;
 
+const KIND_WORD: Record<string, string> = {
+  task: 'задача', project: 'проект', note: 'заметка', habit: 'привычка', goal: 'цель', workout: 'тренировка',
+  template: 'шаблон тренировки', expense: 'расход', income: 'доход', savings: 'копилка', deposit: 'пополнение копилки',
+};
+const OP_WORD: Record<string, string> = { create: 'создано', update: 'изменено', complete: 'выполнено', delete: 'удалено' };
+
+/** Что ответ изменил в данных — служебной строкой для модели. Без неё в
+ *  следующем ходе модель не знала ни о сделанном, ни об отменённом, ни о
+ *  ждущем кнопки удалении и могла повторить запись (ревью 20.11). */
+export function actionsNote(actions: AiAction[]): string {
+  const parts = actions.map((a) => {
+    const what = `${KIND_WORD[a.kind] ?? a.kind} «${a.title}»`;
+    if (a.state === 'pending') return `удаление: ${what} — ждёт кнопки пользователя`;
+    if (a.state === 'undone') return a.op === 'delete' ? `${what} — пользователь не стал удалять` : `${OP_WORD[a.op]}: ${what} — отменено пользователем`;
+    return `${OP_WORD[a.op]}: ${what}`;
+  });
+  return `(служебная строка приложения: ${parts.join('; ')})`;
+}
+
 /** Контекст для отправки в модель: только успешные непустые сообщения,
- *  не больше CONTEXT_LIMIT последних. */
+ *  не больше CONTEXT_LIMIT последних. Ответ, изменивший данные, несёт
+ *  служебную сводку — даже оборванный без текста. */
 export function toContext(messages: LlmMessage[]): { role: 'user' | 'assistant'; content: string }[] {
   return messages
-    .filter((m) => m.status === 'done' && m.content.trim())
+    .filter((m) => m.status === 'done' && (m.content.trim() || m.actions?.length))
     .slice(-CONTEXT_LIMIT)
-    .map((m) => ({ role: m.role, content: m.content }));
+    .map((m) => ({ role: m.role, content: m.actions?.length ? `${m.content}\n\n${actionsNote(m.actions)}`.trim() : m.content }));
 }
 
 /** Экспорт диалога в markdown — единственная страховка, пока чат не синкается. */
 export function exportChatMarkdown(chat: LlmChat, messages: LlmMessage[]): string {
-  const head = `# ${chat.title}\n\n_${new Date(chat.createdAt).toLocaleString('ru-RU')}_\n`;
+  const head = `# ${chatTitle(chat)}\n\n_${new Date(chat.createdAt).toLocaleString('ru-RU')}_\n`;
   const body = messages
     .map((m) => {
       if (m.status === 'error') return `**Ошибка:** ${m.error ?? ''}`;

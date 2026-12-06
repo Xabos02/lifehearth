@@ -82,6 +82,18 @@ export function getPushSubscription(): unknown | null {
   return storedSub();
 }
 
+/** Адрес push-подписки этого устройства — и без согласия: по нему семейный
+ *  сервер снимает подписку именно этого устройства при выходе из группы, а
+ *  снятие ничего нового наружу не отдаёт. null — подписки на устройстве нет. */
+export function pushEndpoint(): string | null {
+  try {
+    const ep = (JSON.parse(localStorage.getItem(SUB_KEY) ?? 'null') as { endpoint?: unknown } | null)?.endpoint;
+    return typeof ep === 'string' && ep ? ep : null;
+  } catch {
+    return null;
+  }
+}
+
 /** Запрос разрешения + подписка. Возвращает причину отказа для UI. */
 export async function enablePush(): Promise<{ ok: boolean; reason?: string }> {
   if (!pushSupported()) return { ok: false, reason: 'unsupported' };
@@ -101,6 +113,12 @@ export async function enablePush(): Promise<{ ok: boolean; reason?: string }> {
     }
     localStorage.setItem(SUB_KEY, JSON.stringify(sub));
     void registerGlobalPush(sub); // в глобальный список — для рассылки об обновлении
+    // И во все группы «Семьи» — из любого места, где включили (настройки,
+    // «Фокус», баннер в «Семье»). Раньше это делал только баннер, а при живом
+    // соединении регистрация ждала следующего переподключения: включил в
+    // настройках, свернул — сообщения семьи не приходили. Импорт ленивый:
+    // familyChat сам берёт подписку отсюда.
+    await import('./family/familyChat').then((m) => m.registerAllFamilyPush()).catch(() => {});
     return { ok: true };
   } catch (e) {
     return { ok: false, reason: String(e) };
