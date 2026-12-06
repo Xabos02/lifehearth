@@ -1869,6 +1869,7 @@ export const EN: Record<string, string> = {
   'Запись меняли после ассистента. Всё равно отменить?': 'This entry was changed after the assistant. Undo anyway?',
   'Доступ к данным': 'Data access',
   'Поиск заметок': 'Note search',
+  'О приложении': 'About the app',
   'Настройки чата': 'Chat settings',
   'Инструкция для модели': 'Instructions for the model',
   'Например: отвечай кратко, в два-три предложения': 'For example: answer briefly, in two or three sentences',
