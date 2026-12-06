@@ -1,22 +1,24 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { createPortal } from 'react-dom';
-import { GFaChevronRight, GFaTrashCan } from '../../components/ui/glyphs';
+import { GFaBell, GFaChevronRight, GFaCloudSun, GFaDumbbell, GFaTrashCan } from '../../components/ui/glyphs';
 import { ICON } from '../../components/ui/icons';
 import { Sheet } from '../../components/ui/Sheet';
 import { useToast } from '../../components/ui/toastContext';
 import { db } from '../../db/db';
 import { updateSettings, useSettings } from '../../hooks/useSettings';
 import { t } from '../../lib/i18n';
+import { SECTION_BY_ID } from '../../lib/sections';
 
 // Плашки «Сегодня», которые можно убрать с экрана. Порядок — как на экране:
 // так же они идут в шторке возврата. «Женские дни» сюда не входят: у них свой
 // выключатель в настройках раздела, и строка выключена по умолчанию.
-const PLATES: Record<string, string> = {
-  weather: 'Погода',
-  energy: 'Энергия',
-  sport: 'Спорт',
-  habits: 'Привычки',
-  reminders: 'Напоминания',
+// Знаки — Font Awesome, как везде в облике Abacus (§20): у энергии и привычек
+// знак их раздела, у остальных — тот, что у них на экране.
+const PLATES: Record<string, { label: string; icon: typeof GFaBell }> = {
+  weather: { label: 'Погода', icon: GFaCloudSun },
+  energy: { label: 'Энергия', icon: SECTION_BY_ID.get('energy')!.icon },
+  sport: { label: 'Спорт', icon: GFaDumbbell },
+  habits: { label: 'Привычки', icon: SECTION_BY_ID.get('habits')!.icon },
+  reminders: { label: 'Напоминания', icon: GFaBell },
 };
 
 // Как удержание задачи (dragTuning.ts): один жест — одно время на экране, где
@@ -37,8 +39,10 @@ async function setHidden(id: string, hide: boolean) {
  * Плашка экрана «Сегодня»: удержание (или правый клик) открывает меню с
  * «Удалить с «Сегодня»». Удалённая плашка не рисуется вовсе; вернуть её —
  * строкой внизу экрана (HiddenPlatesRow). Канва — «Сегодня — удаление и
- * возврат плашек» (06.12.2026, выбран А), меню — в облике Abacus, как меню
- * сообщения в чате семьи (§20).
+ * возврат плашек» (06.12.2026, выбран А). Облик — по макетам Abacus (§20):
+ * как меню сообщения в личном чате (экран 08), удержанная плашка остаётся над
+ * затемнением с золотым кольцом, под ней узкое меню с одной строкой; возврат —
+ * как «Заморожены» в привычках (экран 16): значок, название, золотое «Вернуть».
  *
  * Обёртка — div без своих отступов: поля у плашек свои (mb-5), и они
  * проходят сквозь неё, раскладка экрана не меняется.
@@ -63,7 +67,7 @@ export function TodayPlate({ id, className, children }: { id: string; className?
   }, [anchor]);
 
   if (hidden.includes(id)) return null;
-  const name = t(PLATES[id]);
+  const name = t(PLATES[id].label);
 
   const open = () => {
     press.current.fired = true;
@@ -81,14 +85,14 @@ export function TodayPlate({ id, className, children }: { id: string; className?
 
   // Меню встаёт под плашкой, а если снизу места нет — над ней.
   const below = anchor ? window.innerHeight - anchor.bottom > 140 : true;
-  const pos = anchor ? (below ? { top: anchor.bottom + 8 } : { bottom: window.innerHeight - anchor.top + 8 }) : {};
+  const pos = anchor ? (below ? { top: anchor.bottom + 16 } : { bottom: window.innerHeight - anchor.top + 16 }) : {};
 
   return (
     <div
       ref={ref}
       className={`select-none [-webkit-touch-callout:none] ${className ?? ''}`}
       onPointerDown={(e) => {
-        if (e.button !== 0) return;
+        if (e.button !== 0 || anchor) return;
         press.current = { x: e.clientX, y: e.clientY, fired: false };
         press.current.timer = setTimeout(open, LONG_PRESS_MS);
       }}
@@ -115,9 +119,24 @@ export function TodayPlate({ id, className, children }: { id: string; className?
         press.current.fired = false;
       }}
     >
-      {children}
-      {anchor &&
-        createPortal(
+      {/* Пока открыто меню, плашка стоит над затемнением с золотым кольцом (как
+          сообщение в макете чата), и тапы в неё не проходят: цифра сил под
+          пальцем не отмечается, пока решают, удалять ли. Отдельный слой, а не
+          z-index самой обёртки: обёртка с z-index стала бы своим контекстом
+          наложения, и затемнение внутри неё легло бы поверх плашки. */}
+      <div
+        className={`${className ? 'flex min-w-0 flex-1' : ''} ${
+          // Свой фон: в светлой теме подпись плашки иначе ложится на серое
+          // затемнение и теряет контраст.
+          anchor ? 'pointer-events-none relative z-[61] rounded-2xl bg-lh-bg ring-1 ring-lh-accent/35 ring-offset-8 ring-offset-lh-bg' : ''
+        }`}
+      >
+        {children}
+      </div>
+      {/* Затемнение — внутри обёртки, не порталом в body: корень приложения —
+          fixed, это свой контекст наложения, и плашка с z-index из него над
+          затемнением в body не поднимется. Здесь оба в одном контексте. */}
+      {anchor && (
           <div
             role="dialog"
             aria-modal="true"
@@ -130,26 +149,21 @@ export function TodayPlate({ id, className, children }: { id: string; className?
             </button>
             <div
               onClick={(e) => e.stopPropagation()}
-              style={pos}
-              className="absolute inset-x-4 mx-auto max-w-lg overflow-hidden rounded-2xl border border-lh-border bg-lh-surface-2 shadow-[var(--shadow-pop)]"
+              // меню ~260px по ширине подписи; у правого края меню не вылезает за экран.
+              style={{ ...pos, left: Math.min(anchor!.left, window.innerWidth - 260 - 16) }}
+              className="absolute w-max min-w-56 overflow-hidden rounded-2xl border border-lh-border bg-lh-surface-2 shadow-[var(--shadow-pop)]"
             >
               <button
                 type="button"
                 onClick={() => void remove()}
-                className="flex min-h-12 w-full items-center justify-between gap-4 px-4 py-2.5 text-left active:bg-lh-surface"
+                className="flex h-12 w-full items-center justify-between gap-4 px-4 text-left text-base text-danger active:bg-lh-surface"
               >
-                <span className="min-w-0">
-                  <span className="block text-base text-danger">{t('Удалить с «Сегодня»')}</span>
-                  <span className="block text-xs text-lh-text-secondary">
-                    {t('«{name}»: данные останутся, вернуть можно внизу экрана', { name })}
-                  </span>
-                </span>
-                <GFaTrashCan size={ICON.inline} className="shrink-0 text-danger" />
+                {t('Удалить с «Сегодня»')}
+                <GFaTrashCan size={ICON.inline} />
               </button>
             </div>
-          </div>,
-          document.body,
-        )}
+          </div>
+      )}
     </div>
   );
 }
@@ -160,7 +174,7 @@ export function HiddenPlatesRow() {
   const [open, setOpen] = useState(false);
   if (hidden.length === 0) return null;
   const order = Object.keys(PLATES).filter((id) => hidden.includes(id));
-  const names = order.map((id) => t(PLATES[id])).join(', ');
+  const names = order.map((id) => t(PLATES[id].label)).join(', ');
 
   return (
     <>
@@ -176,23 +190,29 @@ export function HiddenPlatesRow() {
         <p className="mb-3 text-sm text-lh-text-secondary">
           {t('Удалённые плашки не стирают записи — их можно вернуть в любой момент.')}
         </p>
-        <div className="card divide-y divide-lh-border pl-4">
-          {order.map((id) => (
-            <div key={id} className="flex min-h-12 items-center gap-3">
-              <span className="flex-1 text-base">{t(PLATES[id])}</span>
-              <button
-                type="button"
-                onClick={() => {
-                  if (hidden.length === 1) setOpen(false);
-                  void setHidden(id, false);
-                }}
-                aria-label={t('Показать «{name}» на «Сегодня»', { name: t(PLATES[id]) })}
-                className="min-h-11 px-4 text-base font-semibold text-lh-accent active:opacity-60"
-              >
-                {t('Показать')}
-              </button>
-            </div>
-          ))}
+        <div className="card divide-y divide-lh-border">
+          {order.map((id) => {
+            const { label, icon: Icon } = PLATES[id];
+            return (
+              <div key={id} className="flex items-center gap-3 py-1.5 pr-2 pl-4">
+                <span className="flex size-10 shrink-0 items-center justify-center rounded-xl tile-lh text-lh-text-secondary">
+                  <Icon size={ICON.inline} />
+                </span>
+                <span className="flex-1 text-base">{t(label)}</span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (hidden.length === 1) setOpen(false);
+                    void setHidden(id, false);
+                  }}
+                  aria-label={t('Показать «{name}» на «Сегодня»', { name: t(label) })}
+                  className="min-h-11 px-3 text-sm text-lh-accent active:opacity-60"
+                >
+                  {t('Вернуть')}
+                </button>
+              </div>
+            );
+          })}
         </div>
         <p className="mt-3 text-xs text-lh-text-secondary">{t('Удалить ещё одну — удержите её на экране.')}</p>
       </Sheet>

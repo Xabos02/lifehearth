@@ -1809,7 +1809,6 @@ export const EN: Record<string, string> = {
   'Сегодня коротко': 'Today at a glance',
   // Удаление и возврат плашек «Сегодня» (TodayPlate)
   'Удалить с «Сегодня»': 'Remove from Today',
-  '«{name}»: данные останутся, вернуть можно внизу экрана': '“{name}”: your data stays; bring it back at the bottom of the screen',
   'Плашка «{name}» удалена': '“{name}” removed',
   'Скрыто: {names}': 'Hidden: {names}',
   'Плашки на «Сегодня»': 'Cards on Today',
