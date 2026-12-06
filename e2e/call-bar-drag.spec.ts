@@ -55,6 +55,13 @@ async function grab(page: Page) {
   };
 }
 
+/** Пауза между отпусканием пальца и следующим тапом.
+ *  Chromium глушит тап, пришедший в первые ~0.5 с после касания с ведением, —
+ *  проверено на голой кнопке без приложения (06.12.2026): тап через 50 мс
+ *  клика не даёт, через 400–700 мс даёт. Это поведение движка в эмуляции, не
+ *  плашки; человек между переносом и тапом и так тратит больше. */
+const afterDrag = (page: Page) => page.waitForTimeout(700);
+
 test('свёрнутый звонок: удержание пальцем переносит плашку в рамке над таб-баром, тап разворачивает', async ({ page }) => {
   await openApp(page, '/');
   await minimizedCall(page);
@@ -87,6 +94,7 @@ test('свёрнутый звонок: удержание пальцем пер�
   expect(Math.abs(mid.y - (corner.y - 200))).toBeLessThan(1.5);
 
   // Короткий тап разворачивает звонок.
+  await afterDrag(page);
   await page.getByRole('button', { name: BAR }).tap();
   await expect(page.getByRole('button', { name: 'Свернуть звонок' })).toBeVisible();
 });
@@ -102,6 +110,7 @@ test('свёрнутый звонок: место остаётся за плаш
   expect(moved.y - start.y).toBeGreaterThan(250);
 
   // Развернули и свернули снова — плашка на своём новом месте.
+  await afterDrag(page);
   await page.getByRole('button', { name: BAR }).tap();
   await page.getByRole('button', { name: 'Свернуть звонок' }).click();
   const again = await box(page);
