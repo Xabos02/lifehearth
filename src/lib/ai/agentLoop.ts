@@ -95,8 +95,9 @@ export async function runAgent(params: {
           : await runTool(name, call.function.arguments);
       if (write) writes += Math.max(1, (result.actions ?? []).reduce((n, a) => n + a.ids.length, 0));
       for (const a of result.actions ?? []) params.onAction?.(a);
-      // След — только чтение: что ушло провайдеру. Записанное видно карточкой.
-      if (!write) trace.push({ tool: name, count: result.count });
+      // След — только чтение: что ушло провайдеру. Записанное видно карточкой,
+      // а описание приложения (about_app) — не данные человека.
+      if (!write && name !== 'about_app') trace.push({ tool: name, count: result.count });
       wire.push({ role: 'tool', tool_call_id: call.id, content: result.text });
     }
   }

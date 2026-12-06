@@ -10,7 +10,7 @@ import { t, tPlural } from '../../lib/i18n';
 import { addDaysKey, dateLocale, fromKey, todayKey, weekStartKey } from '../../lib/dates';
 import { updateSettings, useSettings } from '../../hooks/useSettings';
 import type { Workout, WorkoutTemplate } from '../../db/types';
-import { DEFAULT_WEEKLY_GOAL, EFFORT_LABELS, PACE_TYPES, resolveKind } from './workouts';
+import { DEFAULT_WEEKLY_GOAL, EFFORT_LABELS, PACE_TYPES, resolveKind, workoutColor } from './workouts';
 import {
   avgIntervalDays,
   byType,
@@ -52,6 +52,7 @@ export function SportTab({ workouts, selected, onSelect, onEdit, onAddFor, onTem
   const today = todayKey();
   const settings = useSettings();
   const goal = settings.workoutWeeklyGoal ?? DEFAULT_WEEKLY_GOAL;
+  const color = workoutColor(settings.workoutColor);
   const toast = useToast();
   const fileRef = useRef<HTMLInputElement>(null);
   const templates = useTemplates();
@@ -196,7 +197,7 @@ export function SportTab({ workouts, selected, onSelect, onEdit, onAddFor, onTem
           <p className="px-4 py-3.5 text-sm text-lh-text-secondary">{t('Тренировок не отмечено.')}</p>
         ) : (
           <div className="divide-y divide-lh-border">
-            {selectedList.map((w) => <WorkoutRow key={w.id} w={w} onClick={() => onEdit(w)} />)}
+            {selectedList.map((w) => <WorkoutRow key={w.id} w={w} color={color} onClick={() => onEdit(w)} />)}
           </div>
         )}
         {/* Шаблоны — там же, где день (канва design/sport-templates): чип
@@ -280,7 +281,7 @@ export function SportTab({ workouts, selected, onSelect, onEdit, onAddFor, onTem
           </div>
         ) : (
           <div className="card divide-y divide-lh-border">
-            {recent.map((w) => <WorkoutRow key={w.id} w={w} onClick={() => onEdit(w)} withDate />)}
+            {recent.map((w) => <WorkoutRow key={w.id} w={w} color={color} onClick={() => onEdit(w)} withDate />)}
           </div>
         )}
       </section>
@@ -328,7 +329,7 @@ function Stat({ value, label, accent = false }: { value: string; label: string; 
   );
 }
 
-function WorkoutRow({ w, onClick, withDate = false }: { w: Workout; onClick: () => void; withDate?: boolean }) {
+function WorkoutRow({ w, color, onClick, withDate = false }: { w: Workout; color: string; onClick: () => void; withDate?: boolean }) {
   const kind = resolveKind(w);
   const effort = EFFORT_LABELS.find((e) => e.value === w.effort)?.label;
   // Темп для бега и ходьбы: прогресс на 3–5 км — это темп, а не минуты.
@@ -351,7 +352,7 @@ function WorkoutRow({ w, onClick, withDate = false }: { w: Workout; onClick: () 
       className="flex w-full items-center gap-3 px-4 py-3 text-left active:opacity-70"
     >
       <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-lh-surface-2" aria-hidden>
-        <span className="size-2.5 rounded-full" style={{ background: kind.color }} />
+        <span className="size-2.5 rounded-full" style={{ background: color }} />
       </span>
       <span className="min-w-0 flex-1">
         <span className="block truncate">{w.type === 'custom' ? kind.label : t(kind.label)}</span>
