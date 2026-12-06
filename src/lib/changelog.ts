@@ -29,7 +29,7 @@ export interface Release {
  *  выкатки подряд. Сомневаешься, уехала ли запись, — заводи новую. */
 export const RELEASES: Release[] = [
   {
-    version: '1.94.0',
+    version: '1.96.0',
     date: '2026-12-06',
     items: [
       // Первый пункт уходит в push целиком (лимит 140).
