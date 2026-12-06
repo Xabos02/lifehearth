@@ -16,6 +16,7 @@ import { CycleTodayLine } from '../cycle/CycleTodayLine';
 import { TaskItem } from '../tasks/TaskItem';
 import { TaskEditSheet } from '../tasks/TaskEditSheet';
 import { DayBand } from './DayBand';
+import { HiddenPlatesRow, TodayPlate } from './TodayPlate';
 import { useDayOpenSnapshot } from './useDayOpenSnapshot';
 import { RemindersBlock } from './RemindersBlock';
 import { HabitsToday } from '../habits/HabitsToday';
@@ -185,16 +186,28 @@ export function TodayPage() {
 
       {/* Выше привычек намеренно: отметка энергии — одна строка и один тап,
           а список привычек бывает длинным и утаскивает её под сгиб. */}
-      <EnergyTodayLine collapsed={energyCollapsed} />
+      <TodayPlate id="energy">
+        <EnergyTodayLine collapsed={energyCollapsed} />
+      </TodayPlate>
 
       {/* Строка спорта: что сегодня по ритму и отметка одним жестом. Сама
           решает, показываться ли: до первой тренировки и при скрытом
           разделе — ничего. */}
-      <SportTodayLine />
+      <TodayPlate id="sport">
+        <SportTodayLine />
+      </TodayPlate>
 
-      <HabitsToday collapsed={habitsCollapsed} />
+      <TodayPlate id="habits">
+        <HabitsToday collapsed={habitsCollapsed} />
+      </TodayPlate>
 
-      <RemindersBlock />
+      <TodayPlate id="reminders">
+        <RemindersBlock />
+      </TodayPlate>
+
+      {/* Убранные удержанием плашки — здесь же и возвращаются (канва
+          «Сегодня — удаление и возврат плашек», выбран А). */}
+      <HiddenPlatesRow />
 
       {/* Служебная строка — последней: единственный блок экрана, который
           просит что-то у человека, а не показывает его день. */}

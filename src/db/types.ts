@@ -580,6 +580,10 @@ export interface Settings {
   // Строки-id из lib/sections. undefined — раскладка по умолчанию. Device-local,
   // нормализуется через computeNavLayout (битый конфиг не ломает навигацию).
   navConfig?: { bottom: string[]; hidden: string[]; more?: string[] };
+  // Плашки, убранные с экрана «Сегодня» удержанием (id из PLATES в
+  // features/today/TodayPlate.tsx). Убирает только с экрана: раздел и записи
+  // остаются. Device-local, как раскладка навигации.
+  todayHidden?: string[];
   // ISO-время, когда пользователь закрыл одноразовое окно о смене имени/значка
   // (LifeHearth). Показывается только тем, кто уже пользовался приложением до
   // ребрендинга (onboardingDone стоит, а этот флаг ещё нет). Новым пользователям
