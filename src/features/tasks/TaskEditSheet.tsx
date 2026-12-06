@@ -246,6 +246,11 @@ function TaskEditForm({ onClose, onCreated, task, defaults }: TaskEditProps) {
   const [done, setDone] = useState(Boolean(task?.completedAt));
   // Какое из двух полей текста в фокусе — у него справа появляется кнопка.
   const [focused, setFocused] = useState<'title' | 'notes' | null>(null);
+  // Поле, у которого стоит микрофон: последнее, где был фокус (в покое —
+  // название). Одно на двоих: два микрофона друг под другом налезают зонами
+  // касания. С фокусом не пропадает — окно согласия на диктовку снимает фокус
+  // и иначе уносило бы кнопку «Остановить» посреди записи.
+  const [micField, setMicField] = useState<'title' | 'notes'>('title');
   // Раскрытый составной ряд «Когда»: время и длительность или повторение.
   const [expanded, setExpanded] = useState<'time' | 'repeat' | null>(null);
   // Ряд «Ещё»: фото, файлы, временная, копирование.
@@ -378,77 +383,79 @@ function TaskEditForm({ onClose, onCreated, task, defaults }: TaskEditProps) {
   };
 
   const savingRef = useRef(false);
-  const handleSave = async () => {
-    if (savingRef.current) return; // защита от дабл-тапа: не плодим дубликаты
-    savingRef.current = true;
-    try {
-      // Перепутанные концы периода не ошибка, а лишний вопрос — меняем местами.
-      const range =
-        dueDate && startDate
-          ? startDate <= dueDate
-            ? { startDate, dueDate }
-            : { startDate: dueDate, dueDate: startDate }
-          : { startDate: null, dueDate };
-      // Пункт, набранный в поле чеклиста без Enter, — тоже пункт: на телефоне
-      // «Сохранить» жмут чаще, чем Return, и текст молча пропадал.
-      const pending = newItem.trim();
-      const fullChecklist = pending ? [...checklist, { id: uid(), text: pending, done: false }] : checklist;
-      // Напоминание в минутах/часах без времени задачи не имеет смысла —
-      // после «Убрать» у времени оно оставалось в базе (пуш приходил в
-      // 08:30), а форма показывала «Выкл».
-      const remind =
-        remindBefore != null && !dueTime && !REMIND_PRESETS_ALLDAY.includes(remindBefore) ? null : remindBefore;
-      const data = {
-        title: title.trim(),
-        notes: notes.trim(),
-        projectId,
-        goalId,
-        priority,
-        temporary,
-        dueDate: range.dueDate,
-        startDate: range.startDate,
-        dueTime: dueDate ? dueTime : null,
-        duration: dueDate ? duration : null,
-        remindBefore: dueDate ? remind : null,
-        checklist: fullChecklist,
-        photos,
-        recurrence: buildRecurrence(),
-        // Тег, набранный без Enter, — тоже тег (как пункт чеклиста выше).
-        tags: tagDraft ? addTags(tags, tagDraft) : tags,
-      };
-      let savedId: string;
-      if (task) {
-        // Отметку могли поставить прямо в форме — берём строку из базы, а не
-        // снимок, с которым форма открылась.
-        const current = (await db.tasks.get(task.id)) ?? task;
-        // Высокий приоритет выбрали только что — задача встаёт наверх списка.
-        const changes =
-          priority === 3 && task.priority !== 3 ? { ...data, sortOrder: newSortOrder() } : data;
-        await update(db.tasks, task.id, changes);
-        savedId = task.id;
-        // Спящую ручную задачу перевели на расписание: она уже сделана —
-        // следующий круг заводим сразу, как сделала бы отметка. Копия берёт
-        // и поднятое место: иначе наверх встала бы выполненная, а не она.
-        const rec = data.recurrence;
-        if (isSleeping(current) && rec && rec.type !== 'manual') await scheduleNext({ ...current, ...changes }, rec);
-      } else {
-        const created = await create(db.tasks, {
-          ...data,
-          completedAt: null,
-          sortOrder: await newTaskSortOrder(projectId, priority, temporary),
-        });
-        savedId = created.id;
-      }
-      // Снимки раскладываем кусками в свою таблицу — параллельно тому, что они
-      // остались в строке задачи. Пока второе устройство может быть на старой
-      // версии, поле photos убирать нельзя: применяя такую задачу, оно затёрло
-      // бы ею свои фотографии. Строку эта запись не трогает.
-      void syncTaskPhotos(savedId, photos);
-      for (const f of pendingFiles) {
-        const chunks = planTaskFileChunks(savedId, uid(), { name: f.name, mime: f.mime, size: f.size }, f.dataUrl);
-        for (const chunk of chunks) await create(db.taskFiles, chunk);
-      }
-      // Поставить/обновить пуш-напоминание (внутри само снимет, если срок/время убраны).
+  // Запись формы в базу. withReminder — ставить ли пуш-напоминание:
+  // выполненной задаче он не нужен, а при отметке из шапки его снимает
+  // toggleTask, и два неожидаемых запроса «поставить» и «снять» могли бы
+  // прийти не по порядку.
+  const persist = async (withReminder: boolean): Promise<string> => {
+    // Перепутанные концы периода не ошибка, а лишний вопрос — меняем местами.
+    const range =
+      dueDate && startDate
+        ? startDate <= dueDate
+          ? { startDate, dueDate }
+          : { startDate: dueDate, dueDate: startDate }
+        : { startDate: null, dueDate };
+    // Пункт, набранный в поле чеклиста без Enter, — тоже пункт: на телефоне
+    // «Сохранить» жмут чаще, чем Return, и текст молча пропадал.
+    const pending = newItem.trim();
+    const fullChecklist = pending ? [...checklist, { id: uid(), text: pending, done: false }] : checklist;
+    // Напоминание в минутах/часах без времени задачи не имеет смысла —
+    // после «Убрать» у времени оно оставалось в базе (пуш приходил в
+    // 08:30), а форма показывала «Выкл».
+    const remind =
+      remindBefore != null && !dueTime && !REMIND_PRESETS_ALLDAY.includes(remindBefore) ? null : remindBefore;
+    const data = {
+      title: title.trim(),
+      notes: notes.trim(),
+      projectId,
+      goalId,
+      priority,
+      temporary,
+      dueDate: range.dueDate,
+      startDate: range.startDate,
+      dueTime: dueDate ? dueTime : null,
+      duration: dueDate ? duration : null,
+      remindBefore: dueDate ? remind : null,
+      checklist: fullChecklist,
+      photos,
+      recurrence: buildRecurrence(),
+      // Тег, набранный без Enter, — тоже тег (как пункт чеклиста выше).
+      tags: tagDraft ? addTags(tags, tagDraft) : tags,
+    };
+    let savedId: string;
+    if (task) {
+      // Отметку могли поставить прямо в форме — берём строку из базы, а не
+      // снимок, с которым форма открылась.
+      const current = (await db.tasks.get(task.id)) ?? task;
+      // Высокий приоритет выбрали только что — задача встаёт наверх списка.
+      const changes =
+        priority === 3 && task.priority !== 3 ? { ...data, sortOrder: newSortOrder() } : data;
+      await update(db.tasks, task.id, changes);
+      savedId = task.id;
+      // Спящую ручную задачу перевели на расписание: она уже сделана —
+      // следующий круг заводим сразу, как сделала бы отметка. Копия берёт
+      // и поднятое место: иначе наверх встала бы выполненная, а не она.
+      const rec = data.recurrence;
+      if (isSleeping(current) && rec && rec.type !== 'manual') await scheduleNext({ ...current, ...changes }, rec);
+    } else {
+      const created = await create(db.tasks, {
+        ...data,
+        completedAt: null,
+        sortOrder: await newTaskSortOrder(projectId, priority, temporary),
+      });
+      savedId = created.id;
+    }
+    // Снимки раскладываем кусками в свою таблицу — параллельно тому, что они
+    // остались в строке задачи. Пока второе устройство может быть на старой
+    // версии, поле photos убирать нельзя: применяя такую задачу, оно затёрло
+    // бы ею свои фотографии. Строку эта запись не трогает.
+    void syncTaskPhotos(savedId, photos);
+    for (const f of pendingFiles) {
+      const chunks = planTaskFileChunks(savedId, uid(), { name: f.name, mime: f.mime, size: f.size }, f.dataUrl);
+      for (const chunk of chunks) await create(db.taskFiles, chunk);
+    }
+    // Поставить/обновить пуш-напоминание (внутри само снимет, если срок/время убраны).
+    if (withReminder)
       void scheduleReminder({
         id: savedId,
         title: data.title,
@@ -456,6 +463,17 @@ function TaskEditForm({ onClose, onCreated, task, defaults }: TaskEditProps) {
         dueTime: data.dueTime,
         remindBefore: data.remindBefore,
       });
+    return savedId;
+  };
+
+  const handleSave = async () => {
+    if (savingRef.current) return; // защита от дабл-тапа: не плодим дубликаты
+    savingRef.current = true;
+    try {
+      // Задачу могли отметить, пока форма открыта (в списке, на другом
+      // устройстве), — выполненной напоминание не ставим.
+      const current = task ? await db.tasks.get(task.id) : undefined;
+      const savedId = await persist(!current?.completedAt);
       onClose();
       if (!task) onCreated?.(savedId);
     } finally {
@@ -605,21 +623,30 @@ function TaskEditForm({ onClose, onCreated, task, defaults }: TaskEditProps) {
   const today = todayKey();
   const tomorrow = addDaysKey(today, 1);
 
-  // Отметка в шапке формы — тем же путём, что галочка строки списка
-  // (TaskItem.handleToggle): повтор заводит следующий круг, ручной засыпает,
-  // напоминание снимается. Строку берём из базы: после первой отметки у неё
-  // появился spawnedId, которого нет в снимке, с которым открылась форма.
-  // Форма остаётся открытой — правки в ней сохраняются как обычно.
+  // Отметка в шапке формы: сначала правки формы, потом отметка тем же путём,
+  // что галочка строки списка (TaskItem.handleToggle) — повтор заводит
+  // следующий круг уже с новым названием и временем, ручной засыпает,
+  // напоминание снимается, — и форма закрывается. Пока форма после отметки
+  // оставалась открытой, «Сохранить» писал правки в выполненный экземпляр
+  // (до следующего круга они не доходили) и снова ставил ему напоминание.
+  // Пустое название не записываем — «Сохранить» тогда тоже заблокирован.
   const toggleDone = async () => {
-    if (!task) return;
-    const fresh = await db.tasks.get(task.id);
-    if (!fresh) return;
-    setDone(!fresh.completedAt);
-    const next = await toggleTask(fresh);
-    if (!fresh.completedAt && fresh.recurrence?.type === 'manual') toast(t('Сделано · запустите снова, когда пора'));
-    if (next) {
-      const d = formatDueDate(next);
-      toast(t('Повторится {date}', { date: d === formatRu(next) ? d : d.toLowerCase() }));
+    if (!task || savingRef.current) return;
+    savingRef.current = true;
+    try {
+      if (title.trim()) await persist(false);
+      const fresh = await db.tasks.get(task.id);
+      if (!fresh) return;
+      setDone(!fresh.completedAt);
+      const next = await toggleTask(fresh);
+      if (!fresh.completedAt && fresh.recurrence?.type === 'manual') toast(t('Сделано · запустите снова, когда пора'));
+      if (next) {
+        const d = formatDueDate(next);
+        toast(t('Повторится {date}', { date: d === formatRu(next) ? d : d.toLowerCase() }));
+      }
+      onClose();
+    } finally {
+      savingRef.current = false;
     }
   };
 
@@ -630,15 +657,15 @@ function TaskEditForm({ onClose, onCreated, task, defaults }: TaskEditProps) {
 
   const toggleExpanded = (key: 'time' | 'repeat') => setExpanded((cur) => (cur === key ? null : key));
 
-  // Кнопки справа от названия и заметок — только у поля в фокусе: микрофон
-  // всегда (диктовка дописывает к набранному), крестик «стереть всё» — когда
-  // есть текст. В покое форма чистая, как в макете. Место под обе кнопки
-  // держим всегда: иначе поле сужалось бы при фокусе или с первой буквой, и
-  // текст перескакивал бы на другую строку прямо под пальцем. Зазор gap-3:
-  // у микрофона (IconButton) поля -mx-1, и центры кнопок встают ровно в 44
-  // друг от друга — зоны касания не налезают (PROTOCOL §5.1).
-  // Нажатие не забирает фокус у поля — иначе кнопки исчезли бы раньше, чем
-  // сработают.
+  // Справа от названия и заметок: микрофон — у поля micField (виден и без
+  // фокуса, диктовка дописывает к набранному), крестик «стереть всё» — у поля
+  // в фокусе с текстом. Место под обе кнопки держим всегда: иначе поле
+  // сужалось бы с первой буквой, и текст перескакивал бы на другую строку
+  // прямо под пальцем.
+  // Зазор gap-3: у микрофона (IconButton) поля -mx-1, и центры кнопок встают
+  // ровно в 44 друг от друга — зоны касания не налезают (PROTOCOL §5.1).
+  // Нажатие не забирает фокус у поля — иначе крестик исчез бы раньше, чем
+  // сработает.
   const fieldTail = (field: 'title' | 'notes', value: string, set: Dispatch<SetStateAction<string>>) => (
     <span
       className={`flex h-9 w-20 shrink-0 justify-end gap-3 ${field === 'title' ? '-mb-2.5' : '-mb-3'}`}
@@ -655,7 +682,7 @@ function TaskEditForm({ onClose, onCreated, task, defaults }: TaskEditProps) {
           <GFaCircleXmarkSolid size={ICON.action} />
         </button>
       )}
-      {focused === field && <MicButton onText={(spoken) => set((prev) => (prev ? `${prev} ${spoken}` : spoken))} />}
+      {micField === field && <MicButton onText={(spoken) => set((prev) => (prev ? `${prev} ${spoken}` : spoken))} />}
     </span>
   );
 
@@ -790,7 +817,10 @@ function TaskEditForm({ onClose, onCreated, task, defaults }: TaskEditProps) {
                 placeholder={t('Название')}
                 onChange={(e) => setTitle(e.target.value)}
                 onKeyDown={handleTitleKey}
-                onFocus={() => setFocused('title')}
+                onFocus={() => {
+                  setFocused('title');
+                  setMicField('title');
+                }}
                 onBlur={() => setFocused(null)}
                 // text-lg! — поля держат 16px правилом вне слоёв (index.css),
                 // крупному названию нужен важный кегль.
@@ -809,7 +839,10 @@ function TaskEditForm({ onClose, onCreated, task, defaults }: TaskEditProps) {
                 placeholder={t('Заметки')}
                 onChange={(e) => setNotes(e.target.value)}
                 onKeyDown={handleNotesKey}
-                onFocus={() => setFocused('notes')}
+                onFocus={() => {
+                  setFocused('notes');
+                  setMicField('notes');
+                }}
                 onBlur={() => setFocused(null)}
                 className={`${BARE} whitespace-pre-wrap text-lh-text-secondary`}
               />
@@ -1262,7 +1295,11 @@ function TaskEditForm({ onClose, onCreated, task, defaults }: TaskEditProps) {
               <div key={item.id} className={ROW}>
                 <button
                   type="button"
-                  aria-label={item.done ? t('Снять отметку') : t('Выполнить')}
+                  // Своё имя у каждого пункта: «Выполнить» уже носит галочка
+                  // самой задачи в шапке, и диктор не отличил бы их.
+                  aria-label={t(item.done ? 'Снять отметку с пункта «{text}»' : 'Отметить пункт «{text}»', {
+                    text: item.text,
+                  })}
                   onClick={() =>
                     setChecklist((arr) => arr.map((i) => (i.id === item.id ? { ...i, done: !i.done } : i)))
                   }

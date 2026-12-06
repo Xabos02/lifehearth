@@ -123,6 +123,8 @@ export const EN: Record<string, string> = {
   'Очистить поиск': 'Clear search',
   'Снять отметку': 'Uncheck',
   'Выполнить': 'Complete',
+  'Отметить пункт «{text}»': 'Check “{text}”',
+  'Снять отметку с пункта «{text}»': 'Uncheck “{text}”',
   'Голосовой ввод': 'Voice input',
   'Остановить': 'Stop',
   'Для диктовки нажмите 🎤 на клавиатуре iPhone (рядом с пробелом) и говорите — текст появится в поле.':
@@ -1561,10 +1563,10 @@ export const EN: Record<string, string> = {
   'Заморозить задачи': 'Freeze tasks',
   'Пока нет задач': 'No tasks yet',
   'Нажмите «+», чтобы добавить первую задачу': 'Tap “+” to add your first task',
-  'Свайп вправо — выполнить, влево — «Завтра» или «Удалить». Удерживайте задачу или заголовок папки, чтобы перенести.':
-    'Swipe right to complete, left for “Tomorrow” or “Delete”. Hold a task or a folder header to move it.',
-  'Потяните задачу мышью вправо — выполнить, влево — «Завтра» или «Удалить». Зажмите задачу или заголовок папки, чтобы перенести.':
-    'Drag a task right with the mouse to complete it, left for “Tomorrow” or “Delete”. Press and hold a task or a folder header to move it.',
+  'Свайп вправо — выполнить, влево — «Завтра» или «Удалить». Удерживайте задачу или заголовок папки, чтобы перенести; заголовок вправо — вложить в другую папку, влево — вынести.':
+    'Swipe right to complete, left for “Tomorrow” or “Delete”. Hold a task or a folder header to move it; drag a header right to nest it in another folder, left to take it out.',
+  'Потяните задачу мышью вправо — выполнить, влево — «Завтра» или «Удалить». Зажмите задачу или заголовок папки, чтобы перенести; заголовок вправо — вложить в другую папку, влево — вынести.':
+    'Drag a task right with the mouse to complete it, left for “Tomorrow” or “Delete”. Press and hold a task or a folder header to move it; drag a header right to nest it in another folder, left to take it out.',
   'Время для них остановлено с {date}': 'Time has stood still for them since {date}',
   'Новый проект': 'New project',
   'Новая задача': 'New task',
@@ -1690,7 +1692,6 @@ export const EN: Record<string, string> = {
   'Папки': 'Folders',
   '{n} на сегодня': '{n} for today',
   'Привяжите задачи': 'Link tasks to it',
-  'Осталось {n}': '{n} left',
   'Пройдено {v}%': '{v}% done',
   'Срок прошёл': 'Past due',
   'Срок сегодня': 'Due today',

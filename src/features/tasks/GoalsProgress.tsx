@@ -108,10 +108,10 @@ export function GoalsProgress() {
                 to={`/goals/${goal.id}`}
                 className="card block w-[calc(50%-6px)] shrink-0 p-3.5 transition-transform active:scale-[0.98]"
               >
-                {/* Название — в одну строку с обрезкой (макет: короткое имя;
-                    у нас имена целей длинные, полное — в самой цели). */}
-                <div className="flex items-center justify-between gap-2">
-                  <span className="min-w-0 truncate text-xs text-lh-text-secondary">{goal.title}</span>
+                {/* Название переносится, а не режется (PROTOCOL §2.3): у макета
+                    короткое имя «Раунд A», у нас — полное название цели. */}
+                <div className="flex items-start justify-between gap-2">
+                  <span className="min-w-0 text-xs break-words text-lh-text-secondary">{goal.title}</span>
                   {reached ? (
                     <GFaCheck size={ICON.inline} className="shrink-0 text-success" aria-label={t('Цель достигнута')} />
                   ) : (

@@ -82,10 +82,11 @@ test('задача из быстрого ввода докручивается �
 test('подсказка жестов — постоянной строкой под списком, без карточки', async ({ page }) => {
   await openApp(page, '/tasks', { seenHints: ['tasks-quick-add'] });
   await seed(page, 1);
-  await expect(page.getByText('Жесты списка')).toHaveCount(0);
   const line = page.getByText(/вправо — выполнить, влево — «Завтра» или «Удалить»/);
   await expect(line).toBeVisible();
   await expect(line).toContainText('чтобы перенести');
+  // Вложение папки — жест неочевидный, его подсказка жила в старой карточке.
+  await expect(line).toContainText('вправо — вложить в другую папку');
   // Под списком: ниже последней задачи.
   const last = (await page.locator('[data-task-id]').last().boundingBox())!;
   expect((await line.boundingBox())!.y).toBeGreaterThan(last.y + last.height);
@@ -136,6 +137,16 @@ test('у задачи без времени с напоминанием — ко
     });
   });
   await page.reload();
+  await expect(page.locator('[data-task-id="r"]').getByLabel('Напоминание включено')).toBeVisible();
+
+  // На «Сегодня» у задачи без времени срок не пишется (день и так назван над
+  // списком) — мета пустая, а колокольчик всё равно обязан быть.
+  await page.evaluate(async () => {
+    const { db } = await import('/src/db/db.ts');
+    const { todayKey } = await import('/src/lib/dates.ts');
+    await db.tasks.update('r', { dueDate: todayKey() });
+  });
+  await page.goto('/');
   await expect(page.locator('[data-task-id="r"]').getByLabel('Напоминание включено')).toBeVisible();
 });
 

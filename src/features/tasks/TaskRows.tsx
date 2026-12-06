@@ -225,8 +225,11 @@ export function FrozenSection({
               {t('Разморозить всё')}
             </button>
           </div>
+          {/* -mt-2 заводит подпись на нижние 8px кнопки сворачивания (min-h-11
+              держит зону 44): без pointer-events-none тап по этой полосе
+              попадал бы в текст, а не в кнопку. */}
           {since && (
-            <p className="-mt-2 text-xs text-lh-text-secondary">
+            <p className="pointer-events-none -mt-2 text-xs text-lh-text-secondary">
               {t('Время для них остановлено с {date}', { date: formatRu(toKey(new Date(since))) })}
             </p>
           )}

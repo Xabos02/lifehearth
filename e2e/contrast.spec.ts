@@ -567,7 +567,17 @@ test('форма задачи: ряды, чипы, чеклист и подва�
 });
 
 test('задачи: цель переноса — AA в обеих темах', async ({ page }) => {
-  await openApp(page, '/tasks');
+  // Без подсказки и баннера установки: в облике Abacus (20.11.2026) список
+  // выше, и с ними наведение на «Пробежку» прокручивало «Бизнес» за верх
+  // экрана — палец уходил в пустоту, цель не загоралась.
+  await page.addInitScript(() => {
+    try {
+      localStorage.setItem('life-hub-install-dismissed', '1');
+    } catch {
+      /* приватный режим */
+    }
+  });
+  await openApp(page, '/tasks', { seenHints: ['tasks-quick-add'] });
   await page.evaluate(async () => {
     const { db } = await import('/src/db/db.ts');
     const now = new Date().toISOString();
@@ -594,6 +604,7 @@ test('задачи: цель переноса — AA в обеих темах', 
   await expect(page.locator('.fixed.z-\\[70\\]'), 'перенос не стартовал').toBeVisible({ timeout: 2000 });
   const target = page.locator('[data-drop-key="p1"]');
   const box = (await target.boundingBox())!;
+  expect(box.y, 'цель на экране — иначе палец уходит в пустоту').toBeGreaterThan(0);
   await page.mouse.move(box.x + box.width / 2, box.y + 20, { steps: 4 });
   await expect(target).toHaveClass(/(^|\s)ring-lh-accent(\s|$)/);
   const bad = await scanRoots(page, 'цель переноса', async () => [target]);

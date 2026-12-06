@@ -60,28 +60,31 @@ test('шапка — путь папки, теги снимаются тапом
   await expect(sheet(page).getByRole('button', { name: 'Выполнить' })).toHaveCount(0);
 });
 
-test('отметка в форме — как галочка в списке: повтор заводит следующий круг', async ({ page }) => {
+test('отметка в форме — как галочка в списке: правки формы записаны, повтор заводит следующий круг уже с ними', async ({ page }) => {
   await openApp(page, '/tasks', { seenHints: ['tasks-quick-add', 'tasks-gestures'] });
   const today = await page.evaluate(async () => (await import('/src/lib/dates.ts')).todayKey());
   await seed(page, { dueDate: today, recurrence: { type: 'daily', interval: 1 } });
   await page.getByText('Запросить КП', { exact: true }).first().click();
 
+  // Правка без «Сохранить», сразу отметка: раньше форма оставалась открытой,
+  // следующий круг заводился из базы со старым названием, а «Сохранить»
+  // после отметки снова ставил выполненной напоминание.
+  await page.locator('textarea[placeholder="Название"]').fill('Запросить КП у трёх поставщиков');
   await sheet(page).getByRole('button', { name: 'Выполнить', exact: true }).click();
   await expect(page.getByText('Повторится завтра')).toBeVisible();
-  // Форма открыта, отметка видна, а в базе — выполнена и следующий круг.
-  await expect(sheet(page).getByRole('button', { name: 'Снять отметку', exact: true })).toBeVisible();
-  await expect.poll(async () => (await stored(page)).done).toBe(true);
-  await expect
-    .poll(() =>
-      page.evaluate(async () => {
-        const { db } = await import('/src/db/db.ts');
-        return (await db.tasks.toArray()).filter((x) => x.title === 'Запросить КП' && !x.deletedAt).length;
-      }),
-    )
-    .toBe(2);
-
-  // Сохранение формы отметку не стирает.
-  await sheet(page).getByRole('button', { name: 'Сохранить' }).click();
   await expect(sheet(page)).toHaveCount(0);
-  expect((await stored(page)).done).toBe(true);
+  const rows = () =>
+    page.evaluate(async () => {
+      const { db } = await import('/src/db/db.ts');
+      return (await db.tasks.toArray())
+        .filter((x) => !x.deletedAt)
+        .map((x) => ({ title: x.title, done: Boolean(x.completedAt) }))
+        .sort((a, b) => Number(b.done) - Number(a.done));
+    });
+  await expect
+    .poll(rows)
+    .toEqual([
+      { title: 'Запросить КП у трёх поставщиков', done: true },
+      { title: 'Запросить КП у трёх поставщиков', done: false },
+    ]);
 });

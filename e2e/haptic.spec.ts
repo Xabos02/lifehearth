@@ -52,7 +52,7 @@ test('«Скопировать название»: переключатель щ
   expect(await state()).toEqual({ __vib: [10], __clip: ['Купить хлеб'] });
 
   // Край невидимой зоны: кнопка меньше 44px, тап на 20px левее её центра.
-  const check = page.locator('[class*="animate-sheet-up"]').getByRole('button', { name: 'Выполнить', exact: true }).last();
+  const check = page.locator('[class*="animate-sheet-up"]').getByRole('button', { name: /^Отметить пункт/ }).first();
   // В середину видимой части — не под липкий подвал шторки.
   await check.evaluate((el) => el.scrollIntoView({ block: 'center' }));
   const box = (await check.boundingBox())!;
@@ -60,7 +60,7 @@ test('«Скопировать название»: переключатель щ
   await page.mouse.click(box.x + box.width / 2 - 20, box.y + box.height / 2);
   // Обработчик сработал один раз — пункт отмечен, а не отмечен и снят; его
   // переключатель щёлкнул (подпись кнопки сменилась — ищем по новой).
-  const done = page.locator('[class*="animate-sheet-up"]').getByRole('button', { name: 'Снять отметку' });
+  const done = page.locator('[class*="animate-sheet-up"]').getByRole('button', { name: /^Снять отметку с пункта/ });
   await expect(done).toHaveCount(1);
   await expect(done.locator('input[type="checkbox"]')).toBeChecked();
   expect((await state()).__vib).toEqual([10, 10]);

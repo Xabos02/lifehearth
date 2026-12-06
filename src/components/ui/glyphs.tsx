@@ -22,11 +22,10 @@
 // подставляются в IconButton, EmptyState, реестр разделов и таб-бар без единой
 // правки на местах вызова.
 //
-// ГРАНИЦА. С 20.11.2026 свои глифы остались только в разделе «Задачи»
-// (он внутри в нашем облике, решение Влада 18.11). Таб-бар, знаки разделов и
-// значки внутри остальных разделов — Font Awesome Free 6.5.1 из макетов Abacus
-// (блок в конце файла, PROTOCOL §20); lucide — тоже только в «Задачах» и
-// рамке сканера QR «Семьи».
+// ГРАНИЦА. С 06.12.2026 своих глифов не осталось: «Задачи» тоже в облике
+// Abacus (решение Влада 20.11). Весь набор — Font Awesome Free 6.5.1 из
+// макетов Abacus (fa() ниже, PROTOCOL §20); glyph() остался обёрткой, которая
+// даёт им контракт иконки lucide. lucide — только рамка сканера QR «Семьи».
 
 import { forwardRef, type SVGProps } from 'react';
 import { useLucideContext, type LucideIcon } from 'lucide-react';
@@ -80,127 +79,6 @@ function glyph(name: string, draw: React.ReactNode, svgProps?: SVGProps<SVGSVGEl
   C.displayName = name;
   return C as unknown as LucideIcon;
 }
-
-// === Свои глифы раздела «Задачи» ===
-//
-// Остались только там: «Задачи» изнутри — в нашем облике (решение Влада
-// 18.11.2026). Всё остальное приложение — Font Awesome из макетов Abacus, ниже.
-
-/** Солнце. Четыре луча по осям вместо восьми: восемь на мелком размере
- *  сливаются в венчик и спорят с диском. */
-export const GSun = /*#__PURE__*/ glyph(
-  'sun',
-  <>
-    <circle cx="12" cy="12" r="3.4" fill="currentColor" fillOpacity="0.25" />
-    <circle cx="12" cy="12" r="3.4" />
-    <path d="M12 2.9v2M12 19.1v2M2.9 12h2M19.1 12h2" />
-    <path d="M5.57 5.57 6.98 6.98M17.02 17.02 18.43 18.43M18.43 5.57 17.02 6.98M6.98 17.02 5.57 18.43" />
-  </>,
-);
-
-/** Новое, «магия»: крупная звезда и маленькая в углу.
- *
- *  У lucide рядом с четырьмя лучами стоял ещё и плюс — три разных объекта в
- *  одном глифе. Здесь объекта два, и они разнесены по диагонали: стоя рядом,
- *  звёзды сливались в кляксу. */
-export const GSparkle = /*#__PURE__*/ glyph(
-  'sparkle',
-  <>
-    <path
-      d="M10 3 12.05 7.95 17 10 12.05 12.05 10 17 7.95 12.05 3 10 7.95 7.95Z"
-      fill="currentColor"
-      fillOpacity="0.25"
-    />
-    <path d="M10 3 12.05 7.95 17 10 12.05 12.05 10 17 7.95 12.05 3 10 7.95 7.95Z" />
-    <path d="M18.2 15l1.2 2.2 2.2 1.2-2.2 1.2-1.2 2.2-1.2-2.2-2.2-1.2 2.2-1.2z" />
-  </>,
-);
-
-/** Фото: рамка, гора одним штрихом до краёв и солнце-точка. Точка залита:
- *  кольцо этого размера на 14px схлопывается в грязь. */
-export const GPhoto = /*#__PURE__*/ glyph(
-  'photo',
-  <>
-    <path d="M6.7 19.1 12 12.5l5.3 6.6z" fill="currentColor" fillOpacity="0.25" />
-    <rect x="3.7" y="4.9" width="16.6" height="14.2" rx="3" />
-    <path d="M6.7 19.1 12 12.5l5.3 6.6" />
-    <circle cx="16.1" cy="9.2" r="1.3" fill="currentColor" stroke="none" />
-  </>,
-);
-
-/** Плюс. */
-export const GPlus = /*#__PURE__*/ glyph('plus', <path d="M12 4.8v14.4M4.8 12h14.4" />);
-
-/** Галочка. */
-export const GCheck = /*#__PURE__*/ glyph('check', <path d="M4.8 12.6 9.4 17.2 19.2 7" />);
-
-/** Шеврон вправо — переход вглубь. Короче и круче, чем у lucide: в строке
- *  списка он стоит рядом с текстом и не должен спорить с ним по высоте. */
-export const GChevronRight = /*#__PURE__*/ glyph('chevron-right', <path d="M9.6 5.6 16 12l-6.4 6.4" />);
-
-/** Шеврон вниз — раскрыть. */
-export const GChevronDown = /*#__PURE__*/ glyph('chevron-down', <path d="M5.6 9.6 12 16l6.4-6.4" />);
-
-/** Карандаш. */
-export const GPencil = /*#__PURE__*/ glyph(
-  'pencil',
-  <>
-    <path d="M14.6 5.8 18.2 9.4 8.4 19.2H4.8v-3.6z" fill="currentColor" fillOpacity="0.25" />
-    <path d="M16.4 4 20 7.6 8.4 19.2H4.8v-3.6z" />
-    <path d="M14.6 5.8 18.2 9.4" />
-  </>,
-);
-
-/** Папка. */
-export const GFolder = /*#__PURE__*/ glyph(
-  'folder',
-  <>
-    <path d="M4 7.8h14.4a1.6 1.6 0 0 1 1.6 1.6v7.5a1.6 1.6 0 0 1-1.6 1.6H5.6a1.6 1.6 0 0 1-1.6-1.6z" fill="currentColor" fillOpacity="0.25" />
-    <path d="M4 6.9a1.6 1.6 0 0 1 1.6-1.6h3.9l2.2 2.5h6.7a1.6 1.6 0 0 1 1.6 1.6v7.5a1.6 1.6 0 0 1-1.6 1.6H5.6a1.6 1.6 0 0 1-1.6-1.6z" />
-  </>,
-);
-
-/** Повторить. Линия без заливки: это действие, а залитое
- *  кольцо спорило бы со знаком привычек. */
-export const GRepeat = /*#__PURE__*/ glyph(
-  'repeat',
-  <>
-    <path d="M4 12a8 8 0 1 0 2.34-5.66" />
-    <path d="M6.34 3.4v3.4h3.4" />
-  </>,
-);
-
-/** Отправить: залит корпус самолётика, складка — контуром
- *  поверх заливки. */
-export const GSend = /*#__PURE__*/ glyph(
-  'send',
-  <>
-    <path d="M21 3 3 9.8l7.4 3.8L14.2 21Z" fill="currentColor" fillOpacity="0.25" />
-    <path d="M21 3 3 9.8l7.4 3.8L14.2 21Z" />
-    <path d="M21 3 10.4 13.6" />
-  </>,
-);
-
-/** Заморозка привычки. Лучи обрезаны у края залитого узла,
- *  а не проходят сквозь него — приём солнца. */
-export const GSnowflake = /*#__PURE__*/ glyph(
-  'snowflake',
-  <>
-    <circle cx="12" cy="12" r="2.8" fill="currentColor" fillOpacity="0.25" />
-    <path d="M12 6.3V3M12 17.7V21M7.1 9.2 3.8 7.3M16.9 14.8 20.2 16.7M16.9 9.2 20.2 7.3M7.1 14.8 3.8 16.7" />
-  </>,
-);
-
-/** Новая папка: тело залито, язычок нет — буквально путь
- *  GFolder, чтобы две папки рядом не расходились. */
-export const GFolderPlus = /*#__PURE__*/ glyph(
-  'folder-plus',
-  <>
-    <path d="M4 7.8h14.4a1.6 1.6 0 0 1 1.6 1.6v7.5a1.6 1.6 0 0 1-1.6 1.6H5.6a1.6 1.6 0 0 1-1.6-1.6z" fill="currentColor" fillOpacity="0.25" />
-    <path d="M4 6.9a1.6 1.6 0 0 1 1.6-1.6h3.9l2.2 2.5h6.7a1.6 1.6 0 0 1 1.6 1.6v7.5a1.6 1.6 0 0 1-1.6 1.6H5.6a1.6 1.6 0 0 1-1.6-1.6z" />
-    <path d="M12 11.6v3.6M10.2 13.4h3.6" />
-  </>,
-);
 
 /*! Font Awesome Free 6.5.1 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0) Copyright 2023 Fonticons, Inc. */
 

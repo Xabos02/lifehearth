@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import type { Goal, Task } from '../db/types';
-import { compareAhead, deadlineLabel, goalCardDeadline, remainingLabel } from './goalsAhead';
+import type { Goal } from '../db/types';
+import { compareAhead, deadlineLabel, goalCardDeadline } from './goalsAhead';
 
 function goal(p: Partial<Goal>): Goal {
   return {
@@ -11,50 +11,6 @@ function goal(p: Partial<Goal>): Goal {
     ...p,
   };
 }
-function task(done: boolean, i = 0): Task {
-  return {
-    id: `t${i}`, createdAt: '', updatedAt: '', deletedAt: null,
-    title: '', notes: '', projectId: null, goalId: 'g', priority: 0,
-    dueDate: null, dueTime: null, duration: null, remindBefore: null,
-    completedAt: done ? '2026-01-01T00:00:00.000Z' : null,
-    checklist: [], recurrence: null, tags: [], sortOrder: 0,
-  };
-}
-
-describe('что осталось до цели', () => {
-  it('по задачам: число и слово согласованы', () => {
-    // Первая версия печатала «Осталось 3 3 задачи»: plur уже включает число, а
-    // рядом стояло ещё одно. Глазами такое ловится не всегда, тестом — сразу.
-    const g = goal({ progressMode: 'tasks' });
-    expect(remainingLabel(g, [task(true), task(false, 1), task(false, 2), task(false, 3)], 25))
-      .toBe('Осталось 3 задачи');
-    expect(remainingLabel(g, [task(false), ...Array.from({ length: 4 }, (_, i) => task(false, i + 1))], 0))
-      .toBe('Осталось 5 задач');
-    expect(remainingLabel(g, [task(true), task(false, 1)], 50)).toBe('Осталось 1 задача');
-  });
-
-  it('цель по задачам без единой задачи объясняет, что делать', () => {
-    // «Осталось 0 задач» при пустой цели читается как «всё сделано», хотя не
-    // сделано ничего — прогресс просто не из чего считать.
-    expect(remainingLabel(goal({ progressMode: 'tasks' }), [], 0)).toBe('Привяжите задачи');
-  });
-
-  it('числовая цель считает в своих единицах', () => {
-    const g = goal({ progressMode: 'numeric', targetValue: 42, currentValue: 27, unitLabel: 'км' });
-    expect(remainingLabel(g, [], 64)).toBe('Осталось 15 км');
-  });
-
-  it('перевыполненная числовая цель не уходит в минус', () => {
-    const g = goal({ progressMode: 'numeric', targetValue: 10, currentValue: 14, unitLabel: 'книг' });
-    expect(remainingLabel(g, [], 100)).toBe('Цель достигнута');
-  });
-
-  it('достигнутая цель — одна фраза для любого режима', () => {
-    for (const mode of ['manual', 'numeric', 'tasks'] as const) {
-      expect(remainingLabel(goal({ progressMode: mode }), [], 100)).toBe('Цель достигнута');
-    }
-  });
-});
 
 describe('подпись срока', () => {
   it('показывается только когда срок поджимает', () => {

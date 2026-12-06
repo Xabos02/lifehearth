@@ -308,6 +308,7 @@ export const TaskItem = memo(function TaskItem({
   // Части меты по порядку макета 02. Срок: сегодня — золотом, просрочено —
   // предупреждением «Просрочено · вчера»; у отмеченной цвета нет.
   const meta: ReactNode[] = [];
+  const bell = task.remindBefore != null && Boolean(task.dueDate);
   if (frozen)
     meta.push(
       <span className="flex items-center gap-1 text-frost">
@@ -481,9 +482,11 @@ export const TaskItem = memo(function TaskItem({
               {task.notes}
             </p>
           )}
-          {meta.length > 0 && (
+          {(meta.length > 0 || bell) && (
             // Мета одной строкой через « · » (макет 02): срок, повтор, чек-лист,
-            // фото, теги текстом; колокольчик — в конце без точки.
+            // фото, теги текстом; колокольчик — в конце без точки. Строка нужна
+            // и одному колокольчику: на «Сегодня» у задачи без времени срок не
+            // пишется (inDay), а напоминание есть.
             <div className="mt-0.5 flex flex-wrap items-center gap-x-1.5 text-xs text-lh-text-secondary">
               {meta.map((part, i) => (
                 <Fragment key={i}>
@@ -493,7 +496,7 @@ export const TaskItem = memo(function TaskItem({
               ))}
               {/* Без условия на dueTime: напоминание у задачи без времени
                   приходит утром, и колокольчик обязан это показывать. */}
-              {task.remindBefore != null && task.dueDate && (
+              {bell && (
                 <span className="flex items-center" aria-label={t('Напоминание включено')}>
                   <GFaBell size={ICON.inline} />
                 </span>

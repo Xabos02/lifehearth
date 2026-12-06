@@ -275,7 +275,7 @@ function Section({
             className={`shrink-0 text-lh-text-secondary transition-transform ${collapsed ? '-rotate-90' : ''}`}
           />
           {color && <ProjectDot color={color} />}
-          <h2 className="truncate text-sm font-semibold">{title}</h2>
+          <h2 className="min-w-0 text-sm font-semibold break-words">{title}</h2>
           <span
             className="project-count shrink-0 text-xs tabular-nums"
             style={color ? ({ '--project-color': color } as CSSProperties) : undefined}
@@ -1621,8 +1621,8 @@ export function TasksPage() {
           {allTasks.length > 0 && (
             <p className="mt-8 px-6 text-center text-xs leading-snug text-lh-text-secondary">
               {isTouch
-                ? t('Свайп вправо — выполнить, влево — «Завтра» или «Удалить». Удерживайте задачу или заголовок папки, чтобы перенести.')
-                : t('Потяните задачу мышью вправо — выполнить, влево — «Завтра» или «Удалить». Зажмите задачу или заголовок папки, чтобы перенести.')}
+                ? t('Свайп вправо — выполнить, влево — «Завтра» или «Удалить». Удерживайте задачу или заголовок папки, чтобы перенести; заголовок вправо — вложить в другую папку, влево — вынести.')
+                : t('Потяните задачу мышью вправо — выполнить, влево — «Завтра» или «Удалить». Зажмите задачу или заголовок папки, чтобы перенести; заголовок вправо — вложить в другую папку, влево — вынести.')}
             </p>
           )}
         </>
