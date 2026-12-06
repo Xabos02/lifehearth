@@ -40,7 +40,7 @@ import { FOCUS_VARS } from './focusVars';
 import { Switch } from '../../components/ui/Switch';
 import { Haptic } from '../../components/ui/Haptic';
 import { playTick, unlockTick } from '../health/tick';
-import { enablePush, isStandalone, pushEnabled, pushPaused, pushSupported } from '../../lib/push';
+import { enablePush, isIOS, isStandalone, pushEnabled, pushPaused, pushSupported } from '../../lib/push';
 import { useConsent } from '../../lib/consent';
 import { useToast } from '../../components/ui/toastContext';
 
@@ -343,7 +343,7 @@ export function FocusPage() {
       toast(t('Уведомления не поддерживаются этим браузером.'));
       return;
     }
-    if (!isStandalone()) {
+    if (isIOS() && !isStandalone()) {
       toast(t('Уведомления работают только в установленном приложении. Добавьте LifeHearth на экран «Домой» и откройте оттуда.'));
       return;
     }

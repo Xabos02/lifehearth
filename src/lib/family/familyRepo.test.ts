@@ -60,6 +60,19 @@ beforeEach(async () => {
 });
 
 describe('напоминание семейной задачи', () => {
+  it('отметка «выполнена» ждёт подтверждения сервера, даже если кадр «ушёл»', async () => {
+    // Кадр, ушедший в мёртвый, но ещё открытый сокет, считается ушедшим
+    // (sendItem → true). Раньше флаг повтора тогда не ставился: задача
+    // доезжала при переподключении, пуш «выполнена» — никогда.
+    await db.familyTasks.put(task('a'));
+    await toggleFamilyTask(F, (await db.familyTasks.get('a'))!);
+    expect(vi.mocked(sendItem).mock.calls.at(-1)?.[4]).toBe('done');
+    expect((await db.familyTasks.get('a'))?.pendingNotify).toBe('done');
+    // Сняли отметку до подтверждения — повтор пуша не нужен.
+    await toggleFamilyTask(F, (await db.familyTasks.get('a'))!);
+    expect((await db.familyTasks.get('a'))?.pendingNotify).toBeUndefined();
+  });
+
   it('выполнение снимает его на сервере, даже без своей подписки', async () => {
     const t = task('a');
     await db.familyTasks.put(t);

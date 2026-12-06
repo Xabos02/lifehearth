@@ -645,8 +645,8 @@ export class FamilyRoom extends DurableObject {
     // Новая ли это задача (для пуша «новая задача») — проверяем ДО удаления
     // прежней версии: остальные правки задачи молчат, кроме отмеченного клиентом
     // notify (см. ниже).
-    const isNewTask =
-      channel === 'task' && !this.sql.exec('SELECT 1 FROM items WHERE channel=? AND item_id=? LIMIT 1', channel, id).toArray()[0];
+    const existed = Boolean(this.sql.exec('SELECT 1 FROM items WHERE channel=? AND item_id=? LIMIT 1', channel, id).toArray()[0]);
+    const isNewTask = channel === 'task' && !existed;
 
     // task/member мутируемы: новая версия = новый seq, старая строка по item_id заменяется.
     this.sql.exec('DELETE FROM items WHERE channel=? AND item_id=?', channel, id);
@@ -665,8 +665,10 @@ export class FamilyRoom extends DurableObject {
     this.broadcast(item);
     if (channel === 'msg') {
       // silent — служебные сообщения (журнал звонков и т.п.): в ленту пишем,
-      // пушом «Новое сообщение» не дублируем (у звонка свои пуши).
-      if (!silent) this.ctx.waitUntil(this.pushOffline(item, senderMemberId, 'msg'));
+      // пушом «Новое сообщение» не дублируем (у звонка свои пуши). Правка и
+      // удаление уже известного сообщения — не новость: без пуша. Сообщение,
+      // впервые пришедшее с edit (ушло при переподключении), — новое.
+      if (!silent && !existed) this.ctx.waitUntil(this.pushOffline(item, senderMemberId, 'msg'));
       if (++this.insertsSincePrune >= PRUNE_EVERY) {
         this.insertsSincePrune = 0;
         this.prune();
@@ -909,10 +911,11 @@ export class FamilyRoom extends DurableObject {
       if (pend && !pend.answered) {
         this.ctx.waitUntil(this.pushMissedCall(msg.to, msg.call, from));
       }
-      // Трубку сняли на одном устройстве — остальные устройства того же
-      // участника (синхронизация копирует его на все) перестают звонить. От
-      // имени звонящего: для них это его «отбой».
-      if (msg.kind === 'accepted' && from && msg.call) {
+      // Трубку сняли или отклонили на одном устройстве — остальные устройства
+      // того же участника (синхронизация копирует его на все) перестают
+      // звонить. От имени звонящего: для них это его «отбой». Раньше
+      // отклонённый на телефоне звонок продолжал звонить на маке до 45 с.
+      if ((msg.kind === 'accepted' || msg.kind === 'decline') && from && msg.call) {
         const stop = JSON.stringify({ type: 'signal', from: msg.to ?? null, to: from, call: msg.call, kind: 'cancel', data: null });
         for (const sock of this.ctx.getWebSockets()) {
           if (sock === ws || boundMember(sock) !== from) continue;
@@ -1025,7 +1028,9 @@ export class FamilyRoom extends DurableObject {
     const members = this.sql
       .exec('SELECT DISTINCT member_id FROM push_subs WHERE member_id != ?', senderMemberId || '')
       .toArray();
-    await Promise.all(members.map((m) => this.pushMember(m.member_id, payload, 3600)));
+    // TTL сутки: телефон без сети узнает о сообщении, когда сеть вернётся
+    // (с часом пуш пропадал, если связи не было дольше).
+    await Promise.all(members.map((m) => this.pushMember(m.member_id, payload, 86_400)));
   }
 
   /** Хэши устройств участника, где приложение открыто на виду: сокет живой
