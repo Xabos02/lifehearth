@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>Вариант Б: настройки</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600&amp;display=swap">
+<style>
+body{margin:0}
+a{color:#c9a84c}a:hover{color:#e0c26a}
+</style>
+</helmet>
+<div style="width: 375px; height: 812px; box-sizing: border-box; background: #08080f; color: #f0eee8; font-family: Inter, system-ui, sans-serif; padding: 20px 16px; display: flex; flex-direction: column; gap: 14px">
+<h1 style="margin: 0; font-size: 26px; font-weight: 600">Разделы</h1>
+<div style="padding: 0 4px; font-size: 13px; color: #8c8a85; font-weight: 500">На экране «Сегодня»</div>
+<div style="background: #18181f; border: 1px solid rgba(255,255,255,0.07); border-radius: 16px; padding: 0 16px">
+<label style="display: flex; align-items: center; min-height: 52px; border-bottom: 1px solid rgba(255,255,255,0.07); font-size: 15px"><span style="flex: 1">Погода</span><input type="checkbox" checked="checked" style="width: 22px; height: 22px; accent-color: #c9a84c"></label>
+<label style="display: flex; align-items: center; min-height: 52px; border-bottom: 1px solid rgba(255,255,255,0.07); font-size: 15px"><span style="flex: 1">Энергия</span><input type="checkbox" style="width: 22px; height: 22px; accent-color: #c9a84c"></label>
+<label style="display: flex; align-items: center; min-height: 52px; border-bottom: 1px solid rgba(255,255,255,0.07); font-size: 15px"><span style="flex: 1">Спорт</span><input type="checkbox" style="width: 22px; height: 22px; accent-color: #c9a84c"></label>
+<label style="display: flex; align-items: center; min-height: 52px; border-bottom: 1px solid rgba(255,255,255,0.07); font-size: 15px"><span style="flex: 1">Привычки</span><input type="checkbox" checked="checked" style="width: 22px; height: 22px; accent-color: #c9a84c"></label>
+<label style="display: flex; align-items: center; min-height: 52px; font-size: 15px"><span style="flex: 1">Напоминания</span><input type="checkbox" checked="checked" style="width: 22px; height: 22px; accent-color: #c9a84c"></label>
+</div>
+<p style="margin: 0 4px; font-size: 12px; color: #8c8a85">Снятая галочка убирает плашку только с «Сегодня», раздел и записи остаются.</p>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":375,"height":812}}'>
+class Component extends DCLogic {
+renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

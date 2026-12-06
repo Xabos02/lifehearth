@@ -24,6 +24,8 @@ import { ICON } from '../../components/ui/icons';
 import { t } from '../../lib/i18n';
 import { useConsent } from '../../lib/consent';
 import { SECTION_BY_ID } from '../../lib/sections';
+import { useSettings } from '../../hooks/useSettings';
+import { TodayPlate } from './TodayPlate';
 
 // Те же знаки, что у разделов «Энергия» и «Привычки» в списке разделов:
 // ячейка полосы ведёт именно туда, и знак должен совпадать.
@@ -129,7 +131,11 @@ export function DayBand({
   // неё нет: без согласия ячейки просто нет, после «Принимаю» она появляется
   // сама — эффект зависит от согласия.
   const consent = useConsent();
-  const wv = consent ? w : null;
+  // Погоду убрали с «Сегодня» удержанием — ведём себя как без согласия: ни
+  // запроса, ни ячейки, ни заглушки под неё.
+  const todayHidden = useSettings().todayHidden ?? [];
+  const weatherOn = consent && !todayHidden.includes('weather');
+  const wv = weatherOn ? w : null;
   const { hidden } = useNavLayout();
   const today = todayKey();
   const logs = useLiveQuery(() => db.energyLogs.toArray(), []);
@@ -137,7 +143,7 @@ export function DayBand({
   const { planned, doneCount, allDone } = useTodayHabits();
 
   useEffect(() => {
-    if (!consent) return;
+    if (!weatherOn) return;
     let live = true;
     void getWeather().then((res) => {
       if (live) setW(res);
@@ -145,10 +151,11 @@ export function DayBand({
     return () => {
       live = false;
     };
-  }, [consent]);
+  }, [weatherOn]);
 
-  const showEnergy = wantEnergy && !hidden.includes('energy') && energy != null;
-  const showHabits = wantHabits && !hidden.includes('habits') && allDone;
+  // Убранная с «Сегодня» плашка не возвращается сюда и ячейкой полосы.
+  const showEnergy = wantEnergy && !hidden.includes('energy') && !todayHidden.includes('energy') && energy != null;
+  const showHabits = wantHabits && !hidden.includes('habits') && !todayHidden.includes('habits') && allDone;
   const weather = wv !== 'loading' && wv ? wv : null;
 
   // На троих ячейках каждой достаётся треть экрана, и полные значения там
@@ -172,45 +179,51 @@ export function DayBand({
   // поделена, и выравнивать нечего.
   if (weather && !showEnergy && !showHabits) {
     return (
-      <section className="card mb-4 flex items-center gap-3 px-3.5 py-2.5" aria-label={t('Сегодня коротко')}>
-        <span className="flex size-10 shrink-0 items-center justify-center rounded-xl tile-lh text-lh-accent">
-          {weatherIcon(weather.code, weather.isDay)}
-        </span>
-        <span className="flex min-w-0 flex-1 items-baseline gap-2">
-          <span className="text-2xl leading-none font-extralight tracking-tight">{weather.tempC}°</span>
-          <span className="truncate text-sm text-lh-text-secondary">{weatherLabel(weather.code)}</span>
-        </span>
-        <span className="shrink-0 text-right text-xs text-lh-text-secondary">
-          <span className="block">{t('ощущается {feels}°', { feels: weather.feelsC })}</span>
-          <span className="block tabular-nums">
-            {t('↑{max}° ↓{min}°', { max: weather.maxC, min: weather.minC })}
+      <TodayPlate id="weather">
+        <section className="card mb-4 flex items-center gap-3 px-3.5 py-2.5" aria-label={t('Сегодня коротко')}>
+          <span className="flex size-10 shrink-0 items-center justify-center rounded-xl tile-lh text-lh-accent">
+            {weatherIcon(weather.code, weather.isDay)}
           </span>
-        </span>
-      </section>
+          <span className="flex min-w-0 flex-1 items-baseline gap-2">
+            <span className="text-2xl leading-none font-extralight tracking-tight">{weather.tempC}°</span>
+            <span className="truncate text-sm text-lh-text-secondary">{weatherLabel(weather.code)}</span>
+          </span>
+          <span className="shrink-0 text-right text-xs text-lh-text-secondary">
+            <span className="block">{t('ощущается {feels}°', { feels: weather.feelsC })}</span>
+            <span className="block tabular-nums">
+              {t('↑{max}° ↓{min}°', { max: weather.maxC, min: weather.minC })}
+            </span>
+          </span>
+        </section>
+      </TodayPlate>
     );
   }
 
   return (
     <section className="card mb-4 flex items-stretch divide-x divide-lh-border" aria-label={t('Сегодня коротко')}>
       {weather && (
-        <Cell
-          icon={weatherIcon(weather.code, weather.isDay)}
-          label={weatherLabel(weather.code)}
-          wide
-          tight={tight}
-          value={`${weather.tempC}°`}
-          // Что показывать третьей строкой, зависит от того, сколько места
-          // осталось. Сокращать до «как 22°» больше не пробуем: владелец
-          // приложения прочитал это и спросил, что значит «как», — сокращение,
-          // которое надо расшифровывать, хуже отсутствующей строки.
-          // Три ячейки: только прогноз стрелками (↑ и ↓ читаются без подписи).
-          // Две: ощущаемая словом — по ней решают, что надеть.
-          extra={
-            tight
-              ? t('↑{max}° ↓{min}°', { max: weather.maxC, min: weather.minC })
-              : t('ощущается {feels}°', { feels: weather.feelsC })
-          }
-        />
+        // Удержание убирает только погоду: силы и привычки в соседних ячейках
+        // — свои плашки, их убирают удержанием их блоков.
+        <TodayPlate id="weather" className="flex min-w-0 flex-[1.25]">
+          <Cell
+            icon={weatherIcon(weather.code, weather.isDay)}
+            label={weatherLabel(weather.code)}
+            wide
+            tight={tight}
+            value={`${weather.tempC}°`}
+            // Что показывать третьей строкой, зависит от того, сколько места
+            // осталось. Сокращать до «как 22°» больше не пробуем: владелец
+            // приложения прочитал это и спросил, что значит «как», — сокращение,
+            // которое надо расшифровывать, хуже отсутствующей строки.
+            // Три ячейки: только прогноз стрелками (↑ и ↓ читаются без подписи).
+            // Две: ощущаемая словом — по ней решают, что надеть.
+            extra={
+              tight
+                ? t('↑{max}° ↓{min}°', { max: weather.maxC, min: weather.minC })
+                : t('ощущается {feels}°', { feels: weather.feelsC })
+            }
+          />
+        </TodayPlate>
       )}
       {showEnergy && (
         <Cell
