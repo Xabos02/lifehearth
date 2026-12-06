@@ -114,7 +114,10 @@ const REMIND_ALLDAY = [1440, 2880, 4320, 10080];
 /** Повтор от модели → Recurrence. Без дней недели — день срока (или
  *  сегодняшний), без числа месяца — число срока: как подставляет форма. */
 function recurrenceArg(v: unknown, due: string | null): Recurrence | null {
-  if (!v || typeof v !== 'object') return null;
+  if (!v) return null;
+  // Схема повтора у update_task — ссылкой на create_task (06.12.2026), и
+  // «week» строкой иначе молча снимало повтор с ответом «ok».
+  if (typeof v !== 'object' || Array.isArray(v)) throw new ArgError('repeat: нужен объект {every, interval, weekdays, day}');
   const r = v as Record<string, unknown>;
   const interval = Math.max(1, Math.round(num(r.interval) ?? 1));
   const anchor = due ? new Date(`${due}T12:00:00`) : new Date();
@@ -122,7 +125,9 @@ function recurrenceArg(v: unknown, due: string | null): Recurrence | null {
     case 'day':
       return { type: 'daily', interval };
     case 'week': {
-      const days = (Array.isArray(r.weekdays) ? r.weekdays : []).map(num).filter((d): d is number => d !== null && d >= 1 && d <= 7);
+      const raw = r.weekdays == null ? [] : Array.isArray(r.weekdays) ? r.weekdays : [r.weekdays];
+      const days = raw.map(num).filter((d): d is number => d !== null && d >= 1 && d <= 7);
+      if (days.length < raw.length) throw new ArgError('weekdays: числа 1=Пн … 7=Вс');
       const isoDay = ((anchor.getDay() + 6) % 7) + 1;
       return { type: 'weekly', interval, weekdays: days.length ? [...new Set(days)].sort((a, b) => a - b) : [isoDay] };
     }
@@ -392,6 +397,17 @@ async function itemsArg(v: unknown, newDefs: string[]): Promise<WorkoutTemplateI
   const raw = Array.isArray(v) ? v : [];
   if (!raw.length) throw new ArgError('нужен хотя бы один вид в items');
   if (raw.length > MAX_ITEMS) throw new ArgError(`видов — не больше ${MAX_ITEMS}`);
+  // Форма — до записи (ревью 06.12.2026): строка «бег 5 км» или чужие ключи
+  // иначе молча ложились «Другим» на 0 минут с ответом «ok», а вид из
+  // справочника успевал завестись до ошибки в следующем элементе.
+  const isObj = (x: unknown): x is Record<string, unknown> => !!x && typeof x === 'object' && !Array.isArray(x);
+  for (const r of raw) {
+    const ok =
+      isObj(r) &&
+      ((BUILTIN as string[]).includes(str(r.type)) || !!str(r.name)) &&
+      (r.exercises == null || (Array.isArray(r.exercises) && r.exercises.every(isObj)));
+    if (!ok) throw new ArgError(`вид — объект {type из списка или name, minutes, distance_km, exercises: [{name, …}]}, а пришло ${JSON.stringify(r).slice(0, 80)}`);
+  }
   const out: WorkoutTemplateItem[] = [];
   for (const r of raw) out.push(await itemArg(r, newDefs));
   return out;
@@ -512,29 +528,50 @@ async function deleteRecord(args: Record<string, unknown>): Promise<WriteResult>
 
 // ─── Определения для модели ──────────────────────────────────────────────
 
+// Схемы — каждый круг запроса с «Данными»: в токенах они дороже любого текста
+// (замер 06.12.2026 на Gemma: инструменты 2830 токенов из 4241, из них ¾ —
+// JSON-обвязка, а не описания). Поэтому описание — только там, где имени поля
+// мало, а правка задачи ссылается на схему create_task: модель видит обе в
+// одном запросе, неверную форму повтора код вернёт ей ошибкой. У записи
+// тренировки ссылка не прижилась — см. log_workout.
 const S = (description?: string) => ({ type: 'string', ...(description ? { description } : {}) });
 const N = (description?: string) => ({ type: 'number', ...(description ? { description } : {}) });
-const ID = S('короткий id из инструмента чтения');
+const LIST = { type: 'array', items: { type: 'string' } };
+const ID = S(); // откуда брать id — строкой в системной приписке
+const PRIORITY_ENUM = { type: 'string', enum: ['none', 'low', 'medium', 'high'] };
 const TASK_FIELDS = {
   title: S(),
-  project: S('имя проекта; нет такого — будет создан'),
+  project: S('имя; нет такого — будет создан'),
   due: S('срок YYYY-MM-DD'),
-  start: S('начало периода YYYY-MM-DD, если срок — период'),
-  time: S('время HH:mm (только со сроком)'),
-  priority: { type: 'string', enum: ['none', 'low', 'medium', 'high'] },
+  start: S('начало, если срок — период'),
+  time: S('HH:mm, только со сроком'),
+  priority: PRIORITY_ENUM,
   repeat: {
     type: 'object',
     properties: {
       every: { type: 'string', enum: ['day', 'week', 'month', 'year', 'manual', 'none'] },
-      interval: N('каждые N, по умолчанию 1'),
+      interval: N('каждые N'),
       weekdays: { type: 'array', items: { type: 'integer' }, description: 'для week: 1=Пн … 7=Вс' },
-      day: N('для month: число месяца'),
+      day: N('для month: число'),
     },
     required: ['every'],
   },
-  checklist: { type: 'array', items: { type: 'string' }, description: 'пункты чек-листа' },
-  tags: { type: 'array', items: { type: 'string' } },
+  checklist: LIST,
+  tags: LIST,
   notes: S('описание'),
+};
+const TASK_EDIT_FIELDS = {
+  id: ID,
+  title: S(),
+  project: S(),
+  due: S(),
+  start: S(),
+  time: S(),
+  priority: PRIORITY_ENUM,
+  repeat: { type: 'object', description: 'как в create_task' },
+  checklist: LIST,
+  tags: LIST,
+  notes: S(),
 };
 const WORKOUT_ITEMS = {
   type: 'array',
@@ -545,7 +582,7 @@ const WORKOUT_ITEMS = {
     type: 'object',
     properties: {
       type: { type: 'string', enum: BUILTIN },
-      name: S('своё название вида (йога, скалолазание), если его нет в type; не упражнение'),
+      name: S('свой вид, если его нет в type (йога); не упражнение'),
       minutes: N(),
       distance_km: N(),
       exercises: {
@@ -554,12 +591,12 @@ const WORKOUT_ITEMS = {
           type: 'object',
           properties: {
             name: S(),
-            sets: N('подходы'),
+            sets: N(),
             reps: N('повторы или величина в unit'),
             reps_to: N('верх диапазона 6–8'),
             unit: { type: 'string', enum: ['sec', 'min', 'm'], description: 'нет — повторы' },
-            weight: S('вес словами: «+10 кг»'),
-            rest: S('отдых: «90 сек»'),
+            weight: S('«+10 кг»'),
+            rest: S('«90 сек»'),
             note: S(),
           },
           required: ['name'],
@@ -576,30 +613,32 @@ const fn = (name: string, description: string, properties: Record<string, unknow
 
 export const WRITE_TOOL_DEFS = [
   fn('create_task', 'Создать задачу.', TASK_FIELDS, ['title']),
-  fn('update_task', 'Изменить задачу: только переданные поля; пустая строка снимает поле.', { id: ID, ...TASK_FIELDS }, ['id']),
+  fn('update_task', 'Изменить задачу: только переданные поля, форматы как в create_task; пустая строка снимает поле.', TASK_EDIT_FIELDS, ['id']),
   fn('complete_task', 'Отметить задачу выполненной.', { id: ID }, ['id']),
   fn('create_note', 'Создать заметку; text можно в markdown.', { title: S(), text: S() }, ['title']),
   fn('create_habit', 'Создать привычку.', {
     name: S(),
     emoji: S(),
-    days: { type: 'array', items: { type: 'integer' }, description: 'дни 1=Пн … 7=Вс; нет — каждый день' },
+    days: { type: 'array', items: { type: 'integer' }, description: '1=Пн … 7=Вс; нет — каждый день' },
     target: N('число за день для счётчика; нет — галочка'),
-    unit: S('единица счётчика'),
+    unit: S(),
   }, ['name']),
-  fn('create_goal', 'Создать цель.', { title: S(), description: S(), due: S('срок YYYY-MM-DD'), target: N('числовая цель'), unit: S() }, ['title']),
+  fn('create_goal', 'Создать цель.', { title: S(), description: S(), due: S('YYYY-MM-DD'), target: N('числовая цель'), unit: S() }, ['title']),
   fn('create_workout_template', 'Создать шаблон тренировки в «Здоровье → Спорт».', {
     name: S(),
     items: WORKOUT_ITEMS,
-    total_minutes: N('общее время по плану'),
+    total_minutes: N('общее время'),
     note: S('памятка: правила, прогрессия'),
   }, ['name', 'items']),
   fn('log_workout', 'Записать проведённую тренировку.', {
-    date: S('YYYY-MM-DD, по умолчанию сегодня'),
+    date: S('YYYY-MM-DD, нет — сегодня'),
+    // Полная схема, не ссылка: со ссылкой Gemma разложила силовую из трёх
+    // упражнений на три вида «Силовая» (живая проба 06.12.2026; с полной — 2 из 2 верно).
     items: WORKOUT_ITEMS,
     effort: N('1 легко · 2 нормально · 3 тяжело · 4 на пределе'),
     note: S(),
   }, ['items']),
-  fn('create_expense', 'Добавить регулярный или разовый расход или доход в «Финансы».', {
+  fn('create_expense', 'Регулярный или разовый расход или доход в «Финансы».', {
     title: S(),
     amount: N('рубли'),
     kind: { type: 'string', enum: ['expense', 'income'] },
@@ -607,9 +646,9 @@ export const WRITE_TOOL_DEFS = [
     category: S(),
     day: N('для monthly: день списания'),
   }, ['title', 'amount']),
-  fn('create_savings_goal', 'Создать копилку.', { title: S(), target: N('цель, рубли'), due: S('срок YYYY-MM-DD'), emoji: S() }, ['title', 'target']),
+  fn('create_savings_goal', 'Создать копилку.', { title: S(), target: N('рубли'), due: S('YYYY-MM-DD'), emoji: S() }, ['title', 'target']),
   fn('add_deposit', 'Пополнить копилку (минус — снятие).', { savings_id: ID, amount: N(), date: S(), note: S() }, ['savings_id', 'amount']),
-  fn('delete_record', 'Предложить удаление; удалит пользователь кнопкой под ответом.', {
+  fn('delete_record', 'Предложить удаление: удалит пользователь кнопкой.', {
     type: { type: 'string', enum: ['task', 'note', 'template', 'expense'] },
     id: ID,
   }, ['type', 'id']),

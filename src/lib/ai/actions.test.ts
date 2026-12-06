@@ -164,6 +164,26 @@ describe('задачи', () => {
     expect((await db.tasks.get(t0.id))!.remindBefore).toBeNull();
   });
 
+  it('чужая форма повтора и видов тренировки — ошибка модели, а не тихая порча записи', async () => {
+    // У update_task схема повтора ссылкой на create_task (06.12.2026) — форму
+    // держит код: «week» строкой молча снимал повтор с ответом ok. Тренировка
+    // строкой так же молча ложилась «Другим» на 0 минут.
+    const { json } = await run('create_task', { title: 'Полив', due: '2026-12-07', repeat: { every: 'day' } });
+    expect(String((await run('update_task', { id: json.id, repeat: 'week' })).json.error)).toContain('repeat');
+    expect(String((await run('update_task', { id: json.id, repeat: { every: 'week', weekdays: ['Пн'] } })).json.error)).toContain('1=Пн');
+    expect((await db.tasks.toArray())[0].recurrence).toEqual({ type: 'daily', interval: 1 });
+    // Снять повтор по-прежнему можно.
+    await run('update_task', { id: json.id, repeat: '' });
+    expect((await db.tasks.toArray())[0].recurrence).toBeNull();
+
+    for (const items of [['бег 5 км 30 минут'], [{ kind: 'run', duration: 30 }], [{ name: 'Йога' }, { type: 'strength', exercises: ['присед 4×8'] }]]) {
+      expect(String((await run('log_workout', { items })).json.error)).toContain('вид — объект');
+    }
+    expect(await db.workouts.count()).toBe(0);
+    // Ошибка во втором виде не оставляет в справочнике вид из первого.
+    expect(await db.exerciseDefs.count()).toBe(0);
+  });
+
   it('потолки одного вызова: чек-лист и виды тренировки', async () => {
     const big = await run('create_task', { title: 'X', checklist: Array.from({ length: 51 }, (_, i) => `п${i}`) });
     expect(String(big.json.error)).toContain('не больше 50');

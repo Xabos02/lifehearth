@@ -546,6 +546,9 @@ export interface Settings {
   /** С какой недели (понедельник) какая цель действовала: серия недель
    *  сверяет прошлые недели с тогдашней целью. Пишется на «−/+». */
   workoutGoalHistory?: { from: string; goal: number }[];
+  /** Цвет отметки тренировки — значение из WORKOUT_COLORS (features/health/
+   *  workouts.ts). undefined = зелёный. Device-local, как тема. */
+  workoutColor?: string;
   /** Версия, список изменений которой человек уже видел. Отсутствует у тех,
    *  кто пользовался приложением до появления окна «что нового». */
   lastSeenVersion?: string;

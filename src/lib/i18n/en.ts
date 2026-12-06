@@ -1877,6 +1877,7 @@ export const EN: Record<string, string> = {
   'Запись меняли после ассистента. Всё равно отменить?': 'This entry was changed after the assistant. Undo anyway?',
   'Доступ к данным': 'Data access',
   'Поиск заметок': 'Note search',
+  'О приложении': 'About the app',
   'Настройки чата': 'Chat settings',
   'Инструкция для модели': 'Instructions for the model',
   'Например: отвечай кратко, в два-три предложения': 'For example: answer briefly, in two or three sentences',
@@ -2037,6 +2038,14 @@ export const EN: Record<string, string> = {
   'Сохранить шаблон': 'Save template',
   'Шаблоны тренировок': 'Workout templates',
   'Шаблонов пока нет.': 'No templates yet.',
+  // Цвет отметки тренировки (16.11.2026).
+  'Цвет отметки': 'Marker color',
+  'Так отмечается день с тренировкой — в календаре, в списке и на «Сегодня».': 'This is how a workout day is marked — in the calendar, in the list and on “Today”.',
+  'Зелёный': 'Green',
+  'Голубой': 'Blue',
+  'Фиолетовый': 'Purple',
+  'Золотой': 'Gold',
+  'Красный': 'Red',
   // Шаблоны: правка, общее время, упражнение с весом и отдыхом (15.11.2026).
   'По шаблону': 'From template',
   'По шаблону: {name}': 'From template: {name}',
