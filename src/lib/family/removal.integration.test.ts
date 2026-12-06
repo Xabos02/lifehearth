@@ -622,6 +622,8 @@ describe('права в комнате: клиент несёт доказате
     // висело бейджем на маке.
     await makeMember({ owner: true, token: TOKEN });
     const self = (await getFamilyConfig(FAMILY_ID))!.selfMemberId;
+    // ready регистрирует подписку на уведомления — её у этого устройства нет.
+    vi.stubGlobal('localStorage', { getItem: () => null, setItem: () => {}, removeItem: () => {} });
     const dev = await openDevice();
     try {
       dev.serve({ type: 'ready', headSeq: 40, online: [], reads: [{ memberId: self, seq: 30 }, { memberId: 'other', seq: 40 }], lastSeen: {} });
