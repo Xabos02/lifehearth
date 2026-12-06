@@ -168,15 +168,17 @@ export async function updateFamilyTask(
 ): Promise<void> {
   const local = await db.familyTasks.get(id);
   if (!local) return;
-  const next: FamilyTask = { ...local, ...changes, id, familyId, seq: 0 }; // seq=0 → неподтверждённая правка
+  // Флаг повтора пуша «выполнена» ставится ДО отправки, а снимает его эхо
+  // сервера (applyBatch заменяет строку целиком, в шифротекст флаг не едет).
+  // Раньше он ставился, только если кадр не ушёл, — а кадр, ушедший в
+  // мёртвый, но ещё открытый сокет, считался ушедшим: задача доезжала при
+  // переподключении, пуш — никогда. Снятие галочки гасит флаг: иначе
+  // отложенный пуш объявит выполненной задачу, с которой отметку уже сняли.
+  const pendingNotify = changes.completedAt === null ? undefined : (notify ?? local.pendingNotify);
+  const next: FamilyTask = { ...local, ...changes, id, familyId, seq: 0, pendingNotify }; // seq=0 → неподтверждённая правка
   await db.familyTasks.put(next);
   syncReminder(local, next);
-  const sent = await sendItem(familyId, 'task', id, stripMeta(next), notify);
-  // Помечаем повтор, только если кадр не ушёл. Снятие галочки гасит флаг: иначе
-  // отложенный пуш объявит выполненной задачу, с которой отметку уже сняли.
-  let pending: 'done' | undefined;
-  if (!sent && changes.completedAt !== null) pending = notify ?? local.pendingNotify;
-  if (pending !== local.pendingNotify) await db.familyTasks.update(id, { pendingNotify: pending });
+  await sendItem(familyId, 'task', id, stripMeta(next), notify);
 }
 
 export async function toggleFamilyTask(familyId: string, task: FamilyTask): Promise<void> {

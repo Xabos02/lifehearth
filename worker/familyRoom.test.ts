@@ -992,6 +992,19 @@ describe('кто звонит: в пуше номер звонящего, име
 // подключении), а живой сокет мака «доставлял» звонок за всех. Теперь
 // подписка у каждого устройства своя, и пуш получает каждое, где приложение
 // не открыто на виду.
+describe('отклонили на одном устройстве', () => {
+  it('второе устройство того же участника перестаёт звонить', async () => {
+    const { room, addSocket } = makeRoom();
+    addSocket('mom');
+    const phone = addSocket('vlad');
+    const mac = addSocket('vlad');
+    await room.webSocketMessage(phone, JSON.stringify({ type: 'signal', to: 'mom', call: 'c1', kind: 'decline', data: null }));
+    const stop = mac.sent.map((f) => JSON.parse(f)).find((f) => f.kind === 'cancel');
+    expect(stop, 'мак звонит дальше').toMatchObject({ from: 'mom', to: 'vlad', call: 'c1' });
+    expect(phone.sent.some((f) => f.includes('"cancel"')), 'отбой отклонившему').toBe(false);
+  });
+});
+
 describe('уведомления на все устройства участника', () => {
   const PHONE = 'https://web.push.apple.com/phone';
   const MAC = 'https://fcm.googleapis.com/mac';
@@ -1103,6 +1116,17 @@ describe('уведомления на все устройства участни
     expect((await subscribe(f, OWNER, 'https://web.push.apple.com/owner-phone')).status).toBe(200);
     await f.send(f.caller, { type: 'send', channel: 'msg', clientMsgId: 'm1', createdAt: new Date().toISOString(), ciphertext: 'x' });
     expect(f.sent).toEqual([{ to: PHONE, kind: 'Новое сообщение' }]);
+  });
+
+  it('правка и удаление сообщения — без пуша; впервые пришедшее с edit — с пушем', async () => {
+    const f = await family();
+    await macOpenPhoneAway(f);
+    const at = new Date().toISOString();
+    await f.send(f.caller, { type: 'send', channel: 'msg', clientMsgId: 'm1', createdAt: at, ciphertext: 'x' });
+    await f.send(f.caller, { type: 'send', channel: 'msg', clientMsgId: 'm1', createdAt: at, edit: true, ciphertext: 'x2' });
+    expect(f.sent, 'правка звенит').toEqual([{ to: PHONE, kind: 'Новое сообщение' }]);
+    await f.send(f.caller, { type: 'send', channel: 'msg', clientMsgId: 'm2', createdAt: at, edit: true, ciphertext: 'y' });
+    expect(f.sent, 'ушедшее при переподключении молчит').toHaveLength(2);
   });
 
   it('подписку, которой служба больше не знает (410/404), сервер удаляет; живые остаются', async () => {

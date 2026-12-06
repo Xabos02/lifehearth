@@ -776,6 +776,9 @@ export interface FamilyMessage {
   clientMsgId: string; // uuid, первичный ключ
   familyId: string; // к какой группе относится
   seq: number | null; // null пока сервер не присвоил
+  /** Версия правленого сообщения (seq правки на сервере). seq у него остаётся
+   *  прежним — это место в ленте и в счёте непрочитанного. */
+  verSeq?: number | null;
   senderMemberId: string;
   createdAt: string;
   text: string;

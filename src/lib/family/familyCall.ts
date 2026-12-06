@@ -251,6 +251,7 @@ class CallManager {
   private restartAttempt = 0; // сколько попыток восстановления уже сделано
   private restarting = false; // переигровка в пути — вторую поверх не начинаем
   private failedGen = -1; // звонок, который уже сдаётся: второй fail() разбор не перезапишет
+  private offered = false; // приглашение этого исходящего звонка ушло собеседнику
   private everConnected = false; // соединение за этот звонок было — для разбора
   private connectingAt = 0; // когда начались «Соединение…» / «Восстанавливаю связь…»
   private reconnectingAt = 0;
@@ -1001,6 +1002,7 @@ class CallManager {
     this.peerId = peerId;
     this.callId = crypto.randomUUID();
     this.role = 'caller';
+    this.offered = false;
     this.pendingCandidates = [];
     const gen = this.gen;
     this.selfId = (await getFamilyConfig(familyId))?.selfMemberId ?? null;
@@ -1047,6 +1049,7 @@ class CallManager {
     }
     const sendOffer = () => void this.signal('offer', { sdp: pc.localDescription });
     sendOffer();
+    this.offered = true;
     // Гудки — не здесь, а по сигналу «звонит» (onSignal): приглашение ушло ещё
     // не значит, что у собеседника звонит. Телефон выключен или без сети —
     // гудков нет, как в телефонной сети.
@@ -1545,7 +1548,9 @@ class CallManager {
     if (this.role === 'caller' && this.familyId && reason !== 'Нет доступа к микрофону' && reason !== 'Нет связи с сервером') {
       const dur = this.snap.startedAt ? Date.now() - this.snap.startedAt : null;
       if (dur) void sendSystemMessage(this.familyId, { kind: 'call', sec: Math.max(1, Math.floor(dur / 1000)) });
-      else if (this.snap.status === 'outgoing') void sendSystemMessage(this.familyId, { kind: 'callMissed' });
+      // «Пропущенный» — только если приглашение ушло: отменённый до него
+      // (сбой, «отбой» на «Вызов…») собеседнику не звонил вовсе.
+      else if (this.snap.status === 'outgoing' && this.offered) void sendSystemMessage(this.familyId, { kind: 'callMissed' });
     }
     this.gen++; // инвалидирует любой in-flight setup (getMic/createPc/waitIce)
     this.icePrefetch = null;

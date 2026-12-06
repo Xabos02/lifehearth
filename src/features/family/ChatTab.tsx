@@ -954,6 +954,14 @@ export function ChatTab({ familyId }: { familyId: string }) {
   // значение — граница непрочитанного не показывалась вовсе. Гонка редкая, но
   // на медленной базе воспроизводилась стабильно.
   const markedOnce = useRef(false);
+  // Возврат на экран — тоже повод: пришедшее, пока окно было в фоне,
+  // отмечалось прочитанным только со следующим сообщением.
+  const [shown, setShown] = useState(0);
+  useEffect(() => {
+    const vis = () => document.visibilityState === 'visible' && setShown((n) => n + 1);
+    document.addEventListener('visibilitychange', vis);
+    return () => document.removeEventListener('visibilitychange', vis);
+  }, []);
   useEffect(() => {
     if (document.visibilityState !== 'visible') return;
     const maxSeq = list.reduce((mx, m) => Math.max(mx, m.seq ?? 0), 0);
@@ -967,7 +975,7 @@ export function ChatTab({ familyId }: { familyId: string }) {
       markSeen(familyId, maxSeq);
     }, 1200);
     return () => clearTimeout(id);
-  }, [list, familyId]);
+  }, [list, familyId, shown]);
 
   // Автоскролл. ВАЖНО: двигаем ТОЛЬКО свой scrollRef (el.scrollTop), а не
   // scrollIntoView — тот прокручивает ВСЕХ предков, что в паре вложенных
