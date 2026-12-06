@@ -1,20 +1,15 @@
 import { useState } from 'react';
-import {
-  Database,
-  FileDown,
-} from 'lucide-react';
 import { Sheet } from '../../components/ui/Sheet';
 import { Button } from '../../components/ui/Button';
 import { Input, Textarea } from '../../components/ui/Input';
 import { SegmentedControl } from '../../components/ui/SegmentedControl';
 import { useToast } from '../../components/ui/toastContext';
 import type { LlmChat } from '../../db/types';
-import { chatMessages, exportChatMarkdown, patchChat, removeChat } from '../../lib/ai/llmRepo';
+import { chatMessages, chatTitle, exportChatMarkdown, patchChat, removeChat } from '../../lib/ai/llmRepo';
+import { stopTurn } from '../../lib/ai/turns';
 import { t } from '../../lib/i18n';
 import { ICON } from '../../components/ui/icons';
-import {
-  GTrash as Trash2,
-} from '../../components/ui/glyphs';
+import { GFaDatabase, GFaFileArrowDown, GFaTrashCan } from '../../components/ui/glyphs';
 import { confirmAction } from '../../components/ui/confirmStore';
 
 interface Props {
@@ -31,12 +26,14 @@ export function ChatSettingsSheet({ open, chat, onClose, onRemoved }: Props) {
   const toast = useToast();
   // key-remount от родителя при смене чата — инициализация состоянием
   // пропсов здесь законна (тот же паттерн, что RenameSheet семьи).
-  const [title, setTitle] = useState(chat.title);
+  // Поле — в языке интерфейса, а хранится служебная строка «Новый чат»
+  // (по ней даётся автоназвание): неизменённое поле её и оставляет.
+  const [title, setTitle] = useState(chatTitle(chat));
   const [prompt, setPrompt] = useState(chat.systemPrompt);
 
   async function handleSave() {
     await patchChat(chat.id, {
-      title: title.trim() || chat.title,
+      title: title.trim() && title.trim() !== chatTitle(chat) ? title.trim() : chat.title,
       systemPrompt: prompt.trim(),
     });
     onClose();
@@ -44,7 +41,7 @@ export function ChatSettingsSheet({ open, chat, onClose, onRemoved }: Props) {
 
   async function handleExport() {
     const md = exportChatMarkdown(chat, await chatMessages(chat.id));
-    const safe = chat.title.replace(/[^\p{L}\p{N} _-]/gu, '').trim() || 'chat';
+    const safe = chatTitle(chat).replace(/[^\p{L}\p{N} _-]/gu, '').trim() || 'chat';
     const file = new File([md], `${safe}.md`, { type: 'text/markdown' });
     // Тот же путь, что у отчёта статистики: iOS — share-шит (дорога в
     // «Файлы»), остальные — прямое скачивание.
@@ -70,7 +67,8 @@ export function ChatSettingsSheet({ open, chat, onClose, onRemoved }: Props) {
   }
 
   async function handleRemove() {
-    if (!(await confirmAction(t('Удалить чат «{title}» со всей перепиской?', { title: chat.title })))) return;
+    if (!(await confirmAction(t('Удалить чат «{title}» со всей перепиской?', { title: chatTitle(chat) })))) return;
+    stopTurn(chat.id);
     await removeChat(chat.id);
     onRemoved();
   }
@@ -98,11 +96,11 @@ export function ChatSettingsSheet({ open, chat, onClose, onRemoved }: Props) {
 
         <div className="space-y-2">
           <div className="flex min-w-0 items-center gap-2.5">
-            <Database size={ICON.base} className="shrink-0 text-lh-accent" />
+            <GFaDatabase size={ICON.inline} className="shrink-0 text-lh-accent" />
             <div className="min-w-0">
               <p className="font-medium">{t('Доступ к данным')}</p>
               <p className="text-xs text-lh-text-secondary">
-                {t('Когда включён, модель читает задачи, заметки, финансы, привычки, цели, обучение и энергию.')}
+                {t('Когда включён, модель читает задачи, заметки, финансы, привычки, цели, обучение, энергию и тренировки — и может создавать и менять записи; всё сделанное видно под ответом с отменой, удаление — только вашей кнопкой.')}
               </p>
             </div>
           </div>
@@ -118,7 +116,7 @@ export function ChatSettingsSheet({ open, chat, onClose, onRemoved }: Props) {
 
         <div className="space-y-2">
           <Button variant="secondary" className="w-full" onClick={() => void handleExport()}>
-            <FileDown size={ICON.base} />
+            <GFaFileArrowDown size={ICON.inline} />
             {t('Экспорт в markdown')}
           </Button>
           <Button className="w-full" onClick={() => void handleSave()}>
@@ -128,7 +126,7 @@ export function ChatSettingsSheet({ open, chat, onClose, onRemoved }: Props) {
             className="w-full py-2.5 text-center text-sm text-danger active:opacity-60"
             onClick={() => void handleRemove()}
           >
-            <Trash2 size={ICON.inline} className="mr-1.5 inline-block align-[-2px]" />
+            <GFaTrashCan size={ICON.inline} className="mr-1.5 inline-block align-[-2px]" />
             {t('Удалить чат')}
           </button>
         </div>

@@ -1,19 +1,14 @@
 import { useState } from 'react';
-import {
-  MessageSquarePlus,
-} from 'lucide-react';
 import { Sheet } from '../../components/ui/Sheet';
 import { Button } from '../../components/ui/Button';
 import { Input } from '../../components/ui/Input';
 import type { LlmChat } from '../../db/types';
-import { removeChat } from '../../lib/ai/llmRepo';
+import { chatTitle, removeChat } from '../../lib/ai/llmRepo';
+import { stopTurn } from '../../lib/ai/turns';
 import { modelLabel } from '../../lib/ai/models';
 import { t } from '../../lib/i18n';
 import { ICON } from '../../components/ui/icons';
-import {
-  GSearch as Search,
-  GTrash as Trash2,
-} from '../../components/ui/glyphs';
+import { GFaMagnifyingGlass, GFaPenToSquare, GFaTrashCan } from '../../components/ui/glyphs';
 import { confirmAction } from '../../components/ui/confirmStore';
 
 /** «26 июл, 18:40» — ISO-метка сообщения, а не дата-ключ (formatRu тут не подходит). */
@@ -39,7 +34,9 @@ export function ChatListSheet({ open, chats, activeId, onClose, onPick, onNew }:
   const [query, setQuery] = useState('');
 
   async function handleRemove(chat: LlmChat) {
-    if (!(await confirmAction(t('Удалить чат «{title}» со всей перепиской?', { title: chat.title })))) return;
+    if (!(await confirmAction(t('Удалить чат «{title}» со всей перепиской?', { title: chatTitle(chat) })))) return;
+    // Идущий ответ удалённого чата никто не увидит, а лимит он тратит.
+    stopTurn(chat.id);
     await removeChat(chat.id);
   }
 
@@ -48,7 +45,7 @@ export function ChatListSheet({ open, chats, activeId, onClose, onPick, onNew }:
   const q = query.trim().toLowerCase();
   const shown = q
     ? chats.filter(
-        (c) => c.title.toLowerCase().includes(q) || (c.lastMessageText ?? '').toLowerCase().includes(q),
+        (c) => chatTitle(c).toLowerCase().includes(q) || (c.lastMessageText ?? '').toLowerCase().includes(q),
       )
     : chats;
 
@@ -56,12 +53,12 @@ export function ChatListSheet({ open, chats, activeId, onClose, onPick, onNew }:
     <Sheet open={open} onClose={onClose} title={t('Чаты')}>
       <div className="space-y-2">
         <Button className="w-full" onClick={onNew}>
-          <MessageSquarePlus size={ICON.base} />
+          <GFaPenToSquare size={ICON.inline} />
           {t('Новый чат')}
         </Button>
         {chats.length > 5 && (
           <div className="relative">
-            <Search size={ICON.action} className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-lh-text-secondary" />
+            <GFaMagnifyingGlass size={ICON.inline} className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-lh-text-secondary" />
             <Input
               className="pl-9"
               placeholder={t('Поиск по чатам')}
@@ -78,7 +75,7 @@ export function ChatListSheet({ open, chats, activeId, onClose, onPick, onNew }:
             }`}
           >
             <button className="min-w-0 flex-1 text-left active:opacity-60" onClick={() => onPick(c.id)}>
-              <span className="block truncate font-medium">{c.title}</span>
+              <span className="block truncate font-medium">{chatTitle(c)}</span>
               {/* У открытого чата подписи основным: серый на золотой подложке
                   поверх шторки — 4.40 в тёмной (канва design/muted-on-gold). */}
               {c.lastMessageText && (
@@ -96,7 +93,7 @@ export function ChatListSheet({ open, chats, activeId, onClose, onPick, onNew }:
               className="p-2 text-lh-text-secondary active:opacity-60"
               onClick={() => void handleRemove(c)}
             >
-              <Trash2 size={ICON.base} />
+              <GFaTrashCan size={ICON.base} />
             </button>
           </div>
         ))}
