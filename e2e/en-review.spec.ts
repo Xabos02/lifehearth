@@ -200,6 +200,11 @@ test('EN: главные экраны — сегодня, задачи, заме
 
   await openApp(page, '/notes', { language: 'en' });
   await shot(page, '05-notes', { full: true });
+  // Папки — в шторке слева (решение Влада 07.12.2026).
+  await page.getByRole('button', { name: 'Folders', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Folders', exact: true })).toBeVisible();
+  await shot(page, '05b-notes-folders');
+  await page.getByRole('button', { name: 'Close' }).click();
   await page.getByRole('button', { name: 'More', exact: true }).click();
   await page.getByRole('button', { name: 'New folder' }).click();
   await shot(page, '06-folder-sheet');

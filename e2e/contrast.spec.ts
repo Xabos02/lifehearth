@@ -1,4 +1,4 @@
-import { test, expect, openApp, openFamilyCard, seedFamilyChats } from './fixtures';
+import { test, expect, openApp, openFamilyCard, seedFamilyChats, openFoldersDrawer, folderRow } from './fixtures';
 import type { Locator, Page } from '@playwright/test';
 
 // Контраст текста и иконок — по пикселям в живом браузере.
@@ -175,13 +175,13 @@ async function auditScreens(
 }
 
 // Текущее состояние экрана — в обеих темах, без перехода по адресу.
-async function scanThemes(page: Page, where: string): Promise<string[]> {
+async function scanThemes(page: Page, where: string, root?: Locator): Promise<string[]> {
   const bad: string[] = [];
   for (const theme of ['dark', 'light'] as const) {
     await page.evaluate((t) => document.documentElement.classList.toggle('light', t === 'light'), theme);
     // Цвета меняются с переходом — мерить посреди него значит мерить смесь тем.
     await page.waitForTimeout(400);
-    for (const f of await scan(page)) bad.push(`${where} (${theme}) — «${f.что}» ${f.контраст}:1 (нужно ${f.нужно})`);
+    for (const f of await scan(page, root)) bad.push(`${where} (${theme}) — «${f.что}» ${f.контраст}:1 (нужно ${f.нужно})`);
   }
   return bad;
 }
@@ -540,8 +540,44 @@ test('ИИ: открытый чат и выбранная модель на зо
   expect(bad, `пар ниже порога: ${bad.length}`).toEqual([]);
 });
 
+// Форма задачи в облике Abacus (макет 03): золото в рядах («За 15 мин»,
+// «Добавить пункт», «Запустить фокус»), выбранные чип и сегмент, отмеченный
+// пункт чеклиста, «Удалить» на своей подложке, теги, раскрытое «Ещё».
+test('форма задачи: ряды, чипы, чеклист и подвал — AA в обеих темах', async ({ page }) => {
+  await openApp(page, '/tasks', { seenHints: ['tasks-quick-add', 'tasks-gestures'] });
+  await page.evaluate(async () => {
+    const { db } = await import('/src/db/db.ts');
+    const { todayKey } = await import('/src/lib/dates.ts');
+    const now = new Date().toISOString();
+    const base = (id: string) => ({ id, createdAt: now, updatedAt: now, deletedAt: null });
+    await db.projects.put({ ...base('fp'), name: 'Работа', color: '#e0b04a', emoji: '💼', sortOrder: 1000, archivedAt: null } as never);
+    await db.tasks.put({
+      ...base('ft'), title: 'Подготовить питч', notes: 'Сверить цифры', projectId: 'fp', goalId: null, priority: 2,
+      dueDate: todayKey(), dueTime: '15:00', duration: 120, remindBefore: 15, completedAt: null,
+      checklist: [{ id: 'c1', text: 'Структура', done: true }, { id: 'c2', text: 'Метрики', done: false }],
+      recurrence: null, tags: ['работа'], sortOrder: 1000, temporary: true,
+    } as never);
+  });
+  await page.goto('/tasks');
+  await page.getByText('Подготовить питч', { exact: true }).first().click();
+  await page.getByRole('button', { name: /^Ещё/ }).last().click();
+  await expect(page.getByRole('switch', { name: /Временная/ })).toBeVisible();
+  const bad = await scanThemes(page, 'форма задачи');
+  expect(bad, `пар ниже порога: ${bad.length}`).toEqual([]);
+});
+
 test('задачи: цель переноса — AA в обеих темах', async ({ page }) => {
-  await openApp(page, '/tasks');
+  // Без подсказки и баннера установки: в облике Abacus (20.11.2026) список
+  // выше, и с ними наведение на «Пробежку» прокручивало «Бизнес» за верх
+  // экрана — палец уходил в пустоту, цель не загоралась.
+  await page.addInitScript(() => {
+    try {
+      localStorage.setItem('life-hub-install-dismissed', '1');
+    } catch {
+      /* приватный режим */
+    }
+  });
+  await openApp(page, '/tasks', { seenHints: ['tasks-quick-add'] });
   await page.evaluate(async () => {
     const { db } = await import('/src/db/db.ts');
     const now = new Date().toISOString();
@@ -568,6 +604,7 @@ test('задачи: цель переноса — AA в обеих темах', 
   await expect(page.locator('.fixed.z-\\[70\\]'), 'перенос не стартовал').toBeVisible({ timeout: 2000 });
   const target = page.locator('[data-drop-key="p1"]');
   const box = (await target.boundingBox())!;
+  expect(box.y, 'цель на экране — иначе палец уходит в пустоту').toBeGreaterThan(0);
   await page.mouse.move(box.x + box.width / 2, box.y + 20, { steps: 4 });
   await expect(target).toHaveClass(/(^|\s)ring-lh-accent(\s|$)/);
   const bad = await scanRoots(page, 'цель переноса', async () => [target]);
@@ -592,6 +629,49 @@ test('задачи: спящая задача ручного повтора и �
   const sec = page.locator('section[data-drop-key="p1"]');
   await expect(sec.getByRole('button', { name: 'Запустить снова' })).toBeVisible();
   const bad = await scanRoots(page, 'спящая задача', async () => [sec]);
+  expect(bad, `пар ниже порога: ${bad.length}`).toEqual([]);
+});
+
+// Папки «Заметок» — значок на подложке цвета папки 14% (облик Abacus, макет 04,
+// 20.11.2026). Обход SCREENS видит пустые «Заметки»: ни папок, ни закреплённых,
+// ни списка. Все 27 цветов палитры: в тёмной значок цветом папки, худший —
+// «камень», 3.21 при пороге иконки 3; в светлой он серый, как счётчик
+// проекта (PROTOCOL §1.8), — цветом проваливал 3 у 22 цветов из 27.
+test('заметки: папки всех цветов палитры, закреплённые и список — AA в обеих темах', async ({ page }) => {
+  await openApp(page, '/notes');
+  await page.evaluate(async () => {
+    const { db } = await import('/src/db/db.ts');
+    const { PRESET_COLORS } = await import('/src/lib/colors.ts');
+    const { FOLDER_ICONS } = await import('/src/features/notes/folderIcon.ts');
+    const now = new Date().toISOString();
+    const base = (id: string) => ({ id, createdAt: now, updatedAt: now, deletedAt: null });
+    await db.noteFolders.bulkPut(PRESET_COLORS.map((color, i) => ({
+      ...base(`cf${i}`), name: `Папка ${i}`, emoji: FOLDER_ICONS[i % FOLDER_ICONS.length].emoji, color,
+      parentId: null, sortOrder: i,
+    })) as never[]);
+    const note = (id: string, title: string, content: string, pinned: boolean) =>
+      ({ ...base(id), title, content, tags: [], pinned, folderId: null });
+    await db.notes.bulkPut([
+      note('cn1', 'Покупки', '<p>Покупки</p><ul class="cl"><li data-done="1">Овсянка</li><li>Авокадо</li></ul>', true),
+      note('cn2', 'Подарки', '<p>Подарки</p><p>Маме — абонемент в бассейн</p>', true),
+      note('cn3', 'Сочи', '<p>Сочи</p><ul class="cl"><li data-done="1">Паспорт</li><li>Билеты</li></ul>', false),
+      note('cn4', '', '<p>Голосовая заметка</p>', false),
+    ] as never[]);
+  });
+  await page.goto('/notes');
+  await expect(page.getByText('Без названия')).toBeVisible();
+  const bad = await scanThemes(page, 'заметки');
+  // Папки — в шторке слева (решение Влада 07.12.2026): все цвета там, «Все
+  // заметки» подсвечены; затем — подсветка открытой папки.
+  const drawer = page.locator('[class*="animate-drawer-in"]');
+  await page.evaluate(() => document.documentElement.classList.remove('light'));
+  await openFoldersDrawer(page);
+  await expect(page.getByText('Папка 26', { exact: true })).toBeAttached();
+  bad.push(...(await scanThemes(page, 'шторка папок', drawer)));
+  await page.evaluate(() => document.documentElement.classList.remove('light'));
+  await folderRow(page, 'Папка 9').click();
+  await openFoldersDrawer(page);
+  bad.push(...(await scanThemes(page, 'шторка: открытая папка', drawer)));
   expect(bad, `пар ниже порога: ${bad.length}`).toEqual([]);
 });
 
@@ -766,4 +846,79 @@ test('тёмная тема: карточка отличается от фона
   });
 
   expect(ratio, `карточка сливается с фоном: ${ratio.toFixed(2)}:1`).toBeGreaterThanOrEqual(1.12);
+});
+
+// Редактор заметки в облике Abacus (макет 05, 20.11.2026): полоса на холсте
+// нижнего меню, золотая «Скрыть клавиатуру», плашка «Сохранено» на surface-2,
+// вложение на surface с плиткой surface-2, подпись даты, меню «⋯» с красным
+// «Удалить». Обход SCREENS видит только /notes — редактор живёт по адресу с id.
+// Кольцо пункта чек-листа — рамка псевдоэлемента, обычный замер её не видит:
+// меряется отдельно, графика — от 3:1 (у #4A4945 макета было 1.98 и 2.70).
+test('редактор заметки: полоса, плашка «Сохранено», вложение, меню и кольцо чек-листа — AA в обеих темах', async ({ page }) => {
+  await openApp(page, '/notes', { seenHints: ['note-editor-tricks'] });
+  await page.evaluate(async () => {
+    const { db } = await import('/src/db/db.ts');
+    const ts = new Date().toISOString();
+    await db.noteFolders.put({ id: 'cf1', name: 'Работа', emoji: '💼', color: '#5b7cfa', parentId: null, sortOrder: 1000, createdAt: ts, updatedAt: ts, deletedAt: null } as never);
+    await db.notes.put({
+      id: 'cn1', createdAt: ts, updatedAt: ts, deletedAt: null, title: 'Конференция', pinned: true, folderId: 'cf1', tags: [],
+      content: 'Конференция<div>Главное за день.</div><h2>Что забрать</h2>'
+        + '<ul class="cl"><li data-done="1">Разбор когорт</li><li>Один показатель</li></ul>'
+        + '<blockquote>Продукт — это привычка</blockquote><ol><li>Написать Игорю</li></ol>',
+    } as never);
+    await db.noteFiles.put({
+      id: 'cnf1', createdAt: ts, updatedAt: ts, deletedAt: null, noteId: 'cn1', fileId: 'cnf', idx: 0, total: 1,
+      name: 'retention.pdf', mime: 'application/pdf', size: 4_404_019, data: 'data:application/pdf;base64,JVBERi0=',
+    } as never);
+  });
+  await page.goto('/notes/cn1');
+  await expect(page.getByText('· Работа')).toBeVisible();
+  // Плашка гаснет сама через 2 с — держим её анимацию, чтобы замер застал
+  // плашку видимой в обеих темах.
+  await page.locator('.note-editor h2').click();
+  await page.keyboard.press('End');
+  await page.keyboard.type('!');
+  const saved = page.getByText('Сохранено', { exact: true });
+  await expect(saved).toHaveClass(/opacity-100/);
+  await saved.evaluate((el) => el.getAnimations().forEach((a) => a.pause()));
+  const bad = await scanThemes(page, 'редактор заметки');
+
+  for (const theme of ['dark', 'light'] as const) {
+    await page.evaluate((t) => document.documentElement.classList.toggle('light', t === 'light'), theme);
+    await page.waitForTimeout(400);
+    const ring = await page.evaluate(() => {
+      const cv = document.createElement('canvas');
+      cv.width = cv.height = 1;
+      const ctx = cv.getContext('2d', { willReadFrequently: true })!;
+      const lum = (css: string) => {
+        ctx.clearRect(0, 0, 1, 1);
+        ctx.fillStyle = '#000';
+        ctx.fillStyle = css;
+        ctx.fillRect(0, 0, 1, 1);
+        const [r, g, b] = ctx.getImageData(0, 0, 1, 1).data;
+        const ch = (v: number) => (v / 255 <= 0.03928 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4);
+        return 0.2126 * ch(r) + 0.7152 * ch(g) + 0.0722 * ch(b);
+      };
+      const li = document.querySelector('.note-editor ul.cl > li:not([data-done])')!;
+      const ringColor = getComputedStyle(li, '::before').borderTopColor;
+      // Фон под кольцом — первый непрозрачный фон вверх по предкам.
+      let bg = 'rgb(0, 0, 0)';
+      for (let n: Element | null = li; n; n = n.parentElement) {
+        const c = getComputedStyle(n).backgroundColor;
+        if (c && !/rgba?\(0, 0, 0, 0\)|transparent/.test(c)) {
+          bg = c;
+          break;
+        }
+      }
+      const [hi, lo] = [lum(ringColor), lum(bg)].sort((a, b) => b - a);
+      return +((hi + 0.05) / (lo + 0.05)).toFixed(2);
+    });
+    if (ring < 3) bad.push(`кольцо чек-листа (${theme}) — ${ring}:1 (нужно 3)`);
+  }
+
+  await page.getByRole('button', { name: 'Ещё', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Удалить', exact: true })).toBeVisible();
+  bad.push(...(await scanThemes(page, 'меню «⋯» редактора')));
+
+  expect(bad, `пар ниже порога: ${bad.length}`).toEqual([]);
 });

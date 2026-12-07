@@ -307,4 +307,21 @@ test.describe('голосовой ввод', () => {
     await dialog.getByRole('button', { name: 'Принимаю' }).click();
     await expect.poll(async () => (await spied(page)).speech).toBe(1);
   });
+
+  // В редакторе заметки микрофон с 20.11.2026 — пункт «Диктовать» меню «⋯»
+  // (облик Abacus, макет 05): то же согласие, а пока идёт запись, на месте
+  // «⋯» стоит её остановка, как была у кнопки микрофона.
+  test('«Диктовать» в меню редактора: окно согласия, запись, остановка с места «⋯»', async ({ page }) => {
+    await page.addInitScript(SPY);
+    await openApp(page, '/notes/new', { consentAt: null, consentAskedAt: new Date().toISOString() });
+    const dialog = page.getByRole('dialog');
+    await page.getByRole('button', { name: 'Ещё', exact: true }).click();
+    await page.getByRole('button', { name: 'Диктовать' }).click();
+    await expect(dialog.getByRole('heading', { name: 'Голосовому вводу нужно согласие' })).toBeVisible();
+    expect((await spied(page)).speech).toBe(0);
+    await dialog.getByRole('button', { name: 'Принимаю' }).click();
+    await expect.poll(async () => (await spied(page)).speech).toBe(1);
+    await page.getByRole('button', { name: 'Остановить' }).click();
+    await expect(page.getByRole('button', { name: 'Ещё', exact: true })).toBeVisible();
+  });
 });

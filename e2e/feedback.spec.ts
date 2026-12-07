@@ -140,23 +140,23 @@ test('у выбранного чипа накладка молчит, а зон�
     await db.tasks.put({
       id: 't1', createdAt: now, updatedAt: now, deletedAt: null,
       title: 'Купить хлеб', notes: '', projectId: null, goalId: null, priority: 0,
-      dueDate: null, dueTime: null, duration: null, remindBefore: null,
+      dueDate: (await import('/src/lib/dates.ts')).todayKey(), dueTime: null, duration: null, remindBefore: null,
       completedAt: null, checklist: [], recurrence: null, tags: [], sortOrder: 1000,
     } as never);
   });
   await page.locator('[data-task-id="t1"]').click();
-  // «Убрать» без срока ничего не меняет — накладка выключена.
-  const clear = page.getByRole('button', { name: 'Убрать', exact: true });
-  await expect(clear.locator('[data-haptic]')).toHaveAttribute('data-haptic', 'off');
-  await clear.scrollIntoViewIfNeeded();
-  const box = (await clear.boundingBox())!;
+  // «Сегодня» у задачи на сегодня ничего не меняет — накладка выключена.
+  const chip = page.locator('[class*="animate-sheet-up"]').getByRole('button', { name: 'Сегодня', exact: true });
+  await expect(chip.locator('[data-haptic]')).toHaveAttribute('data-haptic', 'off');
+  await chip.scrollIntoViewIfNeeded();
+  const box = (await chip.boundingBox())!;
   expect(box.height).toBeLessThan(40);
   // Тап на 3px ниже чипа — в невидимой зоне 44: попадает в саму кнопку.
   const hit = await page.evaluate(
     ({ x, y }) => document.elementFromPoint(x, y)?.closest('button')?.textContent ?? null,
     { x: box.x + box.width / 2, y: box.y + box.height + 3 },
   );
-  expect(hit).toBe('Убрать');
+  expect(hit).toBe('Сегодня');
 });
 
 test('«Спорт»: выбранный вид и единица молчат, смена вида и шаг цели щёлкают', async ({ page }) => {

@@ -42,7 +42,7 @@ const showKeyboard = (page: Page, px: number) =>
 async function openTaskSheet(page: Page) {
   await page.getByRole('button', { name: 'Добавить', exact: true }).click();
   await page.getByRole('button', { name: 'Новая задача', exact: true }).click();
-  await expect(page.locator('textarea[placeholder="Что нужно сделать?"]')).toBeVisible();
+  await expect(page.locator('textarea[placeholder="Название"]')).toBeVisible();
 }
 
 function panel(page: Page) {
@@ -78,7 +78,7 @@ test('тап мимо панели при наборе убирает клави
   await openApp(page, '/tasks');
   await openTaskSheet(page);
 
-  const input = page.locator('textarea[placeholder="Что нужно сделать?"]');
+  const input = page.locator('textarea[placeholder="Название"]');
   await input.fill('Забрать колёса в субботу');
   await input.focus();
   await showKeyboard(page, KEYBOARD);
@@ -98,7 +98,7 @@ test('второй тап мимо панели закрывает форму', 
   await openApp(page, '/tasks');
   await openTaskSheet(page);
 
-  const input = page.locator('textarea[placeholder="Что нужно сделать?"]');
+  const input = page.locator('textarea[placeholder="Название"]');
   await input.focus();
   await page.mouse.click(10, 10); // снял фокус
   await page.mouse.click(10, 10); // закрыл

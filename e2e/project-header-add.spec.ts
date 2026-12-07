@@ -24,8 +24,8 @@ test('«+» у проекта открывает форму с этим прое
   await seed(page);
 
   await page.getByRole('button', { name: 'Добавить задачу в проект' }).first().click();
-  await expect(page.locator('textarea[placeholder="Что нужно сделать?"]')).toBeVisible();
-  await page.locator('textarea[placeholder="Что нужно сделать?"]').fill('Позвонить поставщику');
+  await expect(page.locator('textarea[placeholder="Название"]')).toBeVisible();
+  await page.locator('textarea[placeholder="Название"]').fill('Позвонить поставщику');
   await page.getByRole('button', { name: 'Сохранить' }).click();
 
   // Запись — после расчёта места новой задачи (newTaskSortOrder читает
@@ -46,8 +46,8 @@ test('«+» у подпроекта кладёт задачу в подпрое�
   await seed(page);
 
   await page.getByRole('button', { name: 'Добавить задачу в подпроект' }).first().click();
-  await expect(page.locator('textarea[placeholder="Что нужно сделать?"]')).toBeVisible();
-  await page.locator('textarea[placeholder="Что нужно сделать?"]').fill('Собрать сборку');
+  await expect(page.locator('textarea[placeholder="Название"]')).toBeVisible();
+  await page.locator('textarea[placeholder="Название"]').fill('Собрать сборку');
   await page.getByRole('button', { name: 'Сохранить' }).click();
 
   // Запись — после расчёта места новой задачи (newTaskSortOrder читает

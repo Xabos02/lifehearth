@@ -66,7 +66,9 @@ function ThemePreview({ kind }: { kind: Settings['theme'] }) {
  *  видимого не случилось, а подсказка всплывёт когда-то потом на своём экране. */
 function HintsResetRow() {
   const settings = useSettings();
-  const hidden = settings.seenHints?.length ?? 0;
+  // Считаем только живые подсказки: у того, кто закрывал карточку жестов
+  // «Задач» (убрана 20.11.2026), её id остался в базе, и выходило «Скрыто 5 из 4».
+  const hidden = settings.seenHints?.filter((id) => (HINT_IDS as readonly string[]).includes(id)).length ?? 0;
   const nothingToReset = hidden === 0;
 
   return (

@@ -73,7 +73,7 @@ test('уже высокая задача при сохранении остаё�
   await seed(page, 'p1', ['t2']);
 
   await page.getByText('Вести учёт расходов', { exact: true }).click();
-  await page.getByPlaceholder('Детали…').fill('по чекам за месяц');
+  await page.getByPlaceholder('Заметки', { exact: true }).fill('по чекам за месяц');
   await page.getByRole('button', { name: 'Сохранить' }).click();
   await expect(page.getByRole('button', { name: 'Сохранить' })).toHaveCount(0);
   await expect.poll(() => shown(page)).toEqual(['Снять деньги', 'Вести учёт расходов', 'Проверять остатки']);

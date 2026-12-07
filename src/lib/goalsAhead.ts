@@ -6,32 +6,9 @@
 // а рядом стояло ещё одно. Такое ловится тестом за секунду и глазами — далеко
 // не всегда.
 
-import type { Goal, Task } from '../db/types';
+import type { Goal } from '../db/types';
 import { getLang, t, tPlur } from './i18n';
 import { plur, plural } from './plural';
-
-/** Что осталось до цели — в единицах самой цели, а не в процентах.
- *
- *  Процент абстрактен: 62% выглядит так же, как 58%. «Осталось 3 задачи» —
- *  дистанция, которую видно и можно пройти сегодня. */
-export function remainingLabel(goal: Goal, linked: Task[], value: number): string {
-  if (value >= 100) return t('Цель достигнута');
-  switch (goal.progressMode) {
-    case 'tasks': {
-      if (linked.length === 0) return t('Привяжите задачи');
-      const left = linked.filter((task) => !task.completedAt).length;
-      return t('Осталось {n}', { n: tPlur(left, ['задача', 'задачи', 'задач']) });
-    }
-    case 'numeric': {
-      const left = Math.max(0, (goal.targetValue ?? 0) - (goal.currentValue ?? 0));
-      return t('Осталось {n}', {
-        n: `${Math.round(left)}${goal.unitLabel ? ` ${goal.unitLabel}` : ''}`,
-      });
-    }
-    case 'manual':
-      return t('Пройдено {v}%', { v: value });
-  }
-}
 
 /** Подпись срока. null — срок не поджимает и показывать его не нужно.
  *

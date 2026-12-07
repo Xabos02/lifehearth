@@ -36,7 +36,11 @@ async function addPhotos(page: Page, files: Array<{ name: string; buffer: Buffer
 test('фото на панели: одно во всю ширину, несколько — мельче и в границах', async ({ page }) => {
   await openApp(page, '/tasks');
   await expect(page.locator(BOARD)).toHaveCount(0);
-  await expect(page.getByRole('button', { name: 'Добавить фото на панель' })).toBeVisible();
+  // С 20.11.2026 фото добавляют из шторки «+» — «Фото на доску» (кнопка
+  // фотопанели ушла из шапки, облик Abacus).
+  await page.getByRole('button', { name: 'Добавить', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Фото на доску' })).toBeVisible();
+  await page.keyboard.press('Escape');
 
   await addPhotos(page, [{ name: 'a.png', buffer: await png(page, 800, 600, '#3b6') }]);
   const tiles = page.locator(`${BOARD} button`);

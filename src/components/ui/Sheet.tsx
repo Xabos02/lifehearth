@@ -14,6 +14,16 @@ interface Props {
   /** Строка под заголовком — откуда форма: «Новая тренировка по шаблону»
    *  (канва design/template-title, А). */
   subtitle?: string;
+  /** Своё содержимое шапки вместо заголовка — крошки формы задачи (макет
+   *  Abacus 03). Заголовок h2 тогда ставит сама форма. */
+  header?: ReactNode;
+  /** Подвал, прибитый к низу панели: кнопки формы видны при любой прокрутке
+   *  (макет Abacus 03). Отступ под home-индикатор берёт он, а не панель. */
+  footer?: ReactNode;
+  /** Откуда выезжает панель. 'left' — боковая шторка во всю высоту
+   *  (папки «Заметок», решение Влада 07.12.2026): закрывается смахиванием
+   *  влево, ручки нет. По умолчанию — снизу. */
+  side?: 'bottom' | 'left';
   children: ReactNode;
 }
 
@@ -40,7 +50,12 @@ let scrollLocks = 0;
 
 /** Bottom sheet — стандартный контейнер быстрых форм создания/редактирования.
  *  Закрывается свайпом вниз по «ручке»/шапке. */
-export function Sheet({ open, onClose, title, subtitle, children }: Props) {
+export function Sheet({ open, onClose, title, subtitle, header, footer, side = 'bottom', children }: Props) {
+  const left = side === 'left';
+  // Жест считаем по одной оси: «вдоль» — в сторону закрытия (вниз у нижней,
+  // влево у боковой), «поперёк» — другая ось, по ней жест отпускается.
+  const along = (e: PointerEvent<HTMLDivElement>) => (left ? -e.clientX : e.clientY);
+  const across = (e: PointerEvent<HTMLDivElement>) => (left ? e.clientY : e.clientX);
   const panelRef = useRef<HTMLDivElement>(null);
   // Клавиатура накрывала нижнюю часть панели: она прибита к низу
   // layout-вьюпорта, а клавиатура живёт поверх него. Под ней оказывались
@@ -56,6 +71,7 @@ export function Sheet({ open, onClose, title, subtitle, children }: Props) {
   // Сведения о текущем жесте для расчёта скорости и delta; вне state, чтобы не дёргать рендер.
   // active — порог DRAG_START пройден и панель уже идёт за пальцем.
   const gesture = useRef<{
+    pointerId: number;
     startX: number;
     startY: number;
     lastY: number;
@@ -106,45 +122,78 @@ export function Sheet({ open, onClose, title, subtitle, children }: Props) {
 
   function handlePointerDown(e: PointerEvent<HTMLDivElement>) {
     // Жест начинаем только когда контент прокручен к самому верху,
-    // иначе свайп вниз — это обычная прокрутка.
-    if ((panelRef.current?.scrollTop ?? 0) > 0) return;
+    // иначе свайп вниз — это обычная прокрутка. Боковую смахивают вбок —
+    // прокрутка ей не помеха.
+    if (!left && (panelRef.current?.scrollTop ?? 0) > 0) return;
+    // Второй палец посреди смахивания жест не перехватывает: первый остался бы
+    // без жеста, а панель — сдвинутой.
+    if (gesture.current?.active) return;
     gesture.current = {
-      startX: e.clientX,
-      startY: e.clientY,
-      lastY: e.clientY,
+      pointerId: e.pointerId,
+      startX: across(e),
+      startY: along(e),
+      lastY: along(e),
       lastT: e.timeStamp,
       velocity: 0,
       active: false,
     };
-    e.currentTarget.setPointerCapture(e.pointerId);
+    // Боковую тянут за всю панель, а не за шапку: захват с первого касания
+    // увёл бы pointerup со строки — тап по папке перестал бы быть кликом.
+    // Ей — захват, только когда панель уже пошла за пальцем (ниже).
+    if (!left) e.currentTarget.setPointerCapture(e.pointerId);
   }
 
   function handlePointerMove(e: PointerEvent<HTMLDivElement>) {
     const g = gesture.current;
-    if (!g) return;
-    // Скорость считаем и до порога: быстрый флик проходит 12px за один-два
-    // кадра, и без этого отпускание сразу после порога видело бы нулевую.
-    const dt = e.timeStamp - g.lastT;
-    if (dt > 0) g.velocity = (e.clientY - g.lastY) / dt;
-    g.lastY = e.clientY;
-    g.lastT = e.timeStamp;
-    if (!g.active) {
-      const dx = Math.abs(e.clientX - g.startX);
-      if (dx > DRAG_X_ABORT && dx > e.clientY - g.startY) {
+    if (!g || e.pointerId !== g.pointerId) return;
+    // Кнопку мыши отпустили мимо панели — на затемнении: pointerup ушёл туда, а
+    // жест остался. Наведение тоже шлёт pointermove, и панель потом ехала бы за
+    // курсором без нажатия (ревью 07.12.2026). У касания и пера в контакте
+    // buttons = 1.
+    if (e.buttons === 0) {
+      gesture.current = null;
+      setDragY(null);
+      return;
+    }
+    // Жест забрала строка внутри панели (удержание папки — перестановка): палец
+    // теперь двигает её, а не шторку. Признак — touch-action: none, который
+    // useHoldToReorder ставит строке, когда удержание сработало. Не
+    // hasPointerCapture: касание неявно захватывает кнопку под пальцем с
+    // первого же pointerdown, и смахивание по строке папки не закрывало шторку.
+    for (let n = e.target as HTMLElement | null; n && n !== e.currentTarget; n = n.parentElement) {
+      if (n.style.touchAction === 'none') {
         gesture.current = null;
         return;
       }
-      if (e.clientY - g.startY < DRAG_START) return;
+    }
+    // Скорость считаем и до порога: быстрый флик проходит 12px за один-два
+    // кадра, и без этого отпускание сразу после порога видело бы нулевую.
+    const y = along(e);
+    const dt = e.timeStamp - g.lastT;
+    if (dt > 0) g.velocity = (y - g.lastY) / dt;
+    g.lastY = y;
+    g.lastT = e.timeStamp;
+    if (!g.active) {
+      const dx = Math.abs(across(e) - g.startX);
+      if (dx > DRAG_X_ABORT && dx > y - g.startY) {
+        gesture.current = null;
+        return;
+      }
+      if (y - g.startY < DRAG_START) return;
       g.active = true;
       g.startY += DRAG_START;
+      // Захват — с этого момента: pointerup придёт панели, и клик уйдёт ей же,
+      // а не строке, на которой начали смахивать.
+      if (left) e.currentTarget.setPointerCapture(e.pointerId);
     }
-    const dy = e.clientY - g.startY;
+    const dy = y - g.startY;
     // Тянем только вниз; вверх не уводим (резинка только в одну сторону).
     setDragY(dy > 0 ? dy : 0);
   }
 
-  function handlePointerUp() {
+  function handlePointerUp(e: PointerEvent<HTMLDivElement>) {
     const g = gesture.current;
+    if (g && e.pointerId !== g.pointerId) return;
     gesture.current = null;
     // Порог не пройден — панель не двигалась, и закрывать её нечем.
     if (!g || !g.active) return;
@@ -161,6 +210,12 @@ export function Sheet({ open, onClose, title, subtitle, children }: Props) {
   }
 
   const dragging = dragY !== null;
+  const swipe = {
+    onPointerDown: handlePointerDown,
+    onPointerMove: handlePointerMove,
+    onPointerUp: handlePointerUp,
+    onPointerCancel: handlePointerUp,
+  };
 
   return createPortal(
     <div className="fixed inset-0 z-50">
@@ -196,6 +251,10 @@ export function Sheet({ open, onClose, title, subtitle, children }: Props) {
       />
       <div
         ref={panelRef}
+        // Боковую шторку смахивают влево с любого места панели — так ведут себя
+        // боковые меню везде; узкую шапку палец не ищет. touch-pan-y (ниже):
+        // вертикаль браузер отдаёт прокрутке, горизонталь приходит жесту.
+        {...(left ? swipe : {})}
         // Панель въезжает четверть секунды и принимала касания уже в пути:
         // второй тап двойного касания по кнопке, открывшей шторку, попадал в её
         // содержимое — убирал вид из формы тренировки, раскрывал строку. Пока
@@ -208,7 +267,7 @@ export function Sheet({ open, onClose, title, subtitle, children }: Props) {
         onClickCapture={(e) => {
           const entering = e.currentTarget
             .getAnimations()
-            .some((a) => (a as CSSAnimation).animationName === 'sheet-up');
+            .some((a) => ['sheet-up', 'drawer-in'].includes((a as CSSAnimation).animationName));
           if (!entering) return;
           e.stopPropagation();
           e.preventDefault();
@@ -221,18 +280,28 @@ export function Sheet({ open, onClose, title, subtitle, children }: Props) {
         // минимальную ширину), и вся форма уезжала пальцем вбок. Владелец
         // (20.09): «это окно должно быть мёртвым и никуда не двигаться
         // вправо-влево, не плавать».
-        className="absolute inset-x-0 bottom-0 mx-auto max-h-[88dvh] w-full max-w-lg animate-sheet-up overflow-y-auto overflow-x-hidden overscroll-none rounded-t-3xl border-t border-lh-border-strong bg-lh-surface pb-[calc(env(safe-area-inset-bottom)+16px)] shadow-[var(--shadow-pop)]"
+        className={`absolute overflow-y-auto overflow-x-hidden overscroll-none border-lh-border-strong bg-lh-surface shadow-[var(--shadow-pop)] ${
+          left
+            ? 'inset-y-0 left-0 w-[85%] max-w-xs touch-pan-y animate-drawer-in rounded-r-3xl border-r'
+            : 'inset-x-0 bottom-0 mx-auto max-h-[88dvh] w-full max-w-lg animate-sheet-up rounded-t-3xl border-t'
+        } ${footer ? '' : 'pb-[calc(env(safe-area-inset-bottom)+16px)]'}`}
         style={{
+          // Под липким подвалом поле в фокусе не должно прятаться: докрутка к
+          // нему (клавиатура, фокус) учитывает высоту подвала — 81px плюс
+          // home-индикатор, с запасом.
+          scrollPaddingBottom: footer ? 'calc(env(safe-area-inset-bottom) + 96px)' : undefined,
           // Панель поднимается ровно на высоту клавиатуры, а её потолок на ту
           // же величину опускается — иначе поднятая панель упёрлась бы в
           // верхний край экрана и нижние поля всё равно остались бы за кадром.
-          transform: dragging
-            ? `translateY(${dragY - keyboardInset}px)`
-            : `translateY(-${keyboardInset}px)`,
+          transform: left
+            ? `translateX(${dragging ? -dragY : 0}px)`
+            : dragging
+              ? `translateY(${dragY - keyboardInset}px)`
+              : `translateY(-${keyboardInset}px)`,
           // Пустой transform держит панель на месте и даёт пружину обратно
           // после drag, не перезапуская keyframe-анимацию входа.
           transition: dragging ? 'none' : 'transform 0.2s ease-out',
-          maxHeight: keyboardInset > 0 ? `calc(88dvh - ${keyboardInset}px)` : undefined,
+          maxHeight: !left && keyboardInset > 0 ? `calc(88dvh - ${keyboardInset}px)` : undefined,
         }}
       >
         {/* z-30, как у шапки экрана: панель с transform — свой контекст
@@ -241,24 +310,25 @@ export function Sheet({ open, onClose, title, subtitle, children }: Props) {
             проступал поверх заголовка и забирал нажатия по шапке.
             Просмотр фото внутри шторки (z-[70]) остаётся над ней. */}
         <div
-          onPointerDown={handlePointerDown}
-          onPointerMove={handlePointerMove}
-          onPointerUp={handlePointerUp}
-          onPointerCancel={handlePointerUp}
-          className="sticky top-0 z-30 cursor-grab touch-none bg-lh-surface px-4 pt-2.5 pb-2 active:cursor-grabbing"
+          {...(left ? {} : swipe)}
+          // Боковой шторке отступ под чёлку даёт шапка, а не панель: липкая
+          // шапка прилипает к краю панели и уехала бы под вырез.
+          className={`sticky top-0 z-30 cursor-grab touch-none bg-lh-surface px-4 pb-2 active:cursor-grabbing ${
+            left ? 'pt-[calc(env(safe-area-inset-top)+12px)]' : 'pt-2.5'
+          }`}
         >
-          <div className="mx-auto mb-2.5 h-1 w-9 rounded-full bg-lh-border-strong" />
+          {!left && <div className="mx-auto mb-2.5 h-1 w-9 rounded-full bg-lh-border-strong" />}
           <div className="flex items-center justify-between gap-3">
             {/* Без заголовка (меню «⋯» заметок) — без пустого h2: читалка
                 объявляла бы безымянный заголовок. ml-auto держит крестик справа. */}
-            {title && (
+            {header ?? (title && (
               // Заголовок бывает пользовательским (имя шаблона, привычки, цели):
               // слово без пробелов рвётся, а не выталкивает крестик за край.
               <div className="min-w-0">
                 <h2 className="text-lg font-semibold text-lh-text-primary wrap-anywhere">{title}</h2>
                 {subtitle && <p className="text-sm text-lh-text-secondary">{subtitle}</p>}
               </div>
-            )}
+            ))}
             {/* Крестик остаётся мелким (30px): визуально он служебный и
                 раздувать его незачем. А вот зону касания псевдоэлемент
                 добирает до 44×44 — палец мимо служебной кнопки промахивается
@@ -275,6 +345,11 @@ export function Sheet({ open, onClose, title, subtitle, children }: Props) {
           </div>
         </div>
         <div className="px-4 pt-1">{children}</div>
+        {footer && (
+          <div className="sticky bottom-0 z-30 border-t border-lh-border bg-lh-surface px-4 pt-3 pb-[calc(env(safe-area-inset-bottom)+16px)]">
+            {footer}
+          </div>
+        )}
       </div>
     </div>,
     document.body,

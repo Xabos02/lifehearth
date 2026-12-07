@@ -1,4 +1,4 @@
-import { test, expect, openApp, answerConfirm } from './fixtures';
+import { test, expect, openApp, answerConfirm, openFoldersDrawer, openNoteFolder, folderRow } from './fixtures';
 import type { Page } from '@playwright/test';
 
 // Раздел заметок целиком: структура редактора, вставка, форматирование, папки.
@@ -109,7 +109,7 @@ test.describe('папки', () => {
     await page.getByRole('button', { name: 'Новая папка' }).click();
     await page.getByPlaceholder('Например, «Работа»').fill('Работа');
     await page.getByRole('button', { name: 'Создать папку' }).click();
-    await expect(page.getByText('Работа')).toBeVisible();
+    await expect(page.getByPlaceholder('Например, «Работа»')).toHaveCount(0);
 
     // Долгое нажатие по заметке — перенос.
     const row = page.getByText('Договор с поставщиком').first();
@@ -122,9 +122,9 @@ test.describe('папки', () => {
     await page.getByRole('button', { name: /Работа/ }).click();
     await expect(page.getByText('Куда перенести?')).toHaveCount(0);
 
-    // Заметка ушла из корня в папку.
+    // Заметка ушла из корня в папку (папки — в шторке слева).
     await expect(page.getByText('Договор с поставщиком')).toHaveCount(0);
-    await page.getByRole('button', { name: /Работа/ }).click();
+    await openNoteFolder(page, 'Работа');
     await expect(page.getByText('Договор с поставщиком')).toBeVisible();
   });
 
@@ -209,7 +209,7 @@ test.describe('папки', () => {
     await page.mouse.up();
     await page.getByRole('button', { name: /Временная/ }).click();
 
-    await page.getByRole('button', { name: /Временная/ }).click();
+    await openNoteFolder(page, 'Временная');
     await page.getByRole('button', { name: 'Ещё', exact: true }).click();
     await page.getByRole('button', { name: 'Изменить папку' }).click();
     await page.getByRole('button', { name: 'Удалить папку' }).click();
@@ -521,6 +521,10 @@ test.describe('вставка простого текста — буквальн
 // Фото и файлы в заметке. Фото — инлайн в тексте (сжатый JPEG dataURL, как в
 // чате), файлы — вложения чанками в noteFiles (лимит D1-колонки — 2 МБ на
 // запись синка, файл целиком в неё не лезет).
+/** Поле скрепки — без accept. Рядом с 20.11.2026 второе, камеры
+ *  (accept="image/*" capture): голый input[type="file"] нашёл бы оба. */
+const CLIP_INPUT = 'input[type="file"]:not([accept])';
+
 const PNG_1PX = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
   'base64',
@@ -530,7 +534,7 @@ test.describe('фото и файлы в заметке', () => {
   test('заметка из одного фото сохраняется и переживает перезагрузку', async ({ page }) => {
     await newNote(page);
     await page
-      .locator('input[type="file"]')
+      .locator(CLIP_INPUT)
       .setInputFiles({ name: 'фото.png', mimeType: 'image/png', buffer: PNG_1PX });
     // Сжатие кладёт фото в текст встроенным JPEG.
     await expect(page.locator('.note-editor img')).toHaveAttribute('src', /^data:image\//);
@@ -564,7 +568,7 @@ test.describe('фото и файлы в заметке', () => {
     // выбранное через «Файл» фото приезжало карточкой вложения вместо текста.
     await newNote(page);
     await page
-      .locator('input[type="file"]')
+      .locator(CLIP_INPUT)
       .setInputFiles({ name: 'снимок.png', mimeType: 'image/png', buffer: PNG_1PX });
 
     await expect(page.locator('.note-editor img')).toHaveAttribute('src', /^data:image\//);
@@ -574,7 +578,7 @@ test.describe('фото и файлы в заметке', () => {
   test('файл прикладывается карточкой, переживает перезагрузку и удаляется', async ({ page }) => {
     await newNote(page);
     await page
-      .locator('input[type="file"]')
+      .locator(CLIP_INPUT)
       .setInputFiles({
         name: 'отчёт.txt',
         mimeType: 'text/plain',
@@ -582,7 +586,10 @@ test.describe('фото и файлы в заметке', () => {
       });
     const card = page.getByTestId('note-attachments');
     await expect(card).toContainText('отчёт.txt');
-    await expect(card).toContainText('Текст');
+    // Размер и «Скачать» (облик Abacus, макет 05); тип файла теперь
+    // показывает значок в плитке, а не слово.
+    await expect(card).toContainText(/28\sБ/);
+    await expect(card.getByRole('button', { name: 'Скачать отчёт.txt' })).toBeEnabled();
     // Вложение к пустой заметке создаёт саму заметку — иначе файлу не к чему
     // прикрепиться и перезагрузка его потеряла бы.
     await expect(page).toHaveURL(/\/notes\/[0-9a-f-]{36}/, { timeout: 5000 });
@@ -613,10 +620,10 @@ test.describe('вложенные папки', () => {
   test('папка в папке: создание, заметка внутри, навигация по уровням', async ({ page }) => {
     await openApp(page, '/notes');
     await makeFolder(page, 'Работа');
-    await page.getByRole('button', { name: /Работа/ }).click();
+    await openNoteFolder(page, 'Работа');
     // Внутри папки той же кнопкой создаётся вложенная.
     await makeFolder(page, 'Проекты', 'Новая вложенная папка');
-    await page.getByRole('button', { name: /Проекты/ }).click();
+    await openNoteFolder(page, 'Проекты');
 
     // Заметка, созданная из подпапки, попадает в подпапку.
     await page.getByRole('button', { name: 'Добавить' }).click();
@@ -629,24 +636,23 @@ test.describe('вложенные папки', () => {
     // Назад — по уровням: из «Проекты» в «Работа», оттуда в корень.
     await page.getByRole('button', { name: /Работа/ }).click();
     await expect(page.getByText('План RTE')).toHaveCount(0);
-    await expect(page.getByRole('button', { name: /Проекты/ })).toBeVisible();
     await page.getByRole('button', { name: /Все заметки/ }).click();
-    // В корне видна только корневая папка, вложенная не светится, а её
-    // счётчик считает заметку в глубине.
-    await expect(page.getByRole('button', { name: /Работа/ })).toContainText('1');
-    await expect(page.getByRole('button', { name: /Проекты/ })).toHaveCount(0);
+    // В шторке — всё дерево: подпапка под родителем, счётчик родителя
+    // считает заметку в глубине.
+    await openFoldersDrawer(page);
+    await expect(folderRow(page, 'Проекты')).toBeVisible();
+    await expect(folderRow(page, 'Работа')).toContainText('1');
 
     // Структура переживает перезагрузку.
     await page.reload();
-    await page.getByRole('button', { name: /Работа/ }).click();
-    await page.getByRole('button', { name: /Проекты/ }).click();
+    await openNoteFolder(page, 'Проекты');
     await expect(page.getByText('План RTE')).toBeVisible();
   });
 
   test('удаление папки поднимает заметки и подпапки на уровень выше', async ({ page }) => {
     await openApp(page, '/notes');
     await makeFolder(page, 'Родитель');
-    await page.getByRole('button', { name: /Родитель/ }).click();
+    await openNoteFolder(page, 'Родитель');
     await makeFolder(page, 'Вложенная', 'Новая вложенная папка');
 
     // Заметка прямо в «Родителе».
@@ -656,15 +662,20 @@ test.describe('вложенные папки', () => {
     await page.waitForTimeout(900);
     await page.getByRole('link', { name: /Назад/ }).click();
 
-    page.on('dialog', (d) => void d.accept());
     await page.getByRole('button', { name: 'Ещё', exact: true }).click();
     await page.getByRole('button', { name: 'Изменить папку' }).click();
     await page.getByRole('button', { name: 'Удалить папку' }).click();
+    // Вопрос — шитом ConfirmHost, а не window.confirm: без ответа папка не
+    // удалялась, а проверки ниже проходили на экране самой папки.
+    await answerConfirm(page, true);
 
-    // Мы в корне; вложенная папка стала корневой, заметка — в общем списке.
-    await expect(page.getByRole('button', { name: /Родитель/ })).toHaveCount(0);
-    await expect(page.getByRole('button', { name: /Вложенная/ })).toBeVisible();
+    // Мы в корне; заметка — в общем списке, вложенная папка стала корневой.
+    await expect(page.getByRole('heading', { name: 'Заметки', exact: true })).toBeVisible();
     await expect(page.getByText('Заметка родителя')).toBeVisible();
+    await openFoldersDrawer(page);
+    await expect(folderRow(page, 'Родитель')).toHaveCount(0);
+    await expect(folderRow(page, 'Вложенная')).toBeVisible();
+    await expect(folderRow(page, 'Вложенная')).not.toHaveAttribute('style', /padding-left/);
   });
 
   test('перенос заметки в подпапку — всё дерево в одном списке', async ({ page }) => {
@@ -673,7 +684,7 @@ test.describe('вложенные папки', () => {
     await page.waitForTimeout(900);
     await openApp(page, '/notes');
     await makeFolder(page, 'Верх');
-    await page.getByRole('button', { name: /Верх/ }).click();
+    await openNoteFolder(page, 'Верх');
     await makeFolder(page, 'Глубина', 'Новая вложенная папка');
     await page.getByRole('button', { name: /Все заметки/ }).click();
 
@@ -687,8 +698,7 @@ test.describe('вложенные папки', () => {
     await expect(page.getByText('Куда перенести?')).toBeVisible();
     await page.getByRole('button', { name: /Глубина/ }).click();
 
-    await page.getByRole('button', { name: /Верх/ }).click();
-    await page.getByRole('button', { name: /Глубина/ }).click();
+    await openNoteFolder(page, 'Глубина');
     await expect(page.getByText('Кочующая заметка')).toBeVisible();
   });
 
@@ -698,7 +708,7 @@ test.describe('вложенные папки', () => {
     await openApp(page, '/notes');
     await makeFolder(page, 'Архив');
     await makeFolder(page, 'Работа');
-    await page.getByRole('button', { name: /Работа/ }).click();
+    await openNoteFolder(page, 'Работа');
     // Заметка внутри переносимой папки — поедет вместе с ней.
     await page.getByRole('button', { name: 'Добавить' }).click();
     await page.locator('.note-editor').click();
@@ -715,16 +725,15 @@ test.describe('вложенные папки', () => {
     await page.getByRole('button', { name: /Архив/ }).click();
 
     // Экран остался на «Работе», но назад теперь ведёт в «Архив».
-    await page.getByRole('button', { name: /Архив/ }).click();
-    await expect(page.getByRole('button', { name: /Работа/ })).toBeVisible();
-    await page.getByRole('button', { name: /Работа/ }).click();
     await expect(page.getByText('Договор аренды')).toBeVisible();
+    await page.getByRole('button', { name: /Архив/ }).click();
+    await expect(page.getByRole('heading', { name: 'Архив', exact: true })).toBeVisible();
 
-    // В корне «Работы» больше нет, счётчик «Архива» видит заметку в глубине.
-    await page.getByRole('button', { name: /Архив/ }).click(); // назад из «Работы»
-    await page.getByRole('button', { name: /Все заметки/ }).click();
-    await expect(page.getByRole('button', { name: /Работа/ })).toHaveCount(0);
-    await expect(page.getByRole('button', { name: /Архив/ })).toContainText('1');
+    // В шторке «Работа» — под «Архивом» (отступ уровня), а не в корне;
+    // счётчик «Архива» видит заметку в глубине.
+    await openFoldersDrawer(page);
+    await expect(folderRow(page, 'Работа')).toHaveAttribute('style', /padding-left: 40px/);
+    await expect(folderRow(page, 'Архив')).toContainText('1');
   });
 });
 
@@ -735,7 +744,8 @@ test.describe('панель инструментов', () => {
   test('полоса помещается без скролла, «Aa» открывает и закрывает стили', async ({ page }) => {
     await newNote(page);
     // Кнопки полосы видны сразу.
-    for (const name of ['Формат', 'Список задач', 'Вложить', 'Отменить']) {
+    // Семь входов макета 05 (решение Влада 20.11.2026).
+    for (const name of ['Формат', 'Список задач', 'Маркированный', 'Фото', 'Вложить', 'Отменить', 'Скрыть клавиатуру']) {
       await expect(page.getByRole('button', { name, exact: true })).toBeVisible();
     }
     // Контейнер полосы не скроллится вбок.
@@ -785,6 +795,37 @@ test.describe('панель инструментов', () => {
       .toBe('Важное слово');
   });
 
+  // Новые входы полосы (макет 05): маркированный список одной кнопкой, снимок
+  // камеры — в текст, «Скрыть клавиатуру» снимает фокус и этим сохраняет.
+  test('маркированный список, камера и «Скрыть клавиатуру» с полосы', async ({ page }) => {
+    await newNote(page);
+    await page.keyboard.type('Покупки');
+    await page.keyboard.press('Enter');
+    await page.keyboard.type('хлеб');
+    const bullets = page.getByRole('button', { name: 'Маркированный', exact: true });
+    await bullets.click();
+    await expect(page.locator('.note-editor ul:not(.cl) > li')).toHaveText(['Хлеб']);
+    await expect(bullets).toHaveAttribute('aria-pressed', 'true');
+    // Повторное нажатие снимает список, текст строки остаётся.
+    await bullets.click();
+    await expect(page.locator('.note-editor ul')).toHaveCount(0);
+    await expect(page.locator('.note-editor')).toContainText('Хлеб');
+
+    // Камера: съёмка (capture), снимок встаёт в текст, а не вложением.
+    await expect(page.getByTestId('note-camera-input')).toHaveAttribute('capture', 'environment');
+    const chooser = page.waitForEvent('filechooser');
+    await page.getByRole('button', { name: 'Фото', exact: true }).click();
+    await (await chooser).setFiles({ name: 'снимок.png', mimeType: 'image/png', buffer: PNG_1PX });
+    await expect(page.locator('.note-editor img')).toHaveAttribute('src', /^data:image\//);
+    await expect(page.getByTestId('note-attachments')).toHaveCount(0);
+
+    await page.locator('.note-editor').click();
+    await expect(page.locator('.note-editor')).toBeFocused();
+    await page.getByRole('button', { name: 'Скрыть клавиатуру' }).click();
+    await expect(page.locator('.note-editor')).not.toBeFocused();
+    await expect(page).toHaveURL(/\/notes\/[0-9a-f-]{36}/, { timeout: 5000 });
+  });
+
   test('«Обычный» возвращает заголовок к тексту', async ({ page }) => {
     await newNote(page);
     await page.keyboard.type('Заметка');
@@ -823,12 +864,50 @@ test.describe('карточка списка', () => {
     await page.reload();
 
     // У обычной — превью без дубля заголовка: текст после первой строки.
-    const usual = page.locator('.card', { hasText: 'Список покупок' });
+    // Строка — ряд общей карточки-списка (облик Abacus, макет 04), а не своя .card.
+    const usual = page.locator('.card > div', { hasText: 'Список покупок' });
     await expect(usual.getByText('молоко, хлеб, сыр')).toBeVisible();
     await expect(usual.getByText('Список покупок')).toHaveCount(1);
     // У именованной — превью есть и начинается с первой строки контента.
-    const named = page.locator('.card', { hasText: 'Поставщик' });
+    const named = page.locator('.card > div', { hasText: 'Поставщик' });
     await expect(named.getByText('Предоплата 100%')).toBeVisible();
+  });
+
+  // Облик Abacus, макет 04 (решение Влада 20.11.2026): дата относительная,
+  // у заметки с фото — миниатюра, без заголовка — «Без названия», над списком
+  // переключатель порядка, и выбор переживает перезагрузку.
+  test('строка: относительная дата, миниатюра, «Без названия»; «По названию» запоминается', async ({ page }) => {
+    await openApp(page, '/notes');
+    await page.evaluate(async (png) => {
+      const { db } = await import('/src/db/db.ts');
+      const ago = (days: number) => {
+        const d = new Date();
+        d.setDate(d.getDate() - days);
+        return d.toISOString();
+      };
+      const note = (id: string, days: number, title: string, content: string) => ({
+        id, createdAt: ago(days), updatedAt: ago(days), deletedAt: null, title, content, tags: [], pinned: false, folderId: null,
+      });
+      await db.notes.bulkPut([
+        note('r1', 0, 'Банк', `<p>Банк</p><p><img src="${png}"></p>`),
+        note('r2', 1, 'Арбуз', '<p>Арбуз</p><p>сладкий</p>'),
+        note('r3', 10, '', '<p>Голосовая заметка</p>'),
+      ] as never[]);
+    }, `data:image/png;base64,${PNG_1PX.toString('base64')}`);
+    await page.reload();
+
+    const rows = page.locator('.card > div');
+    // По дате: новые сверху; сегодня — время, вчера — «Вчера».
+    await expect(rows).toHaveText([/^Банк\d{2}:\d{2}/, /^АрбузВчера · сладкий/, /^Без названия\d+ .+ · Голосовая заметка/]);
+    await expect(rows.first().locator('img')).toHaveAttribute('src', /^data:image\/png/);
+
+    await page.getByRole('button', { name: 'По дате' }).click();
+    await page.getByRole('button', { name: 'По названию' }).click();
+    // А→Я, «Без названия» — в конце.
+    await expect(rows).toHaveText([/^Арбуз/, /^Банк/, /^Без названия/]);
+    await page.reload();
+    await expect(page.getByRole('button', { name: 'По названию' })).toBeVisible();
+    await expect(rows).toHaveText([/^Арбуз/, /^Банк/, /^Без названия/]);
   });
 });
 

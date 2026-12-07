@@ -1,26 +1,25 @@
 import { Fragment } from 'react';
-import { Repeat } from 'lucide-react';
 import {
-  GChevronDown as ChevronDown,
-  GChevronRight as ChevronRight,
-  GFolder as Folder,
-  GPlus as Plus,
-  GSun as Sun,
-  GFolderPlus as FolderPlus,
-  GSnowflake as Snowflake,
+  GFaChevronDown,
+  GFaChevronRight,
+  GFaFolderPlus,
+  GFaPlus,
+  GFaRepeat,
+  GFaSnowflake,
+  GFaSun,
 } from '../../components/ui/glyphs';
 import type { Project, Task } from '../../db/types';
 import { t } from '../../lib/i18n';
 import { describeRecurrence } from '../../lib/recurrence';
 import { TaskItem } from './TaskItem';
-import { ICON, STROKE } from '../../components/ui/icons';
+import { ICON } from '../../components/ui/icons';
 import { HIT_SLOP_44 } from '../../components/ui/hitSlop';
 import { useToast } from '../../components/ui/toastContext';
-import { formatDueDate } from '../../lib/dates';
+import { formatDueDate, formatRu, toKey } from '../../lib/dates';
 import { unfreezeAll, unfreezeTask } from './taskActions';
 
-// Строки и мелкие блоки раздела «Задачи»: иконка папки проекта, карточка
-// задачи, линии вставки при переносе, строка «+ Задача», свёрнутые группы
+// Строки и мелкие блоки раздела «Задачи»: точка проекта, строки задач, линии
+// вставки при переносе, строка «+ Добавить задачу», свёрнутые группы
 // выполненных и замороженных.
 //
 // Вынесено из TasksPage.tsx перемещением, без изменения логики: файл экрана
@@ -28,27 +27,17 @@ import { unfreezeAll, unfreezeTask } from './taskActions';
 // Комментарии сохранены целиком — в них причины, по которым эти блоки
 // выглядят именно так.
 
-/** Иконка папки проекта: стандартная 📁 заменяется папкой в цвете проекта —
- *  выбранный при создании цвет виден прямо в списке. Своё эмодзи — как есть. */
-export function ProjectFolderIcon({ project, size = 18 }: { project: Project; size?: number }) {
-  const emoji = project.emoji?.trim();
-  if (emoji && emoji !== '📁')
-    return <span style={{ fontSize: size - 1 }} className="leading-none">{emoji}</span>;
-  return (
-    <Folder
-      size={size}
-      aria-hidden
-      strokeWidth={STROKE}
-      style={{ color: project.color, fill: project.color }}
-    />
-  );
+/** Цветная точка проекта — вместо эмодзи в заголовке и на плашке переноса
+ *  (облик Abacus, макет 02, решение Влада 20.11.2026). Эмодзи проекта в базе
+ *  остаётся: это выбор человека, просто список его больше не рисует. */
+export function ProjectDot({ color }: { color: string }) {
+  return <span aria-hidden className="size-2.5 shrink-0 rounded-full" style={{ background: color }} />;
 }
 
-/** Вложенная секция подпроекта внутри секции родителя: свой заголовок с цветной
- *  папкой, счётчиком и карандашом, свои задачи и «+ Задача». Тоже drop-зона —
- *  задачу можно перетащить прямо в подпроект. */
-
-export function TaskCard({
+/** Строки задач — без своей карточки: карточкой служит секция проекта, где
+ *  под задачами стоят подпроекты и «+ Добавить задачу» (макет 02). Родитель
+ *  обязан быть divide-y с px-4: строка TaskItem сама выходит на -mx-4. */
+export function TaskRowList({
   tasks,
   projectById,
   onEdit,
@@ -72,9 +61,7 @@ export function TaskCard({
   dividerAt?: number | null;
 }) {
   return (
-    <div
-      className={`card divide-y divide-lh-border px-4 ${muted ? 'opacity-60' : ''}`}
-    >
+    <>
       {tasks.map((task, i) => (
         <Fragment key={task.id}>
           {dividerAt === i && (
@@ -98,7 +85,7 @@ export function TaskCard({
           />
         </Fragment>
       ))}
-    </div>
+    </>
   );
 }
 
@@ -111,6 +98,7 @@ export function CompletedSubsection({
   onToggle,
   progress = null,
   color,
+  inCard = false,
 }: {
   tasks: Task[];
   projectById: Map<string, Project>;
@@ -121,17 +109,22 @@ export function CompletedSubsection({
   progress?: number | null;
   /** Цвет заливки полоски — цвет проекта. */
   color?: string;
+  /** Внутри карточки родителя (подпроект): строкой с разделителем, а
+   *  раскрытый список — строками той же карточки, не второй карточкой в первой. */
+  inCard?: boolean;
 }) {
   return (
-    <div className="mt-2">
+    <div className={inCard ? '-mx-4' : 'mt-2'}>
       <button
         onClick={onToggle}
         aria-expanded={expanded}
         // min-h-11: без него строка 41.8px — 44 держались только на кегле 17px,
         // который text-sm до 11.10.2026 не мог перебить (index.css).
-        className="flex min-h-11 w-full items-center gap-1.5 px-1 py-2.5 text-left text-sm text-lh-text-secondary active:opacity-60"
+        className={`flex min-h-11 w-full items-center gap-1.5 py-2.5 text-left text-sm text-lh-text-secondary active:opacity-60 ${
+          inCard ? 'pr-3 pl-4' : 'px-1'
+        }`}
       >
-        <ChevronRight
+        <GFaChevronRight
           size={ICON.inline}
           className={`shrink-0 transition-transform ${expanded ? 'rotate-90' : ''}`}
         />
@@ -165,15 +158,25 @@ export function CompletedSubsection({
           без всякой причины. Длинный список выполненных лучше листать вместе
           со всей страницей: он всё равно свёрнут по умолчанию. */}
       {expanded && (
-        <div className="mt-1">
-          <TaskCard tasks={tasks} projectById={projectById} onEdit={onEdit} muted />
+        <div
+          className={
+            inCard
+              ? 'divide-y divide-lh-border border-t border-lh-border px-4 opacity-60'
+              : 'card mt-1 divide-y divide-lh-border px-4 opacity-60'
+          }
+        >
+          <TaskRowList tasks={tasks} projectById={projectById} onEdit={onEdit} muted />
         </div>
       )}
     </div>
   );
 }
 
-/** Секция «Заморожено» — задачи на паузе. Каждую можно разморозить, либо все разом. */
+/** Секция «Заморожено» — задачи на паузе. Каждую можно разморозить, либо все разом.
+ *
+ *  Место и поведение — наши (внизу списка, сворачивается, «Разморозить всё»),
+ *  облик — строки групп Abacus (макет 02): плитка 32 со снежинкой на морозной
+ *  подложке, подпись «Время для них остановлено с …», число цветом мороза. */
 export function FrozenSection({
   tasks,
   projectById,
@@ -188,51 +191,79 @@ export function FrozenSection({
   onEdit: (task: Task) => void;
 }) {
   const toast = useToast();
+  // С какого дня стоит время: самая ранняя заморозка среди лежащих здесь.
+  const since = tasks.reduce<string | null>(
+    (min, task) => (task.frozenAt && (!min || task.frozenAt < min) ? task.frozenAt : min),
+    null,
+  );
   return (
-    <section className="mb-12">
-      <div className="mb-2 flex items-center gap-1 px-1">
-        <button onClick={onToggle} aria-expanded={!collapsed} className="flex flex-1 items-center gap-1.5 py-2.5 text-left">
-          <ChevronDown
-            size={ICON.base}
-            className={`shrink-0 text-lh-text-secondary transition-transform ${collapsed ? '-rotate-90' : ''}`}
-          />
-          <Snowflake size={ICON.action} className="shrink-0 text-frost" />
-          <h2 className="text-lg font-light tracking-tight">{t('Заморожено')}</h2>
-          <span className="text-sm text-lh-text-secondary">{tasks.length}</span>
-        </button>
-        <button
-          onClick={() => void unfreezeAll().then(() => toast(t('Все задачи разморожены')))}
-          className={`shrink-0 px-2 py-1 text-sm font-medium text-frost active:opacity-60 ${HIT_SLOP_44}`}
-        >
-          {t('Разморозить всё')}
-        </button>
+    <section>
+      {/* Подпись — под строкой с «Разморозить всё», на всю ширину: внутри
+          кнопки сворачивания она ужималась до трёх строк. */}
+      <div className="mb-2 flex items-center gap-3 px-1">
+        <span className="flex size-8 shrink-0 items-center justify-center rounded-lh-sm bg-frost/15 text-frost">
+          <GFaSnowflake size={ICON.inline} />
+        </span>
+        <div className="min-w-0 flex-1">
+          <div className="flex items-center gap-3">
+            <button
+              onClick={onToggle}
+              aria-expanded={!collapsed}
+              className="flex min-h-11 min-w-0 flex-1 items-center gap-2 text-left"
+            >
+              <h2 className="text-sm">{t('Заморожено')}</h2>
+              <span className="text-xs text-frost tabular-nums">{tasks.length}</span>
+              <GFaChevronDown
+                size={ICON.inline}
+                className={`shrink-0 text-lh-text-secondary transition-transform ${collapsed ? '-rotate-90' : ''}`}
+              />
+            </button>
+            <button
+              onClick={() => void unfreezeAll().then(() => toast(t('Все задачи разморожены')))}
+              className={`shrink-0 px-2 py-1 text-sm font-medium text-frost active:opacity-60 ${HIT_SLOP_44}`}
+            >
+              {t('Разморозить всё')}
+            </button>
+          </div>
+          {/* -mt-2 заводит подпись на нижние 8px кнопки сворачивания (min-h-11
+              держит зону 44): без pointer-events-none тап по этой полосе
+              попадал бы в текст, а не в кнопку. */}
+          {since && (
+            <p className="pointer-events-none -mt-2 text-xs text-lh-text-secondary">
+              {t('Время для них остановлено с {date}', { date: formatRu(toKey(new Date(since))) })}
+            </p>
+          )}
+        </div>
       </div>
       {!collapsed && (
         <div className="card divide-y divide-lh-border px-4">
           {tasks.map((task) => {
             const project = task.projectId ? projectById.get(task.projectId) : null;
             return (
-              <div key={task.id} className="flex items-center gap-3 py-3">
-                <button onClick={() => onEdit(task)} className="min-w-0 flex-1 text-left active:opacity-70">
-                  <p lang="ru" className="break-words text-pretty hyphens-auto font-medium">{task.title}</p>
-                  <div className="mt-0.5 flex flex-wrap items-center gap-x-2 text-xs text-lh-text-secondary">
-                    {task.dueDate && (
-                      <span>
-                        {formatDueDate(task.dueDate)}
-                        {task.dueTime ? `, ${task.dueTime}` : ''}
-                      </span>
-                    )}
-                    {task.recurrence && (
-                      <span className="flex items-center gap-0.5">
-                        <Repeat size={ICON.inline} />
-                        {describeRecurrence(task.recurrence)}
-                      </span>
-                    )}
-                    {project && (
-                      <span className="truncate">
-                        {project.emoji} {project.name}
-                      </span>
-                    )}
+              <div key={task.id} className="-mx-4 flex items-center gap-3 py-3.5 pr-3 pl-4">
+                {/* min-h-11: название 17/leading-snug и строка меты дают 43px —
+                    на пиксель меньше нормы зоны касания. */}
+                <button onClick={() => onEdit(task)} className="min-h-11 min-w-0 flex-1 text-left active:opacity-70">
+                  <p lang="ru" className="break-words text-pretty hyphens-auto leading-snug">{task.title}</p>
+                  {/* Мета через « · », как у строки задачи (макет 02). */}
+                  <div className="mt-0.5 flex flex-wrap items-center gap-x-1.5 text-xs text-lh-text-secondary">
+                    {[
+                      task.dueDate && (
+                        <span key="d">
+                          {formatDueDate(task.dueDate)}
+                          {task.dueTime ? `, ${task.dueTime}` : ''}
+                        </span>
+                      ),
+                      task.recurrence && (
+                        <span key="r" className="flex items-center gap-1">
+                          <GFaRepeat size={ICON.inline} />
+                          {describeRecurrence(task.recurrence)}
+                        </span>
+                      ),
+                      project && <span key="p" className="truncate">{project.name}</span>,
+                    ]
+                      .filter(Boolean)
+                      .flatMap((part, i) => (i ? [<span key={`s${i}`} aria-hidden>·</span>, part] : [part]))}
                   </div>
                 </button>
                 <button
@@ -241,7 +272,7 @@ export function FrozenSection({
                   // Тёплое солнце-«разморозка» — контраст к голубой теме секции.
                   className={`flex size-9 shrink-0 items-center justify-center rounded-full bg-warning/15 text-warning active:opacity-70 ${HIT_SLOP_44}`}
                 >
-                  <Sun size={ICON.action} />
+                  <GFaSun size={ICON.action} />
                 </button>
               </div>
             );
@@ -252,33 +283,44 @@ export function FrozenSection({
   );
 }
 
-/** Линия-индикатор вставки при перетаскивании проекта — показывает, куда он встанет. */
-export function DropLine() {
+/** Линия-индикатор вставки при перетаскивании проекта — показывает, куда он встанет.
+ *  inCard — между подпроектами внутри карточки родителя: на всю её ширину. */
+export function DropLine({ inCard = false }: { inCard?: boolean }) {
   return (
-    <div className="mx-1 mb-4 flex items-center gap-2" aria-hidden data-testid="project-drop-line">
+    <div
+      className={`flex items-center gap-2 ${inCard ? '-mx-4 px-4 py-1.5' : 'mx-1 mb-4'}`}
+      aria-hidden
+      data-testid="project-drop-line"
+    >
       <span className="size-3 shrink-0 rounded-full bg-lh-accent" />
       <span className="h-1.5 flex-1 rounded-full bg-lh-accent" />
     </div>
   );
 }
 
+/** «+ Добавить задачу» — последняя строка карточки проекта (макет 02): плюс в
+ *  колонке чекбокса, текст серым. «Подпроект» — тихой второй кнопкой справа
+ *  в той же строке: в макете его нет, а заводить подпроект отсюда привыкли. */
 export function AddTaskRow({ onClick, onAddSubproject }: { onClick: () => void; onAddSubproject?: () => void }) {
   return (
-    <div className="mt-1.5 flex items-center gap-4">
+    <div className="-mx-4 flex items-center">
       <button
         onClick={onClick}
         aria-label={t('Добавить задачу')}
-        className="flex items-center gap-1.5 px-1 py-3 text-sm font-medium text-lh-accent active:opacity-60"
+        className="flex h-12 min-w-0 flex-1 items-center gap-3 px-4 text-left text-sm text-lh-text-secondary active:opacity-60"
       >
-        <Plus size={ICON.inline} /> {t('Задача')}
+        <span className="flex w-[22px] shrink-0 justify-center">
+          <GFaPlus size={ICON.inline} />
+        </span>
+        <span className="truncate">{t('Добавить задачу')}</span>
       </button>
       {onAddSubproject && (
         <button
           onClick={onAddSubproject}
           aria-label={t('Добавить подпроект')}
-          className="flex items-center gap-1.5 px-1 py-3 text-sm font-medium text-lh-text-secondary active:opacity-60"
+          className="flex h-12 shrink-0 items-center gap-1.5 px-4 text-sm text-lh-text-secondary active:opacity-60"
         >
-          <FolderPlus size={ICON.inline} /> {t('Подпроект')}
+          <GFaFolderPlus size={ICON.inline} /> {t('Подпроект')}
         </button>
       )}
     </div>

@@ -8,11 +8,14 @@ import { PRESET_COLORS } from '../../lib/colors';
 import { t } from '../../lib/i18n';
 import type { NoteFolder } from '../../db/types';
 import { confirmAction } from '../../components/ui/confirmStore';
+import { ICON } from '../../components/ui/icons';
+import { FOLDER_ICONS, folderIcon } from './folderIcon';
 
-// Эмодзи, а не иконки: папку человек узнаёт с одного взгляда по картинке, а не
-// прочитав название. Набор небольшой и по темам, которые реально заводят —
-// длинный список превращает выбор в работу.
-const EMOJIS = ['📁', '💼', '🏠', '💡', '📚', '✈️', '🍽\uFE0F', '💪', '❤️', '💰', '🎯', '🎬'];
+// Значки, а не эмодзи (облик Abacus, макет 04, решение Влада 20.11.2026): те же
+// двенадцать тем, только рисунком Font Awesome. В базу по-прежнему пишется
+// эмодзи пары — схема и синк не меняются, а папку человек всё так же узнаёт
+// с одного взгляда по картинке. Набор небольшой — длинный список превращает
+// выбор в работу.
 
 /** Создание и правка папки. Одна и та же форма: разница только в том, есть ли
  *  кнопка удаления и что написано на главной кнопке. */
@@ -40,7 +43,10 @@ export function FolderSheet({
   onMove?: (folder: NoteFolder) => void;
 }) {
   const [name, setName] = useState(folder?.name ?? '');
-  const [emoji, setEmoji] = useState(folder?.emoji ?? EMOJIS[0]);
+  const [emoji, setEmoji] = useState(folder?.emoji ?? FOLDER_ICONS[0].emoji);
+  // Выбранная плитка — по значку, а не по строке эмодзи: у старых папок
+  // эмодзи бывает без селектора варианта (U+FE0F), а значок у них тот же.
+  const chosen = folderIcon(emoji);
   const [color, setColor] = useState(folder?.color ?? PRESET_COLORS[0]);
   const [busy, setBusy] = useState(false);
 
@@ -105,18 +111,18 @@ export function FolderSheet({
         <div>
           <p className="mb-2 px-1 text-sm font-semibold text-lh-text-secondary">{t('Значок')}</p>
           <div className="grid grid-cols-6 gap-2">
-            {EMOJIS.map((e) => (
+            {FOLDER_ICONS.map(({ emoji: e, icon: Icon }) => (
               <button
                 key={e}
                 type="button"
                 aria-label={t('Значок {e}', { e })}
-                aria-pressed={emoji === e}
+                aria-pressed={chosen === Icon}
                 onClick={() => setEmoji(e)}
-                className={`flex h-11 items-center justify-center rounded-xl text-lg transition-colors ${
-                  emoji === e ? 'bg-lh-accent text-lh-bg' : 'bg-lh-surface-2'
+                className={`flex h-11 items-center justify-center rounded-lh-btn transition-colors ${
+                  chosen === Icon ? 'bg-lh-accent text-lh-bg' : 'bg-lh-surface-2 text-lh-text-secondary'
                 }`}
               >
-                {e}
+                <Icon size={ICON.base} className="shrink-0" aria-hidden />
               </button>
             ))}
           </div>

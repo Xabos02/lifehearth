@@ -13,7 +13,7 @@ test('задача с периодом: создание, подпись диа�
   await openApp(page, '/tasks');
   await page.getByRole('button', { name: 'Добавить', exact: true }).click();
   await page.getByRole('button', { name: 'Новая задача', exact: true }).click();
-  await page.locator('textarea[placeholder="Что нужно сделать?"]').fill('Сдать лист в кадры');
+  await page.locator('textarea[placeholder="Название"]').fill('Сдать лист в кадры');
 
   // Чип «Период» раскрывает поле начала; «Срок» превращается в «Сдать до».
   await page.getByRole('button', { name: 'Период' }).click();
@@ -22,7 +22,7 @@ test('задача с периодом: создание, подпись диа�
   await page.getByRole('button', { name: 'Сохранить' }).click();
   // Дождаться закрытия шита: пока он в DOM (анимация), «последний div с
   // текстом» — это шит, и его innerText пуст (текст живёт в value textarea).
-  await expect(page.locator('textarea[placeholder="Что нужно сделать?"]')).toHaveCount(0);
+  await expect(page.locator('textarea[placeholder="Название"]')).toHaveCount(0);
 
   // Подпись — диапазон, а не одна дата (дедлайн «через 3 дня» — датой).
   const row = page.getByText('Сдать лист в кадры');
@@ -81,7 +81,7 @@ test('чип «Период» выключается — задача сохра
   await openApp(page, '/tasks');
   await page.getByRole('button', { name: 'Добавить', exact: true }).click();
   await page.getByRole('button', { name: 'Новая задача', exact: true }).click();
-  await page.locator('textarea[placeholder="Что нужно сделать?"]').fill('Обычная задача');
+  await page.locator('textarea[placeholder="Название"]').fill('Обычная задача');
   await page.getByRole('button', { name: 'Период' }).click();
   await expect(page.getByLabel('Начало')).toBeVisible();
   await page.getByRole('button', { name: 'Период' }).click();
@@ -89,7 +89,7 @@ test('чип «Период» выключается — задача сохра
   await page.getByLabel('Срок').fill(todayKey());
   await page.getByRole('button', { name: 'Сохранить' }).click();
   // Дождаться закрытия шита: пока он открыт, список под ним не проверить.
-  await expect(page.locator('textarea[placeholder="Что нужно сделать?"]')).toHaveCount(0);
+  await expect(page.locator('textarea[placeholder="Название"]')).toHaveCount(0);
   await expect(page.getByText('Обычная задача')).toBeVisible();
   await expect(page.locator('#app-scroll').getByText('Сегодня', { exact: true })).toBeVisible();
 });

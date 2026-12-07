@@ -43,3 +43,10 @@ export function nextWindowStart(
   const span = differenceInCalendarDays(fromKey(dueKey), fromKey(startKey));
   return addDaysKey(nextDueKey, -Math.max(0, span));
 }
+
+/** Прибавляет минуты к 'HH:mm', сворачивая в пределах суток — для конца интервала. */
+export function addMinutesToTime(hhmm: string, add: number): string {
+  const [h, m] = hhmm.split(':').map(Number);
+  const total = (((h * 60 + m + add) % 1440) + 1440) % 1440;
+  return `${String(Math.floor(total / 60)).padStart(2, '0')}:${String(total % 60).padStart(2, '0')}`;
+}

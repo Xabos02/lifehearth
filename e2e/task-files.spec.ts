@@ -10,8 +10,10 @@ test('файл прикрепляется к задаче, сохраняетс�
   await openApp(page, '/tasks');
   await page.getByRole('button', { name: 'Добавить', exact: true }).click();
   await page.getByRole('button', { name: 'Новая задача', exact: true }).click();
-  await expect(page.locator('textarea[placeholder="Что нужно сделать?"]')).toBeVisible();
-  await page.locator('textarea[placeholder="Что нужно сделать?"]').fill('Смета на ремонт');
+  await expect(page.locator('textarea[placeholder="Название"]')).toBeVisible();
+  await page.locator('textarea[placeholder="Название"]').fill('Смета на ремонт');
+  // Фото и файлы — под рядом «Ещё» (макет Abacus 03).
+  await page.getByRole('button', { name: /^Ещё/ }).last().click();
 
   await page.locator('input[type="file"]:not([accept])').setInputFiles({
     name: 'смета.pdf',
@@ -22,7 +24,7 @@ test('файл прикрепляется к задаче, сохраняетс�
   await expect(page.getByTestId('task-pending-files')).toContainText('добавится при сохранении');
 
   await page.getByRole('button', { name: 'Сохранить' }).click();
-  await expect(page.locator('textarea[placeholder="Что нужно сделать?"]')).toHaveCount(0);
+  await expect(page.locator('textarea[placeholder="Название"]')).toHaveCount(0);
 
   const stored = await page.evaluate(async () => {
     const { db } = await import('/src/db/db.ts');
@@ -34,8 +36,10 @@ test('файл прикрепляется к задаче, сохраняетс�
   expect(stored).toMatchObject({ name: 'смета.pdf', mime: 'application/pdf' });
   expect(stored.count).toBe(stored.total);
 
-  // Открыли задачу снова — файл на месте карточкой, с размером.
+  // Открыли задачу снова — счётчик в ряду «Ещё», а под ним файл карточкой.
   await page.getByText('Смета на ремонт').click();
+  await expect(page.getByRole('button', { name: /^Ещё/ }).last()).toContainText('1 файл');
+  await page.getByRole('button', { name: /^Ещё/ }).last().click();
   await expect(page.getByTestId('note-attachments')).toContainText('смета.pdf');
 });
 
@@ -43,7 +47,8 @@ test('файл тяжелее предела не принимается, а о�
   await openApp(page, '/tasks');
   await page.getByRole('button', { name: 'Добавить', exact: true }).click();
   await page.getByRole('button', { name: 'Новая задача', exact: true }).click();
-  await expect(page.locator('textarea[placeholder="Что нужно сделать?"]')).toBeVisible();
+  await expect(page.locator('textarea[placeholder="Название"]')).toBeVisible();
+  await page.getByRole('button', { name: /^Ещё/ }).last().click();
 
   await page.locator('input[type="file"]:not([accept])').setInputFiles({
     name: 'огромный.zip',

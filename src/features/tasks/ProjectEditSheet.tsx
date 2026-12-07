@@ -1,8 +1,5 @@
 import { useRef, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import {
-  GFolder as Folder,
-} from '../../components/ui/glyphs';
 import { db } from '../../db/db';
 import { alive, create, remove, update } from '../../db/repo';
 import type { Project } from '../../db/types';
@@ -10,7 +7,7 @@ import { Sheet } from '../../components/ui/Sheet';
 import { Button } from '../../components/ui/Button';
 import { AutoGrowTextarea, Field, Input, Select } from '../../components/ui/Input';
 import { PRESET_COLORS } from '../../lib/colors';
-import { ICON, STROKE } from '../../components/ui/icons';
+import { ProjectDot } from './TaskRows';
 import { t } from '../../lib/i18n';
 import { depthOf, parentCandidates } from './projectTree';
 import { newSortOrder } from './taskActions';
@@ -164,15 +161,12 @@ function ProjectEditForm({
               />
             ))}
           </div>
-          {/* Живой предпросмотр: так папка будет выглядеть в списке задач.
-              Цветная папка показывается вместо стандартного 📁; своё эмодзи — как есть. */}
-          <div className="mt-3 flex items-center gap-1.5 rounded-xl bg-lh-surface-2 px-3 py-2.5">
-            {emoji.trim() && emoji.trim() !== '📁' ? (
-              <span className="text-base leading-none">{emoji.trim()}</span>
-            ) : (
-              <Folder size={ICON.base} aria-hidden strokeWidth={STROKE} style={{ color, fill: color }} />
-            )}
-            <span className="min-w-0 truncate text-sm font-bold tracking-tight">
+          {/* Живой предпросмотр: так проект будет выглядеть в списке задач —
+              цветная точка и имя, как в заголовке (облик Abacus, 20.11.2026:
+              эмодзи список больше не рисует, оно остаётся данными проекта). */}
+          <div className="mt-3 flex items-center gap-2 rounded-xl bg-lh-surface-2 px-3 py-2.5">
+            <ProjectDot color={color} />
+            <span className="min-w-0 truncate text-sm font-semibold">
               {name.trim() || t('Проект')}
             </span>
           </div>
