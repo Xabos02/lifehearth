@@ -1,4 +1,4 @@
-import { Fragment, useMemo, useRef, useState, type CSSProperties, type PointerEvent } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useLoaded } from '../../hooks/useLoaded';
 import { updateSettings, useSettings } from '../../hooks/useSettings';
@@ -485,6 +485,18 @@ export function NotesPage() {
     [folders, level],
   );
   const parent = current ? (folders.find((f) => f.id === current.parentId) ?? null) : null;
+  // Другой уровень — другой экран, и открывается он с начала, как новый маршрут
+  // у ScrollReset (App.tsx). Адрес при этом не меняется, а шторка папок меняет
+  // уровень с любой глубины ленты: папка открывалась на прокрутке прошлого
+  // уровня (ревью 07.12.2026). Эффект, а не setOpenFolder: прокрутку, бывшую до
+  // шторки, Sheet возвращает в очистке при закрытии, и она идёт раньше эффектов
+  // того же коммита — сброс из обработчика она бы затёрла.
+  const shownLevel = useRef(level);
+  useEffect(() => {
+    if (shownLevel.current === level) return;
+    shownLevel.current = level;
+    document.getElementById('app-scroll')?.scrollTo({ top: 0 });
+  }, [level]);
 
   // Индекс поиска считаем один раз на изменение заметок, а не на каждый ввод.
   // Индекс — по ВСЕМ заметкам, а не по текущему списку: искать надо везде.
@@ -873,10 +885,12 @@ export function NotesPage() {
           renderFound()
         )
       ) : notes.length === 0 ? (
-        // Пустой уровень — это когда нет НИ заметок, НИ подпапок: экран с
-        // одними папками не «пуст», и говорить так — врать о содержимом.
+        // Пустой уровень — это когда заметок нет ни на нём, ни в его подпапках.
+        // Папки с заметками внутри — другое дело: экран не пуст, заметки в
+        // шторке, и это надо сказать. Пустые папки ничего не меняют: «разложены
+        // по папкам» при пустом дереве — враньё о содержимом (ревью 07.12.2026).
         loaded &&
-        (levelFolders.length === 0 ? (
+        (levelFolders.every((f) => countIn(f.id) === 0) ? (
           <EmptyState
             icon={NotesIcon}
             title={current ? t('В папке пусто') : t('Пока нет заметок')}

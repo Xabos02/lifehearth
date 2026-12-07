@@ -71,6 +71,7 @@ export function Sheet({ open, onClose, title, subtitle, header, footer, side = '
   // Сведения о текущем жесте для расчёта скорости и delta; вне state, чтобы не дёргать рендер.
   // active — порог DRAG_START пройден и панель уже идёт за пальцем.
   const gesture = useRef<{
+    pointerId: number;
     startX: number;
     startY: number;
     lastY: number;
@@ -124,7 +125,11 @@ export function Sheet({ open, onClose, title, subtitle, header, footer, side = '
     // иначе свайп вниз — это обычная прокрутка. Боковую смахивают вбок —
     // прокрутка ей не помеха.
     if (!left && (panelRef.current?.scrollTop ?? 0) > 0) return;
+    // Второй палец посреди смахивания жест не перехватывает: первый остался бы
+    // без жеста, а панель — сдвинутой.
+    if (gesture.current?.active) return;
     gesture.current = {
+      pointerId: e.pointerId,
       startX: across(e),
       startY: along(e),
       lastY: along(e),
@@ -140,7 +145,16 @@ export function Sheet({ open, onClose, title, subtitle, header, footer, side = '
 
   function handlePointerMove(e: PointerEvent<HTMLDivElement>) {
     const g = gesture.current;
-    if (!g) return;
+    if (!g || e.pointerId !== g.pointerId) return;
+    // Кнопку мыши отпустили мимо панели — на затемнении: pointerup ушёл туда, а
+    // жест остался. Наведение тоже шлёт pointermove, и панель потом ехала бы за
+    // курсором без нажатия (ревью 07.12.2026). У касания и пера в контакте
+    // buttons = 1.
+    if (e.buttons === 0) {
+      gesture.current = null;
+      setDragY(null);
+      return;
+    }
     // Жест забрала строка внутри панели (удержание папки — перестановка): палец
     // теперь двигает её, а не шторку. Признак — touch-action: none, который
     // useHoldToReorder ставит строке, когда удержание сработало. Не
@@ -177,8 +191,9 @@ export function Sheet({ open, onClose, title, subtitle, header, footer, side = '
     setDragY(dy > 0 ? dy : 0);
   }
 
-  function handlePointerUp() {
+  function handlePointerUp(e: PointerEvent<HTMLDivElement>) {
     const g = gesture.current;
+    if (g && e.pointerId !== g.pointerId) return;
     gesture.current = null;
     // Порог не пройден — панель не двигалась, и закрывать её нечем.
     if (!g || !g.active) return;
