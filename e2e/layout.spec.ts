@@ -1,4 +1,4 @@
-import { test, expect, openApp } from './fixtures';
+import { test, expect, openApp, openNoteFolder } from './fixtures';
 import type { Page } from '@playwright/test';
 
 // Дефекты вёрстки, которые уже случались и вернутся при любой правке отступов.
@@ -62,7 +62,7 @@ for (const width of [320, 375, 393]) {
       ] as never[]);
     });
     await page.goto('./notes');
-    await page.getByText('Документы и счета', { exact: true }).click();
+    await openNoteFolder(page, 'Документы и счета');
 
     const title = page.locator('header h1');
     const shape = () =>

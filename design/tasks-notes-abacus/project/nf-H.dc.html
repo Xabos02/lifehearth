@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>Папки в шторке слева</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+</style>
+</helmet>
+<div style="width: 2542px; height: 1990px; box-sizing: border-box; padding: 32px; background: #101015; color: #F0EEE8; font-family: Inter, system-ui, sans-serif; display: flex; flex-direction: column; gap: 24px">
+<div style="display: flex; flex-direction: column; gap: 10px">
+<h1 style="margin: 0; font-size: 34px; font-weight: 600; line-height: 1.2">H · Папки в шторке слева — по рисунку Влада 07.12</h1>
+<p style="margin: 0; font-size: 18px; line-height: 1.5; color: #B9B7B1; max-width: 2400px">Заметки идут сразу под поиском, как в варианте A; строки «Папки» на экране нет. Три полоски слева от заголовка «Заметки», в одной строке с ним (рисунок Влада; «просто полоски»), открывают шторку (шапка не выросла, глиф стоит по краю контента, как «⋯» справа). Шторка выезжает слева, папки в ней в столбик. Сверху «Все заметки», подпапки — с отступом под родителем, открытая папка подсвечена, внизу «Новая папка». Тап по папке открывает её и закрывает шторку. Закрывается смахиванием влево с любого места шторки, тапом по затемнению или крестиком; смахивание по строке папку не открывает. Перестановка папок удержанием работает прямо в шторке, перенос заметки в папку (долгое нажатие на заметку) — как раньше. Экран с 12 папками: было 1652 px, стало 928 px (−724 px).</p>
+</div>
+<div style="display: flex; gap: 24px; align-items: flex-start">
+<div style="display: flex; flex-direction: column; gap: 10px; width: 393px"><div style="font-size: 16px; font-weight: 600; color: #B9B7B1">Сейчас · тёмная</div><img src="shots/nf-now-dark.webp" alt="Сейчас: папки списком на экране, тёмная" style="display: block; width: 393px; border-radius: 12px"></div>
+<div style="display: flex; flex-direction: column; gap: 10px; width: 393px"><div style="font-size: 16px; font-weight: 600; color: #C9A84C">Шторка закрыта · тёмная</div><img src="shots/nf-H-dark.webp" alt="Заметки без папок на экране, тёмная" style="display: block; width: 393px; height: 928px; border-radius: 12px"></div>
+<div style="display: flex; flex-direction: column; gap: 10px; width: 393px"><div style="font-size: 16px; font-weight: 600; color: #C9A84C">Шторка открыта · тёмная</div><img src="shots/nf-H2-dark.webp" alt="Шторка папок слева открыта, тёмная" style="display: block; width: 393px; height: 856px; border-radius: 12px"></div>
+<div style="display: flex; flex-direction: column; gap: 10px; width: 393px"><div style="font-size: 16px; font-weight: 600; color: #C9A84C">Шторка закрыта · светлая</div><img src="shots/nf-H-light.webp" alt="Заметки без папок на экране, светлая" style="display: block; width: 393px; height: 928px; border-radius: 12px"></div>
+<div style="display: flex; flex-direction: column; gap: 10px; width: 393px"><div style="font-size: 16px; font-weight: 600; color: #C9A84C">Шторка открыта · светлая</div><img src="shots/nf-H2-light.webp" alt="Шторка папок слева открыта, светлая" style="display: block; width: 393px; height: 856px; border-radius: 12px"></div>
+<div style="display: flex; flex-direction: column; gap: 10px; width: 393px"><div style="font-size: 16px; font-weight: 600; color: #C9A84C">Внутри папки «Работа» · светлая</div><img src="shots/nf-H3-light.webp" alt="Шторка внутри папки: открытая подсвечена, внизу «Новая вложенная папка»" style="display: block; width: 393px; height: 856px; border-radius: 12px"></div>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":2542,"height":1990}}'>
+class Component extends DCLogic {
+renderVals() {
+return {};
+}
+}
+</script>
+</body>
+</html>

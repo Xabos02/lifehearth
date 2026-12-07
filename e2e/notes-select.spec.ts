@@ -1,4 +1,4 @@
-import { test, expect, openApp } from './fixtures';
+import { test, expect, openApp, openNoteFolder } from './fixtures';
 
 // Заметки: выбрать несколько или все, переместить и удалить группой.
 //
@@ -121,11 +121,14 @@ test('группа удаляется в Корзину без вопроса, �
 test('смена уровня снимает выбор сама', async ({ page }) => {
   await openApp(page, '/notes');
   await seed(page);
+  // Папки — в шторке слева, а в режиме выбора её значка нет: уровень меняет
+  // только «назад» из папки.
+  await openNoteFolder(page, 'Быт');
   await startSelect(page);
-  await rowOf(page, 'Покупки').click();
+  await rowOf(page, 'В папке').click();
   await expect(page.getByRole('heading', { name: 'Выбрано: 1' })).toBeVisible();
-  // Зашли в папку — режима нет, отметок нет.
-  await page.getByRole('button', { name: /Быт/ }).click();
-  await expect(page.getByText('В папке')).toBeVisible();
+  // Вышли из папки — режима нет, отметок нет.
+  await page.getByRole('button', { name: /Все заметки/ }).click();
+  await expect(page.getByText('Покупки')).toBeVisible();
   await expect(page.getByRole('checkbox')).toHaveCount(0);
 });

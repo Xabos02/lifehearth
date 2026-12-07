@@ -11,8 +11,10 @@ import {
   GFaEllipsis,
   GFaFolder,
   GFaFolderOpen,
+  GFaFolderPlus,
   GFaMagnifyingGlass,
   GFaPen,
+  GFaBars,
   GFaSquare,
   GFaSquareCheck,
   GFaSquareCheckSolid,
@@ -116,12 +118,18 @@ function FolderRow({
   onOpen,
   onReorderStart,
   dimmed,
+  depth,
+  current,
 }: {
   folder: NoteFolder;
   count: number;
   onOpen: () => void;
   onReorderStart: (at: { x: number; y: number; pointerId: number }) => void;
   dimmed: boolean;
+  /** Уровень в дереве шторки: подпапка — с отступом, как в «Куда перенести?». */
+  depth: number;
+  /** Папка открыта сейчас — строка подсвечена. */
+  current: boolean;
 }) {
   const { headerProps } = useHoldToReorder(onReorderStart, onOpen);
   return (
@@ -130,15 +138,23 @@ function FolderRow({
       // Узел строки для замера при переносе ищется по этому атрибуту:
       // второй ref на кнопку не повесить — ref уже принадлежит хуку.
       data-folder-id={folder.id}
+      aria-current={current ? 'page' : undefined}
+      style={depth > 0 ? { paddingLeft: `${16 + depth * 24}px` } : undefined}
       // min-h, а не h-14 макета: длинное имя переносится, а не режется.
       className={`flex min-h-14 w-full items-center gap-3 px-4 py-2 text-left select-none active:opacity-80 [-webkit-touch-callout:none] [-webkit-user-select:none] ${
         dimmed ? 'opacity-40' : ''
-      }`}
+      } ${current ? 'bg-lh-accent-dim' : ''}`}
     >
       <FolderTile folder={folder} />
       <span className="min-w-0 flex-1 break-words">{folder.name}</span>
-      <span className="shrink-0 text-sm tabular-nums text-lh-text-secondary">{count}</span>
-      <GFaChevronRight size={ICON.inline} className="shrink-0 text-lh-text-secondary" aria-hidden />
+      {/* Серого на золотой подложке нет (PROTOCOL §1.2): у открытой папки счётчик
+          давал 3.96 при 4.5 в тёмной — на подсветке он основным цветом. */}
+      <span className={`shrink-0 text-sm tabular-nums ${current ? 'text-lh-text-primary' : 'text-lh-text-secondary'}`}>{count}</span>
+      <GFaChevronRight
+        size={ICON.inline}
+        className={`shrink-0 ${current ? 'text-lh-text-primary' : 'text-lh-text-secondary'}`}
+        aria-hidden
+      />
     </button>
   );
 }
@@ -429,6 +445,11 @@ export function NotesPage() {
   const exitSelect = () => setSel(null);
   // Меню «⋯» шапки: «Выбрать заметки», новая папка, правка открытой папки.
   const [menuOpen, setMenuOpen] = useState(false);
+  // Папки — в шторке слева, по значку в шапке (решение Влада 07.12.2026: «папки
+  // были спрятаны шторкой, которая бы открывалась нажатием сверху слева»).
+  // Списком на экране двенадцать папок занимали больше экрана, и до заметок
+  // приходилось листать.
+  const [foldersOpen, setFoldersOpen] = useState(false);
 
   // Перестановка папок удержанием — внутри текущего уровня.
   const [reorderFolder, setReorderFolder] = useState<NoteFolder | null>(null);
@@ -502,10 +523,30 @@ export function NotesPage() {
   const pinned = filtered.filter((n) => n.pinned);
   const rest = filtered.filter((n) => !n.pinned);
 
+  // Дерево папок шторки: подпапки сразу под родителем, с отступом.
+  const tree = useMemo(() => flattenTree(folders), [folders]);
+  const siblingsOf = (f: NoteFolder) => folders.filter((s) => (s.parentId ?? null) === (f.parentId ?? null));
+
+  // Линия «встанет сюда» в шторке: перед соседом с этим индексом, а в конец
+  // уровня — после всей ветки последнего соседа (его подпапки едут с ним).
+  let dropBeforeId: string | null = null;
+  let dropAfterIdx = -1;
+  if (reorderFolder && folderInsertIndex !== null) {
+    const sibs = siblingsOf(reorderFolder);
+    if (folderInsertIndex < sibs.length) dropBeforeId = sibs[folderInsertIndex].id;
+    else {
+      const li = tree.findIndex((x) => x.folder.id === sibs[sibs.length - 1].id);
+      dropAfterIdx = li;
+      while (dropAfterIdx + 1 < tree.length && tree[dropAfterIdx + 1].depth > tree[li].depth) dropAfterIdx++;
+    }
+  }
+
   const onFolderReorderStart = (f: NoteFolder, at: { pointerId: number }) => {
     buzz(); // «взял» — только Android, PROTOCOL §6.4
     setReorderFolder(f);
-    const level = levelFolders;
+    // Переставляем среди соседей по уровню: в дереве шторки между ними могут
+    // стоять чужие подпапки, но индекс считается только по соседям.
+    const level = siblingsOf(f);
     const indexAt = (y: number) => {
       let idx = 0;
       for (const sib of level) {
@@ -592,14 +633,29 @@ export function NotesPage() {
   //  без заголовка слева он стоит один.
   const showHeading = pinned.length > 0 || levelFolders.length > 0;
   const canSort = rest.length > 1 || pinned.length > 1;
+  const sortButton = canSort && (
+    <button
+      type="button"
+      onClick={() => setSortOpen(true)}
+      className={`flex shrink-0 items-center gap-1 text-xs text-lh-text-secondary active:opacity-60 ${HIT_SLOP_44}`}
+    >
+      {sort === 'title' ? t('По названию') : t('По дате')}
+      <GFaChevronDown size={ICON.inline} className="shrink-0" aria-hidden />
+    </button>
+  );
   const renderFound = () => (
     <>
       {pinned.length > 0 && (
         <div className="mb-6">
-          <h2 className="lh-section mb-2.5 flex items-center gap-2 px-1">
-            <GFaThumbtack size={ICON.inline} className="shrink-0 text-lh-accent" aria-hidden />
-            {t('Закреплённые')}
-          </h2>
+          <div className="mb-2.5 flex items-center justify-between gap-3 px-1">
+            <h2 className="lh-section flex items-center gap-2">
+              <GFaThumbtack size={ICON.inline} className="shrink-0 text-lh-accent" aria-hidden />
+              {t('Закреплённые')}
+            </h2>
+            {/* Одни закреплённые — порядок переключается здесь: строки
+                «Вне папок», где он стоит обычно, тогда нет. */}
+            {!q && rest.length === 0 && sortButton}
+          </div>
           {renderList(pinned, !selecting)}
         </div>
       )}
@@ -612,16 +668,7 @@ export function NotesPage() {
               ) : (
                 <span />
               )}
-              {canSort && (
-                <button
-                  type="button"
-                  onClick={() => setSortOpen(true)}
-                  className={`flex shrink-0 items-center gap-1 text-xs text-lh-text-secondary active:opacity-60 ${HIT_SLOP_44}`}
-                >
-                  {sort === 'title' ? t('По названию') : t('По дате')}
-                  <GFaChevronDown size={ICON.inline} className="shrink-0" aria-hidden />
-                </button>
-              )}
+              {sortButton}
             </div>
           )}
           {renderList(rest)}
@@ -787,6 +834,10 @@ export function NotesPage() {
           <IconButton icon={GFaEllipsis} size={ICON.base} tone="muted" label={t('Ещё')} onClick={() => setMenuOpen(true)} />
         )
       }
+      // Три полоски слева от заголовка — по рисунку Влада 07.12.2026 («иконка
+      // для открывания шторки папок»; «просто полоски»). Серый, как «⋯». В режиме
+      // выбора его нет: «Выбрано: N» рядом с «Все» и «Готово» и так впритык на 320px.
+      left={selecting ? undefined : <IconButton icon={GFaBars} size={ICON.base} tone="muted" label={t('Папки')} onClick={() => setFoldersOpen(true)} />}
     >
       {current && (
         <button
@@ -807,29 +858,6 @@ export function NotesPage() {
         className="mb-4 [&_input]:h-11 [&_input]:py-0"
       />
 
-      {/* Папки текущего уровня — и только когда не ищут: во время поиска нужен
-          результат по всем заметкам, а не разбивка по хранилищам. */}
-      {!q && levelFolders.length > 0 && (
-        <h2 className="lh-section mb-2.5 px-1">{t('Папки')}</h2>
-      )}
-      {!q && levelFolders.length > 0 && (
-        <div className="card mb-6 divide-y divide-lh-border">
-          {levelFolders.map((f, i) => (
-            <Fragment key={f.id}>
-              {reorderFolder && folderInsertIndex === i && <FolderDropLine />}
-              <FolderRow
-                folder={f}
-                count={countIn(f.id)}
-                onOpen={() => setOpenFolder(f.id)}
-                onReorderStart={(at) => onFolderReorderStart(f, at)}
-                dimmed={reorderFolder?.id === f.id}
-              />
-            </Fragment>
-          ))}
-          {reorderFolder && folderInsertIndex === levelFolders.length && <FolderDropLine />}
-        </div>
-      )}
-
       {/* Поиск проверяется ПЕРВЫМ, и это не вкусовщина.
           Раньше первой стояла ветка «notes.length === 0», а notes — срез только
           текущего уровня: в корне это заметки БЕЗ папки. Стоило разложить всё
@@ -848,7 +876,7 @@ export function NotesPage() {
         // Пустой уровень — это когда нет НИ заметок, НИ подпапок: экран с
         // одними папками не «пуст», и говорить так — врать о содержимом.
         loaded &&
-        levelFolders.length === 0 && (
+        (levelFolders.length === 0 ? (
           <EmptyState
             icon={NotesIcon}
             title={current ? t('В папке пусто') : t('Пока нет заметок')}
@@ -858,7 +886,15 @@ export function NotesPage() {
                 : t('Нажмите +, чтобы создать первую')
             }
           />
-        )
+        ) : (
+          // Заметок на уровне нет, а папки есть — они в шторке, и экран не
+          // должен выглядеть пустым без объяснения.
+          <EmptyState
+            icon={GFaFolder}
+            title={current ? t('Заметки — во вложенных папках') : t('Все заметки разложены по папкам')}
+            hint={t('Папки — за значком слева вверху')}
+          />
+        ))
       ) : (
         renderFound()
       )}
@@ -900,6 +936,59 @@ export function NotesPage() {
           icon={<GFaPen size={ICON.header} className="pointer-events-none" />}
         />
       )}
+      <Sheet side="left" open={foldersOpen} onClose={() => setFoldersOpen(false)} title={t('Папки')}>
+        <div className="card divide-y divide-lh-border">
+          {/* Корень — первой строкой, как «Все заметки» в «Куда перенести?». */}
+          <button
+            onClick={() => {
+              setOpenFolder(null);
+              setFoldersOpen(false);
+            }}
+            aria-current={level === null ? 'page' : undefined}
+            className={`flex min-h-14 w-full items-center gap-3 px-4 py-2 text-left active:opacity-80 ${
+              level === null ? 'bg-lh-accent-dim' : ''
+            }`}
+          >
+            <span className="flex size-8 shrink-0 items-center justify-center rounded-lh-sm bg-lh-surface-2 text-lh-text-secondary">
+              <NotesIcon size={ICON.inline} className="shrink-0" aria-hidden />
+            </span>
+            <span className="min-w-0 flex-1">{t('Все заметки')}</span>
+          </button>
+          {tree.map(({ folder: f, depth }, i) => {
+            const before = f.id === dropBeforeId;
+            const after = i === dropAfterIdx;
+            return (
+              <Fragment key={f.id}>
+                {before && <FolderDropLine />}
+                <FolderRow
+                  folder={f}
+                  count={countIn(f.id)}
+                  depth={depth}
+                  current={f.id === level}
+                  onOpen={() => {
+                    setOpenFolder(f.id);
+                    setFoldersOpen(false);
+                  }}
+                  onReorderStart={(at) => onFolderReorderStart(f, at)}
+                  dimmed={reorderFolder?.id === f.id}
+                />
+                {after && <FolderDropLine />}
+              </Fragment>
+            );
+          })}
+        </div>
+        {/* Новая папка — на ТЕКУЩЕМ уровне, как одноимённый пункт «⋯». */}
+        <button
+          onClick={() => {
+            setFoldersOpen(false);
+            setFolderSheet('new');
+          }}
+          className="mt-3 flex min-h-11 w-full items-center gap-2 px-1 text-sm font-medium text-lh-accent active:opacity-60"
+        >
+          <GFaFolderPlus size={ICON.action} className="shrink-0" aria-hidden />
+          {current ? t('Новая вложенная папка') : t('Новая папка')}
+        </button>
+      </Sheet>
       <Sheet open={menuOpen} onClose={() => setMenuOpen(false)}>
         <div className="card divide-y divide-lh-border">
           {/* «Выбрать» — только когда есть что выбирать и поле поиска пустое. */}

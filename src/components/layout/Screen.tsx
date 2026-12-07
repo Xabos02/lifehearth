@@ -27,6 +27,9 @@ interface Props {
   backLabel?: string;
   /** слот справа в шапке (кнопки) */
   right?: ReactNode;
+  /** Кнопка слева от заголовка, в одной строке с ним, — шторка папок
+   *  «Заметок» (рисунок Влада 07.12.2026: значок слева, рядом «Заметки»). */
+  left?: ReactNode;
   /** подзаголовок под title (например, дата) */
   subtitle?: string;
   /** Подзаголовок с разметкой (цвет статуса в шапке чата). Важнее subtitle,
@@ -127,6 +130,7 @@ export function Screen({
   onBack,
   backLabel,
   right,
+  left,
   subtitle,
   subtitleNode,
   eyebrow,
@@ -197,6 +201,9 @@ export function Screen({
           {(backTo || onBack) && (
             <BackControl to={backTo} onClick={onBack} label={compact ? backLabel : undefined} />
           )}
+          {/* -ml-1.5: глиф встаёт по краю контента (16px), как «⋯» справа; без сдвига
+              полоски стояли на 6px внутри (замер 07.12.2026). Зона касания — 44px. */}
+          {left && <div className="-ml-1.5 flex shrink-0 items-center">{left}</div>}
           {onTitlePress ? (
             <h1 className="min-w-0 flex-1">
               <button

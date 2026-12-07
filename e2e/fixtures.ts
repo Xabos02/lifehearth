@@ -153,6 +153,29 @@ export async function seedFamilyChats(page: Page) {
   });
 }
 
+/** Папки «Заметок» — в шторке слева, за тремя полосками у заголовка (решение
+ *  Влада 07.12.2026). Открывает шторку и ждёт, пока она доедет: на въезде
+ *  клики по содержимому гасятся. */
+export async function openFoldersDrawer(page: Page) {
+  await page.getByRole('button', { name: 'Папки', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Папки', exact: true })).toBeVisible();
+  await page.waitForFunction(
+    () => !document.getAnimations().some((a) => (a as CSSAnimation).animationName === 'drawer-in'),
+  );
+}
+
+/** Строка папки в шторке (имя — с начала строки, за ним счётчик). */
+export function folderRow(page: Page, name: string) {
+  return page.locator('[data-folder-id]').filter({ hasText: new RegExp(`^${name}`) });
+}
+
+/** Открыть папку через шторку: тап по строке открывает её и закрывает шторку. */
+export async function openNoteFolder(page: Page, name: string) {
+  await openFoldersDrawer(page);
+  await folderRow(page, name).click();
+  await expect(page.getByRole('heading', { name: 'Папки', exact: true })).toHaveCount(0);
+}
+
 /** Отвечает на шит подтверждения (ConfirmHost — замена window.confirm).
  *  accept — нажать кнопку-глагол, иначе «Не сейчас». Возвращает заголовок и
  *  пояснение вопроса — тесты проверяют, что человеку сказали правду. */

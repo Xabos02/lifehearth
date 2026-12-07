@@ -549,6 +549,11 @@ select {
   to { transform: translateY(0); }
 }
 
+@keyframes drawer-in {
+  from { transform: translateX(-100%); }
+  to { transform: translateX(0); }
+}
+
 @keyframes fade-in {
   from { opacity: 0; }
   to { opacity: 1; }
@@ -556,6 +561,10 @@ select {
 
 .animate-sheet-up {
   animation: sheet-up 0.25s cubic-bezier(0.32, 0.72, 0.3, 1);
+}
+
+.animate-drawer-in {
+  animation: drawer-in 0.25s cubic-bezier(0.32, 0.72, 0.3, 1);
 }
 
 .animate-fade-in {

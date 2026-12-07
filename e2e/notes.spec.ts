@@ -1,4 +1,4 @@
-import { test, expect, openApp, answerConfirm } from './fixtures';
+import { test, expect, openApp, answerConfirm, openFoldersDrawer, openNoteFolder, folderRow } from './fixtures';
 import type { Page } from '@playwright/test';
 
 // Раздел заметок целиком: структура редактора, вставка, форматирование, папки.
@@ -109,7 +109,7 @@ test.describe('папки', () => {
     await page.getByRole('button', { name: 'Новая папка' }).click();
     await page.getByPlaceholder('Например, «Работа»').fill('Работа');
     await page.getByRole('button', { name: 'Создать папку' }).click();
-    await expect(page.getByText('Работа')).toBeVisible();
+    await expect(page.getByPlaceholder('Например, «Работа»')).toHaveCount(0);
 
     // Долгое нажатие по заметке — перенос.
     const row = page.getByText('Договор с поставщиком').first();
@@ -122,9 +122,9 @@ test.describe('папки', () => {
     await page.getByRole('button', { name: /Работа/ }).click();
     await expect(page.getByText('Куда перенести?')).toHaveCount(0);
 
-    // Заметка ушла из корня в папку.
+    // Заметка ушла из корня в папку (папки — в шторке слева).
     await expect(page.getByText('Договор с поставщиком')).toHaveCount(0);
-    await page.getByRole('button', { name: /Работа/ }).click();
+    await openNoteFolder(page, 'Работа');
     await expect(page.getByText('Договор с поставщиком')).toBeVisible();
   });
 
@@ -209,7 +209,7 @@ test.describe('папки', () => {
     await page.mouse.up();
     await page.getByRole('button', { name: /Временная/ }).click();
 
-    await page.getByRole('button', { name: /Временная/ }).click();
+    await openNoteFolder(page, 'Временная');
     await page.getByRole('button', { name: 'Ещё', exact: true }).click();
     await page.getByRole('button', { name: 'Изменить папку' }).click();
     await page.getByRole('button', { name: 'Удалить папку' }).click();
@@ -620,10 +620,10 @@ test.describe('вложенные папки', () => {
   test('папка в папке: создание, заметка внутри, навигация по уровням', async ({ page }) => {
     await openApp(page, '/notes');
     await makeFolder(page, 'Работа');
-    await page.getByRole('button', { name: /Работа/ }).click();
+    await openNoteFolder(page, 'Работа');
     // Внутри папки той же кнопкой создаётся вложенная.
     await makeFolder(page, 'Проекты', 'Новая вложенная папка');
-    await page.getByRole('button', { name: /Проекты/ }).click();
+    await openNoteFolder(page, 'Проекты');
 
     // Заметка, созданная из подпапки, попадает в подпапку.
     await page.getByRole('button', { name: 'Добавить' }).click();
@@ -636,24 +636,23 @@ test.describe('вложенные папки', () => {
     // Назад — по уровням: из «Проекты» в «Работа», оттуда в корень.
     await page.getByRole('button', { name: /Работа/ }).click();
     await expect(page.getByText('План RTE')).toHaveCount(0);
-    await expect(page.getByRole('button', { name: /Проекты/ })).toBeVisible();
     await page.getByRole('button', { name: /Все заметки/ }).click();
-    // В корне видна только корневая папка, вложенная не светится, а её
-    // счётчик считает заметку в глубине.
-    await expect(page.getByRole('button', { name: /Работа/ })).toContainText('1');
-    await expect(page.getByRole('button', { name: /Проекты/ })).toHaveCount(0);
+    // В шторке — всё дерево: подпапка под родителем, счётчик родителя
+    // считает заметку в глубине.
+    await openFoldersDrawer(page);
+    await expect(folderRow(page, 'Проекты')).toBeVisible();
+    await expect(folderRow(page, 'Работа')).toContainText('1');
 
     // Структура переживает перезагрузку.
     await page.reload();
-    await page.getByRole('button', { name: /Работа/ }).click();
-    await page.getByRole('button', { name: /Проекты/ }).click();
+    await openNoteFolder(page, 'Проекты');
     await expect(page.getByText('План RTE')).toBeVisible();
   });
 
   test('удаление папки поднимает заметки и подпапки на уровень выше', async ({ page }) => {
     await openApp(page, '/notes');
     await makeFolder(page, 'Родитель');
-    await page.getByRole('button', { name: /Родитель/ }).click();
+    await openNoteFolder(page, 'Родитель');
     await makeFolder(page, 'Вложенная', 'Новая вложенная папка');
 
     // Заметка прямо в «Родителе».
@@ -663,15 +662,20 @@ test.describe('вложенные папки', () => {
     await page.waitForTimeout(900);
     await page.getByRole('link', { name: /Назад/ }).click();
 
-    page.on('dialog', (d) => void d.accept());
     await page.getByRole('button', { name: 'Ещё', exact: true }).click();
     await page.getByRole('button', { name: 'Изменить папку' }).click();
     await page.getByRole('button', { name: 'Удалить папку' }).click();
+    // Вопрос — шитом ConfirmHost, а не window.confirm: без ответа папка не
+    // удалялась, а проверки ниже проходили на экране самой папки.
+    await answerConfirm(page, true);
 
-    // Мы в корне; вложенная папка стала корневой, заметка — в общем списке.
-    await expect(page.getByRole('button', { name: /Родитель/ })).toHaveCount(0);
-    await expect(page.getByRole('button', { name: /Вложенная/ })).toBeVisible();
+    // Мы в корне; заметка — в общем списке, вложенная папка стала корневой.
+    await expect(page.getByRole('heading', { name: 'Заметки', exact: true })).toBeVisible();
     await expect(page.getByText('Заметка родителя')).toBeVisible();
+    await openFoldersDrawer(page);
+    await expect(folderRow(page, 'Родитель')).toHaveCount(0);
+    await expect(folderRow(page, 'Вложенная')).toBeVisible();
+    await expect(folderRow(page, 'Вложенная')).not.toHaveAttribute('style', /padding-left/);
   });
 
   test('перенос заметки в подпапку — всё дерево в одном списке', async ({ page }) => {
@@ -680,7 +684,7 @@ test.describe('вложенные папки', () => {
     await page.waitForTimeout(900);
     await openApp(page, '/notes');
     await makeFolder(page, 'Верх');
-    await page.getByRole('button', { name: /Верх/ }).click();
+    await openNoteFolder(page, 'Верх');
     await makeFolder(page, 'Глубина', 'Новая вложенная папка');
     await page.getByRole('button', { name: /Все заметки/ }).click();
 
@@ -694,8 +698,7 @@ test.describe('вложенные папки', () => {
     await expect(page.getByText('Куда перенести?')).toBeVisible();
     await page.getByRole('button', { name: /Глубина/ }).click();
 
-    await page.getByRole('button', { name: /Верх/ }).click();
-    await page.getByRole('button', { name: /Глубина/ }).click();
+    await openNoteFolder(page, 'Глубина');
     await expect(page.getByText('Кочующая заметка')).toBeVisible();
   });
 
@@ -705,7 +708,7 @@ test.describe('вложенные папки', () => {
     await openApp(page, '/notes');
     await makeFolder(page, 'Архив');
     await makeFolder(page, 'Работа');
-    await page.getByRole('button', { name: /Работа/ }).click();
+    await openNoteFolder(page, 'Работа');
     // Заметка внутри переносимой папки — поедет вместе с ней.
     await page.getByRole('button', { name: 'Добавить' }).click();
     await page.locator('.note-editor').click();
@@ -722,16 +725,15 @@ test.describe('вложенные папки', () => {
     await page.getByRole('button', { name: /Архив/ }).click();
 
     // Экран остался на «Работе», но назад теперь ведёт в «Архив».
-    await page.getByRole('button', { name: /Архив/ }).click();
-    await expect(page.getByRole('button', { name: /Работа/ })).toBeVisible();
-    await page.getByRole('button', { name: /Работа/ }).click();
     await expect(page.getByText('Договор аренды')).toBeVisible();
+    await page.getByRole('button', { name: /Архив/ }).click();
+    await expect(page.getByRole('heading', { name: 'Архив', exact: true })).toBeVisible();
 
-    // В корне «Работы» больше нет, счётчик «Архива» видит заметку в глубине.
-    await page.getByRole('button', { name: /Архив/ }).click(); // назад из «Работы»
-    await page.getByRole('button', { name: /Все заметки/ }).click();
-    await expect(page.getByRole('button', { name: /Работа/ })).toHaveCount(0);
-    await expect(page.getByRole('button', { name: /Архив/ })).toContainText('1');
+    // В шторке «Работа» — под «Архивом» (отступ уровня), а не в корне;
+    // счётчик «Архива» видит заметку в глубине.
+    await openFoldersDrawer(page);
+    await expect(folderRow(page, 'Работа')).toHaveAttribute('style', /padding-left: 40px/);
+    await expect(folderRow(page, 'Архив')).toContainText('1');
   });
 });
 

@@ -1,4 +1,4 @@
-import { test, expect, openApp, type Page } from './fixtures';
+import { test, expect, openApp, openFoldersDrawer, type Page } from './fixtures';
 
 // Порядок папок заметок — удержанием и перетаскиванием внутри уровня.
 //
@@ -20,6 +20,8 @@ async function seed(page: Page) {
     ] as never[]);
   });
   await page.reload();
+  // Папки — в шторке слева (решение Влада 07.12.2026): перестановка — в ней.
+  await openFoldersDrawer(page);
   await expect(page.getByText('Здоровье', { exact: true })).toBeVisible();
 }
 

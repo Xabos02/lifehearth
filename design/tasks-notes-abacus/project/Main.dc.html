@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>Что сделано и что проверить</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+</style>
+</helmet>
+<div style="width: 1440px; height: 2000px; box-sizing: border-box; padding: 48px; background: #101015; color: #F0EEE8; font-family: Inter, system-ui, sans-serif; display: flex; flex-direction: column; gap: 28px">
+<div style="display: flex; flex-direction: column; gap: 10px">
+<h1 style="margin: 0; font-size: 40px; font-weight: 600; line-height: 1.15">«Задачи» и «Заметки» в облике Abacus</h1>
+<p style="margin: 0; font-size: 19px; line-height: 1.5; color: #B9B7B1">Справа четыре экрана: 02 Задачи, 03 Шторка задачи, 04 Заметки, 05 Редактор. На каждом пять колонок: макет Abacus · сейчас (тёмная) · как у Abacus (тёмная) · сейчас (светлая) · как у Abacus (светлая). Ширина 393 px, живое приложение на одинаковых демо-данных. У Abacus только тёмная тема — светлая колонка собрана нашими токенами.</p>
+</div>
+
+<div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 28px">
+
+<div style="display: flex; flex-direction: column; gap: 12px; background: #18181F; border: 1px solid rgba(255,255,255,.08); border-radius: 16px; padding: 24px">
+<h2 style="margin: 0; font-size: 22px; font-weight: 600; color: #C9A84C">Твои решения от 20.11</h2>
+<ul style="margin: 0; padding-left: 22px; font-size: 17px; line-height: 1.55; display: flex; flex-direction: column; gap: 6px">
+<li>Весь облик, а не только значки.</li>
+<li>Как у Abacus: подпроект внутри карточки родителя; цветная точка вместо эмодзи проекта; в шапке «Задач» календарь и снежинка; значок у папки заметок; корзина и микрофон редактора — в «⋯»; панель редактора из 7 кнопок.</li>
+<li>Осталось нашим: «Без проекта» сверху, «Выполненные» с прогрессом под каждым проектом, временные внутри проекта, замороженные внизу; одна «⋯» в шапке «Заметок».</li>
+</ul>
+</div>
+
+<div style="display: flex; flex-direction: column; gap: 12px; background: #18181F; border: 1px solid rgba(255,255,255,.08); border-radius: 16px; padding: 24px">
+<h2 style="margin: 0; font-size: 22px; font-weight: 600; color: #C9A84C">Что решить сейчас</h2>
+<ul style="margin: 0; padding-left: 22px; font-size: 17px; line-height: 1.55; display: flex; flex-direction: column; gap: 6px">
+<li>Облик четырёх экранов — «да» или что поправить (номер экрана и что именно).</li>
+<li>Отступления ниже — согласен ли с тем, куда переехали функции, которых в макете нет.</li>
+<li>После «да»: правка PROTOCOL §20 — пришлю текстом на согласование, потом «Что нового», проверки и выкатка.</li>
+</ul>
+</div>
+
+<div style="display: flex; flex-direction: column; gap: 12px; background: #18181F; border: 1px solid rgba(255,255,255,.08); border-radius: 16px; padding: 24px">
+<h2 style="margin: 0; font-size: 22px; font-weight: 600">02 Задачи — куда переехало то, чего нет в макете</h2>
+<ul style="margin: 0; padding-left: 22px; font-size: 16px; line-height: 1.55; display: flex; flex-direction: column; gap: 6px">
+<li>«Фото на доску» — третьим пунктом в меню «+» (Новая задача · Новый проект · Фото на доску). Сама доска сверху осталась.</li>
+<li>«+ Подпроект» — тихой кнопкой справа в строке «+ Добавить задачу» внутри карточки.</li>
+<li>У подпроекта кнопки (подпроект, карандаш, «+», ↻) — тихими значками в его строке; перенос и вложение удержанием работают.</li>
+<li>Цели — полное название в одну строку: коротких имён, как «Раунд A», у целей нет.</li>
+<li>Подсказка жестов — строкой внизу списка вместо карточки, с напоминанием про перенос заголовка папки.</li>
+<li>«Новый проект» — тихой строкой под проектами (пунктирная кнопка — только на пустом экране).</li>
+<li>На «Сегодня» и в дне «Календаря» в строке задачи только время, без «Сегодня» в каждой строке — как в макете 01.</li>
+</ul>
+</div>
+
+<div style="display: flex; flex-direction: column; gap: 12px; background: #18181F; border: 1px solid rgba(255,255,255,.08); border-radius: 16px; padding: 24px">
+<h2 style="margin: 0; font-size: 22px; font-weight: 600">03 Шторка задачи — ряды вместо полей</h2>
+<ul style="margin: 0; padding-left: 22px; font-size: 16px; line-height: 1.55; display: flex; flex-direction: column; gap: 6px">
+<li>Тап по ряду: «Напомнить», «Проект», «Цель» открывают выбор телефона; «Время и длительность» и «Повторение» раскрываются под рядом.</li>
+<li>Время с длительностью — интервалом «11:00–12:30», как в строке задачи: «11:00 · 1 ч 30 мин» не влезал в строку.</li>
+<li>«Убрать срок» — чипом, появляется, когда срок задан. Свой срок пишется словами на чипе календаря.</li>
+<li>Микрофон и «стереть всё» — справа у названия и заметок, пока поле в фокусе. Копирование названия и заметок — в ряду «Ещё».</li>
+<li>«+ Новый проект» — пункт в списке проектов. Задачу можно отметить выполненной квадратом прямо в шторке.</li>
+<li>«Удалить» и «Сохранить» закреплены внизу шторки.</li>
+</ul>
+</div>
+
+<div style="display: flex; flex-direction: column; gap: 12px; background: #18181F; border: 1px solid rgba(255,255,255,.08); border-radius: 16px; padding: 24px">
+<h2 style="margin: 0; font-size: 22px; font-weight: 600">04 Заметки</h2>
+<ul style="margin: 0; padding-left: 22px; font-size: 16px; line-height: 1.55; display: flex; flex-direction: column; gap: 6px">
+<li>Значок папки берётся по её эмодзи — в базе ничего не меняется, старые папки получили значок сами; в окне папки выбирается значок.</li>
+<li>«По дате ⌄» — сортировка «По дате / По названию», выбор запоминается и действует внутри папок.</li>
+<li>Заметка без заголовка — «Без названия», текст уходит в превью. Миниатюра — первая картинка заметки.</li>
+<li>Шапка — одна «⋯», серая (твоё решение 12.10). Поправка к моему вопросу: тогда имя папки обрезали три ТЕКСТОВЫЕ кнопки; две кнопки-значка из макета, возможно, влезли бы — скажи, если хочешь вернуть «папку» в шапку.</li>
+</ul>
+</div>
+
+<div style="display: flex; flex-direction: column; gap: 12px; background: #18181F; border: 1px solid rgba(255,255,255,.08); border-radius: 16px; padding: 24px">
+<h2 style="margin: 0; font-size: 22px; font-weight: 600">05 Редактор</h2>
+<ul style="margin: 0; padding-left: 22px; font-size: 16px; line-height: 1.55; display: flex; flex-direction: column; gap: 6px">
+<li>«Диктовать» и «Удалить» — в «⋯». Пока идёт диктовка, на месте «⋯» красная «Остановить».</li>
+<li>Камера на панели сразу открывает съёмку; выбор из галереи — через скрепку.</li>
+<li>У файла «Скачать» и тихий крестик удаления (иначе убрать файл нечем). Подписи поверх фото («Фото слайда · 12:15») нет — таких данных у нас нет.</li>
+<li>«✓ Сохранено» появляется после записи и гаснет через 2 секунды, чтобы не закрывать текст.</li>
+<li>Первая строка — заголовок 26 px, как в макете; текст заметки при этом не меняется.</li>
+</ul>
+</div>
+
+</div>
+
+<div style="display: flex; flex-direction: column; gap: 12px; background: #18181F; border: 1px solid rgba(201,168,76,.35); border-radius: 16px; padding: 24px">
+<h2 style="margin: 0; font-size: 22px; font-weight: 600">Чего не видно на снимках — проверю на iPhone после «да» или попрошу тебя</h2>
+<ul style="margin: 0; padding-left: 22px; font-size: 16px; line-height: 1.55; display: flex; flex-direction: column; gap: 6px">
+<li>Колесо выбора поверх рядов шторки и календарь по тапу на чип; закреплённый низ шторки над клавиатурой.</li>
+<li>Камера и «Скрыть клавиатуру» в редакторе; отступ панели над полоской «домой».</li>
+<li>Мелкое на снимках идёт от демо-данных: у демо-заметки нет папки, поэтому в подписи редактора нет «· Работа»; у заметки с чек-листом вместо превью счётчик.</li>
+</ul>
+</div>
+
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":2000}}'>
+class Component extends DCLogic {
+renderVals() {
+return {};
+}
+}
+</script>
+</body>
+</html>

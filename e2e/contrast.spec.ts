@@ -1,4 +1,4 @@
-import { test, expect, openApp, openFamilyCard, seedFamilyChats } from './fixtures';
+import { test, expect, openApp, openFamilyCard, seedFamilyChats, openFoldersDrawer, folderRow } from './fixtures';
 import type { Locator, Page } from '@playwright/test';
 
 // Контраст текста и иконок — по пикселям в живом браузере.
@@ -175,13 +175,13 @@ async function auditScreens(
 }
 
 // Текущее состояние экрана — в обеих темах, без перехода по адресу.
-async function scanThemes(page: Page, where: string): Promise<string[]> {
+async function scanThemes(page: Page, where: string, root?: Locator): Promise<string[]> {
   const bad: string[] = [];
   for (const theme of ['dark', 'light'] as const) {
     await page.evaluate((t) => document.documentElement.classList.toggle('light', t === 'light'), theme);
     // Цвета меняются с переходом — мерить посреди него значит мерить смесь тем.
     await page.waitForTimeout(400);
-    for (const f of await scan(page)) bad.push(`${where} (${theme}) — «${f.что}» ${f.контраст}:1 (нужно ${f.нужно})`);
+    for (const f of await scan(page, root)) bad.push(`${where} (${theme}) — «${f.что}» ${f.контраст}:1 (нужно ${f.нужно})`);
   }
   return bad;
 }
@@ -659,9 +659,19 @@ test('заметки: папки всех цветов палитры, закр�
     ] as never[]);
   });
   await page.goto('/notes');
-  await expect(page.getByText('Папка 26', { exact: true })).toBeVisible();
   await expect(page.getByText('Без названия')).toBeVisible();
-  const bad = await scanThemes(page, 'заметки с папками');
+  const bad = await scanThemes(page, 'заметки');
+  // Папки — в шторке слева (решение Влада 07.12.2026): все цвета там, «Все
+  // заметки» подсвечены; затем — подсветка открытой папки.
+  const drawer = page.locator('[class*="animate-drawer-in"]');
+  await page.evaluate(() => document.documentElement.classList.remove('light'));
+  await openFoldersDrawer(page);
+  await expect(page.getByText('Папка 26', { exact: true })).toBeAttached();
+  bad.push(...(await scanThemes(page, 'шторка папок', drawer)));
+  await page.evaluate(() => document.documentElement.classList.remove('light'));
+  await folderRow(page, 'Папка 9').click();
+  await openFoldersDrawer(page);
+  bad.push(...(await scanThemes(page, 'шторка: открытая папка', drawer)));
   expect(bad, `пар ниже порога: ${bad.length}`).toEqual([]);
 });
 

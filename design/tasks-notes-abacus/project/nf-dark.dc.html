@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>Как спрятать папки</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+</style>
+</helmet>
+<div style="width: 2125px; height: 2120px; box-sizing: border-box; padding: 32px; background: #101015; color: #F0EEE8; font-family: Inter, system-ui, sans-serif; display: flex; flex-direction: column; gap: 24px">
+<div style="display: flex; flex-direction: column; gap: 10px">
+<h1 style="margin: 0; font-size: 34px; font-weight: 600; line-height: 1.2">Заметки: как спрятать папки · тёмная тема</h1>
+<p style="margin: 0; font-size: 18px; line-height: 1.5; color: #B9B7B1; max-width: 1700px">Живое приложение, 393 px, 12 папок. Рекомендую <b style="color: #C9A84C">A</b>: прячет почти весь блок, ничего не теряется (перестановка удержанием и новая папка — как сейчас), работы меньше всего. Минус: из свёрнутого вида до папки два тапа. Если в папки ходишь часто — <b style="color: #F0EEE8">C</b>. Внутри папки с подпапками — тот же приём. Перенос заметки в папку не меняется: он идёт через экран «Куда перенести?».</p>
+</div>
+<div style="display: flex; gap: 24px; align-items: flex-start">
+
+<div style="display: flex; flex-direction: column; gap: 10px; width: 393px">
+<div style="font-size: 16px; font-weight: 600; color: #F0EEE8">Сейчас</div>
+<div style="height: 150px; font-size: 14px; line-height: 1.45; color: #B9B7B1">Все папки списком: 12 строк по 56 px — почти экран до первой заметки.</div>
+<div style="font-size: 14px; font-weight: 600; color: #8C8A85">Высота экрана: 1652 px</div>
+<img src="shots/nf-now-dark.webp" alt="Заметки сейчас: 12 папок списком" style="display: block; width: 393px; height: 1652px; border-radius: 12px">
+</div>
+
+<div style="display: flex; flex-direction: column; gap: 10px; width: 393px">
+<div style="font-size: 16px; font-weight: 600; color: #C9A84C">A · Свёрнутая секция — рекомендую</div>
+<div style="height: 150px; font-size: 14px; line-height: 1.45; color: #B9B7B1">Строка «Папки · 12 ›»; тап раскрывает список на месте, второй — сворачивает. Положение запоминается. В раскрытом виде всё как сейчас. Минус: из свёрнутого до папки два тапа.</div>
+<div style="font-size: 14px; font-weight: 600; color: #8C8A85">Короче на 656 px</div>
+<img src="shots/nf-A-dark.webp" alt="Вариант A: свёрнутая секция папок" style="display: block; width: 393px; height: 996px; border-radius: 12px">
+</div>
+
+<div style="display: flex; flex-direction: column; gap: 10px; width: 393px">
+<div style="font-size: 16px; font-weight: 600; color: #F0EEE8">B · Одна строка → экран папок</div>
+<div style="height: 150px; font-size: 14px; line-height: 1.45; color: #B9B7B1">Строка «Папки 12 ›» открывает отдельный экран со всеми папками; там же перестановка и «Новая папка». Минус: до любой папки всегда два тапа, ещё один экран.</div>
+<div style="font-size: 14px; font-weight: 600; color: #8C8A85">Короче на 642 px</div>
+<img src="shots/nf-B-dark.webp" alt="Вариант B: одна строка Папки" style="display: block; width: 393px; height: 1010px; border-radius: 12px">
+</div>
+
+<div style="display: flex; flex-direction: column; gap: 10px; width: 393px">
+<div style="font-size: 16px; font-weight: 600; color: #F0EEE8">C · Первые три + «Все папки»</div>
+<div style="height: 150px; font-size: 14px; line-height: 1.45; color: #B9B7B1">Три верхние папки (порядок задаёшь сам) и строка «Все папки 12 ›» со своим экраном. Частые — в один тап. Минус: четыре строки всё равно ~220 px, и экран «Все папки» тоже нужен.</div>
+<div style="font-size: 14px; font-weight: 600; color: #8C8A85">Короче на 456 px</div>
+<img src="shots/nf-C-dark.webp" alt="Вариант C: три папки и Все папки" style="display: block; width: 393px; height: 1196px; border-radius: 12px">
+</div>
+
+<div style="display: flex; flex-direction: column; gap: 10px; width: 393px">
+<div style="font-size: 16px; font-weight: 600; color: #F0EEE8">D · Полоса капсул</div>
+<div style="height: 150px; font-size: 14px; line-height: 1.45; color: #B9B7B1">Папки капсулами в одну строку, листаются вбок. Минус: видно две-три, длинные имена режутся; перестановку удержанием в полосе придётся писать заново — самый дорогой и самый неудобный пальцем.</div>
+<div style="font-size: 14px; font-weight: 600; color: #8C8A85">Короче на 630 px</div>
+<img src="shots/nf-D-dark.webp" alt="Вариант D: полоса капсул папок" style="display: block; width: 393px; height: 1022px; border-radius: 12px">
+</div>
+
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":2125,"height":2120}}'>
+class Component extends DCLogic {
+renderVals() {
+return {};
+}
+}
+</script>
+</body>
+</html>
