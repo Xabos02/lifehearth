@@ -4,6 +4,7 @@ import { alive } from '../../db/repo';
 import type { EnergyLevel } from '../../db/types';
 import { isActiveOn, isLogDone } from '../../lib/habits';
 import { splitByLevel, windowDates } from '../../lib/energy';
+import { addDaysKey, fromKey, toKey } from '../../lib/dates';
 
 /** Привычки и закрытые задачи в дни с низкими и высокими силами — общий
  *  расчёт для раздела «Энергия» и блока в статистике. */
@@ -40,9 +41,14 @@ export function useEnergySplits(byDate: Map<string, EnergyLevel>, today: string,
   // растёт и тает в течение дня), поэтому здесь честнее считать штуки.
   const closedPerDay = new Map<string, number>();
   for (const date of window) closedPerDay.set(date, 0);
+  // Закрытое раньше окна (с запасом в сутки на пояс) — без разбора даты:
+  // задач за годы тысячи, а форматирование дня в разы дороже сравнения строк.
+  const since = fromKey(addDaysKey(window[0], -1)).toISOString();
   for (const task of alive(tasksRaw ?? [])) {
-    if (!task.completedAt) continue;
-    const date = task.completedAt.slice(0, 10);
+    if (!task.completedAt || task.completedAt < since) continue;
+    // День по местному времени: срез ISO-метки дал бы день по UTC, и закрытое
+    // с 00:00 до 03:00 по Москве уходило во вчера.
+    const date = toKey(new Date(task.completedAt));
     const prev = closedPerDay.get(date);
     if (prev !== undefined) closedPerDay.set(date, prev + 1);
   }

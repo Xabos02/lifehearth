@@ -1,6 +1,7 @@
 import { db, SCHEMA_VERSION, showCycleForFemale } from './db';
 import { now } from './repo';
 import { t } from '../lib/i18n';
+import { todayKey } from '../lib/dates';
 
 const TABLES = [
   'projects',
@@ -142,7 +143,7 @@ export async function cycleBackupLocked(): Promise<boolean> {
 }
 
 export function backupFilename(): string {
-  return `life-hub-backup-${new Date().toISOString().slice(0, 10)}.json`;
+  return `life-hub-backup-${todayKey()}.json`;
 }
 
 /** Не данные человека: настройки есть у всех с первого запуска (тема,

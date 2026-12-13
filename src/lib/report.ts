@@ -95,5 +95,5 @@ export async function buildReport(): Promise<string> {
 }
 
 export function reportFilename(): string {
-  return `${t('life-hub-отчёт')}-${new Date().toISOString().slice(0, 10)}.md`;
+  return `${t('life-hub-отчёт')}-${todayKey()}.md`;
 }

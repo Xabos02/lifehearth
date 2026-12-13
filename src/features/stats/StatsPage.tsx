@@ -5,7 +5,7 @@ import { useLoaded } from '../../hooks/useLoaded';
 import { db } from '../../db/db';
 import { alive } from '../../db/repo';
 import type { Goal, LearningItem, Task } from '../../db/types';
-import { addDaysKey, fromKey, todayKey, WEEKDAY_LABELS } from '../../lib/dates';
+import { addDaysKey, fromKey, todayKey, toKey, WEEKDAY_LABELS } from '../../lib/dates';
 import { getISODay } from 'date-fns';
 import { goalProgress } from '../../lib/progress';
 import { financeSummary, formatRub } from '../../lib/finance';
@@ -36,9 +36,11 @@ function computeTaskStats(tasks: Task[]): TaskStats {
   const weekKeys = Array.from({ length: 7 }, (_, i) => addDaysKey(today, -6 + i));
   const weekCount = new Map<string, number>(weekKeys.map((k) => [k, 0]));
 
+  // Закрытое раньше недели (с запасом в сутки на пояс) — без разбора даты.
+  const since = fromKey(addDaysKey(weekKeys[0], -1)).toISOString();
   for (const t of tasks) {
-    if (!t.completedAt) continue;
-    const day = t.completedAt.slice(0, 10);
+    if (!t.completedAt || t.completedAt < since) continue;
+    const day = toKey(new Date(t.completedAt));
     if (weekCount.has(day)) weekCount.set(day, (weekCount.get(day) ?? 0) + 1);
   }
 

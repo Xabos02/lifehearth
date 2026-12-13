@@ -156,6 +156,16 @@ function ensureNotifyPermission(): void {
   }
 }
 
+/** Счётчики — за сегодня, и цикл кругов тоже: вчерашние три не должны вести
+ *  в длинный перерыв после одного сегодняшнего. Обнулялись они только при
+ *  запуске приложения, а не выгруженное за ночь утром «Стартом» ставило
+ *  сегодняшнюю дату поверх вчерашних счётчиков: 3 + 1 и длинный перерыв
+ *  после первого круга дня (тестирование 1.98.0, GROWTH-2). */
+function freshDay(p: Persisted): Persisted {
+  const today = todayKey();
+  return p.date === today ? p : { ...p, completedToday: 0, focusMinToday: 0, workCount: 0, date: today };
+}
+
 function load(): Persisted {
   const base: Persisted = {
     phase: 'work',
@@ -193,12 +203,7 @@ function load(): Persisted {
       localStorage.setItem(STORE_KEY, JSON.stringify(p));
       syncPhasePush(p);
     }
-    if (p.date !== todayKey()) {
-      p.completedToday = 0; // счётчики — за сегодня
-      p.focusMinToday = 0;
-      p.workCount = 0; // и цикл кругов: вчерашние три не должны вести в длинный перерыв после одного сегодняшнего
-    }
-    return p;
+    return freshDay(p);
   } catch {
     return base;
   }
@@ -267,7 +272,7 @@ export function PomodoroProvider({ children }: { children: ReactNode }) {
         // Тот же порог, что у возврата из фона: вкладка на компьютере может
         // проспать час с замороженным таймером, не сменив видимость.
         if (now - cur.endsAt < STALE_MS) advancePhase();
-        else persist(settle(cur, now, todayKey()));
+        else persist(freshDay(settle(cur, now, todayKey())));
       } else {
         // «Ещё 5 минут» — один раз на круг, в момент пересечения порога.
         const left = cur.endsAt - now;
@@ -290,8 +295,9 @@ export function PomodoroProvider({ children }: { children: ReactNode }) {
         // Дошло только что — обычный переход со звуком. Давно — докрутка
         // молча: пуш об этом уже приходил, сигнал сейчас был бы «за вчера».
         if (now - cur.endsAt < STALE_MS) advancePhase();
-        else persist(settle(cur, now, todayKey()));
-      } else force((n) => n + 1);
+        else persist(freshDay(settle(cur, now, todayKey())));
+      } else if (!cur.running && cur.date !== todayKey()) persist(freshDay(cur)); // вернулись утром
+      else force((n) => n + 1);
     };
     document.addEventListener('visibilitychange', onVis);
     return () => document.removeEventListener('visibilitychange', onVis);
@@ -376,7 +382,7 @@ export function PomodoroProvider({ children }: { children: ReactNode }) {
 
   const start: PomodoroCtx['start'] = useCallback(
     (taskId = null, taskTitle = null) => {
-      const cur = sRef.current;
+      const cur = freshDay(sRef.current);
       const ms = phaseMs('work', cur.workMin, cur.breakMin, cur.longMin);
       persist({
         ...cur,
@@ -387,7 +393,6 @@ export function PomodoroProvider({ children }: { children: ReactNode }) {
         phaseTotalMs: ms,
         taskId: taskId ?? cur.taskId,
         taskTitle: taskTitle ?? cur.taskTitle,
-        date: todayKey(),
       });
       ensureAudio(); // разблокировать аудио жестом пользователя
       ensureNotifyPermission(); // спросить разрешение на уведомления о конце круга
@@ -407,7 +412,7 @@ export function PomodoroProvider({ children }: { children: ReactNode }) {
     } else {
       const rem =
         cur.remainingMs > 0 ? cur.remainingMs : phaseMs(cur.phase, cur.workMin, cur.breakMin, cur.longMin);
-      persist({ ...cur, running: true, endsAt: Date.now() + rem, remainingMs: rem });
+      persist({ ...freshDay(cur), running: true, endsAt: Date.now() + rem, remainingMs: rem });
       ensureAudio();
       ensureNotifyPermission();
     }

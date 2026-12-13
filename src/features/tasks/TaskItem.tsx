@@ -3,6 +3,7 @@ import type { Project, Task } from '../../db/types';
 import { HIT_SLOP_44, TaskCheck } from '../../components/ui/Checkbox';
 import { PhotoViewer } from '../../components/ui/PhotoViewer';
 import { useToast } from '../../components/ui/toastContext';
+import { useDayRollover } from '../../hooks/useDayRollover';
 import { db } from '../../db/db';
 import { remove, restore, update } from '../../db/repo';
 import { cancelReminder, scheduleReminder } from '../../lib/push';
@@ -94,6 +95,9 @@ export const TaskItem = memo(function TaskItem({
   inDay?: boolean;
 }) {
   const toast = useToast();
+  // Строка в memo: перерисовка списка её не задевает, поэтому на смену суток
+  // она подписана сама — иначе вчерашний срок после полуночи оставался «Сегодня».
+  const today = useDayRollover();
   const done = Boolean(task.completedAt);
   // Спит: ручной повтор отмечен и ждёт, когда его запустят снова.
   const sleeping = launchable && isSleeping(task);
@@ -102,7 +106,7 @@ export const TaskItem = memo(function TaskItem({
   const draggable = Boolean(onDragStart);
   const showProject = Boolean(project) && !hideProject;
   const frozen = task.frozenAt != null;
-  const overdue = !done && !frozen && task.dueDate !== null && task.dueDate < todayKey();
+  const overdue = !done && !frozen && task.dueDate !== null && task.dueDate < today;
   const checklistDone = task.checklist.filter((i) => i.done).length;
   const photoCount = task.photos?.length ?? 0;
 
@@ -330,7 +334,7 @@ export const TaskItem = memo(function TaskItem({
       ) : inDay && !task.startDate ? (
         <span className="tabular-nums">{time.slice(2)}</span>
       ) : (
-        <span className={!done && task.dueDate === todayKey() ? 'text-lh-accent' : ''}>
+        <span className={!done && task.dueDate === today ? 'text-lh-accent' : ''}>
           {when}
           {time}
         </span>

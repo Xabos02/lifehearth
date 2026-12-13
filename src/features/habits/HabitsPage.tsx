@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useLoaded } from '../../hooks/useLoaded';
+import { useDayRollover } from '../../hooks/useDayRollover';
 import { Fab } from '../../components/layout/Fab';
 import { Screen } from '../../components/layout/Screen';
 import { EmptyState } from '../../components/ui/EmptyState';
@@ -10,7 +11,7 @@ import { SegmentedControl } from '../../components/ui/SegmentedControl';
 import { db } from '../../db/db';
 import { alive } from '../../db/repo';
 import type { Habit, HabitLog } from '../../db/types';
-import { formatRu, todayKey } from '../../lib/dates';
+import { formatRu } from '../../lib/dates';
 import { doneDates, habitStats, isFrozenNow, scheduleLabel } from '../../lib/habits';
 import { t, tPlur } from '../../lib/i18n';
 import { toggleHabitDone } from './habitRepo';
@@ -27,9 +28,12 @@ type Filter = 'active' | 'archived';
 export function HabitsPage() {
   const [sheetOpen, setSheetOpen] = useState(false);
   const [editing, setEditing] = useState<Habit | null>(null);
-  const [logHabit, setLogHabit] = useState<Habit | null>(null);
+  // Окно значения пишет в день, в который его открыли: смена суток не
+  // пересоздаёт форму с набранным числом.
+  const [log, setLog] = useState<{ habit: Habit; date: string } | null>(null);
   const [filter, setFilter] = useState<Filter>('active');
-  const today = todayKey();
+  // Экран, открытый с вечера, утром отмечает уже новый день, а не вчерашний.
+  const today = useDayRollover();
 
   const habitsRaw = useLiveQuery(() => db.habits.toArray(), []);
   const logsRaw = useLiveQuery(() => db.habitLogs.toArray(), []);
@@ -74,9 +78,7 @@ export function HabitsPage() {
     setSheetOpen(true);
   };
 
-  const logValue = logHabit
-    ? (logsByHabit.get(logHabit.id)?.find((l) => l.date === today)?.value ?? 0)
-    : 0;
+  const logValue = log ? (logsByHabit.get(log.habit.id)?.find((l) => l.date === log.date)?.value ?? 0) : 0;
 
   return (
     <Screen title={t('Привычки')} backTo="/home">
@@ -174,7 +176,7 @@ export function HabitsPage() {
                     aria-label={t('Ввести значение')}
                     onClick={(e) => {
                       e.stopPropagation();
-                      setLogHabit(habit);
+                      setLog({ habit, date: today });
                     }}
                   >
                     <ProgressRing
@@ -200,10 +202,10 @@ export function HabitsPage() {
       <Fab onClick={openCreate} />
       <HabitSheet open={sheetOpen} onClose={() => setSheetOpen(false)} item={editing} />
       <HabitLogSheet
-        open={logHabit != null}
-        onClose={() => setLogHabit(null)}
-        habit={logHabit}
-        date={today}
+        open={log != null}
+        onClose={() => setLog(null)}
+        habit={log?.habit ?? null}
+        date={log?.date ?? today}
         currentValue={logValue}
       />
     </Screen>

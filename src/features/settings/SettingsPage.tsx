@@ -104,7 +104,7 @@ function BackupStatus() {
   const settings = useSettings();
   const last = settings.lastBackupAt;
   if (!last) return <span className="shrink-0 text-sm font-medium text-warning">{t('нет копии')}</span>;
-  return <span className="shrink-0 text-sm text-lh-text-secondary">{formatRu(last.slice(0, 10))}</span>;
+  return <span className="shrink-0 text-sm text-lh-text-secondary">{formatRu(toKey(new Date(last)))}</span>;
 }
 
 /** Плашка наверху настроек, пока внешнее стоит на паузе без согласия

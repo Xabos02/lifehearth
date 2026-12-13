@@ -16,7 +16,7 @@
 
 import type { Task } from '../../db/types';
 import type { CycleSettings, LocalDate } from '../../db/cycleTypes';
-import { addDaysKey } from '../dates';
+import { addDaysKey, toKey } from '../dates';
 import type { CyclePredictionResult } from './predict';
 import { t } from '../i18n';
 import { EN } from '../i18n/en';
@@ -174,7 +174,7 @@ export function planAutoTasks(input: PlanInput): AutoTaskPlan {
     const done = (byKey.get('checkup') ?? [])
       .filter((t) => t.completedAt)
       .sort((a, b) => (a.completedAt! < b.completedAt! ? 1 : -1))[0];
-    const lastDate = done?.completedAt?.slice(0, 10);
+    const lastDate = done?.completedAt ? toKey(new Date(done.completedAt)) : undefined;
     // Первый раз ставим не сегодня, а через месяц: человек только включил
     // раздел, и задача «к врачу» в первый же день выглядит как диагноз.
     const due = lastDate === undefined ? addDaysKey(today, 30) : addDaysKey(lastDate, CHECKUP_PERIOD_DAYS);

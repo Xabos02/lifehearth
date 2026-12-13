@@ -15,7 +15,7 @@
 import type { Cycle, LocalDate } from '../../db/cycleTypes';
 import type { Habit, HabitLog } from '../../db/types';
 import { isActiveOn, isLogDone } from '../habits';
-import { addDaysKey } from '../dates';
+import { addDaysKey, toKey } from '../dates';
 
 export type HabitsCycleWindow = 'period' | 'preMenstrual' | 'other';
 
@@ -87,6 +87,7 @@ export function buildHabitsByCycle(
     other: { planned: 0, done: 0 },
   };
 
+  const createdDay = new Map(activeHabits.map((h) => [h.id, toKey(new Date(h.createdAt))]));
   for (const cycle of pool) {
     const end = cycle.endDate!;
     const preStart = addDaysKey(end, -(PRE_WINDOW_DAYS - 1));
@@ -101,7 +102,7 @@ export function buildHabitsByCycle(
             : 'other';
 
       for (const habit of activeHabits) {
-        if (date < habit.createdAt.slice(0, 10)) continue;
+        if (date < createdDay.get(habit.id)!) continue;
         // Замороженные дни честно выпадают из «запланировано» — заморозка это
         // не подкрашивание, а та же логика расписаний, что и обычный
         // непланируемый день.

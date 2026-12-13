@@ -36,7 +36,7 @@ import {
   pushAccountSnapshot,
   pullAccountSnapshot,
 } from '../../lib/cloudBackup';
-import { formatRu } from '../../lib/dates';
+import { formatRu, toKey } from '../../lib/dates';
 import { usePersistentStorage } from './usePersistentStorage';
 import { ensurePersistentStorage, formatBytes, type StorageState } from '../../lib/storage';
 import { TABLE_RU } from './tableNames';
@@ -285,7 +285,7 @@ export function BackupPage() {
           t('{table}: {had} → {now}', { table: t(TABLE_RU[l.table] ?? l.table), had: l.had, now: l.now }),
         );
         const when = e.remoteDate
-          ? t(' от {date}', { date: formatRu(e.remoteDate.slice(0, 10), 'd MMMM yyyy') })
+          ? t(' от {date}', { date: formatRu(toKey(new Date(e.remoteDate)), 'd MMMM yyyy') })
           : '';
         const ok = (await confirmAction({ title: t(
             'В облаке лежит копия{when}, и в ней БОЛЬШЕ данных, чем на этом устройстве:\n\n{lines}\n\nЗаменить её копией с этого устройства? Разницу вернуть будет неоткуда.',
@@ -358,7 +358,7 @@ export function BackupPage() {
                       {cloudDate === undefined ? (
                         <span className="text-lh-text-secondary">{t('проверяем…')}</span>
                       ) : cloudDate.state === 'have' ? (
-                        formatRu(cloudDate.updatedAt.slice(0, 10), 'd MMMM yyyy')
+                        formatRu(toKey(new Date(cloudDate.updatedAt)), 'd MMMM yyyy')
                       ) : cloudDate.state === 'unknown' ? (
                         <span className="text-lh-text-secondary">{t('не удалось проверить')}</span>
                       ) : (
@@ -472,7 +472,7 @@ export function BackupPage() {
                 label={t('Последняя копия')}
                 value={
                   lastFile ? (
-                    formatRu(lastFile.slice(0, 10), 'd MMMM yyyy')
+                    formatRu(toKey(new Date(lastFile)), 'd MMMM yyyy')
                   ) : (
                     <span className="font-semibold text-warning">{t('никогда')}</span>
                   )

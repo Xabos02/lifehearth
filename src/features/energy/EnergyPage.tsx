@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useLoaded } from '../../hooks/useLoaded';
+import { useDayRollover } from '../../hooks/useDayRollover';
 import { Fab } from '../../components/layout/Fab';
 import { Screen } from '../../components/layout/Screen';
 import { EmptyState } from '../../components/ui/EmptyState';
@@ -107,6 +108,9 @@ export function EnergyPage() {
   const [filter, setFilter] = useState<Filter>('all');
   const [sheetOpen, setSheetOpen] = useState(false);
   const [editing, setEditing] = useState<EnergyItem | null>(null);
+  // Перерисовка на смене суток: дневник и сводка считают «сегодня» при
+  // рендере, и открытая с вечера «Энергия» отмечала после полуночи вчерашний день.
+  useDayRollover();
 
   const rows = useLiveQuery(() => db.energyItems.toArray(), []);
   const loaded = useLoaded(rows);
