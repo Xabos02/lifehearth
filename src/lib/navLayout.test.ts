@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { computeNavLayout, type NavRegistryItem } from './navLayout';
+import { computeNavLayout, moveAmongShown, type NavRegistryItem } from './navLayout';
 import type { SectionId } from './sections';
 
 const REG: NavRegistryItem[] = [
@@ -65,5 +65,37 @@ describe('computeNavLayout', () => {
     expect(computeNavLayout(reg, undefined, OPTS).more[0]).toBe('ai');
     expect(computeNavLayout(reg, { bottom: ['today'], more: ['goals', 'ai'] }, OPTS).more.slice(0, 2)).toEqual(['goals', 'ai']);
     expect(computeNavLayout(reg, { bottom: ['today'], hidden: ['ai'] }, OPTS).more).not.toContain('ai');
+  });
+});
+
+describe('moveAmongShown — перенос на «Ещё»', () => {
+  // «Настройки» сидят посреди списка: на экране у них своя карточка, строки нет.
+  const MORE: SectionId[] = ['ai', 'calendar', 'settings', 'capture', 'focus', 'habits', 'goals'];
+  // Видны первые четыре без «Настроек», «Привычки» и «Цели» — за «Показать ещё».
+  const SHOWN: SectionId[] = ['ai', 'calendar', 'capture', 'focus'];
+
+  it('вверх: «Фокус» в первый зазор, «Настройки» и скрытый хвост на своих местах', () => {
+    expect(moveAmongShown(MORE, SHOWN, 'focus', 0)).toEqual([
+      'focus', 'ai', 'settings', 'calendar', 'capture', 'habits', 'goals',
+    ]);
+  });
+
+  it('вниз: зазор считан при строке на старом месте', () => {
+    // «ИИ» отпустили под «Захватом» — зазор 3 при ИИ на нулевом месте.
+    expect(moveAmongShown(MORE, SHOWN, 'ai', 3)).toEqual([
+      'calendar', 'capture', 'settings', 'ai', 'focus', 'habits', 'goals',
+    ]);
+    // В самый низ видимого списка.
+    expect(moveAmongShown(MORE, SHOWN, 'ai', SHOWN.length)).toEqual([
+      'calendar', 'capture', 'settings', 'focus', 'ai', 'habits', 'goals',
+    ]);
+  });
+
+  it('отпустил там же — порядок прежний; чужой id и зазор за краем не ломают список', () => {
+    expect(moveAmongShown(MORE, SHOWN, 'capture', 2)).toEqual(MORE);
+    expect(moveAmongShown(MORE, SHOWN, 'capture', 3)).toEqual(MORE);
+    expect(moveAmongShown(MORE, SHOWN, 'habits', 0)).toBe(MORE);
+    expect(moveAmongShown(MORE, SHOWN, 'focus', 99)).toEqual(MORE);
+    expect(moveAmongShown(MORE, SHOWN, 'ai', -5)).toEqual(MORE);
   });
 });

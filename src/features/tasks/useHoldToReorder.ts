@@ -24,15 +24,19 @@ import {
  *  получить два разных поведения: блокировка нативного скролла ровно на время
  *  жеста, захват указателя (иначе вертикальный перенос заберёт себе iOS),
  *  отмена по сдвигу пальца (это скролл, а не удержание) и подавление клика
- *  после удачного удержания (иначе секция ещё и свернётся). */
-export function useHoldToReorder(
+ *  после удачного удержания (иначе секция ещё и свернётся).
+ *
+ *  Элемент — любой: кнопка у проектов, папок и шаблонов, ссылка у разделов
+ *  «Ещё». Ссылке onToggle не нужен — переход она делает сама, а клик после
+ *  удержания хук гасит тем же preventDefault (React Router тогда не уходит). */
+export function useHoldToReorder<T extends HTMLElement = HTMLButtonElement>(
   onReorderStart: ((at: { x: number; y: number; pointerId: number }) => void) | undefined,
-  onToggle: () => void,
+  onToggle?: () => void,
 ) {
   const pressTimer = useRef<number | null>(null);
   const longFired = useRef(false);
   const startPt = useRef({ x: 0, y: 0 });
-  const headerRef = useRef<HTMLButtonElement>(null);
+  const headerRef = useRef<T>(null);
   const pointerIdRef = useRef(0);
   const reorderable = Boolean(onReorderStart);
 
@@ -110,7 +114,7 @@ export function useHoldToReorder(
 
   const headerProps = {
     ref: headerRef,
-    onPointerDown: (e: ReactPointerEvent<HTMLButtonElement>) => {
+    onPointerDown: (e: ReactPointerEvent<T>) => {
       if (!reorderable) return;
       longFired.current = false;
       startPt.current = { x: e.clientX, y: e.clientY };
@@ -133,7 +137,7 @@ export function useHoldToReorder(
       }, LONG_PRESS_MS);
       armReleaseGuard();
     },
-    onPointerMove: (e: ReactPointerEvent<HTMLButtonElement>) => {
+    onPointerMove: (e: ReactPointerEvent<T>) => {
       if (pressTimer.current == null) return;
       if (
         Math.abs(e.clientX - startPt.current.x) > DRAG_CANCEL_MOVE ||
@@ -150,13 +154,13 @@ export function useHoldToReorder(
       cancelPress();
       endHeaderDrag();
     },
-    onClick: (e: ReactMouseEvent<HTMLButtonElement>) => {
+    onClick: (e: ReactMouseEvent<T>) => {
       if (longFired.current) {
         e.preventDefault();
         longFired.current = false;
         return;
       }
-      onToggle();
+      onToggle?.();
     },
   };
   return { reorderable, headerProps };

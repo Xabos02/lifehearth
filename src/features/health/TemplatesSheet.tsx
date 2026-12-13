@@ -19,7 +19,7 @@ import {
   type TemplateDraft,
 } from './templateRepo';
 import { useHoldToReorder } from '../tasks/useHoldToReorder';
-import { DRAG_START_THRESHOLD, DROP_HYSTERESIS, getScrollParent, placeGhost } from '../tasks/dragTuning';
+import { DRAG_START_THRESHOLD, DROP_HYSTERESIS, getScrollParent, lockPageScroll, placeGhost } from '../tasks/dragTuning';
 import { autoScrollStep } from '../tasks/autoScroll';
 import { buzz } from '../../lib/feedback';
 import { ItemFields } from './ItemFields';
@@ -94,21 +94,6 @@ export function TemplatesSheet({ open, onClose, onPick }: Props) {
 }
 
 type At = { x: number; y: number; pointerId: number };
-
-/** Запретить прокрутку пальцем на время переноса; вернёт «снять запрет».
- *  touch-action, выставленный после начала касания, iOS не применяет —
- *  поэтому ещё и touchmove окна гасится (как у переноса в «Задачах»). */
-function lockPageScroll(): () => void {
-  const prev = document.body.style.touchAction;
-  const block = (e: TouchEvent) => e.preventDefault();
-  // passive: false — иначе preventDefault на касании не сработает.
-  window.addEventListener('touchmove', block, { passive: false });
-  document.body.style.touchAction = 'none';
-  return () => {
-    window.removeEventListener('touchmove', block);
-    document.body.style.touchAction = prev;
-  };
-}
 
 /** Список шаблонов. Перенос — удержанием строки (канва design/template-order,
  *  вариант А, 17.11.2026): тот же жест, что у папок «Заметок» и проектов
