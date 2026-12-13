@@ -82,6 +82,8 @@ const EN_PLURALS: Record<string, [string, string]> = {
   папок: ['folder', 'folders'],
   открытых: ['open', 'open'],
   строк: ['line', 'lines'],
+  повторов: ['rep', 'reps'],
+  подходов: ['set', 'sets'],
 };
 
 /** Склонение с учётом языка: русские формы — как в plural(), английская пара

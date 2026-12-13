@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>Тренировка свёрнута</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+.scr{--bg:#08080f;--surface:#18181f;--surface2:#22222d;--accent:#c9a84c;--accent-dim:rgba(201,168,76,0.15);--accent-border:rgba(201,168,76,0.3);--text:#f0eee8;--muted:#8c8a85;--border:rgba(255,255,255,0.07);--border-strong:rgba(240,238,232,0.15);--ok:#4cd49b;--shadow-pop:0 8px 30px -8px oklch(0 0 0 / 0.6);width:375px;height:812px;position:relative;overflow:hidden;display:flex;flex-direction:column;box-sizing:border-box;background:var(--bg);color:var(--text);font-family:Inter,-apple-system,BlinkMacSystemFont,system-ui,sans-serif;font-size:17px;line-height:1.45;-webkit-font-smoothing:antialiased}
+.scr.light{--bg:oklch(0.975 0.005 280);--surface:oklch(1 0 0);--surface2:oklch(0.955 0.006 282);--accent:oklch(0.495 0.0996 87.4);--accent-dim:oklch(0.495 0.0996 87.4 / 0.12);--accent-border:oklch(0.495 0.0996 87.4 / 0.3);--text:oklch(0.26 0.022 284);--muted:oklch(0.52 0.022 282);--border:oklch(0 0 0 / 0.07);--border-strong:oklch(0 0 0 / 0.14);--ok:oklch(0.495 0.16 158);--shadow-pop:0 10px 30px -8px oklch(0.5 0.04 284 / 0.25)}
+.scr *{box-sizing:border-box}
+:where(.scr) button,:where(.scr) a,:where(.scr) textarea{font:inherit;color:inherit;margin:0}
+:where(.scr) button{background:none;border:0;padding:0;cursor:pointer}
+:where(.scr) a{text-decoration:none}
+.tn{font-variant-numeric:tabular-nums}
+.sec{font-size:12px;line-height:1.35;letter-spacing:0.08em;text-transform:uppercase;color:var(--muted)}
+.card{background:var(--surface);border:1px solid var(--border);border-radius:16px}
+.scr.light .card{box-shadow:0 1px 2px oklch(0.7 0.02 284 / 0.18),0 10px 24px -14px oklch(0.5 0.04 284 / 0.3)}
+.mu{color:var(--muted)}
+.go{color:var(--accent)}
+.b6{font-weight:600}
+.t11{font-size:11px;line-height:1.35;letter-spacing:0.01em}
+.t13{font-size:13px;line-height:1.35;letter-spacing:0.005em}
+.t15{font-size:15px;line-height:1.45}
+.t17{font-size:17px;line-height:1.45}
+.t20{font-size:20px;line-height:1.25;letter-spacing:-0.01em}
+.t26{font-size:26px;line-height:1.15;letter-spacing:-0.015em}
+.t48{font-size:48px;line-height:1;letter-spacing:-0.025em;font-weight:300}
+.t72{font-size:72px;line-height:1;letter-spacing:-0.025em;font-weight:300}
+.btnp{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;border-radius:12px;background:var(--accent);color:var(--bg);font-weight:600;font-size:17px}
+.btns{display:flex;align-items:center;justify-content:center;gap:8px;border-radius:12px;border:1px solid var(--border-strong);font-weight:500}
+.bar{flex:none;display:flex;gap:8px;padding:8px 16px 34px;border-top:1px solid var(--border);background:var(--surface)}
+.tool{flex:1;min-height:48px;display:flex;align-items:center;justify-content:center;gap:8px;border-radius:12px;background:var(--surface2);font-size:15px;font-weight:500}
+.scr .chip{display:inline-flex;align-items:center;gap:4px;height:36px;padding:0 14px;border-radius:999px;border:1px solid var(--border);background:var(--surface);font-size:15px;font-weight:500;color:var(--muted);white-space:nowrap}
+.scr .chip.on{border-color:var(--accent);background:var(--accent);color:var(--bg)}
+.sheet{position:absolute;left:0;right:0;bottom:0;background:var(--surface);border-top:1px solid var(--border-strong);border-radius:24px 24px 0 0;box-shadow:var(--shadow-pop);display:flex;flex-direction:column}
+.dim{position:absolute;inset:0;background:rgba(0,0,0,0.6);border:0;width:100%}
+.handle{width:36px;height:4px;border-radius:999px;background:var(--border-strong);margin:8px auto 10px;flex:none}
+.x{width:36px;height:36px;border-radius:999px;background:var(--surface2);color:var(--muted);display:flex;align-items:center;justify-content:center;flex:none}
+.circ{width:52px;height:52px;border-radius:999px;display:flex;align-items:center;justify-content:center;font-size:20px;font-weight:600}
+</style>
+</helmet>
+<div class="scr {{theme}}" style="height: 420px">
+<div style="flex: 1; padding: 20px 16px 0">
+<div style="font-size: 28px; font-weight: 300; line-height: 1.15; letter-spacing: -0.5px">Сегодня</div>
+<div class="sec" style="margin-top: 20px; padding: 0 4px; display: flex; justify-content: space-between"><span>Спорт</span><span class="t13" style="text-transform: none; letter-spacing: 0">1 из 3 на неделе</span></div>
+<div class="card" style="margin-top: 8px; display: flex; align-items: center; gap: 12px; padding: 12px 16px">
+<span style="width: 10px; height: 10px; border-radius: 999px; background: var(--accent); flex: none"></span>
+<div style="flex: 1; min-width: 0"><div class="b6">Идёт тренировка</div><div class="t13 mu tn">Тренировка А · 18:40 · подход 2 из 4</div></div>
+<button type="button" class="t15 b6" style="flex: none; display: flex; align-items: center; height: 36px; padding: 0 14px; border-radius: 999px; background: var(--accent); color: var(--bg)">Вернуться</button>
+</div>
+</div>
+<div style="flex: none; display: flex; align-items: center; gap: 8px; padding: 4px 4px 4px 16px; border-top: 1px solid var(--border); background: var(--surface2)">
+<span style="width: 10px; height: 10px; border-radius: 999px; background: var(--accent); flex: none"></span>
+<span class="t15 b6 go tn" style="flex: none">18:40</span>
+<span class="t15" style="flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">Подтягивания · подход 2 из 4</span>
+<button type="button" aria-label="Отметить подход 2" style="width: 44px; height: 44px; display: flex; align-items: center; justify-content: center; color: var(--accent)"><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" style="flex: none"><path d="M438.6 105.4c12.5 12.5 12.5 32.8 0 45.3l-256 256c-12.5 12.5-32.8 12.5-45.3 0l-128-128c-12.5-12.5-12.5-32.8 0-45.3s32.8-12.5 45.3 0L160 338.7 393.4 105.4c12.5-12.5 32.8-12.5 45.3 0z" transform="translate(2.025 0.600) scale(0.044531)" fill="currentColor"></path></svg></button>
+</div>
+<div style="flex: none; display: flex; padding: 0 8px 34px; border-top: 1px solid var(--border); background: var(--surface)">
+<div style="flex: 1; display: flex; flex-direction: column; align-items: center; gap: 2px; padding-top: 6px; color: var(--accent)"><svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true" style="flex: none"><path d="M361.5 1.2c5 2.1 8.6 6.6 9.6 11.9L391 121l107.9 19.8c5.3 1 9.8 4.6 11.9 9.6s1.5 10.7-1.6 15.2L446.9 256l62.3 90.3c3.1 4.5 3.7 10.2 1.6 15.2s-6.6 8.6-11.9 9.6L391 391 371.1 498.9c-1 5.3-4.6 9.8-9.6 11.9s-10.7 1.5-15.2-1.6L256 446.9l-90.3 62.3c-4.5 3.1-10.2 3.7-15.2 1.6s-8.6-6.6-9.6-11.9L121 391 13.1 371.1c-5.3-1-9.8-4.6-11.9-9.6s-1.5-10.7 1.6-15.2L65.1 256 2.8 165.7c-3.1-4.5-3.7-10.2-1.6-15.2s6.6-8.6 11.9-9.6L121 121 140.9 13.1c1-5.3 4.6-9.8 9.6-11.9s10.7-1.5 15.2 1.6L256 65.1 346.3 2.8c4.5-3.1 10.2-3.7 15.2-1.6zM160 256a96 96 0 1 1 192 0 96 96 0 1 1 -192 0zm224 0a128 128 0 1 0 -256 0 128 128 0 1 0 256 0z" transform="translate(0.600 0.600) scale(0.044531)" fill="currentColor"></path></svg><span class="t11">Сегодня</span></div><div style="flex: 1; display: flex; flex-direction: column; align-items: center; gap: 2px; padding-top: 6px; color: var(--muted)"><svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true" style="flex: none"><path d="M64 80c-8.8 0-16 7.2-16 16V416c0 8.8 7.2 16 16 16H384c8.8 0 16-7.2 16-16V96c0-8.8-7.2-16-16-16H64zM0 96C0 60.7 28.7 32 64 32H384c35.3 0 64 28.7 64 64V416c0 35.3-28.7 64-64 64H64c-35.3 0-64-28.7-64-64V96zM337 209L209 337c-9.4 9.4-24.6 9.4-33.9 0l-64-64c-9.4-9.4-9.4-24.6 0-33.9s24.6-9.4 33.9 0l47 47L303 175c9.4-9.4 24.6-9.4 33.9 0s9.4 24.6 0 33.9z" transform="translate(2.025 0.600) scale(0.044531)" fill="currentColor"></path></svg><span class="t11">Задачи</span></div><div style="flex: 1; display: flex; flex-direction: column; align-items: center; gap: 2px; padding-top: 6px; color: var(--muted)"><svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true" style="flex: none"><path d="M64 80c-8.8 0-16 7.2-16 16V416c0 8.8 7.2 16 16 16H288V352c0-17.7 14.3-32 32-32h80V96c0-8.8-7.2-16-16-16H64zM288 480H64c-35.3 0-64-28.7-64-64V96C0 60.7 28.7 32 64 32H384c35.3 0 64 28.7 64 64V320v5.5c0 17-6.7 33.3-18.7 45.3l-90.5 90.5c-12 12-28.3 18.7-45.3 18.7H288z" transform="translate(2.025 0.600) scale(0.044531)" fill="currentColor"></path></svg><span class="t11">Заметки</span></div><div style="flex: 1; display: flex; flex-direction: column; align-items: center; gap: 2px; padding-top: 6px; color: var(--muted)"><svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true" style="flex: none; overflow: visible"><path d="M88.2 309.1c9.8-18.3 6.8-40.8-7.5-55.8C59.4 230.9 48 204 48 176c0-63.5 63.8-128 160-128s160 64.5 160 128s-63.8 128-160 128c-13.1 0-25.8-1.3-37.8-3.6c-10.4-2-21.2-.6-30.7 4.2c-4.1 2.1-8.3 4.1-12.6 6c-16 7.2-32.9 13.5-49.9 18c2.8-4.6 5.4-9.1 7.9-13.6c1.1-1.9 2.2-3.9 3.2-5.9zM0 176c0 41.8 17.2 80.1 45.9 110.3c-.9 1.7-1.9 3.5-2.8 5.1c-10.3 18.4-22.3 36.5-36.6 52.1c-6.6 7-8.3 17.2-4.6 25.9C5.8 378.3 14.4 384 24 384c43 0 86.5-13.3 122.7-29.7c4.8-2.2 9.6-4.5 14.2-6.8c15.1 3 30.9 4.5 47.1 4.5c114.9 0 208-78.8 208-176S322.9 0 208 0S0 78.8 0 176zM432 480c16.2 0 31.9-1.6 47.1-4.5c4.6 2.3 9.4 4.6 14.2 6.8C529.5 498.7 573 512 616 512c9.6 0 18.2-5.7 22-14.5c3.8-8.8 2-19-4.6-25.9c-14.2-15.6-26.2-33.7-36.6-52.1c-.9-1.7-1.9-3.4-2.8-5.1C622.8 384.1 640 345.8 640 304c0-94.4-87.9-171.5-198.2-175.8c4.1 15.2 6.2 31.2 6.2 47.8l0 .6c87.2 6.7 144 67.5 144 127.4c0 28-11.4 54.9-32.7 77.2c-14.3 15-17.3 37.6-7.5 55.8c1.1 2 2.2 4 3.2 5.9c2.5 4.5 5.2 9 7.9 13.6c-17-4.5-33.9-10.7-49.9-18c-4.3-1.9-8.5-3.9-12.6-6c-9.5-4.8-20.3-6.2-30.7-4.2c-12.1 2.4-24.7 3.6-37.8 3.6c-61.7 0-110-26.5-136.8-62.3c-16 5.4-32.8 9.4-50 11.8C279 439.8 350 480 432 480z" transform="translate(-2.250 0.600) scale(0.044531)" fill="currentColor"></path></svg><span class="t11">Семья</span></div><div style="flex: 1; display: flex; flex-direction: column; align-items: center; gap: 2px; padding-top: 6px; color: var(--muted)"><svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true" style="flex: none"><path d="M8 256a56 56 0 1 1 112 0A56 56 0 1 1 8 256zm160 0a56 56 0 1 1 112 0 56 56 0 1 1 -112 0zm216-56a56 56 0 1 1 0 112 56 56 0 1 1 0-112z" transform="translate(2.025 0.600) scale(0.044531)" fill="currentColor"></path></svg><span class="t11">Ещё</span></div>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"$preview":{"width":375,"height":420}}'>
+class Component extends DCLogic {
+
+renderVals() {
+return { theme: (this.props.theme ?? 'dark') === 'light' ? 'light' : '' };
+}
+}
+</script>
+</body>
+</html>

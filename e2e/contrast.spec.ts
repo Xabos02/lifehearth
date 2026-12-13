@@ -1,4 +1,4 @@
-import { test, expect, openApp, openFamilyCard, seedFamilyChats, openFoldersDrawer, folderRow } from './fixtures';
+import { test, expect, openApp, openFamilyCard, seedFamilyChats, openFoldersDrawer, folderRow, seedLiveWorkout, TRAINING_A_ITEMS, TRAINING_A_SETS } from './fixtures';
 import type { Locator, Page } from '@playwright/test';
 
 // Контраст текста и иконок — по пикселям в живом браузере.
@@ -919,6 +919,85 @@ test('редактор заметки: полоса, плашка «Сохран
   await page.getByRole('button', { name: 'Ещё', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Удалить', exact: true })).toBeVisible();
   bad.push(...(await scanThemes(page, 'меню «⋯» редактора')));
+
+  expect(bad, `пар ниже порога: ${bad.length}`).toEqual([]);
+});
+
+// Живая тренировка (канва design/workout-live, вариант Б, 13.12.2026; §21):
+// экран подхода с кнопками музыки, «Заметка», «все отмечено», отдых, итог с
+// выбранными самочувствием и «Как прошло», форма по шаблону до старта,
+// «Перед стартом», «Вся программа», строка над таб-баром и «Идёт тренировка»
+// на «Сегодня». Слой есть только при засеянной тренировке — обход SCREENS его
+// не видит.
+test('живая тренировка: подход, отдых, итог, «Перед стартом», программа и строка — AA в обеих темах', async ({ page }) => {
+  await openApp(page, '/more/health', { workoutMusic: true });
+  const screen = page.getByTestId('live-workout');
+  const main = page.getByTestId('live-main-button');
+  const sheet = page.locator('body > div.fixed.inset-0.z-50').last();
+  const bad: string[] = [];
+
+  await seedLiveWorkout(page);
+  await page.goto('/more/health');
+  await expect(main).toHaveText('Подход 2 из 4 — готово');
+  await expect(screen.getByRole('link', { name: 'Следующий трек' })).toBeVisible();
+  bad.push(...(await scanThemes(page, 'подход', screen)));
+
+  // В засеянной тренировке одна заметка — «Уже записано · 1» тоже в кадре.
+  await screen.getByRole('button', { name: 'Заметка' }).click();
+  await expect(sheet).toContainText('Уже записано · 1');
+  bad.push(...(await scanThemes(page, 'заметка', sheet)));
+  await sheet.getByRole('button', { name: 'Закрыть' }).click();
+  await expect(sheet).toHaveCount(0);
+
+  await screen.getByRole('button', { name: 'Вся программа' }).click();
+  await expect(sheet.getByRole('button', { name: 'Снять отметку: Дорожка, подход 1' })).toBeVisible();
+  bad.push(...(await scanThemes(page, 'вся программа', sheet)));
+
+  await seedLiveWorkout(page, { restMs: 100_000 });
+  await page.goto('/more/health');
+  await expect(main).toHaveText('Пропустить отдых');
+  bad.push(...(await scanThemes(page, 'отдых', screen)));
+
+  await seedLiveWorkout(page, { done: TRAINING_A_SETS });
+  await page.goto('/more/health');
+  await expect(main).toHaveText('Закончить тренировку');
+  bad.push(...(await scanThemes(page, 'все подходы отмечены', screen)));
+
+  await seedLiveWorkout(page, { view: 'mini' });
+  await page.goto('/');
+  const todayLive = page.getByTestId('sport-today-live');
+  await expect(todayLive).toContainText('Идёт тренировка');
+  bad.push(...(await scanThemes(page, '«Идёт тренировка» на «Сегодня»', todayLive)));
+
+  await seedLiveWorkout(page, { view: 'mini', restMs: 100_000 });
+  await page.goto('/more/health');
+  const mini = page.getByTestId('live-mini');
+  await expect(mini).toContainText('Отдых');
+  bad.push(...(await scanThemes(page, 'строка над таб-баром', mini)));
+
+  await seedLiveWorkout(page, { view: 'finish' });
+  await page.goto('/more/health');
+  const finish = page.getByTestId('live-finish');
+  await finish.getByRole('button', { name: '3 — Рабочий режим' }).click();
+  await finish.getByRole('button', { name: 'Тяжело', exact: true }).click();
+  await expect(finish.getByRole('button', { name: 'Тяжело', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  bad.push(...(await scanThemes(page, 'итог', screen)));
+
+  await page.evaluate(() => localStorage.removeItem('life-hub-workout-live'));
+  await page.evaluate(async (items) => {
+    const { addTemplate } = await import('/src/features/health/templateRepo.ts');
+    await addTemplate({ name: 'Тренировка А', items } as never);
+  }, TRAINING_A_ITEMS);
+  await page.goto('/more/health');
+  await page.getByRole('button', { name: 'По шаблону: Тренировка А' }).click();
+  await expect(sheet.getByText('или записать прошедшую')).toBeVisible();
+  bad.push(...(await scanThemes(page, 'форма по шаблону до старта', sheet)));
+  await page.getByRole('button', { name: 'Начать тренировку' }).click();
+  const start = page.getByTestId('live-start-sheet');
+  await start.getByRole('button', { name: '4 — Хорошо' }).click();
+  await start.getByRole('button', { name: /^0,75\sл$/ }).click();
+  await expect(start.getByRole('switch')).toHaveAttribute('aria-checked', 'true');
+  bad.push(...(await scanThemes(page, 'перед стартом', sheet)));
 
   expect(bad, `пар ниже порога: ${bad.length}`).toEqual([]);
 });

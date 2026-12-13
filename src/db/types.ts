@@ -436,6 +436,25 @@ export interface Workout extends BaseEntity {
   /** Упражнения внутри вида: «Силовая» = отжимания, планка, колесо. Поле
    *  появилось 22.10.2026 — у старых записей его нет, читать через `?? []`. */
   exercises?: WorkoutExercise[];
+  /** Как шла тренировка, начатая кнопкой «Начать тренировку». Только в
+   *  первой записи занятия; у остальных и у старых записей поля нет. */
+  live?: WorkoutLive;
+}
+
+/** Как шла тренировка, начатая кнопкой «Начать тренировку» (канва design/workout-live,
+ *  вариант Б, 13.12.2026). Лежит только в ПЕРВОЙ записи занятия и пишется один раз — при
+ *  «Сохранить тренировку». Старые записи и клиенты поля не знают и читают запись как раньше. */
+export interface WorkoutLive {
+  startedAt: string; // ISO
+  endedAt: string; // ISO
+  feelBefore?: EnergyLevel; // шкала энергии 1–5 (ENERGY_LABEL)
+  feelAfter?: EnergyLevel;
+  /** Воды с собой, мл; 0 — «без воды»; нет поля — не отмечали. */
+  waterMl?: number;
+  setsDone: number;
+  setsTotal: number;
+  /** Заметки по ходу: at — мс от старта; where — «Подтягивания с поясом · подход 2». */
+  notes?: { at: number; text: string; where: string }[];
 }
 
 /** Упражнение внутри вида — «Отжимания 3 × 15». Подходы одинаковые: так
@@ -549,6 +568,9 @@ export interface Settings {
   /** Цвет отметки тренировки — значение из WORKOUT_COLORS (features/health/
    *  workouts.ts). undefined = зелёный. Device-local, как тема. */
   workoutColor?: string;
+  /** Кнопки музыки на экране тренировки (Быстрые команды LHPrev/LHPlay/LHNext).
+   *  undefined = выключено. Device-local. */
+  workoutMusic?: boolean;
   /** Версия, список изменений которой человек уже видел. Отсутствует у тех,
    *  кто пользовался приложением до появления окна «что нового». */
   lastSeenVersion?: string;

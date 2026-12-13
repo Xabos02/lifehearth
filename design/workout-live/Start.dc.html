@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>Перед стартом</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+.scr{--bg:#08080f;--surface:#18181f;--surface2:#22222d;--accent:#c9a84c;--accent-dim:rgba(201,168,76,0.15);--accent-border:rgba(201,168,76,0.3);--text:#f0eee8;--muted:#8c8a85;--border:rgba(255,255,255,0.07);--border-strong:rgba(240,238,232,0.15);--ok:#4cd49b;--shadow-pop:0 8px 30px -8px oklch(0 0 0 / 0.6);width:375px;height:812px;position:relative;overflow:hidden;display:flex;flex-direction:column;box-sizing:border-box;background:var(--bg);color:var(--text);font-family:Inter,-apple-system,BlinkMacSystemFont,system-ui,sans-serif;font-size:17px;line-height:1.45;-webkit-font-smoothing:antialiased}
+.scr.light{--bg:oklch(0.975 0.005 280);--surface:oklch(1 0 0);--surface2:oklch(0.955 0.006 282);--accent:oklch(0.495 0.0996 87.4);--accent-dim:oklch(0.495 0.0996 87.4 / 0.12);--accent-border:oklch(0.495 0.0996 87.4 / 0.3);--text:oklch(0.26 0.022 284);--muted:oklch(0.52 0.022 282);--border:oklch(0 0 0 / 0.07);--border-strong:oklch(0 0 0 / 0.14);--ok:oklch(0.495 0.16 158);--shadow-pop:0 10px 30px -8px oklch(0.5 0.04 284 / 0.25)}
+.scr *{box-sizing:border-box}
+:where(.scr) button,:where(.scr) a,:where(.scr) textarea{font:inherit;color:inherit;margin:0}
+:where(.scr) button{background:none;border:0;padding:0;cursor:pointer}
+:where(.scr) a{text-decoration:none}
+.tn{font-variant-numeric:tabular-nums}
+.sec{font-size:12px;line-height:1.35;letter-spacing:0.08em;text-transform:uppercase;color:var(--muted)}
+.card{background:var(--surface);border:1px solid var(--border);border-radius:16px}
+.scr.light .card{box-shadow:0 1px 2px oklch(0.7 0.02 284 / 0.18),0 10px 24px -14px oklch(0.5 0.04 284 / 0.3)}
+.mu{color:var(--muted)}
+.go{color:var(--accent)}
+.b6{font-weight:600}
+.t11{font-size:11px;line-height:1.35;letter-spacing:0.01em}
+.t13{font-size:13px;line-height:1.35;letter-spacing:0.005em}
+.t15{font-size:15px;line-height:1.45}
+.t17{font-size:17px;line-height:1.45}
+.t20{font-size:20px;line-height:1.25;letter-spacing:-0.01em}
+.t26{font-size:26px;line-height:1.15;letter-spacing:-0.015em}
+.t48{font-size:48px;line-height:1;letter-spacing:-0.025em;font-weight:300}
+.t72{font-size:72px;line-height:1;letter-spacing:-0.025em;font-weight:300}
+.btnp{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;border-radius:12px;background:var(--accent);color:var(--bg);font-weight:600;font-size:17px}
+.btns{display:flex;align-items:center;justify-content:center;gap:8px;border-radius:12px;border:1px solid var(--border-strong);font-weight:500}
+.bar{flex:none;display:flex;gap:8px;padding:8px 16px 34px;border-top:1px solid var(--border);background:var(--surface)}
+.tool{flex:1;min-height:48px;display:flex;align-items:center;justify-content:center;gap:8px;border-radius:12px;background:var(--surface2);font-size:15px;font-weight:500}
+.scr .chip{display:inline-flex;align-items:center;gap:4px;height:36px;padding:0 14px;border-radius:999px;border:1px solid var(--border);background:var(--surface);font-size:15px;font-weight:500;color:var(--muted);white-space:nowrap}
+.scr .chip.on{border-color:var(--accent);background:var(--accent);color:var(--bg)}
+.sheet{position:absolute;left:0;right:0;bottom:0;background:var(--surface);border-top:1px solid var(--border-strong);border-radius:24px 24px 0 0;box-shadow:var(--shadow-pop);display:flex;flex-direction:column}
+.dim{position:absolute;inset:0;background:rgba(0,0,0,0.6);border:0;width:100%}
+.handle{width:36px;height:4px;border-radius:999px;background:var(--border-strong);margin:8px auto 10px;flex:none}
+.x{width:36px;height:36px;border-radius:999px;background:var(--surface2);color:var(--muted);display:flex;align-items:center;justify-content:center;flex:none}
+.circ{width:52px;height:52px;border-radius:999px;display:flex;align-items:center;justify-content:center;font-size:20px;font-weight:600}
+</style>
+</helmet>
+<div class="scr {{theme}}">
+<div class="dim"></div>
+<div class="sheet">
+<div class="handle"></div>
+<div style="display: flex; align-items: flex-start; gap: 12px; padding: 0 16px 8px; flex: none">
+<div style="flex: 1; min-width: 0"><h2 class="t20 b6" style="margin: 0">Перед стартом</h2></div>
+<button type="button" class="x" aria-label="Закрыть"><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" style="flex: none"><path d="M342.6 150.6c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0L192 210.7 86.6 105.4c-12.5-12.5-32.8-12.5-45.3 0s-12.5 32.8 0 45.3L146.7 256 41.4 361.4c-12.5 12.5-12.5 32.8 0 45.3s32.8 12.5 45.3 0L192 301.3 297.4 406.6c12.5 12.5 32.8 12.5 45.3 0s12.5-32.8 0-45.3L237.3 256 342.6 150.6z" transform="translate(3.450 0.600) scale(0.044531)" fill="currentColor"></path></svg></button>
+</div>
+<div style="padding: 8px 16px 34px; display: flex; flex-direction: column; gap: 20px">
+<div>
+<div style="display: flex; justify-content: space-between; align-items: baseline"><span class="t15 mu">Самочувствие</span><span class="t15 b6">{{feelLabel}}</span></div>
+<div style="display: flex; justify-content: space-between; margin-top: 10px">
+<sc-for list="{{feel}}" as="f" hint-placeholder-count="5"><button type="button" onClick="{{f.pick}}" aria-label="{{f.aria}}" aria-pressed="{{f.on}}" class="circ tn" style="{{f.style}}">{{f.n}}</button></sc-for>
+</div>
+<div class="t13 mu" style="display: flex; justify-content: space-between; margin-top: 6px"><span>Еле держусь</span><span>Прёт</span></div>
+</div>
+<div>
+<div class="t15 mu">Воды с собой</div>
+<div style="display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px">
+<sc-for list="{{water}}" as="w" hint-placeholder-count="5"><button type="button" onClick="{{w.pick}}" aria-pressed="{{w.on}}" class="{{w.cls}}">{{w.label}}</button></sc-for>
+</div>
+</div>
+<button type="button" class="btnp" style="height: 56px"><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" style="flex: none"><path d="M73 39c-14.8-9.1-33.4-9.4-48.5-.9S0 62.6 0 80V432c0 17.4 9.4 33.4 24.5 41.9s33.7 8.1 48.5-.9L361 297c14.3-8.7 23-24.2 23-41s-8.7-32.2-23-41L73 39z" transform="translate(3.450 0.600) scale(0.044531)" fill="currentColor"></path></svg><span>Старт</span></button>
+<div class="t13 mu" style="text-align: center; margin-top: -8px">Можно ничего не отмечать — сразу «Старт»</div>
+</div>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"$preview":{"width":375,"height":812}}'>
+var FEEL = ["Еле держусь","Тяжеловато","Рабочий режим","Хорошо","Прёт"];
+var WATER = ['Без воды', '0,5 л', '0,75 л', '1 л', '1,5 л'];
+class Component extends DCLogic {
+renderVals() {
+  var self = this, s = this.state || {};
+  var feel = s.feel === undefined ? 3 : s.feel, water = s.water === undefined ? 2 : s.water;
+  return {
+    theme: (this.props.theme ?? 'dark') === 'light' ? 'light' : '',
+    feelLabel: feel === null ? '' : FEEL[feel],
+    feel: FEEL.map(function (label, i) { var on = feel === i; return { n: String(i + 1), on: on, aria: (i + 1) + ' — ' + label, pick: function () { self.setState({ feel: on ? null : i }); }, style: on ? 'background: var(--accent); color: var(--bg)' : 'border: 1.5px solid var(--muted); color: var(--text)' }; }),
+    water: WATER.map(function (label, i) { var on = water === i; return { label: label, on: on, cls: on ? 'chip on' : 'chip', pick: function () { self.setState({ water: on ? null : i }); } }; })
+  };
+}
+}
+</script>
+</body>
+</html>
