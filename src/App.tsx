@@ -53,6 +53,9 @@ import { FamilyPage } from './features/family/FamilyPage';
 import { AiPage } from './features/ai/AiPage';
 import { PomodoroProvider } from './features/focus/PomodoroProvider';
 import { MiniTimer } from './features/focus/MiniTimer';
+import { LiveWorkoutProvider } from './features/health/live/LiveWorkoutProvider';
+import { LiveWorkoutScreen } from './features/health/live/LiveWorkoutScreen';
+import { LiveMiniBar } from './features/health/live/LiveMiniBar';
 import { GenderGate } from './features/onboarding/GenderGate';
 import { OnboardingOverlay } from './features/onboarding/OnboardingOverlay';
 import { SectionsPriorityGate } from './features/onboarding/SectionsPriorityGate';
@@ -164,6 +167,7 @@ export default function App() {
         <CallRunner />
         <SwNavBridge />
         <PomodoroProvider>
+        <LiveWorkoutProvider>
         <ErrorBoundary>
           {/* Каркас прибит ко ВСЕМ четырём краям (inset-0) — гарантированно
               покрывает весь экран в standalone-PWA, без полосы-пустоты внизу
@@ -264,7 +268,12 @@ export default function App() {
             </div>
             <ReloadPrompt />
             <MiniTimer />
+            <LiveMiniBar />
             <TabBar />
+            {/* Идущая тренировка — слоем ВНУТРИ каркаса, как «На весь экран»
+                «Фокуса»: шторки (портал в body), вопросы и тосты встают поверх
+                него — «Заметка», «Вся программа», «Отменить тренировку?». */}
+            <LiveWorkoutScreen />
           </div>
           {/* Обязательный выбор пола — первым делом, раньше тура и остальных
               окон: он стоит в DOM ПОСЛЕ них и тем же z-[80] перекрывает всё,
@@ -296,6 +305,7 @@ export default function App() {
               чтобы вопрос вставал поверх шита, из которого его задали. */}
           <ConfirmHost />
         </ErrorBoundary>
+        </LiveWorkoutProvider>
         </PomodoroProvider>
       </ToastProvider>
       </LucideProvider>

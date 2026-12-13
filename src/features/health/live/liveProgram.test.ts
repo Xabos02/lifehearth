@@ -1,0 +1,183 @@
+import { describe, expect, it } from 'vitest';
+import type { WorkoutExercise, WorkoutTemplateItem } from '../../../db/types';
+import {
+  amountChip,
+  currentIndex,
+  flattenSets,
+  formatElapsed,
+  formatRest,
+  keptKinds,
+  kindMinutes,
+  nextAfter,
+  noteSetIndex,
+  restAfter,
+  restSec,
+  whereLabel,
+} from './liveProgram';
+
+// «Тренировка А» владельца — та же, что в e2e/sport-templates.spec.ts (TEMPLATE_A).
+const item = (type: WorkoutTemplateItem['type'], minutes: number, distanceKm: number | null, exercises: WorkoutExercise[]) => ({
+  type,
+  customLabel: null,
+  customColor: null,
+  minutes,
+  distanceKm,
+  exercises,
+});
+const ex = (e: Partial<WorkoutExercise> & { name: string }): WorkoutExercise => ({ sets: null, reps: null, ...e });
+
+const TEMPLATE_A: WorkoutTemplateItem[] = [
+  item('run', 12, 2, [ex({ name: 'Дорожка', note: '10,5–11,5 км/ч, уклон 1,5–2%' })]),
+  item('strength', 45, null, [
+    ex({ name: 'Подтягивания с поясом', sets: 4, reps: 6, repsTo: 8, weight: '+10–15 кг', rest: '2 мин', note: 'Разминка 1×5–6' }),
+    ex({ name: 'Брусья с поясом', sets: 4, reps: 8, repsTo: 10, weight: '+15–20 кг', rest: '2 мин' }),
+    ex({ name: 'Изометрия на шею', sets: 2, reps: 12, repsTo: 15, unit: 'sec', rest: '30 сек' }),
+  ]),
+  item('boxing', 11, null, [ex({ name: 'Раунд 1', reps: 3, unit: 'min', rest: '1 мин', note: 'Джеб с шагом, сайд-степ' })]),
+];
+
+const NB = '\u00A0';
+
+describe('flattenSets — «Тренировка А»', () => {
+  const sets = flattenSets(TEMPLATE_A);
+
+  it('12 подходов: дорожка, 4 + 4 + 2 силовой, раунд', () => {
+    expect(sets.map((x) => x.key)).toEqual([
+      '0.0.0',
+      '1.0.0', '1.0.1', '1.0.2', '1.0.3',
+      '1.1.0', '1.1.1', '1.1.2', '1.1.3',
+      '1.2.0', '1.2.1',
+      '2.0.0',
+    ]);
+    expect(sets[2]).toMatchObject({ ki: 1, ei: 0, s: 1, n: 4, name: 'Подтягивания с поясом', kindLabel: 'Силовая' });
+  });
+
+  it('чипы: объём, вес, отдых; у дорожки без повторов — план вида', () => {
+    expect(sets[0].chips).toEqual([`12${NB}мин`, `2${NB}км`]);
+    expect(sets[0].note).toBe('10,5–11,5 км/ч, уклон 1,5–2%');
+    expect(sets[1].chips).toEqual([`6–8${NB}повторов`, '+10–15 кг', 'отдых 2 мин']);
+    expect(sets[9].chips).toEqual([`12–15${NB}сек`, 'отдых 30 сек']);
+    expect(sets[11].chips).toEqual([`3${NB}мин`, 'отдых 1 мин']);
+    expect(sets[1].restSec).toBe(120);
+    expect(sets[0].restSec).toBeNull();
+  });
+
+  it('вид без упражнений — один подход с минутами и км вида', () => {
+    const [only] = flattenSets([item('run', 30, 5.5, [])]);
+    expect(only).toMatchObject({ key: '0.k', ei: -1, n: 1, name: 'Бег', chips: [`30${NB}мин`, `5,5${NB}км`] });
+  });
+
+  it('отдых — только перед подходом того же вида', () => {
+    // Отмечено всё по порядку до i включительно — как главной кнопкой.
+    const upTo = (i: number) => Object.fromEntries(sets.slice(0, i + 1).map((x) => [x.key, 1]));
+    expect(restAfter(sets, 4, upTo(4))).toBe(120); // подтягивания 4 → брусья
+    expect(restAfter(sets, 1, upTo(1))).toBe(120); // подтягивания 1 → 2
+    expect(restAfter(sets, 10, upTo(10))).toBeNull(); // шея 2 → бокс
+    expect(restAfter(sets, 0, upTo(0))).toBeNull(); // бег → силовая
+    expect(restAfter(sets, 11, upTo(11))).toBeNull(); // последний
+    // Шея 2 отмечена из «Вся программа» заранее — после шеи 1 дальше бокс, отдыха нет.
+    expect(restAfter(sets, 9, { ...upTo(9), '1.2.1': 1 })).toBeNull();
+  });
+
+  it('текущий и следующий — первые неотмеченные', () => {
+    expect(currentIndex(sets, {})).toBe(0);
+    const done = { '0.0.0': 1, '1.0.0': 2, '1.0.2': 3 };
+    expect(currentIndex(sets, done)).toBe(2);
+    expect(nextAfter(sets, done, 2)).toBe(4);
+    const all = Object.fromEntries(sets.map((x, i) => [x.key, i]));
+    expect(currentIndex(sets, all)).toBe(-1);
+    expect(nextAfter(sets, { ...all, '2.0.0': undefined as unknown as number }, 0)).toBe(11);
+  });
+
+  it('где был: подход у многоподходного, имя у одиночного', () => {
+    expect(whereLabel(sets[2])).toBe('Подтягивания с поясом · подход 2');
+    expect(whereLabel(sets[0])).toBe('Дорожка');
+    // В отдыхе заметка цепляется к только что сделанному, а не к следующему.
+    const done = { '0.0.0': 100, '1.0.0': 200 };
+    expect(noteSetIndex(sets, done, true)).toBe(1);
+    expect(noteSetIndex(sets, done, false)).toBe(2);
+  });
+});
+
+describe('amountChip', () => {
+  it('повторы склоняются по верхней границе', () => {
+    expect(amountChip(ex({ name: 'x', reps: 2, repsTo: 3 }))).toBe(`2–3${NB}повтора`);
+    expect(amountChip(ex({ name: 'x', reps: 1 }))).toBe(`1${NB}повтор`);
+    expect(amountChip(ex({ name: 'x', reps: 20, unit: 'm' }))).toBe(`20${NB}м`);
+    expect(amountChip(ex({ name: 'x' }))).toBe('');
+  });
+});
+
+describe('restSec', () => {
+  it.each([
+    ['2 мин', 120],
+    ['30 сек', 30],
+    ['90 сек', 90],
+    ['1,5 мин', 90],
+    ['2–3 мин', 120],
+    ['1:30', 90],
+    ['45s', 45],
+    ['2 min', 120],
+    ['45 мин', 1800],
+    ['1 мин 30 сек', 90],
+    ['1м30с', 90],
+    ['2 минуты', 120],
+  ])('%s → %s', (s, n) => expect(restSec(s)).toBe(n));
+
+  it.each([[undefined], [''], ['90'], ['отдых'], ['0 сек']])('%s → null', (s) => expect(restSec(s)).toBeNull());
+});
+
+describe('kindMinutes', () => {
+  const sets = flattenSets(TEMPLATE_A);
+  const t0 = 1_000_000;
+  const min = (m: number) => t0 + m * 60_000;
+
+  it('вид с отметками — от отметки прошлого вида до своей последней', () => {
+    const done = { '0.0.0': min(13), '1.0.0': min(18), '1.2.1': min(59) };
+    expect(kindMinutes(TEMPLATE_A, sets, done, t0)).toEqual([13, 46, 11]);
+  });
+
+  it('по времени, а не по порядку формы: силовая раньше бега — бег от конца силовой, а не от старта', () => {
+    const done: Record<string, number> = { '0.0.0': min(61), '2.0.0': min(65) };
+    sets.filter((x) => x.ki === 1).forEach((x, j) => (done[x.key] = min(4 + j * 4)));
+    expect(kindMinutes(TEMPLATE_A, sets, done, t0)).toEqual([21, 40, 4]);
+  });
+
+  it('отметили всё разом в конце — время неизвестно, минуты формы', () => {
+    const done = Object.fromEntries(sets.map((x, j) => [x.key, min(70) + j * 1000]));
+    expect(kindMinutes(TEMPLATE_A, sets, done, t0)).toEqual([12, 45, 11]);
+  });
+
+  it('отметка сразу после старта — не меньше минуты', () => {
+    expect(kindMinutes(TEMPLATE_A, sets, { '0.0.0': t0 + 5_000 }, t0)[0]).toBe(1);
+  });
+
+  it('без отметок — минуты формы, и ноль тоже', () => {
+    expect(kindMinutes([item('stretch', 0, null, [])], flattenSets([item('stretch', 0, null, [])]), {}, t0)).toEqual([0]);
+  });
+});
+
+describe('keptKinds', () => {
+  const sets = flattenSets(TEMPLATE_A);
+  it('вид без единой отметки в запись не идёт', () => {
+    expect(keptKinds(TEMPLATE_A, sets, { '0.0.0': 1, '1.0.0': 2 })).toEqual([true, true, false]);
+  });
+  it('не отмечено ничего — вся программа формы', () => {
+    expect(keptKinds(TEMPLATE_A, sets, {})).toEqual([true, true, true]);
+  });
+});
+
+describe('часы', () => {
+  it('общее время: часы без ведущего нуля', () => {
+    expect(formatElapsed(270_000)).toBe('04:30');
+    expect(formatElapsed(1_120_000)).toBe('18:40');
+    expect(formatElapsed(4_360_999)).toBe('1:12:40');
+    expect(formatElapsed(-5)).toBe('00:00');
+  });
+
+  it('отдых — вверх до секунды', () => {
+    expect(formatRest(102_000)).toBe('1:42');
+    expect(formatRest(4_001)).toBe('0:05');
+    expect(formatRest(0)).toBe('0:00');
+  });
+});

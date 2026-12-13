@@ -1,0 +1,332 @@
+import { useEffect, useRef, useState, type MouseEvent } from 'react';
+import {
+  GFaBackwardStep,
+  GFaCheck,
+  GFaComment,
+  GFaCompress,
+  GFaFlagCheckered,
+  GFaForwardStep,
+  GFaListUl,
+  GFaPause,
+  GFaPlay,
+} from '../../../components/ui/glyphs';
+import { ICON } from '../../../components/ui/icons';
+import { Haptic } from '../../../components/ui/Haptic';
+import { useSettings } from '../../../hooks/useSettings';
+import { t, tPlural } from '../../../lib/i18n';
+import { formatAmount } from '../exercises';
+import { formatElapsed, formatRest, nextAfter, type LiveSet } from './liveProgram';
+import { useLiveNow, useLiveWorkout, useTapGuard } from './liveWorkout';
+import type { LiveState } from './liveState';
+import { LiveFinish } from './LiveFinish';
+import { LiveNoteSheet } from './LiveNoteSheet';
+import { LiveProgramSheet } from './LiveProgramSheet';
+
+const SETS_FORMS = ['подхода', 'подходов', 'подходов'] as const;
+
+/** Экран идущей тренировки (канва design/workout-live, вариант Б): общее
+ *  время, один подход крупно и главная кнопка под большим пальцем. Слой
+ *  внутри #app-frame, как «На весь экран» у «Фокуса»: шторки, вопросы и тосты
+ *  встают поверх него. Пока он открыт, экран не гаснет (Wake Lock). */
+export function LiveWorkoutScreen() {
+  const { live } = useLiveWorkout();
+  if (!live || live.view === 'mini') return null;
+  return (
+    <div
+      className="fixed inset-0 z-[70] flex flex-col bg-lh-bg pt-[env(safe-area-inset-top)] text-lh-text-primary"
+      data-testid="live-workout"
+    >
+      <WakeLock />
+      {live.view === 'finish' ? <LiveFinish /> : <LiveMain live={live} />}
+    </div>
+  );
+}
+
+/** Экран не гаснет, пока слой на экране. Блокировку система снимает при
+ *  сворачивании — по возвращении просим снова (как FocusFullscreen). */
+function WakeLock() {
+  const lock = useRef<WakeLockSentinel | null>(null);
+  useEffect(() => {
+    let alive = true;
+    const acquire = async () => {
+      try {
+        if (!('wakeLock' in navigator) || lock.current || document.visibilityState !== 'visible') return;
+        const l = await navigator.wakeLock.request('screen');
+        if (!alive) {
+          void l.release();
+          return;
+        }
+        lock.current = l;
+        l.addEventListener('release', () => {
+          if (lock.current === l) lock.current = null;
+        });
+      } catch {
+        /* нет API или отказ — просто гаснет как обычно */
+      }
+    };
+    void acquire();
+    const onVis = () => {
+      if (document.visibilityState === 'visible') void acquire();
+    };
+    document.addEventListener('visibilitychange', onVis);
+    return () => {
+      alive = false;
+      document.removeEventListener('visibilitychange', onVis);
+      void lock.current?.release();
+      lock.current = null;
+    };
+  }, []);
+  return null;
+}
+
+/** Общее время — от метки старта, тикает только этот узел. */
+function TotalClock({ startedAt }: { startedAt: number }) {
+  const now = useLiveNow();
+  return (
+    <span className="mt-2 block text-[72px] font-light leading-none tabular-nums tracking-tight" data-testid="live-clock">
+      {formatElapsed(now - startedAt)}
+    </span>
+  );
+}
+
+/** Остаток отдыха и его полоса. */
+function RestClock({ rest }: { rest: NonNullable<LiveState['rest']> }) {
+  const { addRest } = useLiveWorkout();
+  const now = useLiveNow();
+  const left = Math.max(0, Math.min(rest.total, rest.until - now));
+  const frac = rest.total > 0 ? 1 - left / rest.total : 1;
+  return (
+    <>
+      <div className="mt-2 flex items-end justify-between gap-3">
+        <span className="text-[72px] font-light leading-none tabular-nums tracking-tight">{formatRest(left)}</span>
+        <button
+          type="button"
+          onClick={addRest}
+          className="relative mb-1 min-h-11 shrink-0 rounded-lh-btn border border-lh-border-strong px-4 text-sm font-medium active:opacity-70"
+        >
+          {t('+30\u00A0сек')}
+          <Haptic />
+        </button>
+      </div>
+      <div
+        className="mt-3 h-[3px] overflow-hidden rounded-full bg-lh-surface-2"
+        role="progressbar"
+        aria-valuemin={0}
+        aria-valuemax={100}
+        aria-valuenow={Math.round(frac * 100)}
+        aria-label={t('Прогресс отдыха')}
+      >
+        <div className="h-full rounded-full bg-lh-accent" style={{ width: `${frac * 100}%` }} />
+      </div>
+    </>
+  );
+}
+
+function Chips({ list, small = false }: { list: string[]; small?: boolean }) {
+  if (!list.length) return null;
+  return (
+    <div className={`flex flex-wrap gap-2 ${small ? 'mt-2' : 'mt-3'}`}>
+      {list.map((c, i) => (
+        <span
+          key={i}
+          className={`inline-flex items-center rounded-full bg-lh-surface-2 tabular-nums ${small ? 'h-7 px-2.5 text-xs' : 'h-8 px-3 text-sm'}`}
+        >
+          {c}
+        </span>
+      ))}
+    </div>
+  );
+}
+
+/** «Подход 2 из 4» — у одиночного подхода тоже, как на канве. */
+const setOf = (x: LiveSet) => t('Подход {k} из {n}', { k: x.s + 1, n: x.n });
+
+function LiveMain({ live }: { live: LiveState }) {
+  const { sets, cur, check, skipRest, setView } = useLiveWorkout();
+  const settings = useSettings();
+  const [noteAt, setNoteAt] = useState<number | null>(null);
+  const [programOpen, setProgramOpen] = useState(false);
+
+  const total = sets.length;
+  const doneCount = sets.filter((x) => live.done[x.key] != null).length;
+  const set = cur >= 0 ? sets[cur] : null;
+  const role = !set ? 'finish' : live.rest ? 'rest' : 'check';
+  const pass = useTapGuard(role);
+  const title = live.title || t('Тренировка');
+  const exCount = set ? (live.items[set.ki].exercises ?? []).length : 0;
+
+  const nextI = cur >= 0 ? nextAfter(sets, live.done, cur) : -1;
+  const next = nextI >= 0 ? sets[nextI] : null;
+  let nextLine = t('Это последний подход');
+  if (set && next) {
+    if (next.ki === set.ki && next.ei === set.ei) nextLine = t('Дальше: подход {k} из {n}', { k: next.s + 1, n: next.n });
+    else {
+      const e = next.ei >= 0 ? (live.items[next.ki].exercises ?? [])[next.ei] : null;
+      const amount = e && next.n > 1 ? formatAmount(e) : '';
+      nextLine = t('Дальше: {what}', { what: amount ? `${next.name} · ${amount}` : next.name });
+    }
+  }
+
+  const onMain = (e: MouseEvent) => {
+    // Отбитый тап отменяется (§6.4): иначе накладка Haptic щёлкнула бы, хотя
+    // ничего не изменилось.
+    if (!pass()) {
+      e.preventDefault();
+      return;
+    }
+    if (role === 'check') check();
+    else if (role === 'rest') skipRest();
+    else setView('finish');
+  };
+
+  return (
+    <>
+      <div className="flex h-11 shrink-0 items-center justify-between px-2">
+        <button
+          type="button"
+          onClick={() => setView('mini')}
+          className="flex h-11 items-center gap-2 px-2 text-base text-lh-accent active:opacity-60"
+        >
+          <GFaCompress size={ICON.base} /> {t('Свернуть')}
+        </button>
+        <button
+          type="button"
+          onClick={() => setView('finish')}
+          className="flex h-11 items-center gap-2 px-2 text-base font-semibold text-lh-accent active:opacity-60"
+        >
+          <GFaFlagCheckered size={ICON.base} /> {t('Закончить')}
+        </button>
+      </div>
+
+      <div className="shrink-0 px-5 pt-2 text-center">
+        <p className="lh-section">{t('Общее время')}</p>
+        <TotalClock startedAt={live.startedAt} />
+        <div
+          className="mx-auto mt-4 h-[3px] w-[260px] max-w-full overflow-hidden rounded-full bg-lh-surface-2"
+          role="progressbar"
+          aria-valuemin={0}
+          aria-valuemax={total}
+          aria-valuenow={doneCount}
+          aria-label={t('Прогресс тренировки')}
+        >
+          <div className="h-full rounded-full bg-lh-accent" style={{ width: `${total ? (doneCount / total) * 100 : 0}%` }} />
+        </div>
+        <p className="mt-2 truncate text-xs tabular-nums text-lh-text-secondary">
+          {t('{done} из {total} {sets} · {title}', { done: doneCount, total, sets: tPlural(total, SETS_FORMS), title })}
+        </p>
+      </div>
+
+      <div className="min-h-0 flex-1 overflow-y-auto px-4 pt-5">
+        <div className="card p-4" data-testid="live-card">
+          {!set ? (
+            <>
+              <p className="text-lg font-semibold">{t('Все подходы отмечены')}</p>
+              <p className="mt-1 text-sm text-lh-text-secondary">{t('Дальше — итог и самочувствие после')}</p>
+            </>
+          ) : live.rest ? (
+            <>
+              <p className="lh-section">{t('Отдых')}</p>
+              <RestClock rest={live.rest} />
+              <p className="mt-4 text-sm">
+                {t('Дальше:')} <span className="font-semibold">{set.name}</span> ·{' '}
+                <span className="whitespace-nowrap">
+                  {set.n > 1 ? t('подход {k} из {n}', { k: set.s + 1, n: set.n }) : t('один подход')}
+                </span>
+              </p>
+              <Chips list={set.chips} small />
+            </>
+          ) : (
+            <>
+              <p className="lh-section">
+                {exCount > 1
+                  ? `${set.kindLabel} · ${t('упражнение {i} из {n}', { i: set.ei + 1, n: exCount })}`
+                  : set.kindLabel}
+              </p>
+              <p className="mt-2 text-2xl font-semibold break-words">{set.name}</p>
+              <Chips list={set.chips} />
+              {set.note && <p className="mt-2.5 text-xs text-lh-text-secondary">{set.note}</p>}
+              <div className="mt-4 flex gap-1.5" aria-hidden>
+                {Array.from({ length: set.n }, (_, s) => {
+                  const k = sets[cur - set.s + s]?.key;
+                  const bg = k && live.done[k] != null ? 'bg-lh-accent' : s === set.s ? 'bg-lh-accent-border' : 'bg-lh-border-strong';
+                  return <span key={s} className={`h-1 flex-1 rounded-full ${bg}`} />;
+                })}
+              </div>
+              <p className="mt-2 text-base font-semibold">{setOf(set)}</p>
+            </>
+          )}
+        </div>
+        {set && !live.rest && <p className="mt-3 px-1 text-xs text-lh-text-secondary">{nextLine}</p>}
+      </div>
+
+      <div className="flex shrink-0 flex-col gap-1 px-4 pt-3 pb-2">
+        <button
+          type="button"
+          onClick={onMain}
+          data-testid="live-main-button"
+          className="relative flex h-16 w-full items-center justify-center gap-2 rounded-lh-btn bg-lh-accent px-4 text-base font-semibold text-lh-bg active:opacity-90"
+        >
+          {role === 'check' && set ? (
+            <>
+              <GFaCheck size={ICON.base} />
+              {t('{what} — готово', { what: set.n > 1 ? setOf(set) : set.name })}
+            </>
+          ) : role === 'rest' ? (
+            <>
+              <GFaForwardStep size={ICON.base} /> {t('Пропустить отдых')}
+            </>
+          ) : (
+            <>
+              <GFaFlagCheckered size={ICON.base} /> {t('Закончить тренировку')}
+            </>
+          )}
+          {/* Накладка остаётся при любой роли: кнопка та же, меняется подпись
+              (§6.4). «Закончить» — переход, он молчит. */}
+          <Haptic off={role === 'finish'} />
+        </button>
+        <button
+          type="button"
+          onClick={() => setProgramOpen(true)}
+          className="flex min-h-11 items-center justify-center gap-2 text-sm font-medium text-lh-accent active:opacity-60"
+        >
+          <GFaListUl size={ICON.action} /> {t('Вся программа')}
+        </button>
+      </div>
+
+      <div className="flex shrink-0 gap-2 border-t border-lh-border bg-lh-surface px-4 pt-2 pb-[calc(env(safe-area-inset-bottom)+8px)]">
+        <button
+          type="button"
+          onClick={() => setNoteAt(Date.now())}
+          className="flex min-h-12 flex-1 items-center justify-center gap-2 rounded-lh-btn bg-lh-surface-2 text-sm font-medium active:opacity-70"
+        >
+          <GFaComment size={ICON.action} /> {t('Заметка')}
+        </button>
+        {settings.workoutMusic === true && <MusicButtons />}
+      </div>
+
+      <LiveNoteSheet open={noteAt !== null} onClose={() => setNoteAt(null)} openedAt={noteAt ?? 0} />
+      <LiveProgramSheet open={programOpen} onClose={() => setProgramOpen(false)} />
+    </>
+  );
+}
+
+/** Музыка — Быстрыми командами: чужим плеером веб-приложение не управляет,
+ *  каждая кнопка запускает свою команду с одним действием. Что играет и стоит
+ *  ли на паузе, приложение не знает — у средней кнопки общий значок. */
+function MusicButtons() {
+  const cls = 'flex min-h-12 w-14 items-center justify-center rounded-lh-btn bg-lh-surface-2 active:opacity-70';
+  return (
+    <>
+      <a href="shortcuts://run-shortcut?name=LHPrev" aria-label={t('Предыдущий трек')} className={cls}>
+        <GFaBackwardStep size={ICON.action} />
+      </a>
+      <a href="shortcuts://run-shortcut?name=LHPlay" aria-label={t('Пауза или воспроизведение')} className={cls}>
+        <GFaPlay size={ICON.action} />
+        <GFaPause size={ICON.action} />
+      </a>
+      <a href="shortcuts://run-shortcut?name=LHNext" aria-label={t('Следующий трек')} className={cls}>
+        <GFaForwardStep size={ICON.action} />
+      </a>
+    </>
+  );
+}

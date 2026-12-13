@@ -1,4 +1,4 @@
-import { test, expect, openApp, openFamilyCard, seedFamilyChats, openFoldersDrawer, openNoteFolder, folderRow } from './fixtures';
+import { test, expect, openApp, openFamilyCard, seedFamilyChats, openFoldersDrawer, openNoteFolder, folderRow, seedLiveWorkout, TRAINING_A_ITEMS } from './fixtures';
 import type { Page } from '@playwright/test';
 
 // Зона касания меньше 44×44 — самый частый дефект мобильной вёрстки и
@@ -847,6 +847,80 @@ test('редактор заметки на 320px: шапка, полоса, вл
   await page.getByRole('button', { name: 'Ещё', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Удалить', exact: true })).toBeVisible();
   await check('меню «⋯» редактора', SHEET);
+
+  expect(bad, `мелких зон и перекрытий: ${bad.length}`).toEqual([]);
+});
+
+// Живая тренировка (канва design/workout-live, вариант Б, 13.12.2026; §21):
+// экран подхода с кнопками музыки (три по 56 рядом с «Заметкой»), отдых с
+// «+30 сек», итог, «Перед стартом», «Вся программа» (кружки 36 с шагом 44) и
+// строка над таб-баром. Плавающий «+» сравнивается со строкой отдельно:
+// overlapsOn его пропускает, а галочка строки стоит прямо под ним.
+test('живая тренировка: экран, отдых, итог, шторки и строка над таб-баром — не меньше 44 и не налезают', async ({ page }) => {
+  const LIVE = '[data-testid="live-workout"]';
+  const bad: string[] = [];
+  const check = async (where: string, root?: string) => {
+    for (const b of await small(page, root)) bad.push(`${where}: ${b}`);
+    for (const o of await overlapsOn(page, root)) bad.push(`${where}: ${o}`);
+  };
+  await openApp(page, '/more/health', { workoutMusic: true });
+  const main = page.getByTestId('live-main-button');
+
+  await seedLiveWorkout(page);
+  await page.goto('/more/health');
+  await expect(main).toHaveText('Подход 2 из 4 — готово');
+  await expect(page.getByRole('link', { name: 'Следующий трек' })).toBeVisible();
+  await check('подход', LIVE);
+
+  await page.getByRole('button', { name: 'Заметка' }).click();
+  await expect(page.locator(SHEET)).toContainText('Уже записано · 1');
+  await check('заметка', SHEET);
+  await page.locator(SHEET).getByRole('button', { name: 'Закрыть' }).click();
+  await expect(page.locator(SHEET)).toHaveCount(0);
+
+  await page.getByRole('button', { name: 'Вся программа' }).click();
+  await expect(page.getByRole('button', { name: 'Снять отметку: Дорожка, подход 1' })).toBeVisible();
+  await check('вся программа', SHEET);
+
+  await seedLiveWorkout(page, { restMs: 100_000 });
+  await page.goto('/more/health');
+  await expect(main).toHaveText('Пропустить отдых');
+  await check('отдых', LIVE);
+
+  await seedLiveWorkout(page, { view: 'finish' });
+  await page.goto('/more/health');
+  await expect(page.getByTestId('live-finish')).toBeVisible();
+  await check('итог', LIVE);
+
+  await seedLiveWorkout(page, { view: 'mini' });
+  await page.goto('/more/health');
+  const mini = page.getByTestId('live-mini');
+  await expect(mini).toContainText('подход 2 из 4');
+  await check('строка над таб-баром');
+  const fab = page.getByRole('button', { name: 'Отметить тренировку' });
+  await expect(fab).toBeVisible();
+  // Галочка строки (зона 44) и «+» над ней.
+  const [f, g] = await Promise.all([fab.boundingBox(), mini.getByRole('button', { name: 'Отметить подход' }).boundingBox()]);
+  const gy = g!.y + g!.height / 2;
+  const gx = g!.x + g!.width / 2;
+  const dx = Math.min(f!.x + f!.width, gx + 22) - Math.max(f!.x, gx - 22);
+  const dy = Math.min(f!.y + f!.height, gy + 22) - Math.max(f!.y, gy - 22);
+  if (dx >= 0.5 && dy >= 0.5) bad.push(`строка: «+» и «Отметить подход» налезают на ${Math.round(dx)}×${Math.round(dy)}px`);
+
+  await page.goto('/');
+  await expect(page.getByTestId('sport-today-live')).toContainText('Идёт тренировка');
+  await check('«Идёт тренировка» на «Сегодня»', '[data-testid="sport-today-live"]');
+
+  await page.evaluate(() => localStorage.removeItem('life-hub-workout-live'));
+  await page.evaluate(async (items) => {
+    const { addTemplate } = await import('/src/features/health/templateRepo.ts');
+    await addTemplate({ name: 'Тренировка А', items } as never);
+  }, TRAINING_A_ITEMS);
+  await page.goto('/more/health');
+  await page.getByRole('button', { name: 'По шаблону: Тренировка А' }).click();
+  await page.getByRole('button', { name: 'Начать тренировку' }).click();
+  await expect(page.getByTestId('live-start-sheet')).toBeVisible();
+  await check('перед стартом', SHEET);
 
   expect(bad, `мелких зон и перекрытий: ${bad.length}`).toEqual([]);
 });

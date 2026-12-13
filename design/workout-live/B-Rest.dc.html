@@ -1,0 +1,240 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>Б: один подход крупно — отдых</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+.scr{--bg:#08080f;--surface:#18181f;--surface2:#22222d;--accent:#c9a84c;--accent-dim:rgba(201,168,76,0.15);--accent-border:rgba(201,168,76,0.3);--text:#f0eee8;--muted:#8c8a85;--border:rgba(255,255,255,0.07);--border-strong:rgba(240,238,232,0.15);--ok:#4cd49b;--shadow-pop:0 8px 30px -8px oklch(0 0 0 / 0.6);width:375px;height:812px;position:relative;overflow:hidden;display:flex;flex-direction:column;box-sizing:border-box;background:var(--bg);color:var(--text);font-family:Inter,-apple-system,BlinkMacSystemFont,system-ui,sans-serif;font-size:17px;line-height:1.45;-webkit-font-smoothing:antialiased}
+.scr.light{--bg:oklch(0.975 0.005 280);--surface:oklch(1 0 0);--surface2:oklch(0.955 0.006 282);--accent:oklch(0.495 0.0996 87.4);--accent-dim:oklch(0.495 0.0996 87.4 / 0.12);--accent-border:oklch(0.495 0.0996 87.4 / 0.3);--text:oklch(0.26 0.022 284);--muted:oklch(0.52 0.022 282);--border:oklch(0 0 0 / 0.07);--border-strong:oklch(0 0 0 / 0.14);--ok:oklch(0.495 0.16 158);--shadow-pop:0 10px 30px -8px oklch(0.5 0.04 284 / 0.25)}
+.scr *{box-sizing:border-box}
+:where(.scr) button,:where(.scr) a,:where(.scr) textarea{font:inherit;color:inherit;margin:0}
+:where(.scr) button{background:none;border:0;padding:0;cursor:pointer}
+:where(.scr) a{text-decoration:none}
+.tn{font-variant-numeric:tabular-nums}
+.sec{font-size:12px;line-height:1.35;letter-spacing:0.08em;text-transform:uppercase;color:var(--muted)}
+.card{background:var(--surface);border:1px solid var(--border);border-radius:16px}
+.scr.light .card{box-shadow:0 1px 2px oklch(0.7 0.02 284 / 0.18),0 10px 24px -14px oklch(0.5 0.04 284 / 0.3)}
+.mu{color:var(--muted)}
+.go{color:var(--accent)}
+.b6{font-weight:600}
+.t11{font-size:11px;line-height:1.35;letter-spacing:0.01em}
+.t13{font-size:13px;line-height:1.35;letter-spacing:0.005em}
+.t15{font-size:15px;line-height:1.45}
+.t17{font-size:17px;line-height:1.45}
+.t20{font-size:20px;line-height:1.25;letter-spacing:-0.01em}
+.t26{font-size:26px;line-height:1.15;letter-spacing:-0.015em}
+.t48{font-size:48px;line-height:1;letter-spacing:-0.025em;font-weight:300}
+.t72{font-size:72px;line-height:1;letter-spacing:-0.025em;font-weight:300}
+.btnp{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;border-radius:12px;background:var(--accent);color:var(--bg);font-weight:600;font-size:17px}
+.btns{display:flex;align-items:center;justify-content:center;gap:8px;border-radius:12px;border:1px solid var(--border-strong);font-weight:500}
+.bar{flex:none;display:flex;gap:8px;padding:8px 16px 34px;border-top:1px solid var(--border);background:var(--surface)}
+.tool{flex:1;min-height:48px;display:flex;align-items:center;justify-content:center;gap:8px;border-radius:12px;background:var(--surface2);font-size:15px;font-weight:500}
+.scr .chip{display:inline-flex;align-items:center;gap:4px;height:36px;padding:0 14px;border-radius:999px;border:1px solid var(--border);background:var(--surface);font-size:15px;font-weight:500;color:var(--muted);white-space:nowrap}
+.scr .chip.on{border-color:var(--accent);background:var(--accent);color:var(--bg)}
+.sheet{position:absolute;left:0;right:0;bottom:0;background:var(--surface);border-top:1px solid var(--border-strong);border-radius:24px 24px 0 0;box-shadow:var(--shadow-pop);display:flex;flex-direction:column}
+.dim{position:absolute;inset:0;background:rgba(0,0,0,0.6);border:0;width:100%}
+.handle{width:36px;height:4px;border-radius:999px;background:var(--border-strong);margin:8px auto 10px;flex:none}
+.x{width:36px;height:36px;border-radius:999px;background:var(--surface2);color:var(--muted);display:flex;align-items:center;justify-content:center;flex:none}
+.circ{width:52px;height:52px;border-radius:999px;display:flex;align-items:center;justify-content:center;font-size:20px;font-weight:600}
+</style>
+</helmet>
+<div class="scr {{theme}}">
+<div style="height: 47px; flex: none"></div>
+<div style="display: flex; align-items: center; justify-content: space-between; height: 44px; padding: 0 8px; flex: none">
+<a href="Mini.dc.html" class="go" style="display: flex; align-items: center; gap: 8px; height: 44px; padding: 0 8px"><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" style="flex: none"><path d="M160 64c0-17.7-14.3-32-32-32s-32 14.3-32 32v64H32c-17.7 0-32 14.3-32 32s14.3 32 32 32h96c17.7 0 32-14.3 32-32V64zM32 320c-17.7 0-32 14.3-32 32s14.3 32 32 32H96v64c0 17.7 14.3 32 32 32s32-14.3 32-32V352c0-17.7-14.3-32-32-32H32zM352 64c0-17.7-14.3-32-32-32s-32 14.3-32 32v96c0 17.7 14.3 32 32 32h96c17.7 0 32-14.3 32-32s-14.3-32-32-32H352V64zM320 320c-17.7 0-32 14.3-32 32v96c0 17.7 14.3 32 32 32s32-14.3 32-32V384h64c17.7 0 32-14.3 32-32s-14.3-32-32-32H320z" transform="translate(2.025 0.600) scale(0.044531)" fill="currentColor"></path></svg><span>Свернуть</span></a>
+<a href="Finish.dc.html" class="go b6" style="display: flex; align-items: center; gap: 8px; height: 44px; padding: 0 8px"><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" style="flex: none"><path d="M32 0C49.7 0 64 14.3 64 32V48l69-17.2c38.1-9.5 78.3-5.1 113.5 12.5c46.3 23.2 100.8 23.2 147.1 0l9.6-4.8C423.8 28.1 448 43.1 448 66.1V345.8c0 13.3-8.3 25.3-20.8 30l-34.7 13c-46.2 17.3-97.6 14.6-141.7-7.4c-37.9-19-81.3-23.7-122.5-13.4L64 384v96c0 17.7-14.3 32-32 32s-32-14.3-32-32V400 334 64 32C0 14.3 14.3 0 32 0zM64 187.1l64-13.9v65.5L64 252.6V318l48.8-12.2c5.1-1.3 10.1-2.4 15.2-3.3V238.7l38.9-8.4c8.3-1.8 16.7-2.5 25.1-2.1l0-64c13.6 .4 27.2 2.6 40.4 6.4l23.6 6.9v66.7l-41.7-12.3c-7.3-2.1-14.8-3.4-22.3-3.8v71.4c21.8 1.9 43.3 6.7 64 14.4V244.2l22.7 6.7c13.5 4 27.3 6.4 41.3 7.4V194c-7.8-.8-15.6-2.3-23.2-4.5l-40.8-12v-62c-13-3.8-25.8-8.8-38.2-15c-8.2-4.1-16.9-7-25.8-8.8v72.4c-13-.4-26 .8-38.7 3.6L128 173.2V98L64 114v73.1zM320 335.7c16.8 1.5 33.9-.7 50-6.8l14-5.2V251.9l-7.9 1.8c-18.4 4.3-37.3 5.7-56.1 4.5v77.4zm64-149.4V115.4c-20.9 6.1-42.4 9.1-64 9.1V194c13.9 1.4 28 .5 41.7-2.6l22.3-5.2z" transform="translate(2.025 0.600) scale(0.044531)" fill="currentColor"></path></svg><span>Закончить</span></a>
+</div>
+<div style="flex: none; text-align: center; padding: 8px 20px 0">
+<div class="sec">Общее время</div>
+<div class="t72 tn" style="margin-top: 8px">{{clock}}</div>
+<div style="margin: 16px auto 0; width: 260px; height: 3px; border-radius: 999px; background: var(--surface2); overflow: hidden"><div style="height: 100%; border-radius: 999px; background: var(--accent); width: {{pct}}"></div></div>
+<div class="t13 mu tn" style="margin-top: 8px">{{doneCount}} из {{total}} подходов · Тренировка А</div>
+</div>
+<div style="flex: 1; min-height: 0; padding: 20px 16px 0">
+<div class="card" style="padding: 16px">
+<sc-if value="{{showSet}}" hint-placeholder-val="{{ true }}">
+<div class="sec">{{bKind}}</div>
+<div class="t26 b6" style="margin-top: 8px">{{bName}}</div>
+<div style="display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px">
+<sc-for list="{{bChips}}" as="c" hint-placeholder-count="3"><span class="t15 tn" style="display: inline-flex; align-items: center; height: 32px; padding: 0 12px; border-radius: 999px; background: var(--surface2)">{{c}}</span></sc-for>
+</div>
+<sc-if value="{{bHasNote}}" hint-placeholder-val="{{ true }}"><div class="t13 mu" style="margin-top: 10px">{{bNote}}</div></sc-if>
+<div style="display: flex; gap: 6px; margin-top: 16px"><sc-for list="{{bSegs}}" as="g" hint-placeholder-count="4"><span style="{{g.style}}"></span></sc-for></div>
+<div class="t17 b6" style="margin-top: 8px">{{bSetLabel}}</div>
+</sc-if>
+<sc-if value="{{resting}}" hint-placeholder-val="{{ false }}">
+<div class="sec">Отдых</div>
+<div style="display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; margin-top: 8px">
+<div class="t72 tn">{{restClock}}</div>
+<button type="button" onClick="{{addRest}}" class="btns t15" style="flex: none; min-height: 44px; padding: 0 16px; margin-bottom: 4px">+30 сек</button>
+</div>
+<div style="margin-top: 12px; height: 3px; border-radius: 999px; background: var(--surface2); overflow: hidden"><div style="height: 100%; border-radius: 999px; background: var(--accent); width: {{restPct}}"></div></div>
+<div class="t15" style="margin-top: 16px">Дальше: <span class="b6">{{bName}}</span> · {{bSetShort}}</div>
+<div style="display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px">
+<sc-for list="{{bChips}}" as="c" hint-placeholder-count="3"><span class="t13 tn" style="display: inline-flex; align-items: center; height: 28px; padding: 0 10px; border-radius: 999px; background: var(--surface2)">{{c}}</span></sc-for>
+</div>
+</sc-if>
+<sc-if value="{{allDone}}" hint-placeholder-val="{{ false }}">
+<div class="t20 b6">Все подходы отмечены</div>
+<div class="t15 mu" style="margin-top: 4px">Дальше — итог и самочувствие после.</div>
+</sc-if>
+</div>
+<sc-if value="{{showSet}}" hint-placeholder-val="{{ true }}"><div class="t13 mu" style="margin-top: 12px; padding: 0 4px">{{bNext}}</div></sc-if>
+</div>
+<div style="flex: none; padding: 12px 16px 8px; display: flex; flex-direction: column; gap: 4px">
+<sc-if value="{{checkNow}}" hint-placeholder-val="{{ true }}"><button type="button" onClick="{{checkCur}}" class="btnp" style="height: 64px"><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" style="flex: none"><path d="M438.6 105.4c12.5 12.5 12.5 32.8 0 45.3l-256 256c-12.5 12.5-32.8 12.5-45.3 0l-128-128c-12.5-12.5-12.5-32.8 0-45.3s32.8-12.5 45.3 0L160 338.7 393.4 105.4c12.5-12.5 32.8-12.5 45.3 0z" transform="translate(2.025 0.600) scale(0.044531)" fill="currentColor"></path></svg><span>{{bigLabel}}</span></button></sc-if>
+<sc-if value="{{resting}}" hint-placeholder-val="{{ false }}"><button type="button" onClick="{{skipRest}}" class="btnp" style="height: 64px"><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" style="flex: none"><path d="M52.5 440.6c-9.5 7.9-22.8 9.7-34.1 4.4S0 428.4 0 416V96C0 83.6 7.2 72.3 18.4 67s24.5-3.6 34.1 4.4l192 160L256 241V96c0-17.7 14.3-32 32-32s32 14.3 32 32V416c0 17.7-14.3 32-32 32s-32-14.3-32-32V271l-11.5 9.6-192 160z" transform="translate(4.875 0.600) scale(0.044531)" fill="currentColor"></path></svg><span>Пропустить отдых</span></button></sc-if>
+<sc-if value="{{allDone}}" hint-placeholder-val="{{ false }}"><a href="Finish.dc.html" class="btnp" style="height: 64px"><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" style="flex: none"><path d="M32 0C49.7 0 64 14.3 64 32V48l69-17.2c38.1-9.5 78.3-5.1 113.5 12.5c46.3 23.2 100.8 23.2 147.1 0l9.6-4.8C423.8 28.1 448 43.1 448 66.1V345.8c0 13.3-8.3 25.3-20.8 30l-34.7 13c-46.2 17.3-97.6 14.6-141.7-7.4c-37.9-19-81.3-23.7-122.5-13.4L64 384v96c0 17.7-14.3 32-32 32s-32-14.3-32-32V400 334 64 32C0 14.3 14.3 0 32 0zM64 187.1l64-13.9v65.5L64 252.6V318l48.8-12.2c5.1-1.3 10.1-2.4 15.2-3.3V238.7l38.9-8.4c8.3-1.8 16.7-2.5 25.1-2.1l0-64c13.6 .4 27.2 2.6 40.4 6.4l23.6 6.9v66.7l-41.7-12.3c-7.3-2.1-14.8-3.4-22.3-3.8v71.4c21.8 1.9 43.3 6.7 64 14.4V244.2l22.7 6.7c13.5 4 27.3 6.4 41.3 7.4V194c-7.8-.8-15.6-2.3-23.2-4.5l-40.8-12v-62c-13-3.8-25.8-8.8-38.2-15c-8.2-4.1-16.9-7-25.8-8.8v72.4c-13-.4-26 .8-38.7 3.6L128 173.2V98L64 114v73.1zM320 335.7c16.8 1.5 33.9-.7 50-6.8l14-5.2V251.9l-7.9 1.8c-18.4 4.3-37.3 5.7-56.1 4.5v77.4zm64-149.4V115.4c-20.9 6.1-42.4 9.1-64 9.1V194c13.9 1.4 28 .5 41.7-2.6l22.3-5.2z" transform="translate(2.025 0.600) scale(0.044531)" fill="currentColor"></path></svg><span>Закончить тренировку</span></a></sc-if>
+<button type="button" onClick="{{toggleList}}" class="go t15" style="min-height: 44px; display: flex; align-items: center; justify-content: center; gap: 8px; font-weight: 500"><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" style="flex: none"><path d="M64 144a48 48 0 1 0 0-96 48 48 0 1 0 0 96zM192 64c-17.7 0-32 14.3-32 32s14.3 32 32 32H480c17.7 0 32-14.3 32-32s-14.3-32-32-32H192zm0 160c-17.7 0-32 14.3-32 32s14.3 32 32 32H480c17.7 0 32-14.3 32-32s-14.3-32-32-32H192zm0 160c-17.7 0-32 14.3-32 32s14.3 32 32 32H480c17.7 0 32-14.3 32-32s-14.3-32-32-32H192zM64 464a48 48 0 1 0 0-96 48 48 0 1 0 0 96zm48-208a48 48 0 1 0 -96 0 48 48 0 1 0 96 0z" transform="translate(0.600 0.600) scale(0.044531)" fill="currentColor"></path></svg><span>Вся программа</span></button>
+</div>
+<div class="bar">
+<a href="Note.dc.html" class="tool"><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" style="flex: none"><path d="M123.6 391.3c12.9-9.4 29.6-11.8 44.6-6.4c26.5 9.6 56.2 15.1 87.8 15.1c124.7 0 208-80.5 208-160s-83.3-160-208-160S48 160.5 48 240c0 32 12.4 62.8 35.7 89.2c8.6 9.7 12.8 22.5 11.8 35.5c-1.4 18.1-5.7 34.7-11.3 49.4c17-7.9 31.1-16.7 39.4-22.7zM21.2 431.9c1.8-2.7 3.5-5.4 5.1-8.1c10-16.6 19.5-38.4 21.4-62.9C17.7 326.8 0 285.1 0 240C0 125.1 114.6 32 256 32s256 93.1 256 208s-114.6 208-256 208c-37.1 0-72.3-6.4-104.1-17.9c-11.9 8.7-31.3 20.6-54.3 30.6c-15.1 6.6-32.3 12.6-50.1 16.1c-.8 .2-1.6 .3-2.4 .5c-4.4 .8-8.7 1.5-13.2 1.9c-.2 0-.5 .1-.7 .1c-5.1 .5-10.2 .8-15.3 .8c-6.5 0-12.3-3.9-14.8-9.9c-2.5-6-1.1-12.8 3.4-17.4c4.1-4.2 7.8-8.7 11.3-13.5c1.7-2.3 3.3-4.6 4.8-6.9c.1-.2 .2-.3 .3-.5z" transform="translate(0.600 0.600) scale(0.044531)" fill="currentColor"></path></svg><span>Заметка</span></a>
+<sc-if value="{{music}}" hint-placeholder-val="{{ true }}"><div style="display: flex; gap: 8px">
+<button type="button" class="tool" style="flex: none; width: 56px" aria-label="Предыдущий трек (команда LHPrev)"><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" style="flex: none"><g transform="translate(24 0) scale(-1 1)"><path d="M52.5 440.6c-9.5 7.9-22.8 9.7-34.1 4.4S0 428.4 0 416V96C0 83.6 7.2 72.3 18.4 67s24.5-3.6 34.1 4.4l192 160L256 241V96c0-17.7 14.3-32 32-32s32 14.3 32 32V416c0 17.7-14.3 32-32 32s-32-14.3-32-32V271l-11.5 9.6-192 160z" transform="translate(4.875 0.600) scale(0.044531)" fill="currentColor"></path></g></svg></button>
+<button type="button" class="tool" style="flex: none; width: 56px" aria-label="Пауза или воспроизведение (команда LHPlay)"><svg width="22.9" height="16" viewBox="0 0 34.35 24" aria-hidden="true" style="flex: none"><path d="M73 39c-14.8-9.1-33.4-9.4-48.5-.9S0 62.6 0 80V432c0 17.4 9.4 33.4 24.5 41.9s33.7 8.1 48.5-.9L361 297c14.3-8.7 23-24.2 23-41s-8.7-32.2-23-41L73 39z" transform="translate(0 0.600) scale(0.044531)" fill="currentColor"></path><path d="M48 64C21.5 64 0 85.5 0 112V400c0 26.5 21.5 48 48 48H80c26.5 0 48-21.5 48-48V112c0-26.5-21.5-48-48-48H48zm192 0c-26.5 0-48 21.5-48 48V400c0 26.5 21.5 48 48 48h32c26.5 0 48-21.5 48-48V112c0-26.5-21.5-48-48-48H240z" transform="translate(20.100 0.600) scale(0.044531)" fill="currentColor"></path></svg></button>
+<button type="button" class="tool" style="flex: none; width: 56px" aria-label="Следующий трек (команда LHNext)"><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" style="flex: none"><path d="M52.5 440.6c-9.5 7.9-22.8 9.7-34.1 4.4S0 428.4 0 416V96C0 83.6 7.2 72.3 18.4 67s24.5-3.6 34.1 4.4l192 160L256 241V96c0-17.7 14.3-32 32-32s32 14.3 32 32V416c0 17.7-14.3 32-32 32s-32-14.3-32-32V271l-11.5 9.6-192 160z" transform="translate(4.875 0.600) scale(0.044531)" fill="currentColor"></path></svg></button>
+</div></sc-if>
+</div>
+<sc-if value="{{list}}" hint-placeholder-val="{{ false }}">
+<button type="button" class="dim" aria-label="Закрыть программу" onClick="{{toggleList}}"></button>
+<div class="sheet" style="max-height: 640px">
+<div class="handle"></div>
+<div style="display: flex; align-items: center; gap: 12px; padding: 0 16px 8px; flex: none">
+<h2 class="t20 b6" style="margin: 0; flex: 1">Программа</h2>
+<button type="button" class="x" aria-label="Закрыть" onClick="{{toggleList}}"><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" style="flex: none"><path d="M342.6 150.6c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0L192 210.7 86.6 105.4c-12.5-12.5-32.8-12.5-45.3 0s-12.5 32.8 0 45.3L146.7 256 41.4 361.4c-12.5 12.5-12.5 32.8 0 45.3s32.8 12.5 45.3 0L192 301.3 297.4 406.6c12.5 12.5 32.8 12.5 45.3 0s12.5-32.8 0-45.3L237.3 256 342.6 150.6z" transform="translate(3.450 0.600) scale(0.044531)" fill="currentColor"></path></svg></button>
+</div>
+<div style="overflow-y: auto; padding: 0 16px 34px">
+<sc-for list="{{kinds}}" as="k" hint-placeholder-count="3">
+<div class="sec" style="padding: 12px 4px 8px">{{k.title}}</div>
+<div class="card" style="overflow: hidden; background: var(--surface2)">
+<sc-for list="{{k.ex}}" as="e" hint-placeholder-count="2">
+<div style="{{e.listRowStyle}}">
+<div style="flex: 1; min-width: 0"><div class="t15 b6">{{e.name}}</div><div class="t13 tn" style="color: var(--text)">{{e.meta}}</div></div>
+<span class="t13 tn" style="flex: none; display: flex; align-items: center; gap: 4px; {{e.progStyle}}"><sc-if value="{{e.allDone}}" hint-placeholder-val="{{ false }}"><svg width="12" height="12" viewBox="0 0 24 24" aria-hidden="true" style="flex: none"><path d="M438.6 105.4c12.5 12.5 12.5 32.8 0 45.3l-256 256c-12.5 12.5-32.8 12.5-45.3 0l-128-128c-12.5-12.5-12.5-32.8 0-45.3s32.8-12.5 45.3 0L160 338.7 393.4 105.4c12.5-12.5 32.8-12.5 45.3 0z" transform="translate(2.025 0.600) scale(0.044531)" fill="currentColor"></path></svg></sc-if>{{e.progress}}</span>
+</div>
+</sc-for>
+</div>
+</sc-for>
+</div>
+</div>
+</sc-if>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"music":{"editor":"boolean","default":true},"$preview":{"width":375,"height":812}}'>
+var P = [{"kind":"Бег","meta":"12 мин · 2 км","ex":[{"name":"Дорожка","long":"12 мин · 2 км","amount":"12 мин · 2 км","weight":"","rest":"","restSec":0,"note":"10,5–11,5 км/ч, уклон 1,5–2%","sets":1}]},{"kind":"Силовая","meta":"","ex":[{"name":"Подтягивания с поясом","long":"6–8 повторов","amount":"4 × 6–8","weight":"+10–15 кг","rest":"2 мин","restSec":120,"note":"Разминка 1×5–6","sets":4},{"name":"Брусья с поясом","long":"8–10 повторов","amount":"4 × 8–10","weight":"+15–20 кг","rest":"2 мин","restSec":120,"note":"","sets":4},{"name":"Изометрия на шею","long":"12–15 сек","amount":"2 × 12–15 сек","weight":"","rest":"30 сек","restSec":30,"note":"","sets":2}]},{"kind":"Бокс","meta":"11 мин","ex":[{"name":"Раунд 1","long":"3 мин","amount":"3 мин","weight":"","rest":"1 мин","restSec":60,"note":"Джеб с шагом, сайд-степ","sets":1}]}];
+var SETS = [];
+P.forEach(function (k, ki) { k.ex.forEach(function (e, ei) { for (var s = 0; s < e.sets; s++) SETS.push({ ki: ki, ei: ei, s: s }); }); });
+function fmt(ms) { var t = Math.max(0, Math.ceil(ms / 1000)); var h = Math.floor(t / 3600), m = Math.floor((t % 3600) / 60), s = t % 60; return (h ? h + ':' + String(m).padStart(2, '0') : String(m)) + ':' + String(s).padStart(2, '0'); }
+function fmtUp(ms) { return fmt(Math.floor(ms / 1000) * 1000); }
+class Component extends DCLogic {
+componentDidMount() { var self = this; this.lastCur = this.cur(this.st().done); this.timer = setInterval(function () { self.setState({ now: Date.now() }); }, 1000); }
+componentWillUnmount() { clearInterval(this.timer); }
+componentDidUpdate() {
+  var cur = this.cur(this.st().done);
+  if (cur === this.lastCur) return;
+  this.lastCur = cur;
+  var b = document.getElementById('lv-body'), c = document.getElementById('lv-cur');
+  if (b && c) b.scrollTo({ top: Math.max(0, c.offsetTop - 8), behavior: 'smooth' });
+}
+st() {
+  if (!this.init0) { var now = Date.now(); this.init0 = { start: now - 1120000, now: now, done: { 0: true, 1: true }, rest: { until: now + 102000, total: 120000 }, list: false }; }
+  return Object.assign({}, this.init0, this.state || {});
+}
+cur(done) { for (var i = 0; i < SETS.length; i++) if (!done[i]) return i; return -1; }
+toggle(i) {
+  var st = this.st(); var done = Object.assign({}, st.done); var cur = this.cur(done); var now = Date.now();
+  if (done[i]) { delete done[i]; this.setState({ done: done, rest: null, now: now }); return; }
+  done[i] = true;
+  var e = P[SETS[i].ki].ex[SETS[i].ei];
+  var more = this.cur(done) >= 0;
+  this.setState({ done: done, now: now, rest: i === cur && e.restSec && more ? { until: now + e.restSec * 1000, total: e.restSec * 1000 } : null });
+}
+renderVals() {
+  var self = this, st = this.st(), done = st.done, cur = this.cur(done), now = st.now;
+  var resting = !!st.rest && st.rest.until > now;
+  var restLeft = resting ? st.rest.until - now : 0;
+  var doneCount = Object.keys(done).length;
+  var idx = 0;
+  var kinds = P.map(function (k) {
+    return { title: k.kind + (k.meta ? ' · ' + k.meta : ''), ex: k.ex.map(function (e) {
+      var rows = [], nd = 0, hasCur = false;
+      for (var s = 0; s < e.sets; s++) (function (i, s) {
+        var d = !!done[i], isCur = i === cur;
+        if (d) nd++;
+        if (isCur) hasCur = true;
+        rows.push({
+          n: String(s + 1), long: e.long, weight: e.weight, done: d, todo: !d,
+          toggle: function () { self.toggle(i); },
+          aria: (d ? 'Снять отметку: ' : 'Отметить: ') + e.name + ', подход ' + (s + 1),
+          rowStyle: 'display: flex; align-items: center; gap: 12px; height: 48px; padding: 0 6px 0 16px; border-top: 1px solid var(--border)' + (isCur ? '; background: var(--accent-dim)' : ''),
+          numStyle: 'width: 18px; ' + (isCur ? 'color: var(--text); font-weight: 600' : 'color: var(--muted)'),
+          longStyle: 'flex: 1; min-width: 0; ' + (d ? 'color: var(--muted)' : 'color: var(--text)'),
+          weightStyle: isCur ? 'color: var(--text)' : 'color: var(--muted)',
+          boxStyle: 'width: 28px; height: 28px; border-radius: 999px; display: flex; align-items: center; justify-content: center; ' + (d ? 'background: var(--accent); color: var(--bg)' : isCur ? 'border: 2px solid var(--accent)' : 'border: 1.5px solid var(--muted)'),
+          circStyle: 'width: 40px; height: 40px; border-radius: 999px; display: flex; align-items: center; justify-content: center; font-size: 15px; font-weight: 600; ' + (d ? 'background: var(--accent); color: var(--bg)' : isCur ? 'border: 2px solid var(--accent); color: var(--accent)' : 'border: 1.5px solid var(--muted); color: var(--muted)')
+        });
+      })(idx++, s);
+      var all = nd === e.sets;
+      return {
+        name: e.name, rows: rows, open: !all, closed: all, allDone: all, headPad: all ? '12px' : '0',
+        progress: nd + ' из ' + e.sets,
+        progStyle: all ? 'color: var(--accent); font-weight: 600' : 'color: var(--muted)',
+        restLine: e.rest ? 'отдых ' + e.rest : '', hasRest: !!e.rest,
+        meta: [e.sets > 1 ? e.amount : e.long, e.weight, e.rest ? 'отдых ' + e.rest : ''].filter(Boolean).join(' · '),
+        note: e.note, hasNote: !!e.note,
+        anchor: hasCur ? 'lv-cur' : 'lv-ex',
+        cardStyle: 'margin-bottom: 12px; overflow: hidden' + (hasCur ? '; border-color: var(--accent-border)' : ''),
+        listRowStyle: 'display: flex; align-items: center; gap: 12px; min-height: 48px; padding: 8px 16px; border-top: 1px solid var(--border)' + (hasCur ? '; background: var(--accent-dim)' : '')
+      };
+    }) };
+  });
+  var c = cur >= 0 ? SETS[cur] : null;
+  var ce = c ? P[c.ki].ex[c.ei] : null;
+  var nextI = -1;
+  for (var j = cur + 1; j < SETS.length; j++) if (!done[j]) { nextI = j; break; }
+  var n = nextI >= 0 ? SETS[nextI] : null, ne = n ? P[n.ki].ex[n.ei] : null;
+  var bNext = !n ? 'Это последний подход' : n.ki === c.ki && n.ei === c.ei ? 'Дальше: подход ' + (n.s + 1) + ' из ' + ne.sets : 'Дальше: ' + ne.name + (ne.sets > 1 ? ' · ' + ne.amount : '');
+  var segs = [];
+  if (ce) for (var s2 = 0; s2 < ce.sets; s2++) {
+    var gi = cur - c.s + s2;
+    segs.push({ style: 'flex: 1; height: 4px; border-radius: 999px; background: ' + (done[gi] ? 'var(--accent)' : gi === cur ? 'var(--accent-border)' : 'var(--border-strong)') });
+  }
+  var exInKind = c ? P[c.ki].ex.length : 0;
+  return {
+    theme: (this.props.theme ?? 'dark') === 'light' ? 'light' : '',
+    music: this.props.music ?? true,
+    clock: fmtUp(now - st.start),
+    doneCount: doneCount, total: SETS.length,
+    pct: Math.round((doneCount / SETS.length) * 100) + '%',
+    kinds: kinds,
+    resting: resting, notResting: !resting,
+    restClock: fmt(restLeft),
+    restPct: resting ? Math.round((1 - restLeft / st.rest.total) * 100) + '%' : '0%',
+    addRest: function () { var s = self.st(); if (s.rest) self.setState({ rest: { until: s.rest.until + 30000, total: s.rest.total + 30000 } }); },
+    skipRest: function () { self.setState({ rest: null }); },
+    hasCur: cur >= 0, allDone: cur < 0, showSet: cur >= 0 && !resting, checkNow: cur >= 0 && !resting,
+    checkCur: function () { if (cur >= 0) self.toggle(cur); },
+    bigLabel: !ce ? '' : ce.sets > 1 ? 'Подход ' + (c.s + 1) + ' из ' + ce.sets + ' — готово' : ce.name + ' — готово',
+    bKind: !ce ? '' : P[c.ki].kind + (exInKind > 1 ? ' · упражнение ' + (c.ei + 1) + ' из ' + exInKind : ''),
+    bName: ce ? ce.name : '',
+    bChips: ce ? [ce.long, ce.weight, ce.rest ? 'отдых ' + ce.rest : ''].filter(Boolean) : [],
+    bNote: ce ? ce.note : '', bHasNote: !!(ce && ce.note),
+    bSegs: segs,
+    bSetLabel: !ce ? '' : 'Подход ' + (c.s + 1) + ' из ' + ce.sets,
+    bSetShort: !ce ? '' : ce.sets > 1 ? 'подход ' + (c.s + 1) + ' из ' + ce.sets : 'один подход',
+    bNext: bNext,
+    list: !!st.list,
+    toggleList: function () { self.setState({ list: !self.st().list }); }
+  };
+}
+}
+</script>
+</body>
+</html>

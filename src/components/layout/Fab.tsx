@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef, useState, type PointerEvent, type ReactNode } from 'react';
 import { GFaPlus } from '../../components/ui/glyphs';
 import { usePomodoroActions } from '../../features/focus/pomodoro';
+import { useLiveWorkout } from '../../features/health/live/liveWorkout';
 import { useSettings, updateSettings } from '../../hooks/useSettings';
 import { t } from '../../lib/i18n';
 import { ICON } from '../ui/icons';
@@ -17,13 +18,16 @@ const FAB_SIZE = 56; // size-14 (3.5rem)
 const EDGE = 12; // отступ от боковых краёв
 const TOP_GAP = 76; // не заходить под шапку
 const BOTTOM_GAP = 77; // не заходить под таб-бар (+ запас на safe-area)
-const TIMER_SPACE = 48; // мини-помодоро — полоска над таб-баром
+// Полоска над таб-баром: мини-помодоро, свёрнутая тренировка — 53px (py-2,
+// кнопка 36, линия 1). Было 48: «+» налезал на 4px на зону галочки
+// свёрнутой тренировки — touch.spec, 13.12.2026.
+const TIMER_SPACE = 53;
 const LONG_PRESS_MS = 450; // удержание без ухода пальца → режим перетаскивания
 const CANCEL_MOVE = 10; // уход пальца до срабатывания удержания = не перетаскивание
 /** Высота полосы, которую лента отдаёт кнопке (см. App.tsx: нижний отступ
  *  скролл-контейнера). Кнопка стоит на 4px выше таб-бара и сама высотой 56 —
  *  68 накрывают её целиком и оставляют 8px воздуха над ней. При идущем
- *  помодоро счёт тот же: клиренс растёт на 48, но ровно на столько же
+ *  помодоро счёт тот же: клиренс растёт на 53, но ровно на столько же
  *  поднимается низ ленты — полоску таймера каркас держит своим элементом. */
 const FAB_STRIP = '68px';
 
@@ -68,6 +72,10 @@ export function Fab({
 }: Props) {
   // Без тикающего времени: кнопке нужен только флаг «идёт сеанс».
   const { active } = usePomodoroActions();
+  const { live } = useLiveWorkout();
+  // Полосы над таб-баром: мини-помодоро и свёрнутая тренировка — каждая
+  // поднимает кнопку на свою высоту.
+  const bars = (active ? 1 : 0) + (live?.view === 'mini' ? 1 : 0);
   const settings = useSettings();
   const saved = settings.fabPosition ?? null;
 
@@ -111,7 +119,7 @@ export function Fab({
   // поднималась на его высоту (до 150px) и садилась в середину экрана, где
   // перекрывала живые элементы — сегмент «Год» в Финансах на 66%, карандаш
   // раздела на 93%.
-  const clearance = `calc(env(safe-area-inset-bottom) + ${active ? 109 : 61}px)`;
+  const clearance = `calc(env(safe-area-inset-bottom) + ${61 + TIMER_SPACE * bars}px)`;
 
   // Куда рисуем: только что перенесли (override) → сохранённая → дефолт
   // (right/bottom). Границы для своей позиции считает CSS через clamp(), а не JS:
@@ -178,7 +186,7 @@ export function Fab({
       }
       return;
     }
-    const reserve = active ? TIMER_SPACE : 0;
+    const reserve = TIMER_SPACE * bars;
     const clamped = clampToViewport(
       s.baseX + (e.clientX - s.sx),
       s.baseY + (e.clientY - s.sy),

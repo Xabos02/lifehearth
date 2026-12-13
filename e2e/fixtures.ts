@@ -176,6 +176,68 @@ export async function openNoteFolder(page: Page, name: string) {
   await expect(page.getByRole('heading', { name: 'Папки', exact: true })).toHaveCount(0);
 }
 
+const kind = (type: string, minutes: number, distanceKm: number | null, exercises: object[]) => ({
+  type,
+  customLabel: null,
+  customColor: null,
+  minutes,
+  distanceKm,
+  exercises,
+});
+
+/** Программа «Тренировки А» владельца: дорожка, подтягивания и брусья с
+ *  поясом, изометрия на шею, раунд бокса — 12 отметок (1 + 4 + 4 + 2 + 1). */
+export const TRAINING_A_ITEMS = [
+  kind('run', 12, 2, [{ name: 'Дорожка', sets: null, reps: null, note: '10,5–11,5 км/ч, уклон 1,5–2%' }]),
+  kind('strength', 45, null, [
+    { name: 'Подтягивания с поясом', sets: 4, reps: 6, repsTo: 8, weight: '+10–15 кг', rest: '2 мин', note: 'Разминка 1×5–6' },
+    { name: 'Брусья с поясом', sets: 4, reps: 8, repsTo: 10, weight: '+15–20 кг', rest: '2 мин' },
+    { name: 'Изометрия на шею', sets: 2, reps: 12, repsTo: 15, unit: 'sec', rest: '30 сек' },
+  ]),
+  kind('boxing', 11, null, [{ name: 'Раунд 1', sets: null, reps: 3, unit: 'min', rest: '1 мин', note: 'Джеб с шагом, сайд-степ' }]),
+];
+
+/** Все 12 подходов «Тренировки А» по порядку — ключи отметок живого режима. */
+export const TRAINING_A_SETS = ['0.0.0', '1.0.0', '1.0.1', '1.0.2', '1.0.3', '1.1.0', '1.1.1', '1.1.2', '1.1.3', '1.2.0', '1.2.1', '2.0.0'];
+
+/** Идущая тренировка «Тренировка А» на устройстве (живой режим, PROTOCOL §21):
+ *  18 минут от старта, дорожка и первый подход подтягиваний отмечены, одна
+ *  заметка. restMs — идёт отдых, столько осталось из 2 минут. done — свои
+ *  отмеченные подходы (ключи TRAINING_A_SETS), каждый минуту назад. Провайдер
+ *  читает состояние при запуске — после сидинга нужен page.goto. */
+export async function seedLiveWorkout(
+  page: Page,
+  { view = 'live', restMs, done }: { view?: 'live' | 'mini' | 'finish'; restMs?: number; done?: string[] } = {},
+) {
+  await page.evaluate(
+    async ({ items, view, restMs, done }) => {
+      const { todayKey } = await import('/src/lib/dates.ts');
+      const now = Date.now();
+      localStorage.setItem(
+        'life-hub-workout-live',
+        JSON.stringify({
+          v: 1,
+          startedAt: now - 18 * 60_000,
+          date: todayKey(),
+          title: 'Тренировка А',
+          items,
+          note: '',
+          effort: null,
+          done: done
+            ? Object.fromEntries(done.map((k) => [k, now - 60_000]))
+            : { '0.0.0': now - 14 * 60_000, '1.0.0': now - 3 * 60_000 },
+          rest: restMs == null ? null : { until: now + restMs, total: 120_000 },
+          feelBefore: 4,
+          waterMl: 750,
+          notes: [{ at: 270_000, text: 'Пояс натирает', where: 'Дорожка' }],
+          view,
+        }),
+      );
+    },
+    { items: TRAINING_A_ITEMS, view, restMs, done },
+  );
+}
+
 /** Отвечает на шит подтверждения (ConfirmHost — замена window.confirm).
  *  accept — нажать кнопку-глагол, иначе «Не сейчас». Возвращает заголовок и
  *  пояснение вопроса — тесты проверяют, что человеку сказали правду. */

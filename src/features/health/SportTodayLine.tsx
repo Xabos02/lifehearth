@@ -14,6 +14,8 @@ import { formatMinutes, lastSessionLead, lastWorkout, todayAdvice, weekProgress 
 import { adviceTitle, describeWorkout, relativeDay } from './workoutText';
 import { WorkoutSheet } from './WorkoutSheet';
 import { shownWorkouts } from './workoutRepo';
+import { useLiveNow, useLiveWorkout } from './live/liveWorkout';
+import { formatElapsed, formatRest } from './live/liveProgram';
 
 /** Строка спорта на «Сегодня»: что по ритму и кнопка отметить — одним
  *  жестом с главного экрана, как шкала энергии. «После каждой тренировки
@@ -25,6 +27,7 @@ export function SportTodayLine() {
   const { hidden } = useNavLayout();
   const settings = useSettings();
   const navigate = useNavigate();
+  const { live } = useLiveWorkout();
   const today = todayKey();
   const rows = useLiveQuery(() => db.workouts.toArray(), []);
   // Дата формы — на нажатии «Отметить», а не из отрисовки: «Сегодня»
@@ -39,7 +42,8 @@ export function SportTodayLine() {
   const week = weekProgress(workouts, today, goal);
 
   if (hidden.includes('health')) return null;
-  if (!rows || advice === 'start') return null;
+  // Идущую тренировку видно и у того, кто ещё ни одной не записал.
+  if (!rows || (advice === 'start' && !live)) return null;
 
   const done = advice === 'done' && last;
   const color = workoutColor(settings.workoutColor);
@@ -50,45 +54,85 @@ export function SportTodayLine() {
         <span>{t('Спорт')}</span>
         <span className="text-xs font-normal">{t('{done} из {goal} на неделе', { done: week.done, goal: week.goal })}</span>
       </h2>
-      <div
-        role={done ? 'button' : undefined}
-        tabIndex={done ? 0 : undefined}
-        onClick={done ? () => navigate('/more/health') : undefined}
-        onKeyDown={
-          done
-            ? (e) => {
-                if (e.key === 'Enter' || e.key === ' ') navigate('/more/health');
-              }
-            : undefined
-        }
-        className={`card flex items-center gap-3 px-4 py-3 ${done ? 'active:opacity-80' : ''}`}
-      >
-        <span className="size-2.5 shrink-0 rounded-full" style={{ background: color }} aria-hidden />
-        <span className="min-w-0 flex-1">
-          {/* Без truncate: рядом с кнопкой заголовку остаётся ~180px, и
-              «Сегодня — тренировка» резалось многоточием; перенос честнее. */}
-          <span className="block font-semibold leading-tight">{adviceTitle(advice)}</span>
-          <span className="block truncate text-xs text-lh-text-secondary">
-            {done
-              ? [describeWorkout(last), last.minutes > 0 ? formatMinutes(last.minutes, t) : null].filter(Boolean).join(' · ')
-              : last
-                ? `${relativeDay(last.date, today)} · ${describeWorkout(last)}`
-                : ''}
+      {live ? (
+        <LiveLine />
+      ) : (
+        <div
+          role={done ? 'button' : undefined}
+          tabIndex={done ? 0 : undefined}
+          onClick={done ? () => navigate('/more/health') : undefined}
+          onKeyDown={
+            done
+              ? (e) => {
+                  if (e.key === 'Enter' || e.key === ' ') navigate('/more/health');
+                }
+              : undefined
+          }
+          className={`card flex items-center gap-3 px-4 py-3 ${done ? 'active:opacity-80' : ''}`}
+        >
+          <span className="size-2.5 shrink-0 rounded-full" style={{ background: color }} aria-hidden />
+          <span className="min-w-0 flex-1">
+            {/* Без truncate: рядом с кнопкой заголовку остаётся ~180px, и
+                «Сегодня — тренировка» резалось многоточием; перенос честнее. */}
+            <span className="block font-semibold leading-tight">{adviceTitle(advice)}</span>
+            <span className="block truncate text-xs text-lh-text-secondary">
+              {done
+                ? [describeWorkout(last), last.minutes > 0 ? formatMinutes(last.minutes, t) : null].filter(Boolean).join(' · ')
+                : last
+                  ? `${relativeDay(last.date, today)} · ${describeWorkout(last)}`
+                  : ''}
+            </span>
           </span>
-        </span>
-        {done ? (
-          <ChevronRight size={ICON.inline} className="shrink-0 text-lh-text-secondary" />
-        ) : (
-          <button
-            type="button"
-            onClick={() => setOpenOn(todayKey())}
-            className={`shrink-0 rounded-full bg-lh-accent px-3.5 py-1.5 text-sm font-semibold text-lh-bg active:opacity-80 ${HIT_SLOP_44}`}
-          >
-            {t('Отметить')}
-          </button>
-        )}
-      </div>
+          {done ? (
+            <ChevronRight size={ICON.inline} className="shrink-0 text-lh-text-secondary" />
+          ) : (
+            <button
+              type="button"
+              onClick={() => setOpenOn(todayKey())}
+              className={`shrink-0 rounded-full bg-lh-accent px-3.5 py-1.5 text-sm font-semibold text-lh-bg active:opacity-80 ${HIT_SLOP_44}`}
+            >
+              {t('Отметить')}
+            </button>
+          )}
+        </div>
+      )}
       <WorkoutSheet open={openOn !== null} onClose={() => setOpenOn(null)} workout={null} date={openOn ?? today} last={lastSessionLead(workouts, today)} />
     </section>
+  );
+}
+
+/** Идёт тренировка: название, общее время, где сейчас, и «Вернуться» на экран.
+ *  Отдельный узел — по тику перерисовывается только он, а не строка спорта. */
+function LiveLine() {
+  const { live, sets, cur, setView } = useLiveWorkout();
+  const now = useLiveNow();
+  if (!live) return null;
+  const set = cur >= 0 ? sets[cur] : null;
+  const where = !set
+    ? t('все подходы отмечены')
+    : live.rest
+      ? t('отдых {time}', { time: formatRest(live.rest.until - now) })
+      : set.n > 1
+        ? t('подход {k} из {n}', { k: set.s + 1, n: set.n })
+        : set.name;
+  return (
+    <div className="card flex items-center gap-3 px-4 py-3" data-testid="sport-today-live">
+      <span className="size-2.5 shrink-0 rounded-full bg-lh-accent" aria-hidden />
+      <span className="min-w-0 flex-1">
+        <span className="block font-semibold leading-tight">{t('Идёт тренировка')}</span>
+        {/* Без truncate, как на канве Mini: рядом с «Вернуться» многоточие
+            съедало «где» — ради него строка и нужна. */}
+        <span className="block text-xs tabular-nums text-lh-text-secondary">
+          {[live.title || t('Тренировка'), formatElapsed(now - live.startedAt), where].join(' · ')}
+        </span>
+      </span>
+      <button
+        type="button"
+        onClick={() => setView('live')}
+        className={`shrink-0 rounded-full bg-lh-accent px-3.5 py-1.5 text-sm font-semibold text-lh-bg active:opacity-80 ${HIT_SLOP_44}`}
+      >
+        {t('Вернуться')}
+      </button>
+    </div>
   );
 }
