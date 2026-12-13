@@ -76,9 +76,13 @@ function MenuCard({
       // адреса (оно обрывает жест pointercancel), на iPhone — поднимает её
       // после удержания. Выноска iOS и выделение текста — тоже мимо.
       draggable={false}
+      // Долгое нажатие на ссылку в Chrome на Android открывает меню ссылки
+      // поверх переноса (выноску iOS гасит класс ниже, Android его не знает).
+      // Карточке «Настройки» меню оставляем — её не переставляют.
+      onContextMenu={onReorderStart ? (e) => e.preventDefault() : undefined}
       className={`relative flex items-stretch gap-3 pl-4 active:bg-lh-surface-2 ${
         onReorderStart ? 'select-none [-webkit-touch-callout:none] [-webkit-user-drag:none] [-webkit-user-select:none]' : ''
-      } ${dimmed ? 'opacity-40' : ''}`}
+      }`}
     >
       {/* Линия — поверх строк и без своей высоты: список под пальцем не
           сдвигается (PROTOCOL §6.3). Внутри строки, а не на стыке: карточка
@@ -92,7 +96,10 @@ function MenuCard({
           className={`pointer-events-none absolute inset-x-4 z-[1] h-1 rounded-full bg-lh-accent ${line === 'top' ? 'top-0' : 'bottom-0'}`}
         />
       )}
-      <div className="relative my-3 flex size-9 shrink-0 items-center justify-center rounded-xl tile-lh text-lh-accent">
+      {/* Гаснет содержимое, а не вся ссылка: линия «встанет сюда» бывает и на
+          самой взятой строке (отпустить там же) и должна оставаться яркой —
+          на 40% её контраст падал до 2.3:1 (ревью 13.12). */}
+      <div className={`relative my-3 flex size-9 shrink-0 items-center justify-center rounded-xl tile-lh text-lh-accent ${dimmed ? 'opacity-40' : ''}`}>
         <Icon size={ICON.action} />
         {badge && (
           <span className="absolute -top-0.5 -right-0.5 size-2.5 rounded-full bg-warning" />
@@ -101,7 +108,7 @@ function MenuCard({
       {/* Разделитель живёт ЗДЕСЬ, а не на всей строке: линия во всю ширину
           режет строку под знаком, а начатая от текстовой колонки читается как
           в системных списках. Первой строке границу снимает родитель. */}
-      <div className="flex min-w-0 flex-1 items-center gap-3 border-t border-lh-border py-3 pr-4">
+      <div className={`flex min-w-0 flex-1 items-center gap-3 border-t border-lh-border py-3 pr-4 ${dimmed ? 'opacity-40' : ''}`}>
         {/* min-w-0 обязателен: иначе длинная подпись не даёт колонке сжаться и
             выдавливает стрелку за край карточки. */}
         <div className="min-w-0 flex-1">
@@ -261,10 +268,15 @@ export function HomePage() {
   // нижнюю панель или спрятано, здесь не повторяется.
   const { bottom, more, hidden } = useNavLayout();
   // Новый порядок — в том же кадре, что снимает линию, до ответа базы
-  // (PROTOCOL §6.3). Накладка помнит список, от которого построена: ответ
-  // базы приходит новым списком — и она больше не действует.
-  const [pending, setPending] = useState<{ base: Section[]; ids: SectionId[] } | null>(null);
-  const ordered = pending?.base === more ? pending.ids.map((id) => SECTION_BY_ID.get(id)!) : more;
+  // (PROTOCOL §6.3). Накладка помнит порядок, от которого построена, и
+  // сверяет его по содержимому, а не по ссылке: строку настроек раз в минуту
+  // переписывает синк (отметка неудачи), и новый массив с тем же порядком
+  // снимал бы накладку раньше ответа базы — список мигал старым порядком.
+  // Пришёл другой порядок (ответ базы, чужая правка по синку) — накладка
+  // больше не действует.
+  const [pending, setPending] = useState<{ base: string; ids: SectionId[] } | null>(null);
+  const moreKey = more.map((s) => s.id).join();
+  const ordered = pending?.base === moreKey ? pending.ids.map((id) => SECTION_BY_ID.get(id)!) : more;
   // Показываем не всё сразу: длинный список плиток на «Главной» выглядит
   // перегруженным, а порядок и так задан приоритетом человека (см. «Настроить
   // разделы») — первые HOME_VISIBLE_STEP и есть самые ходовые для него.
@@ -302,7 +314,7 @@ export function HomePage() {
   const startReorder = (sec: Section, at: At) => {
     if (stop.current) return; // один жест за раз: второй палец не ведёт свой
     buzz(); // «взял» — только Android (PROTOCOL §6.4)
-    const base = more;
+    const base = moreKey;
     const all = ordered.map((s) => s.id);
     const rows = shown.map((s) => s.id);
     ptr.current = { x: at.x, y: at.y };

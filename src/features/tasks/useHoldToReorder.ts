@@ -115,7 +115,12 @@ export function useHoldToReorder<T extends HTMLElement = HTMLButtonElement>(
   const headerProps = {
     ref: headerRef,
     onPointerDown: (e: ReactPointerEvent<T>) => {
-      if (!reorderable) return;
+      // Только основная кнопка, без Ctrl. Правый клик и Ctrl-клик на маке
+      // открывают меню браузера, а оно съедает отпускание: удержание
+      // срабатывало за меню, и перенос дальше висел на курсоре без нажатой
+      // кнопки — следующий клик где угодно ронял строку туда (ревью 13.12).
+      // Палец и перо приходят с button 0.
+      if (!reorderable || e.button !== 0 || e.ctrlKey) return;
       longFired.current = false;
       startPt.current = { x: e.clientX, y: e.clientY };
       pointerIdRef.current = e.pointerId;

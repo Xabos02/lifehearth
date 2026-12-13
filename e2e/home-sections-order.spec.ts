@@ -34,6 +34,9 @@ async function center(page: Page, name: string) {
 }
 
 async function finger(page: Page, x: number) {
+  // Касание через CDP есть только в Chromium: в WebKit-прогоне
+  // (playwright.webkit.config.ts) такие тесты пропускаются, мышиные идут.
+  test.skip(page.context().browser()?.browserType().name() !== 'chromium', 'касание через CDP — только в Chromium');
   const cdp = await page.context().newCDPSession(page);
   return (type: string, y?: number) =>
     cdp.send('Input.dispatchTouchEvent', {
@@ -81,9 +84,11 @@ test('перенос пальцем: «Фокус» встаёт первым, �
   // Пока палец ведёт: строка на старом месте гаснет, линия у верхнего края
   // первой строки, у пальца — плашка с названием. Раскладка не сдвинулась.
   await expect(page.getByTestId('section-drop-line')).toHaveCount(1);
-  expect(await row(page, 'Женские дни').getByTestId('section-drop-line').count()).toBe(1);
+  await expect(row(page, 'Женские дни').getByTestId('section-drop-line')).toHaveCount(1);
   await expect(page.getByTestId('section-ghost')).toHaveText('Фокус');
-  await expect(row(page, 'Фокус')).toHaveClass(/opacity-40/);
+  // Гаснет содержимое строки, а не ссылка целиком: линия на ней остаётся яркой.
+  await expect(row(page, 'Фокус').locator(':scope > div').last()).toHaveClass(/opacity-40/);
+  await expect(row(page, 'Фокус')).not.toHaveClass(/opacity-40/);
   // Линия своей высоты не имеет: строки под пальцем стоят, где стояли.
   expect((await center(page, 'Женские дни')).top).toBe(first.top);
   expect((await center(page, 'ИИ')).top).toBe(second.top);
@@ -124,7 +129,7 @@ test('вниз пальцем: раздел встаёт под тот, над �
   // Ниже середины «Захвата», но выше середины «Фокуса».
   const to = target.bottom - 4;
   for (let i = 1; i <= 8; i++) await touch('touchMove', from.y + ((to - from.y) * i) / 8);
-  expect(await row(page, 'Фокус').getByTestId('section-drop-line').count()).toBe(1);
+  await expect(row(page, 'Фокус').getByTestId('section-drop-line')).toHaveCount(1);
   await touch('touchEnd');
 
   await expect.poll(() => titles(page)).toEqual(['Женские дни', 'Календарь', 'Захват', 'ИИ', 'Фокус']);
@@ -182,6 +187,45 @@ test('мышью на маке: ссылка не уезжает системн�
 
   await expect.poll(() => titles(page)).toEqual(['Календарь', 'Женские дни', 'ИИ', 'Захват', 'Фокус']);
   await expect(page).toHaveURL(/\/home$/);
+});
+
+test('правый клик и Ctrl-клик мышью раздел не берут; меню ссылки погашено только у переставляемых строк', async ({ page }) => {
+  await openHome(page);
+  const at = await center(page, 'Захват');
+  const ghost = page.getByTestId('section-ghost');
+  const grabbed = () => row(page, 'Захват').evaluate((el) => (el as HTMLElement).style.touchAction);
+
+  // Правый клик на маке открывает меню и съедает отпускание: удержание за ним
+  // оставляло перенос висеть на курсоре.
+  await page.mouse.move(at.x, at.y);
+  await page.mouse.down({ button: 'right' });
+  await page.waitForTimeout(700); // порог удержания 400 мс с запасом
+  expect(await grabbed()).toBe('');
+  await expect(ghost).toHaveCount(0);
+  await page.mouse.up({ button: 'right' });
+
+  // Ctrl-клик на маке — тот же правый клик. Смотрим до отпускания: само
+  // отпускание с Ctrl браузеры понимают по-разному (меню, новая вкладка,
+  // переход), и к переносу это уже не относится.
+  await page.keyboard.down('Control');
+  await page.mouse.down();
+  await page.waitForTimeout(700);
+  expect(await grabbed()).toBe('');
+  await expect(ghost).toHaveCount(0);
+  await page.mouse.up();
+  await page.keyboard.up('Control');
+  await openHome(page);
+  expect(await titles(page)).toEqual(START);
+
+  // Долгое нажатие в Chrome на Android присылает contextmenu — у строки
+  // «Разделов» он погашен, у карточки «Настройки» (её не переставляют) нет.
+  const menu = (el: Element) => {
+    const ev = new MouseEvent('contextmenu', { bubbles: true, cancelable: true });
+    el.dispatchEvent(ev);
+    return ev.defaultPrevented;
+  };
+  expect(await row(page, 'Захват').evaluate(menu)).toBe(true);
+  expect(await page.locator('a[href$="/more/settings"]').filter({ hasText: 'Настройки' }).evaluate(menu)).toBe(false);
 });
 
 test('развёрнутый список длиннее экрана: у верхнего края лента докручивается сама', async ({ page }) => {
