@@ -12,7 +12,7 @@ import { HIT_SLOP_44 } from '../../components/ui/hitSlop';
 import { useToast } from '../../components/ui/toastContext';
 import { db } from '../../db/db';
 import { update } from '../../db/repo';
-import { formatRu } from '../../lib/dates';
+import { formatRu, toKey } from '../../lib/dates';
 import type { BaseEntity } from '../../db/types';
 import { t } from '../../lib/i18n';
 import { ICON } from '../../components/ui/icons';
@@ -162,7 +162,7 @@ export function TrashPage() {
                   <div className="min-w-0 flex-1">
                     <p className="break-words leading-snug">{entry.title || t('Без названия')}</p>
                     <p className="mt-0.5 text-xs text-lh-text-secondary">
-                      {t('удалено {date}', { date: formatRu(entry.deletedAt.slice(0, 10)) })}
+                      {t('удалено {date}', { date: formatRu(toKey(new Date(entry.deletedAt))) })}
                     </p>
                   </div>
                   {/* Обе кнопки — значками в кругах, как «разморозить» в

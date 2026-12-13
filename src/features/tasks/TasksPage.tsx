@@ -10,6 +10,7 @@ import {
 } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useLoaded } from '../../hooks/useLoaded';
+import { useDayRollover } from '../../hooks/useDayRollover';
 import {
   GFaCalendar,
   GFaChevronDown,
@@ -35,7 +36,6 @@ import { EmptyState } from '../../components/ui/EmptyState';
 import { updateSettings } from '../../hooks/useSettings';
 import { useToast } from '../../components/ui/toastContext';
 import { t, tPlur } from '../../lib/i18n';
-import { todayKey } from '../../lib/dates';
 import { taskOnDay } from '../../lib/taskDates';
 import { projectProgress } from '../../lib/progress';
 import { ProjectEditSheet } from './ProjectEditSheet';
@@ -1099,8 +1099,9 @@ export function TasksPage() {
     return unlinkDeadProjects(alive(list), projectsRaw);
   }, [tasksRaw, projectsRaw, pendingOrder]);
   // Строка под заголовком (макет): «14 активных · 4 на сегодня · 1 просрочена».
+  // День — из хука: открытый с вечера список пересчитывает её после полуночи.
+  const today = useDayRollover();
   const headerStats = useMemo(() => {
-    const today = todayKey();
     const open = allTasks.filter((x) => !x.completedAt && !x.frozenAt);
     if (open.length === 0) return undefined;
     const onToday = open.filter((x) => taskOnDay(x, today)).length;
@@ -1109,7 +1110,7 @@ export function TasksPage() {
     if (onToday > 0) parts.push(t('{n} на сегодня', { n: onToday }));
     if (late > 0) parts.push(tPlur(late, ['просрочена', 'просрочены', 'просрочено']));
     return parts.join(' · ');
-  }, [allTasks]);
+  }, [allTasks, today]);
   // Уникальные теги из живых задач для фильтра.
   const tagOptions = useMemo(
     () => [...new Set(allTasks.flatMap((task) => task.tags))].sort((a, b) => a.localeCompare(b)),

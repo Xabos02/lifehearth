@@ -11,7 +11,7 @@ import { Sheet } from '../../components/ui/Sheet';
 import { Button } from '../../components/ui/Button';
 import { createFamilyInvite } from '../../lib/family/familyLifecycle';
 import { formatInviteWord } from '../../lib/crypto';
-import { formatRu } from '../../lib/dates';
+import { formatRu, toKey } from '../../lib/dates';
 import { t } from '../../lib/i18n';
 import { ICON } from '../../components/ui/icons';
 import { Haptic } from '../../components/ui/Haptic';
@@ -151,7 +151,7 @@ export function FamilyInviteSheet({ familyId, pair = false, open, onClose }: Pro
           <GFaTriangleExclamation size={ICON.inline} className="mt-0.5 shrink-0" />
           <span className="min-w-0 leading-snug">
             {t('Кто войдёт по этому приглашению, увидит и прошлую переписку. Убрать его из группы может только её создатель.')}{' '}
-            {expiresAt && t('Приглашение действует до {date}.', { date: formatRu(expiresAt.slice(0, 10), 'd MMMM') })}
+            {expiresAt && t('Приглашение действует до {date}.', { date: formatRu(toKey(new Date(expiresAt)), 'd MMMM') })}
           </span>
         </div>
       </div>

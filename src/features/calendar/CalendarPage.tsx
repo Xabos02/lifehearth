@@ -16,6 +16,7 @@ import { db } from '../../db/db';
 import { alive } from '../../db/repo';
 import type { Task } from '../../db/types';
 import { Screen } from '../../components/layout/Screen';
+import { useDayRollover } from '../../hooks/useDayRollover';
 import { addDaysKey, formatRu, todayKey, toKey, WEEKDAY_LABELS } from '../../lib/dates';
 import { taskOnDay } from '../../lib/taskDates';
 import { cycleAllowed } from '../../lib/sections';
@@ -54,8 +55,22 @@ export function CalendarPage() {
 
   const [editing, setEditing] = useState<Task | null>(null);
   const [sheetOpen, setSheetOpen] = useState(false);
+  // День новой задачи — на момент открытия формы: выбор, ушедший за полночью,
+  // иначе делал пустую форму «несохранённой».
+  const [newDue, setNewDue] = useState(selectedDate);
 
-  const today = useMemo(() => todayKey(), []);
+  // «Сегодня» идёт за сменой суток: открытый с вечера календарь держал рамку
+  // и просрочку на вчера. Выбор, стоявший на сегодня, уходит вместе с ним —
+  // иначе «Задача на этот день» после полуночи ставила задачу на вчера.
+  const today = useDayRollover();
+  const [shownToday, setShownToday] = useState(today);
+  if (shownToday !== today) {
+    setShownToday(today);
+    if (selectedDate === shownToday) {
+      setSelectedDate(today);
+      if (monthKey.slice(0, 7) === shownToday.slice(0, 7)) setMonthKey(today);
+    }
+  }
 
   // Сетка месяца с понедельника: от начала первой недели до конца последней.
   const grid = useMemo(() => {
@@ -135,6 +150,7 @@ export function CalendarPage() {
   }
 
   function openTask(task: Task | null) {
+    setNewDue(selectedDate);
     setEditing(task);
     setSheetOpen(true);
   }
@@ -325,7 +341,7 @@ export function CalendarPage() {
         open={sheetOpen}
         onClose={() => setSheetOpen(false)}
         task={editing}
-        defaults={{ dueDate: selectedDate }}
+        defaults={{ dueDate: newDue }}
       />
     </Screen>
   );

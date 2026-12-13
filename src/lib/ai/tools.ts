@@ -14,6 +14,7 @@
 
 import { db } from '../../db/db';
 import { alive } from '../../db/repo';
+import { toKey } from '../dates';
 import { monthlyAmount } from '../finance';
 import { goalProgress, goalProgressLabel } from '../progress';
 import { SECTIONS } from '../sections';
@@ -271,7 +272,7 @@ async function runListTasks(args: Record<string, unknown>): Promise<ToolResult> 
       ? `${t.checklist.filter((c) => c.done).length}/${t.checklist.length}`
       : undefined,
     frozen: t.frozenAt ? true : undefined,
-    completedAt: t.completedAt ? t.completedAt.slice(0, 10) : undefined,
+    completedAt: t.completedAt ? toKey(new Date(t.completedAt)) : undefined,
     notes: t.notes.trim() ? t.notes.slice(0, SNIPPET_CHARS) : undefined,
   }));
   return {

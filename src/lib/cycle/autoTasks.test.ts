@@ -228,7 +228,7 @@ describe('planAutoTasks', () => {
           id: 'c1',
           originKey: 'checkup',
           title: AUTO_TASK_TEMPLATES.checkup.title,
-          completedAt: '2026-05-10T12:00:00.000Z',
+          completedAt: new Date(2026, 4, 10, 12).toISOString(),
         }),
       ],
       today: TODAY,

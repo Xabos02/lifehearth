@@ -17,7 +17,7 @@ import { isBackupDue } from '../../db/backup';
 import { alive } from '../../db/repo';
 import { useNavLayout } from '../../hooks/useNavLayout';
 import { updateSettings } from '../../hooks/useSettings';
-import { formatRu } from '../../lib/dates';
+import { formatRu, toKey } from '../../lib/dates';
 import { ageFrom, yearsLabel } from '../../lib/profile';
 import { ANCHOR_ID, HOME_VISIBLE_STEP, SECTION_BY_ID, type Section, type SectionId } from '../../lib/sections';
 import { moveAmongShown } from '../../lib/navLayout';
@@ -245,7 +245,7 @@ function DataStatusCard() {
             делали» на 320px не влезает в 158px и обрывалось на «не дел…» —
             ровно то предупреждение, которое обязано читаться целиком. */}
         <p className={`text-xs leading-snug ${due ? 'text-warning' : 'text-lh-text-secondary'}`}>
-          {last ? t('Копия: {date}', { date: formatRu(last.slice(0, 10), 'd MMMM') }) : t('Резервную копию ещё не делали')}
+          {last ? t('Копия: {date}', { date: formatRu(toKey(new Date(last)), 'd MMMM') }) : t('Резервную копию ещё не делали')}
         </p>
       </div>
       <GFaChevronRight size={ICON.inline} className="shrink-0 text-lh-text-secondary" />

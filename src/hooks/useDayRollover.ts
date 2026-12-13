@@ -1,21 +1,51 @@
-import { useEffect, useState } from 'react';
+import { useSyncExternalStore } from 'react';
 import { todayKey } from '../lib/dates';
 
-/** Перерисовка на смене суток: «сегодня» считается при рендере, и без неё
- *  открытая с вечера страница утром показывала вчерашний день как «Сегодня».
- *  ponytail: опрос раз в минуту и сразу при возврате в приложение, а не
- *  таймер до полуночи — длинный таймер в фоне и во сне телефона сдвигается;
- *  открытый экран до минуты после полуночи ещё может показывать прежний день.
- *  Тот же день — тот же state, и React лишний раз не рисует. */
-export function useDayRollover() {
-  const [, setDay] = useState(todayKey);
-  useEffect(() => {
-    const roll = () => setDay(todayKey());
-    const id = window.setInterval(roll, 60_000);
-    document.addEventListener('visibilitychange', roll);
-    return () => {
-      window.clearInterval(id);
-      document.removeEventListener('visibilitychange', roll);
-    };
-  }, []);
+/** Ключ сегодняшнего дня, который меняется сам на смене суток. «Сегодня»,
+ *  посчитанное при рендере, у открытого с вечера экрана утром оставалось
+ *  вчерашним: «Привычки» отмечали вчерашний день, «Календарь» держал рамку на
+ *  вчера (аудит 1.64.0 H15, тестирование 1.98.0). Ключ возвращается, чтобы
+ *  его можно было поставить в зависимости useMemo; memo-строка, которой
+ *  перерисовка родителя не достаётся, подписывается сама.
+ *  Таймер до полуночи в фоне и во сне телефона сдвигается, поэтому на него
+ *  одного не полагаемся: день проверяется и при возврате в приложение, и раз
+ *  в минуту (перевод часов, сон компьютера без смены видимости).
+ *  Таймеры и слушатель — одни на всех подписчиков: строк задач бывают сотни.
+ *  Тот же день — тот же снимок, и React лишний раз не рисует. */
+const listeners = new Set<() => void>();
+let poll = 0;
+let midnight = 0;
+const notify = () => listeners.forEach((l) => l());
+
+/** Открытый экран меняет день ровно в полночь: с одним минутным опросом тап
+ *  по привычке в 00:00:30 ещё снимал вчерашнюю отметку. Сработал на миг
+ *  раньше — день прежний, и таймер просто встаёт на оставшиеся миллисекунды. */
+function armMidnight() {
+  const now = new Date();
+  const next = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
+  midnight = window.setTimeout(() => {
+    notify();
+    if (listeners.size > 0) armMidnight();
+  }, next.getTime() - now.getTime());
+}
+
+function subscribe(listener: () => void) {
+  if (listeners.size === 0) {
+    poll = window.setInterval(notify, 60_000);
+    armMidnight();
+    document.addEventListener('visibilitychange', notify);
+  }
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+    if (listeners.size === 0) {
+      window.clearInterval(poll);
+      window.clearTimeout(midnight);
+      document.removeEventListener('visibilitychange', notify);
+    }
+  };
+}
+
+export function useDayRollover(): string {
+  return useSyncExternalStore(subscribe, todayKey);
 }
