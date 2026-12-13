@@ -107,3 +107,20 @@ export function computeNavLayout(
     hidden: [...hiddenSet],
   };
 }
+
+/** Порядок «Ещё» после переноса удержанием: раздел `id` встаёт в зазор `gap`
+ *  (0…shown.length) среди строк, которые человек видит, — `shown` идёт в том
+ *  же порядке, что и в `more`. Остальные разделы списка — «Настройки» (у них
+ *  своя карточка внизу экрана) и всё, что ещё за «Показать ещё», — остаются
+ *  на своих местах: их не видели и не двигали. */
+export function moveAmongShown(more: SectionId[], shown: SectionId[], id: SectionId, gap: number): SectionId[] {
+  const from = shown.indexOf(id);
+  if (from === -1) return more;
+  const next = shown.filter((x) => x !== id);
+  const at = Math.max(0, Math.min(gap, shown.length));
+  // Зазор считан при строке на старом месте: ниже неё всё сдвинется на одну.
+  next.splice(at > from ? at - 1 : at, 0, id);
+  const inShown = new Set(shown);
+  let k = 0;
+  return more.map((x) => (inShown.has(x) ? next[k++]! : x));
+}

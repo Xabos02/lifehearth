@@ -71,6 +71,24 @@ export function placeGhost(el: HTMLElement | null, x: number, y: number) {
   el.style.transform = `translate3d(${x}px, ${y}px, 0)`;
 }
 
+/** Запретить прокрутку пальцем на время переноса; вернёт «снять запрет».
+ *  touch-action, выставленный после начала касания, iOS не применяет —
+ *  поэтому ещё и touchmove окна гасится (как у переноса в «Задачах»).
+ *  Перенесено из TemplatesSheet без изменений: им же пользуется список
+ *  разделов «Ещё», а третья копия — ровно то, от чего предостерегает
+ *  PROTOCOL §6.3. */
+export function lockPageScroll(): () => void {
+  const prev = document.body.style.touchAction;
+  const block = (e: TouchEvent) => e.preventDefault();
+  // passive: false — иначе preventDefault на касании не сработает.
+  window.addEventListener('touchmove', block, { passive: false });
+  document.body.style.touchAction = 'none';
+  return () => {
+    window.removeEventListener('touchmove', block);
+    document.body.style.touchAction = prev;
+  };
+}
+
 /** Ближайший прокручиваемый предок (overflow-y auto/scroll с переполнением). */
 export function getScrollParent(node: HTMLElement | null): HTMLElement | null {
   let el = node?.parentElement ?? null;
