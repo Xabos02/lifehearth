@@ -25,7 +25,7 @@ import {
 import { SECTION_BY_ID } from '../../lib/sections';
 import { db } from '../../db/db';
 import { isTouch } from '../../lib/platform';
-import { alive, update, updateMany } from '../../db/repo';
+import { alive, now, update, updateMany } from '../../db/repo';
 import type { Project, Task } from '../../db/types';
 import { Screen } from '../../components/layout/Screen';
 import { Fab } from '../../components/layout/Fab';
@@ -1039,7 +1039,15 @@ export function TasksPage() {
     } catch {
       /* приватный режим / повреждённое значение — стартуем с пустого */
     }
-    void updateSettings({ collapsedProjects: saved });
+    // Условие «настройки ещё нет» проверяется в самой записи, а не только по
+    // снимку settingsRow: к записи он мог устареть, и перенос затирал
+    // свёрнутость, сохранённую после чтения (так мигал e2e project-collapse
+    // на CI 17.12.2026 — засев теста ложился между чтением и записью).
+    void db.settings.where('id').equals('app').modify((s) => {
+      if (s.collapsedProjects !== undefined) return;
+      s.collapsedProjects = saved;
+      s.updatedAt = now();
+    });
   }, [settingsRow]);
   // Развёрнутые под-секции выполненных по ключу группы. По умолчанию — свёрнуты.
   const [expandedCompleted, setExpandedCompleted] = useState<Set<string>>(() => new Set());
