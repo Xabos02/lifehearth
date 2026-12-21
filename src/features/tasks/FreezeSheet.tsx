@@ -126,7 +126,7 @@ export function FreezeSheet({ open, onClose }: { open: boolean; onClose: () => v
           }`}
         >
           <GroupIcon project={row.project} />
-          <span className={`truncate font-semibold ${row.depth ? 'text-xs' : 'text-sm'}`}>
+          <span lang={row.project ? 'ru' : undefined} className={`min-w-0 break-words hyphens-auto font-semibold ${row.depth ? 'text-xs' : 'text-sm'}`}>
             {row.project ? row.project.name : t('Без проекта')}
           </span>
           <span className="text-xs text-lh-text-secondary">{row.count}</span>
