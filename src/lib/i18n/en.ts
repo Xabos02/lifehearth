@@ -1573,6 +1573,7 @@ export const EN: Record<string, string> = {
   'Время для них остановлено с {date}': 'Time has stood still for them since {date}',
   'Новый проект': 'New project',
   'Новая задача': 'New task',
+  'Копия задач': 'Copied tasks',
   'Фото на доску': 'Photo to the board',
   'Что создать?': 'What would you like to create?',
   'Скопировать название': 'Copy title',

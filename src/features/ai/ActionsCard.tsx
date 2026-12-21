@@ -57,7 +57,9 @@ const CONFIRM_LABELS: Record<string, string> = {
   income: 'Удалить доход?',
 };
 
-const actionLabel = (a: AiAction) => t(ACTION_LABELS[`${a.op}.${a.kind}`] ?? a.kind);
+/** Несколько задач одним действием — копия проекта (copy_tasks). */
+const actionLabel = (a: AiAction) =>
+  a.kind === 'task' && a.ids.length > 1 ? t('Копия задач') : t(ACTION_LABELS[`${a.op}.${a.kind}`] ?? a.kind);
 
 function actionLink(a: AiAction): string {
   if (a.kind === 'note') return `/notes/${a.ids[0]}`;
