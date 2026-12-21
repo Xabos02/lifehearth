@@ -672,7 +672,8 @@ test('подсказка упражнения берёт подходы с по�
   });
   await page.getByRole('button', { name: 'Отметить тренировку' }).click();
   await page.locator(SHEET).getByRole('button', { name: 'Силовая', exact: true }).click();
-  await page.getByRole('button', { name: '+ Отжимания' }).click();
+  await page.getByRole('button', { name: 'Упражнение', exact: true }).click();
+  await page.getByRole('button', { name: 'Отжимания', exact: true }).click();
   await expect(page.getByTestId('exercise-row')).toContainText('5 × 15');
 });
 

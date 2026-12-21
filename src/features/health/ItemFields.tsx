@@ -5,6 +5,7 @@ import { alive } from '../../db/repo';
 import { Chip } from '../../components/ui/Chip';
 import { Button } from '../../components/ui/Button';
 import { AutoGrowTextarea, Field, Input } from '../../components/ui/Input';
+import { Sheet } from '../../components/ui/Sheet';
 import { GFaChevronDown, GFaPlus, GFaXmark } from '../../components/ui/glyphs';
 import { ICON } from '../../components/ui/icons';
 import { HIT_SLOP_44 } from '../../components/ui/hitSlop';
@@ -131,7 +132,11 @@ export function ItemFields({
     setRefocus(null);
     setRows(foldOthers(item.exercises, key));
   };
+  // Подсказки — за «+ Упражнение», шторкой (Влад, 21.12.2026; канва
+  // design/exercise-picker, Б): пять чипов под каждым видом занимали полкарточки.
+  const [picking, setPicking] = useState(false);
   function addExercise(e?: WorkoutExercise) {
+    setPicking(false);
     const row = exerciseRow(e);
     setRows(row.open ? foldOthers([...item.exercises, row], row.key) : [...item.exercises, row]);
   }
@@ -263,27 +268,37 @@ export function ItemFields({
 
       {/* Под свёрнутым видом без упражнений — зазор: иначе невидимая зона
           «+ Упражнение» налезала на заголовок вида (так стоит новый шаблон). */}
-      <div className={`flex flex-wrap gap-2 ${item.exercises.length > 0 ? 'border-t border-lh-border pt-3' : item.collapsed ? 'pt-2' : ''}`}>
-        {suggestions.map((s) => (
-          <button
-            key={s.name}
-            type="button"
-            onClick={() => addExercise(s)}
-            className={`max-w-full rounded-full border border-lh-border bg-lh-surface-2 px-3 py-1.5 text-sm text-lh-text-primary active:opacity-70 ${HIT_SLOP_44}`}
-          >
-            {/* Многоточие — на внутренней строке: overflow на самой кнопке
-                обрезал бы её невидимую зону касания. */}
-            <span className="block truncate">+ {s.name}</span>
-          </button>
-        ))}
+      <div className={`flex ${item.exercises.length > 0 ? 'border-t border-lh-border pt-3' : item.collapsed ? 'pt-2' : ''}`}>
         <button
           type="button"
-          onClick={() => addExercise()}
+          // Подсказать нечего — сразу пустая строка, без шторки из одного пункта.
+          onClick={() => (suggestions.length > 0 ? setPicking(true) : addExercise())}
           className={`flex items-center gap-1 rounded-full border border-dashed border-lh-border-strong px-3.5 py-1.5 text-sm font-medium text-lh-accent active:opacity-70 ${HIT_SLOP_44}`}
         >
           <GFaPlus size={ICON.inline} /> {t('Упражнение')}
         </button>
       </div>
+      <Sheet open={picking} onClose={() => setPicking(false)} title={t('Добавить упражнение')}>
+        <div className="divide-y divide-lh-border">
+          <button
+            type="button"
+            onClick={() => addExercise()}
+            className="flex min-h-11 w-full items-center gap-2 py-2.5 text-left font-medium text-lh-accent active:opacity-70"
+          >
+            <GFaPlus size={ICON.inline} /> {t('Новое упражнение')}
+          </button>
+          {suggestions.map((s) => (
+            <button
+              key={s.name}
+              type="button"
+              onClick={() => addExercise(s)}
+              className="block min-h-11 w-full py-2.5 text-left leading-snug wrap-anywhere active:opacity-70"
+            >
+              {s.name}
+            </button>
+          ))}
+        </div>
+      </Sheet>
     </div>
   );
 }
