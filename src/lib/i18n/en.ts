@@ -1580,6 +1580,8 @@ export const EN: Record<string, string> = {
   'Скопировать название': 'Copy title',
   'Что нужно сделать?': 'What needs to be done?',
   'Скопировать заметки': 'Copy notes',
+  'Скопировать текст задачи': 'Copy task text',
+  'Не удалось скопировать. Откройте задачу и выделите текст': "Couldn't copy. Open the task and select the text",
   'Удобный ввод': 'Input tips',
   'Открыть фото': 'Open photo',
   'Удалить фото': 'Delete photo',
