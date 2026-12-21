@@ -1093,7 +1093,8 @@ export function TasksPage() {
       const cr = sc.getBoundingClientRect();
       // Сверху ленту закрывает липкая шапка экрана — верхний край считаем по ней.
       const top = Math.max(cr.top, sc.querySelector('header')?.getBoundingClientRect().bottom ?? cr.top);
-      if (r.bottom > cr.bottom) sc.scrollTop += r.bottom - cr.bottom + 16;
+      // Проект выше экрана — по его шапке: по низу она уехала бы за край.
+      if (r.bottom > cr.bottom) sc.scrollTop += Math.min(r.bottom - cr.bottom + 16, r.top - top - 16);
       else if (r.top < top) sc.scrollTop -= top - r.top + 16;
     };
     requestAnimationFrame(attempt);
@@ -1305,9 +1306,10 @@ export function TasksPage() {
   }
 
   /** Проект и его родители, от верхнего. Из базы: новый проект в списки экрана
-   *  мог ещё не попасть. */
+   *  мог ещё не попасть. Отбор — как у списков: без удалённых и архивных. */
   async function pathTo(projectId: string | null) {
-    const byId = new Map((await db.projects.toArray()).map((p) => [p.id, p]));
+    const shown = alive(await db.projects.toArray()).filter((p) => !p.archivedAt);
+    const byId = new Map(shown.map((p) => [p.id, p]));
     const path: Project[] = [];
     for (let p = byId.get(projectId ?? ''); p && !path.includes(p); p = byId.get(p.parentId ?? '')) path.unshift(p);
     return path;
@@ -1330,7 +1332,8 @@ export function TasksPage() {
   // числе у имени. К этому имени и докручиваем.
   async function revealTask(id: string) {
     const path = await pathTo((await db.tasks.get(id))?.projectId ?? null);
-    revealNew(path.find((p) => collapsed.has(p.id))?.id ?? id);
+    const keys = path.length ? path.map((p) => p.id) : [NONE];
+    revealNew(keys.find((key) => collapsed.has(key)) ?? id);
   }
 
   function toggleCompleted(key: string) {
@@ -1364,7 +1367,7 @@ export function TasksPage() {
   const empty = loaded && allTasks.length === 0 && projects.length === 0;
 
   /** Число в шапке. Раскрыт — свои задачи: у подпроектов рядом свои числа.
-   *  Свёрнут — всё, что спрятано, вместе с подпроектами: иначе проект, где
+   *  Свёрнут — все невыполненные внутри, вместе с подпроектами: иначе проект, где
    *  задачи лежат только в подпроектах, показывал бы «0», как пустой. */
   const countOf = (p: Project) =>
     [p.id, ...(collapsed.has(p.id) ? descendantsOf(projects, p.id) : [])].reduce(

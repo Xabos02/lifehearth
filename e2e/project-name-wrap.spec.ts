@@ -148,6 +148,12 @@ test('отметка задачи ручного повтора не двига�
   await page.goto('/tasks');
   await expect(page.locator('[data-task-id="t4"]')).toBeVisible();
   await page.evaluate(() => document.fonts.ready);
+  // Раскладка та самая: с местом под ↻ оба имени уже не в одну строку. Станут
+  // шрифт или отступы уже — сдвигаться будет нечему, и проверка ниже пустая.
+  const headH = (id: string) =>
+    page.locator(`[data-drop-key="${id}"] > :first-child`).evaluate((el) => el.getBoundingClientRect().height);
+  expect(await headH('p1'), 'имя проекта помещается рядом с кнопками').toBeGreaterThan(44);
+  expect(await headH('s1'), 'имя подпроекта помещается в одну строку').toBeGreaterThan(50);
   const launch = page.getByRole('button', { name: 'Запустить все' });
   const top = async (id: string) => (await page.locator(`[data-task-id="${id}"]`).boundingBox())!.y;
   for (const [tapped, next, shown] of [['t1', 't2', 1], ['t3', 't4', 2]] as const) {
