@@ -61,7 +61,7 @@ import {
   MAX_DEPTH,
 } from './dragTuning';
 import { useHoldToReorder } from './useHoldToReorder';
-import { nestRefusal, unlinkDeadProjects } from './projectTree';
+import { descendantsOf, nestRefusal, unlinkDeadProjects } from './projectTree';
 import { isSleeping, launchTasks } from './taskActions';
 import {
   AddTaskRow,
@@ -76,53 +76,92 @@ import {
  *  стоят в списке, но уже сделаны. */
 const activeCount = (list: Task[]) => list.filter((x) => !x.completedAt).length;
 
+/** Имя проекта в шапке: шеврон, точка, название и число сразу за ним.
+ *
+ *  Влад, 21.12.2026: «название проектов должно быть без ограничений, если
+ *  длинное — растягиваться на всю длину рамки, не хватает — переноситься вниз
+ *  и продолжаться» (канва design/project-name-wrap).
+ *
+ *  Шеврон и точка — по первой строке (h-[1lh]), число — в тексте: неразрывный
+ *  пробел держит его у последнего слова и отделяет от имени для читалки. */
+function HeaderName({
+  collapsed,
+  className,
+  dot,
+  count,
+  children,
+}: {
+  collapsed: boolean;
+  className: string;
+  dot?: string;
+  count: ReactNode;
+  children: ReactNode;
+}) {
+  return (
+    <span className={`flex min-w-0 flex-1 items-start gap-2 ${className}`}>
+      <span className="flex h-[1lh] shrink-0 items-center gap-2">
+        <GFaChevronDown
+          size={ICON.inline}
+          className={`text-lh-text-secondary transition-transform ${collapsed ? '-rotate-90' : ''}`}
+        />
+        {dot && <ProjectDot color={dot} />}
+      </span>
+      <span className="min-w-0 break-words hyphens-auto">
+        {children}
+        {'\u00A0'}
+        {count}
+      </span>
+    </span>
+  );
+}
+
+/** ↻ «Запустить все» в шапке. null — запускать пока нечего, но задачи ручного
+ *  повтора в списке есть: место держим. Иначе отметка первой из них добавляла
+ *  кнопку, название перестраивалось, и список уезжал из-под пальца на 18–44px —
+ *  следующий тап попадал не в ту задачу. */
+function LaunchAll({ onLaunch, className = '' }: { onLaunch?: (() => void) | null; className?: string }) {
+  if (onLaunch === undefined) return null;
+  return (
+    <button
+      onClick={onLaunch ?? undefined}
+      aria-label={t('Запустить все')}
+      className={`flex size-11 shrink-0 items-center justify-center text-lh-text-secondary active:opacity-60 ${
+        onLaunch ? '' : 'invisible'
+      } ${className}`}
+    >
+      <GFaRepeat size={ICON.inline} />
+    </button>
+  );
+}
+
 function SubSection({
   project,
   count,
   collapsed,
   onToggle,
-  onEdit,
-  onAdd,
-  onAddSubproject,
   onLaunch,
   dropRef,
   highlight = false,
   onReorderStart,
   isReorderSource = false,
   children,
-  nested,
-  after,
 }: {
   project: Project;
   count: number;
   collapsed: boolean;
   onToggle: () => void;
-  onEdit: () => void;
-  /** «+» у заголовка — добавить задачу в подпроект. */
-  onAdd?: () => void;
-  /** Завести подпроект внутри этого — пока позволяет глубина (MAX_DEPTH). */
-  onAddSubproject?: () => void;
-  /** ↻ у заголовка — запустить все спящие задачи подпроекта. */
-  onLaunch?: () => void;
+  /** ↻ у заголовка — запустить все спящие задачи подпроекта (см. LaunchAll). */
+  onLaunch?: (() => void) | null;
   dropRef: (el: HTMLElement | null) => void;
   highlight?: boolean;
   /** Удержание заголовка — перенести подпроект. */
   onReorderStart?: (at: { x: number; y: number; pointerId: number }) => void;
   isReorderSource?: boolean;
-  /** Строки задач подпроекта. */
+  /** Всё, что внутри: задачи, подпроекты, «Выполненные» и последней —
+   *  строка «+ Добавить задачу» с папкой и карандашом. У свёрнутого не видно. */
   children: ReactNode;
-  /** Подпроекты — видны и у свёрнутого (см. Section). */
-  nested?: ReactNode;
-  /** «Выполненные» подпроекта — под его задачами и подпроектами. */
-  after?: ReactNode;
 }) {
   const { reorderable, headerProps } = useHoldToReorder(onReorderStart, onToggle);
-  const own = !collapsed && children;
-  const tail = !collapsed && after;
-  // Тихие кнопки строки подпроекта: в макете их нет, но функции остаются.
-  // Настоящие 44×44 без невидимой зоны — соседние стоят вплотную и не
-  // налезают друг на друга.
-  const quiet = 'flex size-11 shrink-0 items-center justify-center text-lh-text-secondary active:opacity-60';
   return (
     // Подпроект — ВНУТРИ карточки родителя (облик Abacus, макет 02, решение
     // Влада 20.11.2026; заменило решение 10.09 «рельс цвета подпроекта со
@@ -142,49 +181,33 @@ function SubSection({
         isReorderSource ? 'opacity-40' : ''
       }`}
     >
-      <div className="flex h-11 items-center pr-1">
+      {/* В строке только имя: папку, карандаш и «+» Влад попросил убрать
+          (21.12.2026) — они в нижней строке раскрытого подпроекта. ↻ бывает,
+          лишь когда есть что запустить. */}
+      <div className="flex items-start pr-4">
         <button
           {...headerProps}
           aria-expanded={!collapsed}
-          className={`flex h-11 min-w-0 flex-1 items-center gap-2 pl-4 text-left ${
+          className={`flex min-h-11 min-w-0 flex-1 items-center py-3 pl-4 text-left ${
             reorderable ? 'select-none [-webkit-touch-callout:none] [-webkit-user-select:none]' : ''
           }`}
         >
-          <GFaChevronDown
-            size={ICON.inline}
-            className={`shrink-0 text-lh-text-secondary transition-transform ${collapsed ? '-rotate-90' : ''}`}
-          />
-          {/* Капсом, серым, с трекингом — контейнер, а не ещё одна задача. */}
-          <h3 className="truncate text-xs font-semibold tracking-[0.08em] text-lh-text-secondary uppercase">
-            {project.name}
-          </h3>
-          <span className="shrink-0 text-xs text-lh-text-secondary tabular-nums">{count}</span>
+          <HeaderName
+            collapsed={collapsed}
+            className="text-xs text-lh-text-secondary"
+            count={<span className="ml-1 tabular-nums">{count}</span>}
+          >
+            {/* Капсом, серым, с трекингом — контейнер, а не ещё одна задача. */}
+            <h3 lang="ru" className="inline font-semibold tracking-[0.08em] uppercase">
+              {project.name}
+            </h3>
+          </HeaderName>
         </button>
-        {onLaunch && (
-          <button onClick={onLaunch} aria-label={t('Запустить все')} className={quiet}>
-            <GFaRepeat size={ICON.inline} />
-          </button>
-        )}
-        {onAddSubproject && (
-          <button onClick={onAddSubproject} aria-label={t('Добавить подпроект')} className={quiet}>
-            <GFaFolderPlus size={ICON.inline} />
-          </button>
-        )}
-        <button onClick={onEdit} aria-label={t('Редактировать подпроект')} className={quiet}>
-          <GFaPen size={ICON.inline} />
-        </button>
-        {onAdd && (
-          <button onClick={onAdd} aria-label={t('Добавить задачу в подпроект')} className={quiet}>
-            <GFaPlus size={ICON.inline} />
-          </button>
-        )}
+        {/* -mr-3: зона 44 заходит в поле карточки, глиф — у её края. */}
+        <LaunchAll onLaunch={onLaunch} className="-mr-3" />
       </div>
-      {(own || nested || tail) && (
-        <div className="ml-5 divide-y divide-lh-border border-l-2 border-lh-accent-border px-4">
-          {own}
-          {nested}
-          {tail}
-        </div>
+      {!collapsed && (
+        <div className="ml-5 divide-y divide-lh-border border-l-2 border-lh-accent-border px-4">{children}</div>
       )}
     </div>
   );
@@ -213,7 +236,6 @@ function Section({
   onReorderStart,
   isReorderSource = false,
   children,
-  nested,
   addRow,
   after,
 }: {
@@ -225,7 +247,7 @@ function Section({
   /** «+» у заголовка — добавить задачу в этот проект, не листая до низа. */
   onAdd?: () => void;
   /** ↻ у заголовка — запустить все спящие задачи ручного повтора секции. */
-  onLaunch?: () => void;
+  onLaunch?: (() => void) | null;
   /** Цвет проекта — точка и счётчик (в светлой теме счётчик серый, см. index.css). */
   color?: string;
   dropRef?: (el: HTMLElement | null) => void;
@@ -235,22 +257,19 @@ function Section({
   onReorderStart?: (at: { x: number; y: number; pointerId: number }) => void;
   /** Этот проект сейчас перетаскивают — приглушаем. */
   isReorderSource?: boolean;
-  /** Строки задач — в карточке, первыми. */
+  /** Строки задач и под ними подпроекты. Свёрнутый проект прячет всё, что
+   *  внутри: Влад, 21.12.2026 — «чтобы подзадачи показывались в проекте, если
+   *  они развёрнуты, а если не развёрнуты — не должны быть видны». Это
+   *  отменило решение 22.10.2026 «подпроекты остаются на экране». Своя
+   *  свёрнутость у каждого подпроекта при этом сохраняется. */
   children: ReactNode;
-  /** Подпроекты — в той же карточке под задачами. Рисуются и у свёрнутой
-   *  секции: сворачивание прячет только её собственные задачи. Раньше
-   *  подпроекты уходили вместе с ними — владелец: «если я сворачиваю проект —
-   *  сворачиваются и подпроекты». У каждого подпроекта своя свёрнутость
-   *  (collapsedProjects). */
-  nested?: ReactNode;
-  /** «+ Добавить задачу» — последняя строка карточки. */
-  addRow?: ReactNode;
+  /** «+ Добавить задачу · Подпроект» — последняя строка карточки. Видна
+   *  всегда, и у свёрнутого проекта (Влад, 21.12.2026). */
+  addRow: ReactNode;
   /** «Выполненные» — под карточкой (наше, не макет: прогресс проекта). */
   after?: ReactNode;
 }) {
   const { reorderable, headerProps } = useHoldToReorder(onReorderStart, onToggle);
-  const own = !collapsed && children;
-  const add = !collapsed && addRow;
 
   return (
     <section
@@ -262,69 +281,74 @@ function Section({
         highlight ? 'ring-2 ring-lh-accent' : ''
       } ${isReorderSource ? 'opacity-40' : ''}`}
     >
-      <div className="mb-2.5 flex items-center gap-2 px-1">
+      {/* flex-wrap и flex-auto: основа кнопки — имя в одну строку, и группа
+          кнопок сама уходит ниже, когда рядом с ним не помещается (вариант Б
+          канвы design/project-name-wrap); с flex-1 имя сжалось бы в столбик
+          слева от кнопок. gap-y-6 = два захода -my-3: в две строки зоны имени
+          и кнопок встают впритык, а не друг на друга. mb-3 — тот же заход:
+          у свёрнутого проекта сразу под шапкой стоит «Добавить задачу», и при
+          mb-2.5 зоны налегали на 1px. */}
+      <div className="mb-3 flex flex-wrap items-center gap-x-2 gap-y-6 px-1">
         <button
           {...headerProps}
           aria-expanded={!collapsed}
-          className={`-my-3 flex h-11 min-w-0 flex-1 items-center gap-2 text-left ${
+          className={`-my-3 flex min-h-11 min-w-0 flex-auto items-center py-2.5 text-left ${
             reorderable ? 'select-none [-webkit-touch-callout:none] [-webkit-user-select:none]' : ''
           }`}
         >
-          <GFaChevronDown
-            size={ICON.inline}
-            className={`shrink-0 text-lh-text-secondary transition-transform ${collapsed ? '-rotate-90' : ''}`}
-          />
-          {color && <ProjectDot color={color} />}
-          <h2 className="min-w-0 text-sm font-semibold break-words">{title}</h2>
-          <span
-            className="project-count shrink-0 text-xs tabular-nums"
-            style={color ? ({ '--project-color': color } as CSSProperties) : undefined}
+          <HeaderName
+            collapsed={collapsed}
+            className="text-sm"
+            dot={color}
+            count={
+              <span
+                className="project-count ml-1 text-xs tabular-nums"
+                style={color ? ({ '--project-color': color } as CSSProperties) : undefined}
+              >
+                {count}
+              </span>
+            }
           >
-            {count}
-          </span>
+            {/* Цвет есть только у проекта; «Без проекта» — подпись приложения,
+                на английском она английская. */}
+            <h2 lang={color ? 'ru' : undefined} className="inline font-semibold">
+              {title}
+            </h2>
+          </HeaderName>
         </button>
-        {/* «+» у заголовка. Владелец: «когда много задач, мне приходится
-            листать в самый низ, чтобы добавить задачу в этот проект». По
-            макету 02 он золотой и у самого края, карандаш — серый перед ним.
-            «+ Добавить задачу» в карточке остаётся: она удобна, когда список
-            дочитан до конца. */}
-        {onLaunch && (
-          <button
-            onClick={onLaunch}
-            aria-label={t('Запустить все')}
-            className="-my-3 flex size-11 shrink-0 items-center justify-center text-lh-text-secondary active:opacity-60"
-          >
-            <GFaRepeat size={ICON.inline} />
-          </button>
-        )}
-        {onEdit && (
-          <button
-            onClick={onEdit}
-            aria-label={t('Редактировать проект')}
-            className="-my-3 flex size-11 shrink-0 items-center justify-center text-lh-text-secondary active:opacity-60"
-          >
-            <GFaPen size={ICON.inline} />
-          </button>
-        )}
-        {onAdd && (
-          <button
-            onClick={onAdd}
-            aria-label={t('Добавить задачу в проект')}
-            // -mr-3: глиф встаёт к краю карточки, 44 зоны выходят в поле
-            // экрана (до края 16px — не срезается overflow-x у #app-scroll).
-            className="-my-3 -mr-3 flex size-11 shrink-0 items-center justify-center text-lh-accent active:opacity-60"
-          >
-            <GFaPlus size={ICON.action} />
-          </button>
-        )}
-      </div>
-      {(own || nested || add) && (
-        <div className="card divide-y divide-lh-border px-4">
-          {own}
-          {nested}
-          {add}
+        <div className="-my-3 ml-auto flex shrink-0 gap-2">
+          {/* «+» у заголовка. Владелец: «когда много задач, мне приходится
+              листать в самый низ, чтобы добавить задачу в этот проект». По
+              макету 02 он золотой и у самого края, карандаш — серый перед ним.
+              «+ Добавить задачу» в карточке остаётся: она удобна, когда список
+              дочитан до конца. */}
+          <LaunchAll onLaunch={onLaunch} />
+          {onEdit && (
+            <button
+              onClick={onEdit}
+              aria-label={t('Редактировать проект')}
+              className="flex size-11 shrink-0 items-center justify-center text-lh-text-secondary active:opacity-60"
+            >
+              <GFaPen size={ICON.inline} />
+            </button>
+          )}
+          {onAdd && (
+            <button
+              onClick={onAdd}
+              aria-label={t('Добавить задачу в проект')}
+              // -mr-3: глиф встаёт к краю карточки, 44 зоны выходят в поле
+              // экрана (до края 16px — не срезается overflow-x у #app-scroll).
+              className="-mr-3 flex size-11 shrink-0 items-center justify-center text-lh-accent active:opacity-60"
+            >
+              <GFaPlus size={ICON.action} />
+            </button>
+          )}
         </div>
-      )}
+      </div>
+      <div className="card divide-y divide-lh-border px-4">
+        {!collapsed && children}
+        {addRow}
+      </div>
       {!collapsed && after}
     </section>
   );
@@ -483,13 +507,7 @@ export function TasksPage() {
       // подпроектами. Своё у родителя — шапка и (у развёрнутого) задачи над
       // подпроектами, «+ Добавить задачу» и «Выполненные» под ними. Между
       // первым и последним подпроектом — ближайший прямой подпроект.
-      //
-      // У свёрнутой папки своё — только шапка: задача, отпущенная между
-      // «Поставщиками» и «Рекламой», уходила в скрытый список родителя и
-      // пропадала с экрана. Там подпроект берётся, лишь если он ближе шапки.
-      const el = sectionNodes.current.get(best)!;
-      const head = el.firstElementChild;
-      const folded = Boolean(head?.querySelector(':scope > [aria-expanded="false"]'));
+      // У свёрнутой папки подпроектов на экране нет — цель она сама.
       let near = best;
       let d = Infinity;
       let firstTop = Infinity;
@@ -505,19 +523,16 @@ export function TasksPage() {
           d = dist;
         }
       }
-      if (folded) {
-        const below = y - (head?.getBoundingClientRect().bottom ?? y);
-        return below > 0 && d < below ? near : best;
-      }
       // С 20.11.2026 подпроекты стоят ВНУТРИ карточки родителя, и под ними
       // снова его своё — «+ Добавить задачу» и «Выполненные». Палец ниже
       // последнего подпроекта — это родитель, а не ближайший подпроект.
       return y >= firstTop && y <= lastBottom ? near : best;
     }
     // Промах в зазор между папками (SECTION_GAP) — цель та, чей край ближе.
-    // Свёрнутая папка — это 45px заголовка, а полосы над и под ней уходили
-    // соседям: «нужно прям точку искать». Пустота над первой секцией и под
-    // последней остаётся промахом — там зазора между двумя папками нет.
+    // Свёрнутая папка была 45px заголовка (с 21.12.2026 под ним ещё нижняя
+    // строка), а полосы над и под ней уходили соседям: «нужно прям точку
+    // искать». Пустота над первой секцией и под последней остаётся промахом —
+    // там зазора между двумя папками нет.
     if (above && below && below.edge - above.edge <= SECTION_GAP) {
       return y - above.edge <= below.edge - y ? above.key : below.key;
     }
@@ -809,7 +824,7 @@ export function TasksPage() {
         // Между проектами стоит mb-12 — 48px, и в прямоугольник секции они не
         // входят: там hovered был null, вложение молча не срабатывало, а
         // подсказка на плашке переключалась обратно. Мёртвая полоса была шире
-        // цели: у свёрнутого проекта вся секция — заголовок ~28px. Человек
+        // цели: у свёрнутого проекта вся секция была заголовком ~28px. Человек
         // ведёт папку к папке, на границе всё гаснет — отсюда «нужно прям
         // точку искать».
         if (proj.id !== dp.id && y >= r.top - SECTION_GAP / 2 && y <= r.bottom + SECTION_GAP / 2)
@@ -1289,6 +1304,35 @@ export function TasksPage() {
     void updateSettings({ collapsedProjects: [...next] });
   }
 
+  /** Проект и его родители, от верхнего. Из базы: новый проект в списки экрана
+   *  мог ещё не попасть. */
+  async function pathTo(projectId: string | null) {
+    const byId = new Map((await db.projects.toArray()).map((p) => [p.id, p]));
+    const path: Project[] = [];
+    for (let p = byId.get(projectId ?? ''); p && !path.includes(p); p = byId.get(p.parentId ?? '')) path.unshift(p);
+    return path;
+  }
+
+  // Подпроект завели в свёрнутом проекте (нижняя строка видна и там) или
+  // переложили в него из формы: он не виден ни строкой, ни в счётчике.
+  // Раскрываем путь к нему, иначе кажется, что ничего не создалось.
+  async function revealProject(id: string) {
+    const above = (await pathTo(id)).slice(0, -1);
+    if (above.some((p) => collapsed.has(p.id))) {
+      const next = new Set(collapsed);
+      for (const p of above) next.delete(p.id);
+      await updateSettings({ collapsedProjects: [...next] });
+    }
+    revealNew(id);
+  }
+
+  // Задача свёрнутый проект НЕ раскрывает: его свернул человек, а новая видна в
+  // числе у имени. К этому имени и докручиваем.
+  async function revealTask(id: string) {
+    const path = await pathTo((await db.tasks.get(id))?.projectId ?? null);
+    revealNew(path.find((p) => collapsed.has(p.id))?.id ?? id);
+  }
+
   function toggleCompleted(key: string) {
     setExpandedCompleted((prev) => {
       const next = new Set(prev);
@@ -1319,10 +1363,19 @@ export function TasksPage() {
 
   const empty = loaded && allTasks.length === 0 && projects.length === 0;
 
+  /** Число в шапке. Раскрыт — свои задачи: у подпроектов рядом свои числа.
+   *  Свёрнут — всё, что спрятано, вместе с подпроектами: иначе проект, где
+   *  задачи лежат только в подпроектах, показывал бы «0», как пустой. */
+  const countOf = (p: Project) =>
+    [p.id, ...(collapsed.has(p.id) ? descendantsOf(projects, p.id) : [])].reduce(
+      (n, id) => n + activeCount(activeByProject.get(id) ?? []),
+      0,
+    );
+
   /** «Запустить все» для списка секции — есть только когда есть что запускать. */
   const launchOf = (list: Task[]) => {
     const sleeping = list.filter(isSleeping);
-    if (!sleeping.length) return undefined;
+    if (!sleeping.length) return list.some((x) => x.recurrence?.type === 'manual') ? null : undefined;
     return () =>
       void launchTasks(sleeping).then(() =>
         toast(sleeping.length === 1 ? t('Задача запущена') : t('Запущено: {n}', { n: sleeping.length })),
@@ -1340,8 +1393,6 @@ export function TasksPage() {
   const renderSubtree = (parent: Project, depth: number): ReactNode => {
     if (depth >= MAX_DEPTH + 1) return null;
     const subs = childrenByParent.get(parent.id) ?? [];
-    // Нет подпроектов — null, а не пустой фрагмент: по нему секция решает,
-    // рисовать ли карточку у свёрнутого проекта.
     if (!subs.length) return null;
     return (
       <>
@@ -1353,32 +1404,14 @@ export function TasksPage() {
               {reorderingSubs && dropParent === parent.id && subInsertIndex === si && <DropLine inCard />}
               <SubSection
                 project={sub}
-                count={activeCount(subList)}
+                count={countOf(sub)}
                 collapsed={collapsed.has(sub.id)}
                 onToggle={() => toggle(sub.id)}
-                onEdit={() => openProject(sub)}
-                onAdd={() => openTask(null, sub.id)}
-                onAddSubproject={depth < MAX_DEPTH - 1 ? () => openProject(null, sub.id) : undefined}
                 onLaunch={launchOf(subList)}
                 dropRef={registerSection}
                 highlight={Boolean(draggingTask) && dropKey === sub.id}
                 onReorderStart={(at) => onProjectReorderStart(sub, at)}
                 isReorderSource={draggingProject?.id === sub.id}
-                nested={renderSubtree(sub, depth + 1)}
-                after={
-                  subDone.length > 0 && (
-                    <CompletedSubsection
-                      tasks={subDone}
-                      projectById={projectById}
-                      onEdit={editTask}
-                      expanded={expandedCompleted.has(sub.id)}
-                      onToggle={() => toggleCompleted(sub.id)}
-                      progress={projectProgress(subList, subDone)}
-                      color={sub.color}
-                      inCard
-                    />
-                  )
-                }
               >
                 {subList.length > 0 && (
                   <TaskRowList
@@ -1391,6 +1424,24 @@ export function TasksPage() {
                     dividerAt={dividerOf(subList)}
                   />
                 )}
+                {renderSubtree(sub, depth + 1)}
+                {subDone.length > 0 && (
+                  <CompletedSubsection
+                    tasks={subDone}
+                    projectById={projectById}
+                    onEdit={editTask}
+                    expanded={expandedCompleted.has(sub.id)}
+                    onToggle={() => toggleCompleted(sub.id)}
+                    progress={projectProgress(subList, subDone)}
+                    color={sub.color}
+                    inCard
+                  />
+                )}
+                <AddTaskRow
+                  onClick={() => openTask(null, sub.id)}
+                  onAddSubproject={depth < MAX_DEPTH - 1 ? () => openProject(null, sub.id) : undefined}
+                  subproject={{ name: sub.name, onEdit: () => openProject(sub) }}
+                />
               </SubSection>
             </Fragment>
           );
@@ -1469,7 +1520,7 @@ export function TasksPage() {
       {/* Фото-панель — в самом верху, над строкой добавления: так попросил
           владелец (16.11.2026). Пустая она не занимает места. */}
       <PhotoBoard />
-      <QuickAddBar onCreated={revealNew} />
+      <QuickAddBar onCreated={(id) => void revealTask(id)} />
 
       {tagOptions.length > 0 && (
         <div className="mb-4">
@@ -1539,7 +1590,7 @@ export function TasksPage() {
                 {reorderingTop && projInsertIndex === i && <DropLine />}
                 <Section
                   title={p.name}
-                  count={activeCount(list)}
+                  count={countOf(p)}
                   collapsed={collapsed.has(p.id)}
                   onToggle={() => toggle(p.id)}
                   onEdit={() => openProject(p)}
@@ -1554,7 +1605,6 @@ export function TasksPage() {
                   }
                   onReorderStart={(at) => onProjectReorderStart(p, at)}
                   isReorderSource={draggingProject?.id === p.id}
-                  nested={renderSubtree(p, 1)}
                   addRow={
                     <AddTaskRow
                       onClick={() => openTask(null, p.id)}
@@ -1592,6 +1642,7 @@ export function TasksPage() {
                       dividerAt={dividerOf(list)}
                     />
                   )}
+                  {renderSubtree(p, 1)}
                 </Section>
               </Fragment>
             );
@@ -1684,14 +1735,14 @@ export function TasksPage() {
         onClose={() => setTaskSheetOpen(false)}
         task={editingTask}
         defaults={{ projectId: taskDefaultProject }}
-        onCreated={revealNew}
+        onCreated={(id) => void revealTask(id)}
       />
       <ProjectEditSheet
         open={projectSheetOpen}
         onClose={() => setProjectSheetOpen(false)}
         project={editingProject}
         defaults={{ parentId: projectDefaultParent }}
-        onCreated={revealNew}
+        onPlaced={(id) => void revealProject(id)}
       />
       <FreezeSheet
         key={freezeSheetOpen ? 'freeze-open' : 'freeze-closed'}
