@@ -100,12 +100,20 @@ describe('/ai/chat', () => {
     expect(run).not.toHaveBeenCalled();
   });
 
-  it('дневной лимит Workers AI (3036) — 429 quota; перегрузка (3040) — 503 busy; прочий сбой — 502 provider', async () => {
+  it('дневной лимит Workers AI (3036, вживую 4006) — 429 quota; перегрузка (3040) — 503 busy; прочий сбой — 502 provider', async () => {
     const env = await makeEnv({ AI: { run: vi.fn() } });
     env.AI.run.mockRejectedValueOnce(new Error('3036: You have used up your daily free allocation of 10,000 neurons.'));
     const limited = await chat(env, GEMMA);
     expect(limited.status).toBe(429);
     expect((await limited.json()).error).toBe('quota');
+
+    // Живой отказ 21.12.2026: код другой, чем в документации.
+    env.AI.run.mockRejectedValueOnce(
+      new Error("4006: you have used up your daily free allocation of 10,000 neurons, please upgrade to Cloudflare's Workers Paid plan if you would like to continue usage."),
+    );
+    const limitedToo = await chat(env, GEMMA);
+    expect(limitedToo.status).toBe(429);
+    expect((await limitedToo.json()).error).toBe('quota');
 
     env.AI.run.mockRejectedValueOnce(new Error('3040: Capacity temporarily exceeded'));
     const busy = await chat(env, GEMMA);

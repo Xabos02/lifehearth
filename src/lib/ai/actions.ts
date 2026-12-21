@@ -17,7 +17,7 @@
 
 import type { Table } from 'dexie';
 import { db } from '../../db/db';
-import { alive, create, now, remove, restore, uid, update, updateMany } from '../../db/repo';
+import { alive, create, createManyWithId, now, remove, restore, uid, update, updateMany } from '../../db/repo';
 import type {
   AiAction,
   AiActionKind,
@@ -29,7 +29,7 @@ import type {
   WorkoutTemplateItem,
   WorkoutType,
 } from '../../db/types';
-import { newSortOrder, newTaskSortOrder, toggleTask } from '../../features/tasks/taskActions';
+import { isSleeping, newSortOrder, newTaskSortOrder, toggleTask } from '../../features/tasks/taskActions';
 import { addTemplate } from '../../features/health/templateRepo';
 import { addWorkout, addWorkoutSession, type WorkoutDraft } from '../../features/health/workoutRepo';
 import { addExerciseDef } from '../../features/health/exerciseDefRepo';
@@ -38,7 +38,7 @@ import { workoutKind } from '../../features/health/workouts';
 import { PRESET_COLORS } from '../colors';
 import { isDateKey, todayKey } from '../dates';
 import { cancelReminder, scheduleReminder } from '../push';
-import { t } from '../i18n';
+import { t, tPlur } from '../i18n';
 
 /** Короткий id для модели — 8 символов UUID. Полный id на 300 задач — это
  *  ~10 тыс. лишних символов в каждом запросе; совпадение двух коротких
@@ -101,6 +101,10 @@ const PRIORITY: Record<string, Priority> = { none: 0, low: 1, medium: 2, high: 3
 const MAX_ITEMS = 12;
 const MAX_EXERCISES = 40;
 const MAX_CHECKLIST = 50;
+/** Копия проекта — одно действие с одной отменой, чужого не меняет, поэтому
+ *  потолок свой. После неё ответ больше ничего не запишет: agentLoop считает
+ *  каждую копию записью (MAX_WRITES). */
+const MAX_COPY = 100;
 
 function capped(list: string[], max: number, what: string): string[] {
   if (list.length > max) throw new ArgError(`${what}: не больше ${max} за раз`);
@@ -263,6 +267,64 @@ async function updateTask(args: Record<string, unknown>): Promise<WriteResult> {
   if (task.remindBefore != null) void rescheduleReminder(task.id);
   actions.push({ op: 'update', kind: 'task', ids: [task.id], title: changes.title ?? task.title, state: 'done', before });
   return done(actions);
+}
+
+/** Копия всех задач проекта на устройстве. 21.12.2026 просьба «сделай копию
+ *  каждой задачи» съела у Qwen 42% дневного лимита семьи за один ответ:
+ *  модель читала список и перепечатывала каждую задачу через create_task. */
+async function copyTasks(args: Record<string, unknown>): Promise<WriteResult> {
+  const from = str(args.from);
+  const projects = alive(await db.projects.toArray()).filter((p) => !p.archivedAt);
+  const hits = projects.filter((p) => p.name.trim().toLowerCase() === from.toLowerCase());
+  // Имена — сразу в ошибке: иначе модель пойдёт за ними в list_tasks и
+  // прочитает все задачи ради одного названия.
+  if (!hits.length) throw new ArgError(`проект «${from}» не найден; есть: ${projects.map((p) => p.name).join(', ')}`);
+  if (hits.length > 1) throw new ArgError(`проектов «${from}» несколько — попроси пользователя переименовать один`);
+  // То, что стоит в списке проекта на экране: активные и спящие ручного повтора.
+  const list = alive(await db.tasks.where('projectId').equals(hits[0].id).toArray())
+    .filter((x) => x.origin !== 'cycle' && !x.frozenAt && (!x.completedAt || isSleeping(x)))
+    .sort((a, b) => a.sortOrder - b.sortOrder);
+  if (!list.length) throw new ArgError(`в проекте «${from}» нет активных задач; задачи подпроектов копируются по имени подпроекта`);
+  if (list.length > MAX_COPY) throw new ArgError(`в проекте ${list.length} задач, а копируется не больше ${MAX_COPY}`);
+
+  const actions: AiAction[] = [];
+  const projectId = str(args.to) ? await projectArg(args.to, actions) : hits[0].id;
+  // ponytail: копии встают блоком наверх в прежнем порядке — и над важными,
+  // если они в целевом проекте уже есть; мешать станет — newTaskSortOrder.
+  const top = newSortOrder() - list.length;
+  const copies = list.map((x, i) => ({
+    id: uid(),
+    data: {
+      title: x.title,
+      notes: x.notes,
+      projectId,
+      goalId: null, // как у следующего повтора: копия не должна двигать прогресс цели
+      priority: x.priority,
+      dueDate: x.dueDate,
+      startDate: x.startDate ?? null,
+      dueTime: x.dueTime,
+      duration: x.duration,
+      remindBefore: x.remindBefore,
+      completedAt: null,
+      checklist: x.checklist.map((c) => ({ id: uid(), text: c.text, done: false })),
+      recurrence: x.recurrence,
+      tags: [...x.tags],
+      ...(x.temporary && { temporary: true }),
+      ...(x.photos?.length && { photos: [...x.photos] }),
+      sortOrder: top + i,
+    },
+  }));
+  await createManyWithId(db.tasks, copies);
+  for (const c of copies) if (c.data.remindBefore != null) void rescheduleReminder(c.id);
+  const files = await db.taskFiles.where('taskId').anyOf(list.map((x) => x.id)).count();
+  actions.push({
+    op: 'create',
+    kind: 'task',
+    ids: copies.map((c) => c.id),
+    title: `${tPlur(list.length, ['задача', 'задачи', 'задач'])} → «${str(args.to) || hits[0].name}»`,
+    state: 'done',
+  });
+  return done(actions, { copied: list.length, ...(files ? { note: 'приложенные файлы не скопированы — скажи об этом' } : {}) });
 }
 
 async function completeTask(args: Record<string, unknown>): Promise<WriteResult> {
@@ -614,6 +676,10 @@ const fn = (name: string, description: string, properties: Record<string, unknow
 export const WRITE_TOOL_DEFS = [
   fn('create_task', 'Создать задачу.', TASK_FIELDS, ['title']),
   fn('update_task', 'Изменить задачу: только переданные поля, форматы как в create_task; пустая строка снимает поле.', TASK_EDIT_FIELDS, ['id']),
+  fn('copy_tasks', 'Скопировать все активные задачи проекта разом, со всеми полями, до 100. Читать их и повторять через create_task не нужно.', {
+    from: S('имя проекта или подпроекта'),
+    to: S('в какой проект; нет — в тот же'),
+  }, ['from']),
   fn('complete_task', 'Отметить задачу выполненной.', { id: ID }, ['id']),
   fn('create_note', 'Создать заметку; text можно в markdown.', { title: S(), text: S() }, ['title']),
   fn('create_habit', 'Создать привычку.', {
@@ -657,6 +723,7 @@ export const WRITE_TOOL_DEFS = [
 const WRITERS: Record<string, (args: Record<string, unknown>) => Promise<WriteResult>> = {
   create_task: createTask,
   update_task: updateTask,
+  copy_tasks: copyTasks,
   complete_task: completeTask,
   create_note: createNote,
   create_habit: createHabit,
