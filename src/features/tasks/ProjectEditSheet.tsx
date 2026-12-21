@@ -24,8 +24,8 @@ export function ProjectEditSheet({
 }: {
   open: boolean;
   onClose: () => void;
-  /** Проект создан или переложен к другому родителю — список может показать
-   *  его: внутри свёрнутого его не видно. */
+  /** Проект создан или сменил родителя — список может докрутить к нему:
+   *  внутри свёрнутого или в другом конце экрана его не видно. */
   onPlaced?: (id: string) => void;
   project?: Project | null;
   defaults?: { parentId?: string | null };
@@ -84,7 +84,7 @@ function ProjectEditForm({
       if (project) {
         await update(db.projects, project.id, data);
         onClose();
-        if (parentId && parentId !== project.parentId) onPlaced?.(project.id);
+        if (parentId !== (project.parentId ?? null)) onPlaced?.(project.id);
       } else {
         const created = await create(db.projects, { ...data, sortOrder: newSortOrder(), archivedAt: null });
         onClose();

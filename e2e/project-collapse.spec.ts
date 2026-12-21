@@ -136,7 +136,14 @@ test('проект, переложенный через форму в свёрн
   await page.evaluate(async () => {
     const { db } = await import('/src/db/db.ts');
     const now = new Date().toISOString();
-    await db.projects.put({ id: 'p2', createdAt: now, updatedAt: now, deletedAt: null, name: 'Реклама', color: '#4ade80', emoji: '📁', sortOrder: 2000, archivedAt: null } as never);
+    const base = (id: string) => ({ id, createdAt: now, updatedAt: now, deletedAt: null });
+    await db.projects.put({ ...base('p2'), name: 'Реклама', color: '#4ade80', emoji: '📁', sortOrder: 2000, archivedAt: null } as never);
+    // Проект выше экрана: докрутка по нижнему краю увозила его имя наверх.
+    await db.tasks.bulkPut(Array.from({ length: 20 }, (_, i) => ({
+      ...base(`r${i}`), title: `Объявление ${i}`, notes: '', projectId: 'p2', goalId: null, priority: 0,
+      dueDate: null, dueTime: null, duration: null, remindBefore: null,
+      completedAt: null, checklist: [], recurrence: null, tags: [], sortOrder: i,
+    })) as never[]);
   });
   const p1 = header(page, 'p1', 'Бизнес');
   await p1.click();
@@ -147,7 +154,16 @@ test('проект, переложенный через форму в свёрн
   await page.getByRole('button', { name: 'Сохранить' }).click();
 
   await expect(p1).toHaveAttribute('aria-expanded', 'true');
-  await expect(page.locator('[data-sub-of="p1"]').filter({ hasText: 'Реклама' })).toBeVisible();
+  const moved = header(page, 'p2', 'Реклама');
+  await expect(page.locator('[data-drop-key="p2"]')).toHaveAttribute('data-sub-of', 'p1');
+  await expect(moved).toBeInViewport();
+
+  // Обратно наверх — тоже на экране, хоть место теперь другое.
+  await page.locator('[data-drop-key="p2"]').getByRole('button', { name: 'Редактировать подпроект: Реклама' }).click();
+  await page.locator('select').filter({ has: page.locator('option', { hasText: 'Верхний уровень' }) }).selectOption('');
+  await page.getByRole('button', { name: 'Сохранить' }).click();
+  await expect(page.locator('section[data-drop-key="p2"]')).toBeVisible();
+  await expect(moved).toBeInViewport();
 });
 
 test('в строке подпроекта — только имя; папка, карандаш и «+» — в его нижней строке', async ({ page }) => {
