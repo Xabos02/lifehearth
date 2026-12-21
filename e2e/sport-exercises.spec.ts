@@ -53,13 +53,72 @@ test('шаблон из упражнений без минут: сохраняе
   // Следующая силовая подсказывает упражнение с прошлого раза.
   await page.getByRole('button', { name: 'Отметить тренировку' }).click();
   await page.getByRole('button', { name: 'Силовая', exact: true }).click();
-  await page.getByRole('button', { name: '+ Отжимания' }).click();
+  await page.getByRole('button', { name: 'Упражнение', exact: true }).click();
+  await page.getByRole('button', { name: 'Отжимания', exact: true }).click();
   // 4, а не 3 из шаблона: подсказка берёт подходы с последней тренировки.
   await expect(page.getByTestId('exercise-row')).toContainText('4 × 15');
   await page.getByTestId('exercise-row').click();
   await expect(page.getByLabel('Подходы')).toHaveValue('4');
   await expect(page.getByLabel('Повторы', { exact: true })).toHaveValue('15');
 });
+
+// Влад, 21.12.2026: «спрятать все упражнения, которые можно добавить, в иконку
+// „+ Упражнение“» (канва design/exercise-picker, Б).
+for (const place of ['тренировка', 'шаблон'] as const) {
+  test(`подсказки упражнений спрятаны за «+ Упражнение»: ${place}`, async ({ page }) => {
+    await openApp(page, '/more/health');
+    await page.evaluate(async () => {
+      const { addWorkout } = await import('/src/features/health/workoutRepo.ts');
+      const { todayKey } = await import('/src/lib/dates.ts');
+      await addWorkout({
+        date: todayKey(), type: 'strength', minutes: 0, distanceKm: null, effort: null, note: '', source: 'manual',
+        groupId: null, customLabel: null, customColor: null,
+        exercises: [{ name: 'Отжимания', sets: 4, reps: 15 }, { name: 'Планка', sets: 2, reps: 60, unit: 'sec' }],
+      } as never);
+    });
+    await page.getByRole('button', { name: 'Отметить тренировку' }).click();
+    if (place === 'шаблон') {
+      await page.getByRole('button', { name: 'Из шаблона' }).click();
+      await page.getByRole('button', { name: 'Новый шаблон' }).click();
+    }
+    // Прошлая была силовой — и форма, и шаблон открываются с силовой.
+    const card = page.getByTestId('workout-kind').last();
+    await expect(card.getByRole('button', { name: /^Вид: Силовая/ })).toBeVisible();
+    const add = card.getByRole('button', { name: 'Упражнение', exact: true });
+    const picker = page.locator('body > div.fixed.inset-0.z-50').filter({ has: page.getByRole('heading', { name: 'Добавить упражнение' }) });
+
+    // Подсказки читаются из базы: до этого чипов не было бы и в прежней форме,
+    // а «+ Упражнение» открыла бы пустую строку. Ждём те же таблицы и кадр.
+    await page.evaluate(async () => {
+      const { db } = await import('/src/db/db.ts');
+      await Promise.all([db.workouts.toArray(), db.workoutTemplates.toArray()]);
+      await new Promise((r) => setTimeout(r, 200));
+    });
+    await expect(page.getByRole('button', { name: /Отжимания$|Планка$/ })).toHaveCount(0);
+    await add.click();
+    const rows = picker.locator('.divide-y button');
+    await expect(rows).toHaveText(['Новое упражнение', 'Отжимания', 'Планка']);
+    for (const row of await rows.all()) expect((await row.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+
+    // Закрыли крестиком — ничего не добавилось.
+    await picker.getByRole('button', { name: 'Закрыть' }).click();
+    await expect(picker).toHaveCount(0);
+    await expect(card.getByTestId('exercise-row')).toHaveCount(0);
+
+    // Выбор добавляет упражнение с прошлыми подходами и убирает его из списка.
+    await add.click();
+    await picker.getByRole('button', { name: 'Отжимания' }).click();
+    await expect(picker).toHaveCount(0);
+    await expect(card.getByTestId('exercise-row')).toHaveText(/Отжимания.*4 × 15/);
+    await add.click();
+    await expect(rows).toHaveText(['Новое упражнение', 'Планка']);
+
+    // Пустое — первой строкой: сразу с курсором в названии.
+    await picker.getByRole('button', { name: 'Новое упражнение' }).click();
+    await expect(picker).toHaveCount(0);
+    await expect(page.getByLabel('Название упражнения')).toBeFocused();
+  });
+}
 
 test('барабан дат: щелчок на каждом пройденном дне, выбор — когда лента встала', async ({ page }) => {
   await page.clock.setFixedTime(new Date('2026-09-16T12:00:00'));

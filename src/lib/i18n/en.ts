@@ -2036,6 +2036,8 @@ export const EN: Record<string, string> = {
   'Минут': 'Minutes',
   'по желанию': 'optional',
   'Упражнение': 'Exercise',
+  'Добавить упражнение': 'Add exercise',
+  'Новое упражнение': 'New exercise',
   'Убрать упражнение': 'Remove exercise',
   'подх.': 'sets',
   'Дни': 'Days',
