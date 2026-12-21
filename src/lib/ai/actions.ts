@@ -30,6 +30,7 @@ import type {
   WorkoutType,
 } from '../../db/types';
 import { isSleeping, newSortOrder, newTaskSortOrder, toggleTask } from '../../features/tasks/taskActions';
+import { descendantsOf } from '../../features/tasks/projectTree';
 import { addTemplate } from '../../features/health/templateRepo';
 import { addWorkout, addWorkoutSession, type WorkoutDraft } from '../../features/health/workoutRepo';
 import { addExerciseDef } from '../../features/health/exerciseDefRepo';
@@ -65,6 +66,8 @@ export interface WriteResult {
   text: string;
   count: number;
   actions?: AiAction[];
+  /** Чужие данные в ответе записи (имена проектов) — в след «что ушло провайдеру». */
+  read?: { tool: string; count: number };
 }
 
 /** Ошибка аргументов — модели текстом, чтобы она поправилась сама. */
@@ -102,9 +105,8 @@ const MAX_ITEMS = 12;
 const MAX_EXERCISES = 40;
 const MAX_CHECKLIST = 50;
 /** Копия проекта — одно действие с одной отменой, чужого не меняет, поэтому
- *  потолок свой. После неё ответ больше ничего не запишет: agentLoop считает
- *  каждую копию записью (MAX_WRITES). */
-const MAX_COPY = 100;
+ *  потолок свой; за ответ копии считает agentLoop, отдельно от MAX_WRITES. */
+export const MAX_COPY = 100;
 
 function capped(list: string[], max: number, what: string): string[] {
   if (list.length > max) throw new ArgError(`${what}: не больше ${max} за раз`);
@@ -278,21 +280,39 @@ async function copyTasks(args: Record<string, unknown>): Promise<WriteResult> {
   const hits = projects.filter((p) => p.name.trim().toLowerCase() === from.toLowerCase());
   // Имена — сразу в ошибке: иначе модель пойдёт за ними в list_tasks и
   // прочитает все задачи ради одного названия.
-  if (!hits.length) throw new ArgError(`проект «${from}» не найден; есть: ${projects.map((p) => p.name).join(', ')}`);
+  if (!hits.length) {
+    const error = `проект «${from}» не найден; есть: ${projects.map((p) => p.name).join(', ')}`;
+    return { text: JSON.stringify({ error }), count: 0, read: { tool: 'list_projects', count: projects.length } };
+  }
   if (hits.length > 1) throw new ArgError(`проектов «${from}» несколько — попроси пользователя переименовать один`);
   // То, что стоит в списке проекта на экране: активные и спящие ручного повтора.
-  const list = alive(await db.tasks.where('projectId').equals(hits[0].id).toArray())
-    .filter((x) => x.origin !== 'cycle' && !x.frozenAt && (!x.completedAt || isSleeping(x)))
-    .sort((a, b) => a.sortOrder - b.sortOrder);
+  const onScreen = async (ids: string[]) =>
+    alive(await db.tasks.where('projectId').anyOf(ids).toArray())
+      .filter((x) => x.origin !== 'cycle' && !x.frozenAt && (!x.completedAt || isSleeping(x)))
+      .sort((a, b) => a.sortOrder - b.sortOrder);
+  const list = await onScreen([hits[0].id]);
   if (!list.length) throw new ArgError(`в проекте «${from}» нет активных задач; задачи подпроектов копируются по имени подпроекта`);
   if (list.length > MAX_COPY) throw new ArgError(`в проекте ${list.length} задач, а копируется не больше ${MAX_COPY}`);
+  // До записи: копировать могли в сам подпроект.
+  const files = await db.taskFiles.where('taskId').anyOf(list.map((x) => x.id)).filter((f) => !f.deletedAt).count();
+  const inner = new Set((await onScreen([...descendantsOf(projects, hits[0].id)])).map((x) => x.projectId));
+  const left = projects.filter((p) => inner.has(p.id)).map((p) => p.name);
+  const missed = [files && 'приложенные файлы', left.length && `задачи подпроектов (${left.join(', ')})`].filter(Boolean);
 
   const actions: AiAction[] = [];
   const projectId = str(args.to) ? await projectArg(args.to, actions) : hits[0].id;
-  // ponytail: копии встают блоком наверх в прежнем порядке — и над важными,
-  // если они в целевом проекте уже есть; мешать станет — newTaskSortOrder.
+  // Место — как у новых задач (newTaskSortOrder): важные наверх, обычные
+  // блоком под важными во главе списка. ponytail: временные отдельной группой
+  // не считаются, совсем кончившийся зазор не перенумеровывается.
+  const target = projectId ? await onScreen([projectId]) : [];
+  const head = target.findIndex((x) => x.priority !== 3);
+  const above = target[(head === -1 ? target.length : head) - 1]?.sortOrder;
+  const step = above === undefined ? 0 : ((target[head]?.sortOrder ?? above + 1000 * (list.length + 1)) - above) / (list.length + 1);
   const top = newSortOrder() - list.length;
-  const copies = list.map((x, i) => ({
+  // Спящая просыпается без срока, как при запуске человеком (spawnNext): со
+  // старым она сразу стала бы просроченной.
+  const awake = { dueDate: null, startDate: null, dueTime: null, duration: null, remindBefore: null };
+  const copies = list.map((x) => (x.completedAt ? { ...x, ...awake } : x)).map((x, i) => ({
     id: uid(),
     data: {
       title: x.title,
@@ -311,20 +331,22 @@ async function copyTasks(args: Record<string, unknown>): Promise<WriteResult> {
       tags: [...x.tags],
       ...(x.temporary && { temporary: true }),
       ...(x.photos?.length && { photos: [...x.photos] }),
-      sortOrder: top + i,
+      sortOrder: above === undefined || x.priority === 3 ? top + i : above + step * (i + 1),
     },
   }));
   await createManyWithId(db.tasks, copies);
   for (const c of copies) if (c.data.remindBefore != null) void rescheduleReminder(c.id);
-  const files = await db.taskFiles.where('taskId').anyOf(list.map((x) => x.id)).count();
   actions.push({
     op: 'create',
     kind: 'task',
     ids: copies.map((c) => c.id),
-    title: `${tPlur(list.length, ['задача', 'задачи', 'задач'])} → «${str(args.to) || hits[0].name}»`,
+    title: `${tPlur(list.length, ['задача', 'задачи', 'задач'])} → ${str(args.to) || hits[0].name}`,
     state: 'done',
   });
-  return done(actions, { copied: list.length, ...(files ? { note: 'приложенные файлы не скопированы — скажи об этом' } : {}) });
+  return {
+    ...done(actions, { copied: list.length, ...(missed.length && { note: `не скопированы ${missed.join(' и ')} — скажи об этом` }) }),
+    ...(left.length && { read: { tool: 'list_projects', count: left.length } }),
+  };
 }
 
 async function completeTask(args: Record<string, unknown>): Promise<WriteResult> {

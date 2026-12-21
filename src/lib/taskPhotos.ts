@@ -9,6 +9,9 @@
 // СОДЕРЖИМОГО. Старые задачи перекладывают в новый формат оба устройства
 // независимо друг от друга, и со случайными идентификаторами получились бы два
 // комплекта одних и тех же снимков — оба уехали бы на сервер и остались там.
+// У кусков задачи к нему добавлен её id: одинаковый снимок у двух задач (копия
+// проекта) иначе один на двоих, и они отбирали строку друг у друга без конца
+// (21.12.2026). Куски, сохранённые раньше без него, годятся как есть.
 
 import type { TaskPhoto } from '../db/types';
 import { db } from '../db/db';
@@ -85,7 +88,7 @@ export async function syncTaskPhotos(taskId: string, photos: string[]): Promise<
   for (const [photoId, dataUrl] of wanted) {
     if (have.has(photoId)) continue;
     for (const { id, row } of planPhotoChunks(taskId, photoId, dataUrl)) {
-      await createWithId(db.taskPhotos, id, row);
+      await createWithId(db.taskPhotos, `${id}_${taskId}`, row);
     }
   }
 

@@ -175,4 +175,33 @@ describe('runAgent', () => {
     expect(titles).toContain('Задача 19');
     expect(titles).not.toContain('Задача 20');
   });
+
+  it('копии считаются отдельно от правок: после копии проекта ответ ещё пишет, а сверх сотни копий — отказ', async () => {
+    const p = { ...base, color: '#fff', emoji: '📁', sortOrder: 1, archivedAt: null };
+    await db.projects.bulkAdd([{ ...p, id: 'p1', name: 'Дом' }] as never[]);
+    const t1 = (await db.tasks.get('t1'))!;
+    await db.tasks.bulkAdd(Array.from({ length: 60 }, (_, i) => ({ ...t1, id: `d${i}`, projectId: 'p1' })));
+    const call = (name: string, args: unknown, i: number) => ({ id: `c${i}`, type: 'function' as const, function: { name, arguments: JSON.stringify(args) } });
+    const calls = [
+      ...['А', 'Б', 'В'].map((to, i) => call('copy_tasks', { from: 'Дом', to }, i)),
+      call('create_task', { title: 'Купить билеты' }, 9),
+    ];
+    const seen: AiChatMessage[][] = [];
+    const request = vi.fn(async (r: { messages: AiChatMessage[] }) =>
+      seen.push(r.messages) === 1 ? { ...toolReply('copy_tasks', '{}'), toolCalls: calls } : textReply('Готово.'),
+    );
+    await runAgent({ messages: [{ role: 'user', content: 'скопируй' }], dataTools: true, request: request as never });
+    // 61 + 61 записи (с проектами) — третья копия уже сверх сотни.
+    expect(await db.tasks.count()).toBe(2 + 60 + 120 + 1);
+    expect(JSON.stringify(seen[1])).toContain('не больше 100 копий');
+    expect((await db.tasks.toArray()).some((x) => x.title === 'Купить билеты')).toBe(true);
+  });
+
+  it('имена проектов, ушедшие с ошибкой копии, видны в следе', async () => {
+    await db.projects.add({ ...base, id: 'p1', name: 'Дом', color: '#fff', emoji: '📁', sortOrder: 1, archivedAt: null } as never);
+    let n = 0;
+    const request = vi.fn(async () => (++n === 1 ? toolReply('copy_tasks', JSON.stringify({ from: 'Домик' })) : textReply('Такого нет.')));
+    const reply = await runAgent({ messages: [{ role: 'user', content: 'скопируй' }], dataTools: true, request: request as never });
+    expect(reply.toolTrace).toEqual([{ tool: 'list_projects', count: 1 }]);
+  });
 });

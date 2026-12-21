@@ -11,6 +11,7 @@ export const EN: Record<string, string> = {
   'Сегодня': 'Today',
   'Календарь': 'Calendar',
   'Задачи': 'Tasks',
+  'Проекты': 'Projects',
   'Заметки': 'Notes',
   'Семья': 'Family',
   'Захват': 'Capture',
