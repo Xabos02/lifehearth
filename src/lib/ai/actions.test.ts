@@ -132,8 +132,8 @@ describe('задачи', () => {
         ...base, id: 'full', title: 'Подъём', sortOrder: 1, priority: 2, goalId: 'g1', dueDate: '2026-12-22', dueTime: '06:30', duration: 15, remindBefore: 10,
         recurrence: { type: 'daily', interval: 1 }, tags: ['утро'], photos: ['data:x'], checklist: [{ id: 'c1', text: 'вода', done: true }],
       },
-      // Спящая ручного повтора стоит в списке — копируется рабочей.
-      { ...base, id: 'sleep', title: 'Зарядка', sortOrder: 2, completedAt: ts, recurrence: { type: 'manual' } },
+      // Спящая ручного повтора стоит в списке — копируется рабочей и без старого срока.
+      { ...base, id: 'sleep', title: 'Зарядка', sortOrder: 2, dueDate: '2026-12-01', dueTime: '09:00', remindBefore: 10, completedAt: ts, recurrence: { type: 'manual' } },
       { ...base, id: 'done', title: 'Сделанная', sortOrder: 3, completedAt: ts },
       { ...base, id: 'ice', title: 'Замороженная', sortOrder: 4, frozenAt: ts },
       { ...base, id: 'cyc', title: 'Цикл', sortOrder: 5, origin: 'cycle' },
@@ -145,7 +145,7 @@ describe('задачи', () => {
     expect(String(r.json.note)).toContain('файлы');
     expect(r.actions!.map((a) => [`${a.op}.${a.kind}`, a.ids.length, a.title])).toEqual([
       ['create.project', 1, 'Отпуск'],
-      ['create.task', 24, '24 задачи → «Отпуск»'],
+      ['create.task', 24, '24 задачи → Отпуск'],
     ]);
     const to = r.actions![0].ids[0];
     const copies = (await db.tasks.where('projectId').equals(to).toArray()).sort((a, b) => a.sortOrder - b.sortOrder);
@@ -156,7 +156,7 @@ describe('задачи', () => {
     });
     expect(copies[0].checklist.map((c) => [c.text, c.done])).toEqual([['вода', false]]);
     expect(copies[0].checklist[0].id).not.toBe('c1');
-    expect(copies[1].completedAt).toBeNull();
+    expect(copies[1]).toMatchObject({ completedAt: null, dueDate: null, dueTime: null, remindBefore: null });
 
     await saved(r.actions!);
     await settleAction('m1', 1, 'undo');
@@ -175,6 +175,22 @@ describe('задачи', () => {
     expect(String((await run('copy_tasks', { from: 'Дом', to: 'Новый' })).json.error)).toContain('не больше 100');
     expect(await db.projects.count()).toBe(3);
     expect(await db.tasks.count()).toBe(101);
+  });
+
+  it('copy_tasks: в тот же проект — обычные копии под важными; о подпроектах сказано, об удалённых файлах — нет', async () => {
+    const ts = new Date().toISOString();
+    const p = (id: string, name: string, parentId: string | null) => ({ id, name, parentId, color: '#fff', emoji: '📁', sortOrder: 1, archivedAt: null, createdAt: ts, updatedAt: ts, deletedAt: null });
+    const row = (id: string, projectId: string, priority: number, sortOrder: number) => ({ id, title: id, projectId, priority, sortOrder, completedAt: null, checklist: [], tags: [], createdAt: ts, updatedAt: ts, deletedAt: null });
+    await db.projects.bulkAdd([p('p1', 'Дом', null), p('p2', 'Кухня', 'p1'), p('p3', 'Пустой', 'p1')] as never[]);
+    await db.tasks.bulkAdd([row('важная', 'p1', 3, 1000), row('обычная', 'p1', 0, 2000), row('ещё', 'p1', 0, 3000), row('плита', 'p2', 0, 1)] as never[]);
+    await db.taskFiles.add({ id: 'f', taskId: 'обычная', fileId: 'f1', createdAt: ts, updatedAt: ts, deletedAt: ts } as never);
+
+    const r = await runTool('copy_tasks', JSON.stringify({ from: 'Дом' }));
+    expect(JSON.parse(r.text)).toEqual({ ok: true, copied: 3, note: 'не скопированы задачи подпроектов (Кухня) — скажи об этом' });
+    expect(r.read).toEqual({ tool: 'list_projects', count: 1 });
+    const all = (await db.tasks.where('projectId').equals('p1').toArray()).sort((a, b) => a.sortOrder - b.sortOrder);
+    expect(all.map((x) => x.title)).toEqual(['важная', 'важная', 'обычная', 'ещё', 'обычная', 'ещё']);
+    expect(all.slice(-2).map((x) => x.id)).toEqual(['обычная', 'ещё']);
   });
 
   it('complete_task: повторяющаяся — следующий круг заводится; отмена снимает отметку и убирает его', async () => {

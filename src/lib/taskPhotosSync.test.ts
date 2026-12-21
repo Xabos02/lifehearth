@@ -79,7 +79,7 @@ describe('двойная запись фотографий задачи', () => 
     expect((await chunksOf('t2')).every((r) => r.taskId === 't2')).toBe(true);
   });
 
-  it('id куска не зависит от задачи-владельца — одинаковый снимок не режется дважды по-разному', async () => {
+  it('id куска начинается с хеша снимка — у одного содержимого он один и тот же', async () => {
     const a = photo('A');
     const id = await photoIdOf(a);
     await syncTaskPhotos('t1', [a]);
@@ -149,6 +149,15 @@ describe('перекладывание старых задач', () => {
 
     expect(await migrateTaskPhotos(10)).toBe(1);
     expect(assemblePhotos(await chunksOf('t1'))).toEqual([photo('B')]);
+  });
+
+  it('одинаковый снимок у двух задач (копия): у каждой свои куски, перекладывание заканчивается', async () => {
+    await seedTask('t1', [photo('A')]);
+    await seedTask('t2', [photo('A')]);
+    expect(await migrateTaskPhotos(10)).toBe(2);
+    expect(await migrateTaskPhotos(10)).toBe(0);
+    expect(assemblePhotos(await chunksOf('t1'))).toEqual([photo('A')]);
+    expect(assemblePhotos(await chunksOf('t2'))).toEqual([photo('A')]);
   });
 
   it('строки задач остаются нетронутыми', async () => {

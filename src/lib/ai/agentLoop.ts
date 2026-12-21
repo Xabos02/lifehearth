@@ -8,7 +8,7 @@
 
 import { requestChat, type AiChatMessage, type AiReply } from './aiClient';
 import { TOOL_DEFS, runTool, noDataSystemPrompt, toolsSystemPrompt, type ToolTraceEntry } from './tools';
-import { WRITE_TOOLS } from './actions';
+import { MAX_COPY, WRITE_TOOLS } from './actions';
 import type { AiAction } from '../../db/types';
 
 // Потолок кругов — страховка от зацикливания «прочитаю-ка ещё раз». Насыщение
@@ -21,7 +21,9 @@ const MAX_ROUNDS = 8;
 /** Потолок изменений за ответ — решение Влада 20.11: подменённая инструкция в
  *  заметке не должна суметь переписать полприложения за один ответ. Считаются
  *  записи (тренировка из трёх видов — три), неудачный вызов — как одна. Сверх
- *  потолка вызов не исполняется, модель получает отказ текстом. */
+ *  потолка вызов не исполняется, модель получает отказ текстом. Копии задач
+ *  (copy_tasks) считаются отдельно, до MAX_COPY: вызов снимается одной отменой,
+ *  а правки после копии («и сдвинь сроки») иначе упирались бы в потолок. */
 export const MAX_WRITES = 20;
 
 export interface AgentReply extends AiReply {
@@ -53,7 +55,7 @@ export async function runAgent(params: {
   const trace: ToolTraceEntry[] = [];
   const usage = { in: 0, out: 0 };
   const textParts: string[] = [];
-  let writes = 0;
+  const spent = { writes: 0, copies: 0 };
 
   for (let round = 0; round <= MAX_ROUNDS; round++) {
     const reply = await send({
@@ -89,15 +91,18 @@ export async function runAgent(params: {
       const name = call.function.name;
       params.onTool?.(name);
       const write = WRITE_TOOLS.has(name);
-      const result: { text: string; count: number; actions?: AiAction[] } =
-        write && writes >= MAX_WRITES
-          ? { text: JSON.stringify({ error: `не больше ${MAX_WRITES} изменений за ответ — остальное в следующем сообщении` }), count: 0 }
+      const kind = name === 'copy_tasks' ? 'copies' : 'writes';
+      const max = kind === 'copies' ? MAX_COPY : MAX_WRITES;
+      const result: Awaited<ReturnType<typeof runTool>> =
+        write && spent[kind] >= max
+          ? { text: JSON.stringify({ error: `не больше ${max} ${kind === 'copies' ? 'копий' : 'изменений'} за ответ — остальное в следующем сообщении` }), count: 0 }
           : await runTool(name, call.function.arguments);
-      if (write) writes += Math.max(1, (result.actions ?? []).reduce((n, a) => n + a.ids.length, 0));
+      if (write) spent[kind] += Math.max(1, (result.actions ?? []).reduce((n, a) => n + a.ids.length, 0));
       for (const a of result.actions ?? []) params.onAction?.(a);
       // След — только чтение: что ушло провайдеру. Записанное видно карточкой,
       // а описание приложения (about_app) — не данные человека.
       if (!write && name !== 'about_app') trace.push({ tool: name, count: result.count });
+      if (result.read) trace.push(result.read);
       wire.push({ role: 'tool', tool_call_id: call.id, content: result.text });
     }
   }
