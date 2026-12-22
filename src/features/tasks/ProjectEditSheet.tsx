@@ -18,31 +18,32 @@ import { confirmAction } from '../../components/ui/confirmStore';
 export function ProjectEditSheet({
   open,
   onClose,
-  onCreated,
+  onPlaced,
   project,
   defaults,
 }: {
   open: boolean;
   onClose: () => void;
-  /** Создан новый проект (не правка) — родитель может прокрутить к нему. */
-  onCreated?: (id: string) => void;
+  /** Проект создан или сменил родителя — список может докрутить к нему:
+   *  внутри свёрнутого или в другом конце экрана его не видно. */
+  onPlaced?: (id: string) => void;
   project?: Project | null;
   defaults?: { parentId?: string | null };
 }) {
   // Тело формы монтируется заново на каждое открытие: состояние
   // инициализируется из props, поэтому сброс через эффект не нужен.
   if (!open) return null;
-  return <ProjectEditForm onClose={onClose} onCreated={onCreated} project={project} defaults={defaults} />;
+  return <ProjectEditForm onClose={onClose} onPlaced={onPlaced} project={project} defaults={defaults} />;
 }
 
 function ProjectEditForm({
   onClose,
-  onCreated,
+  onPlaced,
   project,
   defaults,
 }: {
   onClose: () => void;
-  onCreated?: (id: string) => void;
+  onPlaced?: (id: string) => void;
   project?: Project | null;
   defaults?: { parentId?: string | null };
 }) {
@@ -83,10 +84,11 @@ function ProjectEditForm({
       if (project) {
         await update(db.projects, project.id, data);
         onClose();
+        if (parentId !== (project.parentId ?? null)) onPlaced?.(project.id);
       } else {
         const created = await create(db.projects, { ...data, sortOrder: newSortOrder(), archivedAt: null });
         onClose();
-        onCreated?.(created.id);
+        onPlaced?.(created.id);
       }
     } finally {
       savingRef.current = false;
@@ -164,9 +166,11 @@ function ProjectEditForm({
           {/* Живой предпросмотр: так проект будет выглядеть в списке задач —
               цветная точка и имя, как в заголовке (облик Abacus, 20.11.2026:
               эмодзи список больше не рисует, оно остаётся данными проекта). */}
-          <div className="mt-3 flex items-center gap-2 rounded-xl bg-lh-surface-2 px-3 py-2.5">
-            <ProjectDot color={color} />
-            <span className="min-w-0 truncate text-sm font-semibold">
+          <div className="mt-3 flex items-start gap-2 rounded-xl bg-lh-surface-2 px-3 py-2.5 text-sm">
+            <span className="flex h-[1lh] items-center">
+              <ProjectDot color={color} />
+            </span>
+            <span lang={name.trim() ? 'ru' : undefined} className="min-w-0 break-words hyphens-auto font-semibold">
               {name.trim() || t('Проект')}
             </span>
           </div>
