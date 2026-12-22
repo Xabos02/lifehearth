@@ -37,6 +37,10 @@ export function TabBar() {
             <NavLink
               key={id}
               to={to}
+              // Блок экрана можно бросить на вкладку: подсветку (data-drop)
+              // ставит useDragOrder, пока палец над ней. Только
+              // кольцо: на заливке подпись теряла бы контраст (4.3 : 1).
+              data-tab={id}
               end={end}
               aria-label={
                 showBadge
@@ -45,7 +49,7 @@ export function TabBar() {
               }
               // min-w-0 обязателен: без него пятая вкладка с подписью уезжала
               // за край на 320px.
-              className="flex h-[52px] min-w-0 flex-1 flex-col items-center justify-center gap-1"
+              className="flex h-[52px] min-w-0 flex-1 flex-col items-center justify-center gap-1 data-drop:rounded-xl data-drop:ring-2 data-drop:ring-lh-accent"
             >
               {({ isActive }) => (
                 <>

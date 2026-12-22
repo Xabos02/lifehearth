@@ -7,6 +7,7 @@ import { resolveLang, setLang } from './lib/i18n'
 import { setConsentFlag, watchConsent } from './lib/consent'
 import { setFeedbackOn, watchFeedback } from './lib/feedback'
 import { ensurePersistentStorage } from './lib/storage'
+import { seedSettings } from './hooks/useSettings'
 import { StartupError } from './components/StartupError'
 
 // Данные живут только локально — просим браузер не вычищать хранилище.
@@ -22,6 +23,7 @@ void (async () => {
   try {
     await ensureSettings()
     const s = await db.settings.get('app')
+    seedSettings(s)
     setLang(resolveLang(s?.language))
     // Согласие на внешнее — тоже до первого рендера: раннеры синка и семьи,
     // «Фокус» и погода решают, идти ли в сеть, на первом же кадре.

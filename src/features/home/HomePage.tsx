@@ -1,5 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
+import { useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import {
   GFaChevronDown,
@@ -19,7 +18,7 @@ import { useNavLayout } from '../../hooks/useNavLayout';
 import { updateSettings } from '../../hooks/useSettings';
 import { formatRu, toKey } from '../../lib/dates';
 import { ageFrom, yearsLabel } from '../../lib/profile';
-import { ANCHOR_ID, HOME_VISIBLE_STEP, SECTION_BY_ID, type Section, type SectionId } from '../../lib/sections';
+import { ANCHOR_ID, HOME_VISIBLE_STEP, SECTION_BY_ID, type SectionId } from '../../lib/sections';
 import { moveAmongShown } from '../../lib/navLayout';
 import { getLang, t } from '../../lib/i18n';
 import { ICON } from '../../components/ui/icons';
@@ -27,11 +26,8 @@ import { useConsent } from '../../lib/consent';
 import { IconButton } from '../../components/ui/IconButton';
 import { HIT_SLOP_44 } from '../../components/ui/hitSlop';
 import { useHoldToReorder } from '../tasks/useHoldToReorder';
-import { DRAG_START_THRESHOLD, DROP_HYSTERESIS, getScrollParent, lockPageScroll, placeGhost } from '../tasks/dragTuning';
-import { autoScrollStep } from '../tasks/autoScroll';
+import { useDragOrder, type DragAt } from '../../hooks/useDragOrder';
 import { buzz } from '../../lib/feedback';
-
-type At = { x: number; y: number; pointerId: number };
 
 interface MenuCardProps {
   to: string;
@@ -42,7 +38,7 @@ interface MenuCardProps {
   badge?: boolean;
   /** Строки «Разделов»: удержание берёт раздел для переноса. */
   sectionId?: SectionId;
-  onReorderStart?: (at: At) => void;
+  onReorderStart?: (at: DragAt) => void;
   /** Раздел у пальца — на старом месте строка гаснет. */
   dimmed?: boolean;
   /** Линия «встанет сюда» — у верхнего или нижнего края этой строки. */
@@ -303,107 +299,23 @@ export function HomePage() {
   // «встанет сюда» лежит поверх строк, у пальца — плашка с названием. Двигаются
   // только видимые строки; порядок пишется в тот же navConfig.more, что и
   // «Настроить разделы».
-  const [drag, setDrag] = useState<{ id: SectionId; label: string; insert: number | null } | null>(null);
-  const ghostRef = useRef<HTMLDivElement | null>(null);
-  const ptr = useRef({ x: 0, y: 0 });
-  // Снять идущий жест: слушатели окна, цикл кадров, запрет прокрутки. Зовётся
-  // и при уходе с экрана посреди жеста.
-  const stop = useRef<(() => void) | null>(null);
-  useEffect(() => () => stop.current?.(), []);
-
-  const startReorder = (sec: Section, at: At) => {
-    if (stop.current) return; // один жест за раз: второй палец не ведёт свой
-    buzz(); // «взял» — только Android (PROTOCOL §6.4)
-    const base = moreKey;
-    const all = ordered.map((s) => s.id);
-    const rows = shown.map((s) => s.id);
-    ptr.current = { x: at.x, y: at.y };
-    let insert: number | null = null;
-    let moved = false;
-    let raf = 0;
-    const rowEl = (id: string) => document.querySelector<HTMLElement>(`[data-section-id="${id}"]`);
-    const scroller = getScrollParent(rowEl(sec.id));
-    // Сколько строк серединой выше пальца = перед какой встанет. Люфт у
-    // середины (DROP_HYSTERESIS): дрожь пальца на границе не перекидывает линию.
-    const indexAt = (y: number) => {
-      let idx = 0;
-      rows.forEach((id, i) => {
-        const el = rowEl(id);
-        if (!el) return;
-        const r = el.getBoundingClientRect();
-        const lag = insert == null ? 0 : i < insert ? -DROP_HYSTERESIS : DROP_HYSTERESIS;
-        if (y > r.top + r.height / 2 + lag) idx++;
-      });
-      return idx;
-    };
-    const aim = () => {
-      const idx = indexAt(ptr.current.y);
-      if (idx === insert) return;
-      insert = idx;
-      setDrag({ id: sec.id, label: t(sec.label), insert: idx });
-    };
-    // Развёрнутый список выше экрана: у краёв лента докручивается сама —
-    // прокрутка пальцем на время жеста заблокирована. Верх зоны — под липкой
-    // шапкой экрана, как у переноса в «Задачах».
-    const tick = () => {
-      if (moved && scroller) {
-        const r = scroller.getBoundingClientRect();
-        const header = document.querySelector('header');
-        const step = autoScrollStep(ptr.current.y, Math.max(r.top, header?.getBoundingClientRect().bottom ?? r.top), r.bottom);
-        if (step) {
-          scroller.scrollTop += step;
-          aim();
-        }
-      }
-      raf = requestAnimationFrame(tick);
-    };
-    const move = (e: PointerEvent) => {
-      if (e.pointerId !== at.pointerId) return;
-      e.preventDefault();
-      ptr.current = { x: e.clientX, y: e.clientY };
-      placeGhost(ghostRef.current, e.clientX, e.clientY);
-      if (!moved && Math.hypot(e.clientX - at.x, e.clientY - at.y) < DRAG_START_THRESHOLD) return;
-      moved = true;
-      aim();
-    };
-    let unlock = () => {};
-    const end = () => {
-      cancelAnimationFrame(raf);
-      window.removeEventListener('pointermove', move);
-      window.removeEventListener('pointerup', finish);
-      window.removeEventListener('pointercancel', cancel);
-      unlock();
-      stop.current = null;
-      setDrag(null);
-    };
-    const finish = (e: PointerEvent) => {
-      if (e.pointerId !== at.pointerId) return;
-      end();
-      if (insert == null) return; // удержание без движения — ничего
-      const next = moveAmongShown(all, rows, sec.id, insert);
-      if (next.every((id, i) => id === all[i])) return; // отпустил там же
+  const { drag, start, lineAt, ghost } = useDragOrder<SectionId>({
+    rowEl: (id) => document.querySelector<HTMLElement>(`[data-section-id="${id}"]`),
+    label: (id) => t(SECTION_BY_ID.get(id)!.label),
+    onDrop: (id, gap, rows) => {
+      const all = ordered.map((s) => s.id);
+      const next = moveAmongShown(all, rows, id, gap);
+      if (next.every((x, i) => x === all[i])) return; // отпустил там же
       buzz(); // «положил» — только Android, не на отмене и не на «там же»
-      setPending({ base, ids: next });
+      setPending({ base: moreKey, ids: next });
       // Запись не легла — накладку снять, иначе экран показывал бы порядок,
       // которого в базе нет; ошибка уходит дальше, как у шаблонов.
       saveMoreOrder(next, { bottom: bottom.map((s) => s.id), hidden }).catch((err: unknown) => {
         setPending(null);
         throw err;
       });
-    };
-    // Системный обрыв жеста (звонок, шторка уведомлений) — не «отпустил
-    // здесь»: переноса нет.
-    const cancel = (e: PointerEvent) => {
-      if (e.pointerId === at.pointerId) end();
-    };
-    window.addEventListener('pointermove', move, { passive: false });
-    window.addEventListener('pointerup', finish);
-    window.addEventListener('pointercancel', cancel);
-    unlock = lockPageScroll();
-    stop.current = end;
-    setDrag({ id: sec.id, label: t(sec.label), insert: null });
-    raf = requestAnimationFrame(tick);
-  };
+    },
+  });
 
   return (
     <Screen title={t('Ещё')} right={<IconButton icon={GFaMagnifyingGlass} size={ICON.base} label={t('Поиск')} to="/search" />}>
@@ -427,23 +339,19 @@ export function HomePage() {
                 (82 / 95 / 103) — список читался как набор плиток, а не как
                 список. Разделитель идёт от текстовой колонки. */}
             <div className="card overflow-hidden [&>a:first-child>div:last-child]:border-t-0">
-              {shown.map((s, i) => {
-                const at = drag?.insert;
-                const line = at == null ? null : at === i ? 'top' : at === shown.length && i === shown.length - 1 ? 'bottom' : null;
-                return (
-                  <MenuCard
-                    key={s.id}
-                    to={s.to}
-                    icon={s.icon}
-                    title={t(s.label)}
-                    subtitle={s.id === 'learning' ? t('{n} в процессе', { n: learningCount }) : s.subtitle && t(s.subtitle)}
-                    sectionId={s.id}
-                    onReorderStart={shown.length > 1 ? (p) => startReorder(s, p) : undefined}
-                    dimmed={drag?.id === s.id}
-                    line={line}
-                  />
-                );
-              })}
+              {shown.map((s) => (
+                <MenuCard
+                  key={s.id}
+                  to={s.to}
+                  icon={s.icon}
+                  title={t(s.label)}
+                  subtitle={s.id === 'learning' ? t('{n} в процессе', { n: learningCount }) : s.subtitle && t(s.subtitle)}
+                  sectionId={s.id}
+                  onReorderStart={shown.length > 1 ? (at) => start(s.id, at, shown.map((x) => x.id)) : undefined}
+                  dimmed={drag?.id === s.id}
+                  line={lineAt(s.id)}
+                />
+              ))}
             </div>
             {sections.length > visibleCount && (
               <button
@@ -471,24 +379,7 @@ export function HomePage() {
           </section>
         )}
       </div>
-      {/* Плашка у пальца — в body: у экрана при переходах бывает свой
-          transform, и fixed внутри него считался бы не от окна. */}
-      {drag &&
-        createPortal(
-          <div
-            ref={(el) => {
-              ghostRef.current = el;
-              placeGhost(el, ptr.current.x, ptr.current.y);
-            }}
-            className="pointer-events-none fixed top-0 left-0 z-[70] will-change-transform"
-            data-testid="section-ghost"
-          >
-            <div className="max-w-[78vw] -translate-y-1/2 translate-x-3 truncate rounded-xl border border-lh-accent bg-lh-surface-2 px-3 py-2 text-sm font-semibold opacity-95 shadow-lg shadow-black/30">
-              {drag.label}
-            </div>
-          </div>,
-          document.body,
-        )}
+      {ghost('section-ghost')}
     </Screen>
   );
 }
