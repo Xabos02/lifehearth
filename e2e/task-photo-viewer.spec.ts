@@ -86,3 +86,27 @@ test('один снимок — без счётчика', async ({ page }) => {
   await page.getByRole('button', { name: 'Открыть фото' }).first().click();
   await expect(page.getByTestId('photo-viewer')).not.toContainText('/');
 });
+
+// Строка задачи лежит в карточке, а у карточки свой слой (transform): просмотр
+// внутри неё открывался размером с карточку, 359×363 вместо всего экрана.
+test('снимок открывается на весь экран: «Сегодня», «Задачи», «Календарь»', async ({ page }) => {
+  await openApp(page, '/tasks');
+  await seed(page, [PNG]);
+  await page.evaluate(async () => {
+    const { db } = await import('/src/db/db.ts');
+    const { todayKey } = await import('/src/lib/dates.ts');
+    await db.tasks.update('t1', { dueDate: todayKey() });
+  });
+  const { width, height } = page.viewportSize()!;
+  for (const path of ['./', '/tasks', '/calendar']) {
+    await page.goto(path);
+    await page.getByRole('button', { name: 'Открыть фото' }).first().click();
+    const viewer = page.getByTestId('photo-viewer');
+    expect(await viewer.boundingBox(), path).toEqual({ x: 0, y: 0, width, height });
+    // Верхний слой: нижнее меню и «+» под снимком, а не поверх.
+    expect(await viewer.evaluate((el, y) => el.contains(document.elementFromPoint(40, y)), height - 20), path).toBe(true);
+    await viewer.click({ position: { x: 6, y: 6 } });
+    await expect(viewer).toHaveCount(0);
+    await expect(page.getByLabel('Название')).toHaveCount(0);
+  }
+});

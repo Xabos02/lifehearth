@@ -200,8 +200,10 @@ export function DayBand({
     );
   }
 
+  // transform-none: у .card свой слой, и меню погоды (fixed, внутри плашки)
+  // открывалось бы размером с карточку. Слой нужен строкам со свайпом, здесь их нет.
   return (
-    <section className="card mb-4 flex items-stretch divide-x divide-lh-border" aria-label={t('Сегодня коротко')}>
+    <section className="card transform-none! mb-4 flex items-stretch divide-x divide-lh-border" aria-label={t('Сегодня коротко')}>
       {weather && (
         // Удержание убирает только погоду: силы и привычки в соседних ячейках
         // — свои плашки, их убирают удержанием их блоков.
