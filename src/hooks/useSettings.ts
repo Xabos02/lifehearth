@@ -4,8 +4,17 @@ import type { Settings } from '../db/types';
 import { now } from '../db/repo';
 import { syncAutoTasks } from '../lib/cycle/cycleRepo';
 
+// Последний ответ базы. Первый кадр каждого экрана ждёт запроса, и вместо
+// умолчаний на нём — то, что уже известно: иначе «Сегодня» при каждом открытии
+// показывала бы блоки в обычном порядке и тут же их переставляла. На запуске её
+// заполняет main.tsx — он читает настройки до первого рендера.
+let last: Settings | undefined;
+export const seedSettings = (s: Settings | undefined) => {
+  last = s;
+};
+
 export function useSettings(): Settings {
-  return useLiveQuery(() => db.settings.get('app'), []) ?? DEFAULT_SETTINGS;
+  return useLiveQuery(async () => (last = await db.settings.get('app')), []) ?? last ?? DEFAULT_SETTINGS;
 }
 
 export async function updateSettings(

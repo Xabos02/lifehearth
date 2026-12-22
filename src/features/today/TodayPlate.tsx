@@ -1,15 +1,16 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { GFaBell, GFaChevronRight, GFaCloudSun, GFaDumbbell, GFaTrashCan } from '../../components/ui/glyphs';
 import { ICON } from '../../components/ui/icons';
 import { Sheet } from '../../components/ui/Sheet';
 import { useToast } from '../../components/ui/toastContext';
 import { db } from '../../db/db';
+import { BlockDragging, setWeatherTab } from '../../hooks/useBlockOrder';
 import { updateSettings, useSettings } from '../../hooks/useSettings';
 import { t } from '../../lib/i18n';
 import { SECTION_BY_ID } from '../../lib/sections';
 
-// Плашки «Сегодня», которые можно убрать с экрана. Порядок — как на экране:
-// так же они идут в шторке возврата. «Женские дни» сюда не входят: у них свой
+// Плашки «Сегодня», которые можно убрать с экрана. Порядок — обычный
+// порядок экрана: так же они идут в шторке возврата. «Женские дни» сюда не входят: у них свой
 // выключатель в настройках раздела, и строка выключена по умолчанию.
 // Знаки — Font Awesome, как везде в облике Abacus (§20): у энергии и привычек
 // знак их раздела, у остальных — тот, что у них на экране.
@@ -22,7 +23,8 @@ const PLATES: Record<string, { label: string; icon: typeof GFaBell }> = {
 };
 
 // Как удержание задачи (dragTuning.ts): один жест — одно время на экране, где
-// задачи и плашки стоят рядом.
+// задачи и плашки стоят рядом. То же удержание берёт весь блок для переноса
+// (DragBlock вокруг плашки): повёл палец — меню уступает место переносу.
 const LONG_PRESS_MS = 400;
 const MOVE_CANCEL_PX = 8;
 
@@ -47,7 +49,18 @@ async function setHidden(id: string, hide: boolean) {
  * Обёртка — div без своих отступов: поля у плашек свои (mb-5), и они
  * проходят сквозь неё, раскладка экрана не меняется.
  */
-export function TodayPlate({ id, className, children }: { id: string; className?: string; children: ReactNode }) {
+export function TodayPlate({
+  id,
+  tab = 'today',
+  className,
+  children,
+}: {
+  id: string;
+  /** Вкладка, на которой плашка стоит, — для подписи в меню. */
+  tab?: 'today' | 'tasks';
+  className?: string;
+  children: ReactNode;
+}) {
   const hidden = useSettings().todayHidden ?? [];
   const toast = useToast();
   const [anchor, setAnchor] = useState<DOMRect | null>(null);
@@ -57,6 +70,10 @@ export function TodayPlate({ id, className, children }: { id: string; className?
     y: 0,
     fired: false,
   });
+
+  // Повёл палец — едет весь блок, меню уступает ему место и назад не всплывает.
+  const dragging = useContext(BlockDragging);
+  if (dragging && anchor) setAnchor(null);
 
   useEffect(() => () => clearTimeout(press.current.timer), []);
   useEffect(() => {
@@ -71,9 +88,16 @@ export function TodayPlate({ id, className, children }: { id: string; className?
 
   const open = () => {
     press.current.fired = true;
-    if (ref.current) setAnchor(ref.current.getBoundingClientRect());
+    // Кадром позже: блок вокруг на время удержания сжат (useHoldToReorder), и
+    // замер в этот же миг поставил бы меню мимо плашки.
+    requestAnimationFrame(() => {
+      if (ref.current) setAnchor(ref.current.getBoundingClientRect());
+    });
   };
   const cancel = () => clearTimeout(press.current.timer);
+  // Шторка, открытая из плашки, лежит порталом в body, но её касания React
+  // приносит и сюда: удержание в ней открывало бы меню плашки под ней.
+  const inPlate = (target: EventTarget) => Boolean(ref.current?.contains(target as Element));
 
   const remove = async () => {
     setAnchor(null);
@@ -90,9 +114,13 @@ export function TodayPlate({ id, className, children }: { id: string; className?
   return (
     <div
       ref={ref}
+      data-plate={id}
       className={`select-none [-webkit-touch-callout:none] ${className ?? ''}`}
       onPointerDown={(e) => {
-        if (e.button !== 0 || anchor) return;
+        // Новое касание — уже не отпускание после удержания: то забирает блок
+        // вокруг (захват указателя), и без сброса гасло бы первое нажатие в меню.
+        press.current.fired = false;
+        if (e.button !== 0 || anchor || !inPlate(e.target)) return;
         press.current = { x: e.clientX, y: e.clientY, fired: false };
         press.current.timer = setTimeout(open, LONG_PRESS_MS);
       }}
@@ -113,6 +141,7 @@ export function TodayPlate({ id, className, children }: { id: string; className?
       }}
       // Правый клик мышью и системное удержание на Android приходят сюда.
       onContextMenu={(e) => {
+        if (!inPlate(e.target)) return;
         e.preventDefault();
         cancel();
         if (!anchor) open();
@@ -158,7 +187,7 @@ export function TodayPlate({ id, className, children }: { id: string; className?
                 onClick={() => void remove()}
                 className="flex h-12 w-full items-center justify-between gap-4 px-4 text-left text-base text-danger active:bg-lh-surface"
               >
-                {t('Удалить с «Сегодня»')}
+                {tab === 'tasks' ? t('Удалить с «Задач»') : t('Удалить с «Сегодня»')}
                 <GFaTrashCan size={ICON.inline} />
               </button>
             </div>
@@ -204,6 +233,8 @@ export function HiddenPlatesRow() {
                   onClick={() => {
                     if (hidden.length === 1) setOpen(false);
                     void setHidden(id, false);
+                    // Убирали в «Задачах» — возвращают сюда: строка обещает «Сегодня».
+                    if (id === 'weather') void setWeatherTab('today');
                   }}
                   aria-label={t('Показать «{name}» на «Сегодня»', { name: t(label) })}
                   className="min-h-11 px-3 text-sm text-lh-accent active:opacity-60"

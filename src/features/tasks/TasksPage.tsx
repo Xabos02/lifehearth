@@ -44,6 +44,7 @@ import { TaskEditSheet } from './TaskEditSheet';
 import { FreezeSheet } from './FreezeSheet';
 import { GoalsProgress } from './GoalsProgress';
 import { BoardPhotoInput, PhotoBoard } from './PhotoBoard';
+import { TasksWeather } from '../today/TasksWeather';
 import { ICON } from '../../components/ui/icons';
 import { IconButton } from '../../components/ui/IconButton';
 import { autoScrollStep } from './autoScroll';
@@ -1520,6 +1521,8 @@ export function TasksPage() {
         </div>
       }
     >
+      {/* Погода, если её перенесли сюда с «Сегодня», — первой (владелец, 21.12.2026). */}
+      <TasksWeather />
       {/* Фото-панель — в самом верху, над строкой добавления: так попросил
           владелец (16.11.2026). Пустая она не занимает места. */}
       <PhotoBoard />

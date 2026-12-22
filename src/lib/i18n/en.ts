@@ -1830,6 +1830,9 @@ export const EN: Record<string, string> = {
   'Сегодня коротко': 'Today at a glance',
   // Удаление и возврат плашек «Сегодня» (TodayPlate)
   'Удалить с «Сегодня»': 'Remove from Today',
+  'Удалить с «Задач»': 'Remove from Tasks',
+  'Погода теперь в «Задачах»': 'Weather is now in Tasks',
+  'Погода теперь на «Сегодня»': 'Weather is now on Today',
   'Плашка «{name}» удалена': '“{name}” removed',
   'Скрыто: {names}': 'Hidden: {names}',
   'Плашки на «Сегодня»': 'Cards on Today',

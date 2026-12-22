@@ -72,6 +72,11 @@ export function PhotoViewer({
 
   return (
     <div
+      // Окно поверх экрана: блок «Сегодня», в котором лежит строка задачи, по
+      // role="dialog" узнаёт, что касание не про него (DragBlock).
+      role="dialog"
+      aria-modal="true"
+      aria-label={t('Фото')}
       data-testid="photo-viewer"
       className="fixed inset-0 z-[80] flex touch-none select-none items-center justify-center bg-black/95 p-3"
       // Закрытие тапом по фону — как в чате. Свайп тапом не считается:
