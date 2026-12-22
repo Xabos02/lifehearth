@@ -201,7 +201,8 @@ export function TodayPage() {
         {noTasks ? (
           loaded && <EmptyState icon={TodayIcon} title={t('На сегодня задач нет')} hint={t('Добавьте задачу кнопкой +')} />
         ) : (
-          <section className="mb-3">
+          // last: поле быстрого ввода под задачами убрано — отступ до соседа тот же.
+          <section className="mb-3 last:mb-4">
             <div className="mb-2.5 flex items-end justify-between gap-3 px-1">
               <h2 className="lh-section">{t('Задачи на сегодня')}</h2>
               <span className="text-xs tabular-nums text-lh-text-secondary">
@@ -213,7 +214,9 @@ export function TodayPage() {
         )}
         {/* Быстрый ввод стоит СРАЗУ ПОД задачами и ездит с ними: он про них, и
             добавляют чаще всего после того, как посмотрели, что уже есть. */}
-        <QuickAddBar defaultDueDate={todayKey} />
+        <TodayPlate id="quick-add">
+          <QuickAddBar plate defaultDueDate={todayKey} />
+        </TodayPlate>
       </>
     ),
     // Строка раздела «Женские дни». Сама решает, показываться ли: без

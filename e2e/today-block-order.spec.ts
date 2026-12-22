@@ -222,17 +222,123 @@ test('скрытая плашка остаётся скрытой, а возвр
   await expect.poll(() => order(page)).toEqual(['weather', 'reminders', 'tasks', 'energy', 'habits']);
 });
 
-test('поле быстрого ввода удержанием блок не берёт, печатать в нём можно', async ({ page }) => {
-  await openToday(page);
-  const field = page.getByPlaceholder('Что нужно сделать?');
-  const f = (await field.boundingBox())!;
+const quickField = (page: Page) => page.getByPlaceholder('Что нужно сделать?');
+const removePlate = (page: Page) => page.getByRole('button', { name: 'Удалить с «Сегодня»' });
+
+/** Удержать палец в точке, пока не откроется меню плашки. */
+async function holdAt(page: Page, x: number, y: number) {
   const touch = await finger(page);
-  await touch('touchStart', f.x + 40, f.y + f.height / 2);
-  await page.waitForTimeout(600);
-  expect(await block(page, 'tasks').evaluate((el) => (el.firstElementChild as HTMLElement).style.touchAction)).toBe('');
+  await touch('touchStart', x, y);
+  await expect(removePlate(page)).toBeVisible();
+  return touch;
+}
+
+// Владелец, 22.12.2026: «я не могу скрыть, удалить иконку, в которой я пишу,
+// что нужно сделать… чтобы она уходила в скрыто».
+test('поле быстрого ввода: удержание убирает его в «Скрыто», возврат ставит на место вместе с недописанным', async ({ page }) => {
+  await openToday(page);
+  const field = quickField(page);
+  const f = (await field.boundingBox())!;
+
+  // За пустое поле — прямо по подсказке, куда и тянется палец.
+  let touch = await holdAt(page, f.x + 40, f.y + f.height / 2);
   await touch('touchEnd');
-  await field.fill('Купить хлеб');
+  // Отпускание после удержания — не тап: курсора в поле нет.
+  await expect(field).not.toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(removePlate(page)).toHaveCount(0);
+
+  // С текстом поле — обычное поле, плашку берут за «+».
+  await field.fill('Купить хлеб завтра');
+  await field.blur();
+  touch = await holdAt(page, f.x - 16, f.y + f.height / 2);
+  await touch('touchEnd');
+  await removePlate(page).click();
+  await expect(field).toHaveCount(0);
+  const row = page.getByRole('button', { name: 'Скрыто: Быстрое добавление' });
+  await expect(row).toBeVisible();
+
+  await page.reload();
+  await expect(page.getByText('Отжимания')).toBeVisible();
+  await expect(row).toBeVisible();
+  await expect(field).toHaveCount(0);
+
+  // Поля нет — задачу на сегодня добавляет круглая «+».
+  await page.getByRole('button', { name: 'Добавить', exact: true }).click();
+  await page.getByLabel('Название').fill('Из формы');
+  await page.getByRole('button', { name: 'Сохранить' }).click();
+  await expect(block(page, 'tasks').getByText('Из формы')).toBeVisible();
+
+  await row.click();
+  await page.getByRole('button', { name: 'Показать «Быстрое добавление» на «Сегодня»' }).click();
+  await expect(row).toHaveCount(0);
+  await expect(field).toHaveValue('Купить хлеб завтра');
+  const back = (await field.boundingBox())!;
+  const last = (await page.getByText('Собрать').boundingBox())!;
+  expect(back.y).toBeGreaterThan(last.y);
+  expect(back.y).toBeLessThan((await block(page, 'energy').boundingBox())!.y);
+
+  // Добавил — черновика больше нет.
+  await field.press('Enter');
+  await expect(field).toHaveValue('');
+  await page.reload();
+  await expect(page.getByText('Отжимания')).toBeVisible();
+  await expect(field).toHaveValue('');
+});
+
+test('поле быстрого ввода: тап ставит курсор, с курсором удержание — за полем, а не за плашкой', async ({ page }) => {
+  await openToday(page);
+  const field = quickField(page);
+  const f = (await field.boundingBox())!;
+  const x = f.x + 40;
+  const y = f.y + f.height / 2;
+  const touch = await finger(page);
+  await touch('touchStart', x, y);
+  await touch('touchEnd');
+  await expect(field).toBeFocused();
+
+  await touch('touchStart', x, y);
+  await page.waitForTimeout(600);
+  await expect(removePlate(page)).toHaveCount(0);
+  await touch('touchEnd');
+  await expect(field).toBeFocused();
+
+  // Вставка — в само поле: касания с курсором доходят до него, а не до плашки.
+  expect(await page.evaluate(([px, py]) => document.elementFromPoint(px, py)?.tagName, [x, y])).toBe('INPUT');
+  await page.keyboard.insertText('Купить хлеб');
   await expect(field).toHaveValue('Купить хлеб');
+});
+
+test('поле быстрого ввода: повёл палец — блок «Задачи» не поднялся, порядок прежний', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 667 }); // лента длиннее экрана — есть что прокручивать
+  await openToday(page);
+  await quickField(page).evaluate((el) => el.scrollIntoView({ block: 'center' }));
+  const f = (await quickField(page).boundingBox())!;
+  const x = f.x + 40;
+  const y = f.y + f.height / 2;
+  const touch = await holdAt(page, x, y);
+  await expect(page.getByTestId('block-ghost')).toHaveCount(0);
+  for (let i = 1; i <= 8; i++) await touch('touchMove', x, y - i * 20);
+  await expect(page.getByTestId('block-ghost')).toHaveCount(0);
+  await expect(removePlate(page)).toHaveCount(0); // лента поехала — меню не висит мимо поля
+  await expect(page.getByTestId('block-drop-line')).toHaveCount(0);
+  await touch('touchEnd');
+  expect(await order(page)).toEqual(START);
+  expect(await saved(page)).toBeNull();
+});
+
+test('блок «Задачи» без поля едет и встаёт, а вернувшееся поле — под задачами', async ({ page }) => {
+  await openToday(page, { todayHidden: ['quick-add'] });
+  await expect(quickField(page)).toHaveCount(0);
+  const energy = (await block(page, 'energy').boundingBox())!;
+  const { touch, drag } = await grab(page, 'tasks');
+  await drag(energy.y + energy.height - 10);
+  await touch('touchEnd');
+  await expect.poll(() => order(page)).toEqual(['weather', 'energy', 'tasks', 'habits', 'reminders']);
+  await page.getByRole('button', { name: 'Скрыто: Быстрое добавление' }).click();
+  await page.getByRole('button', { name: 'Показать «Быстрое добавление» на «Сегодня»' }).click();
+  await expect(block(page, 'tasks').getByPlaceholder('Что нужно сделать?')).toBeVisible();
+  await expect.poll(() => order(page)).toEqual(['weather', 'energy', 'tasks', 'habits', 'reminders']);
 });
 
 test('неспешный тап по «Скопировать» на строке задачи копирует, а блок не берёт', async ({ page }) => {

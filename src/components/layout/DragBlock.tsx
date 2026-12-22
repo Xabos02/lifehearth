@@ -3,13 +3,14 @@ import { useHoldToReorder } from '../../features/tasks/useHoldToReorder';
 import { BlockDragging } from '../../hooks/useBlockOrder';
 import type { DragAt } from '../../hooks/useDragOrder';
 
-/** Касание не про блок: в поле удержание — это выделение текста и «Вставить»,
+/** Касание не про блок: в поле удержание — это выделение текста и «Вставить», а
+ *  поле быстрого ввода целиком не переносят, у него только меню «Удалить»,
  *  неспешный тап по «Скопировать» у задачи — копия (как и в TaskItem), открытое
  *  меню плашки — своё окно, а шторки из блока лежат порталом в body, но их
  *  события React всё равно приносит сюда. */
 const notBlock = (block: Element | null, target: EventTarget) =>
   !block?.contains(target as Element) ||
-  (target as Element).closest('input, textarea, select, [contenteditable], [data-copy-task], [role="dialog"]') !== null;
+  (target as Element).closest('input, textarea, select, [contenteditable], [data-plate="quick-add"], [data-copy-task], [role="dialog"]') !== null;
 
 /** Блок экрана, который переставляют удержанием: взяли — ведёт useDragOrder.
  *

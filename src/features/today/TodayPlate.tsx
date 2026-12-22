@@ -1,5 +1,5 @@
 import { useContext, useEffect, useRef, useState, type ReactNode } from 'react';
-import { GFaBell, GFaChevronRight, GFaCloudSun, GFaDumbbell, GFaTrashCan } from '../../components/ui/glyphs';
+import { GFaBell, GFaChevronRight, GFaCloudSun, GFaDumbbell, GFaPlus, GFaTrashCan } from '../../components/ui/glyphs';
 import { ICON } from '../../components/ui/icons';
 import { Sheet } from '../../components/ui/Sheet';
 import { useToast } from '../../components/ui/toastContext';
@@ -16,6 +16,7 @@ import { SECTION_BY_ID } from '../../lib/sections';
 // знак их раздела, у остальных — тот, что у них на экране.
 const PLATES: Record<string, { label: string; icon: typeof GFaBell }> = {
   weather: { label: 'Погода', icon: GFaCloudSun },
+  'quick-add': { label: 'Быстрое добавление', icon: GFaPlus },
   energy: { label: 'Энергия', icon: SECTION_BY_ID.get('energy')!.icon },
   sport: { label: 'Спорт', icon: GFaDumbbell },
   habits: { label: 'Привычки', icon: SECTION_BY_ID.get('habits')!.icon },
@@ -96,8 +97,10 @@ export function TodayPlate({
   };
   const cancel = () => clearTimeout(press.current.timer);
   // Шторка, открытая из плашки, лежит порталом в body, но её касания React
-  // приносит и сюда: удержание в ней открывало бы меню плашки под ней.
-  const inPlate = (target: EventTarget) => Boolean(ref.current?.contains(target as Element));
+  // приносит и сюда: удержание в ней открывало бы меню плашки под ней. Поле
+  // ввода удержание оставляет себе: там это выделение текста и «Вставить».
+  const inPlate = (target: EventTarget) =>
+    Boolean(ref.current?.contains(target as Element)) && !(target as Element).closest('input');
 
   const remove = async () => {
     setAnchor(null);
@@ -129,7 +132,12 @@ export function TodayPlate({
         if (Math.hypot(e.clientX - p.x, e.clientY - p.y) > MOVE_CANCEL_PX) cancel();
       }}
       onPointerUp={cancel}
-      onPointerCancel={cancel}
+      // Повёл палец, а переносить нечего (поле быстрого ввода): касание забрала
+      // прокрутка, и меню уходит вместе с ней — иначе висело бы мимо плашки.
+      onPointerCancel={() => {
+        cancel();
+        setAnchor(null);
+      }}
       onPointerLeave={cancel}
       // Отпускание после удержания — не тап: цифра сил не отмечается,
       // привычка не закрывается.

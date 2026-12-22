@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState, type ChangeEvent, type KeyboardEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type ChangeEvent, type KeyboardEvent } from 'react';
 import { isTouch } from '../../lib/platform';
 import { db } from '../../db/db';
 import { create } from '../../db/repo';
@@ -8,6 +8,7 @@ import { MicButton } from '../../components/ui/MicButton';
 import { HIT_SLOP_44 } from '../../components/ui/Checkbox';
 import { Hint } from '../../components/ui/Hint';
 import { dismissHintOnUse } from '../../hooks/useHint';
+import { clearDraft, loadDraft, saveDraft } from '../../lib/family/draft';
 import { describeParsed, parseQuickTask } from '../../lib/nlDate';
 import { t } from '../../lib/i18n';
 import { ICON } from '../../components/ui/icons';
@@ -19,6 +20,9 @@ import {
   GFaPlus,
 } from '../../components/ui/glyphs';
 
+/** Ключ черновика поля «Сегодня» в общем хранилище черновиков. */
+const PLATE_DRAFT = 'today-quick-add';
+
 /**
  * Быстрый ввод задачи в стиле TickTick: одна строка без открытия формы.
  * Текст разбирается parseQuickTask — естественная дата/время уходят в поля,
@@ -28,6 +32,7 @@ export function QuickAddBar({
   defaultDueDate,
   defaultProjectId,
   onCreated,
+  plate = false,
 }: {
   /** Срок, если в тексте его нет, — считается на отправке, а не при
    *  отрисовке: «Сегодня» до минуты после полуночи ещё прежняя, а задача
@@ -37,9 +42,20 @@ export function QuickAddBar({
   /** Задача создана — родитель может прокрутить к ней: строка быстрого
    *  ввода бывает прокручена от «Без проекта», куда ложится новая. */
   onCreated?: (id: string) => void;
+  /** Поле стоит плашкой «Сегодня», которую убирают удержанием (TodayPlate).
+   *  Удержание на <input> iPhone забирает себе — лупа и «Вставить», — поэтому
+   *  пустое поле без курсора отдаёт касания плашке, а курсор ставит тап. С
+   *  курсором или с текстом поле обычное. Недописанное лежит черновиком:
+   *  убрали плашку — вернётся вместе с ней. */
+  plate?: boolean;
 }) {
-  const [text, setText] = useState('');
+  const [text, setText] = useState(() => (plate && loadDraft(PLATE_DRAFT)?.text) || '');
   const wrapRef = useRef<HTMLDivElement>(null);
+  const focusInput = () => wrapRef.current?.querySelector('input')?.focus();
+
+  useEffect(() => {
+    if (plate) saveDraft(PLATE_DRAFT, { text });
+  }, [plate, text]);
 
   const parsed = useMemo(() => (text.trim() ? parseQuickTask(text) : null), [text]);
   const hint = parsed ? describeParsed(parsed) : null;
@@ -66,13 +82,16 @@ export function QuickAddBar({
       sortOrder: await newTaskSortOrder(defaultProjectId ?? null, p.priority),
     });
     setText('');
+    // И сам: ушли с экрана раньше, чем легла запись, — эффект уже не сработает,
+    // и поле вернулось бы с текстом созданной задачи.
+    if (plate) clearDraft(PLATE_DRAFT);
     // Задача добавлена этой строкой — значит подсказка про неё свою работу
     // сделала и больше не занимает 165px над списком. Ключ — тот же литерал,
     // что у <Hint id> ниже: реестр подсказок (useHint.test.ts) ищет его в
     // разметке строкой — константу он не видит, а useHint с этим ключом,
     // через который его находил, ушёл из TasksPage вместе с карточкой жестов.
     void dismissHintOnUse('tasks-quick-add');
-    wrapRef.current?.querySelector('input')?.focus();
+    focusInput();
     onCreated?.(created.id);
   }
 
@@ -91,7 +110,11 @@ export function QuickAddBar({
           серым, микрофон справа серым — без карточки вокруг. «Отправить» в
           макете нет, у нас она остаётся (Enter на телефоне не у всех под
           рукой): той же ступени, что микрофон, серая до первой буквы. */}
-      <div ref={wrapRef} className="rounded-xl border border-lh-border bg-lh-surface-2 py-1 pr-1.5 pl-4">
+      <div
+        ref={wrapRef}
+        onClick={plate ? (e) => !(e.target as Element).closest('button, input') && focusInput() : undefined}
+        className="rounded-xl border border-lh-border bg-lh-surface-2 py-1 pr-1.5 pl-4"
+      >
         {/* gap-3 (12.75px), а не gap-2: микрофон и «отправить» — по 37px,
             их зоны 44x44 вылезают на 3.5px в каждую сторону, поэтому при зазоре
             4.25px зоны перекрывались на 2.75px. Верх по DOM — «отправить», и
@@ -107,7 +130,9 @@ export function QuickAddBar({
             onKeyDown={onKeyDown}
             onClear={() => setText('')}
             placeholder={t('Что нужно сделать?')}
-            className="border-0 bg-transparent px-1 py-2 focus:ring-0"
+            className={`border-0 bg-transparent px-1 py-2 focus:ring-0 ${
+              plate ? 'not-focus:placeholder-shown:pointer-events-none' : ''
+            }`}
           />
           <MicButton
             onText={(spoken) => setText((cur) => (cur ? `${cur} ${spoken}` : spoken))}
