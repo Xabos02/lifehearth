@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useLoaded } from '../../hooks/useLoaded';
 import { useDayRollover } from '../../hooks/useDayRollover';
@@ -8,11 +8,13 @@ import { alive } from '../../db/repo';
 import type { Project, Task } from '../../db/types';
 import { formatHeaderDate, todayKey } from '../../lib/dates';
 import { taskOnDay } from '../../lib/taskDates';
+import { DragBlock } from '../../components/layout/DragBlock';
 import { Fab } from '../../components/layout/Fab';
 import { Screen } from '../../components/layout/Screen';
 import { EmptyState } from '../../components/ui/EmptyState';
 import { QuickAddBar } from '../tasks/QuickAddBar';
 import { CycleTodayLine } from '../cycle/CycleTodayLine';
+import { DRAG_CANCEL_MOVE } from '../tasks/dragTuning';
 import { TaskItem } from '../tasks/TaskItem';
 import { TaskEditSheet } from '../tasks/TaskEditSheet';
 import { DayBand } from './DayBand';
@@ -26,11 +28,40 @@ import { ProtectDataCard } from './ProtectDataCard';
 import { IconButton } from '../../components/ui/IconButton';
 import { ICON } from '../../components/ui/icons';
 import { t } from '../../lib/i18n';
+import { useBlockOrder, useMoveWeather } from '../../hooks/useBlockOrder';
+import { useDragOrder } from '../../hooks/useDragOrder';
 import { useSettings } from '../../hooks/useSettings';
 import { SECTION_BY_ID } from '../../lib/sections';
 
 // Знак раздела «Сегодня» — из реестра (PROTOCOL §20): тот же значок, что у вкладки.
 const TodayIcon = SECTION_BY_ID.get('today')!.icon;
+
+// ПОРЯДОК ЭКРАНА: сначала день, потом всё про день.
+// Замер до этой правки: лента 1773px при экране 668px, и блок «Задачи
+// на сегодня» начинался на 1400-м пикселе — два экрана прокрутки от
+// верха. Место занимало служебное: промо защиты данных 237px, пустой
+// блок напоминаний 155px, подсказка быстрого ввода 243px. Экран, на
+// который приложение открывается, показывал что угодно, кроме того,
+// ради чего на него заходят.
+// Погода осталась первой намеренно: это одна строка про сегодняшний
+// день, а не служебная просьба, и с неё день и начинают смотреть.
+// Энергия выше привычек намеренно: отметка энергии — одна строка и один
+// тап, а список привычек бывает длинным и утаскивает её под сгиб.
+const BLOCKS = ['weather', 'tasks', 'cycle', 'energy', 'sport', 'habits', 'reminders'] as const;
+type BlockId = (typeof BLOCKS)[number];
+
+/** Название блока у пальца при переносе. */
+const BLOCK_LABEL: Record<BlockId, string> = {
+  weather: 'Погода',
+  tasks: 'Задачи на сегодня',
+  cycle: 'Женские дни',
+  energy: 'Энергия',
+  sport: 'Спорт',
+  habits: 'Привычки',
+  reminders: 'Напоминания',
+};
+
+const blockEl = (id: BlockId) => document.querySelector<HTMLElement>(`[data-block="${id}"]`);
 
 /** Приветствие по времени суток (макет «Сегодня»: крупно — приветствие,
  *  мелко над ним — дата). */
@@ -134,6 +165,85 @@ export function TodayPage() {
 
   const noTasks = overdue.length === 0 && todayOpen.length === 0 && todayDone.length === 0;
 
+  // Порядок по умолчанию и почему он такой — в BLOCKS; человек переставляет
+  // блоки удержанием (канва design/move-blocks, выбран А).
+  const { order, move } = useBlockOrder('today', BLOCKS);
+  const moveWeather = useMoveWeather();
+  // Плашка, за которую взяли блок: у неё своё меню, а погоду примет «Задачи».
+  const [plate, setPlate] = useState<string | null>(null);
+  const { drag, start, lineAt, ghost } = useDragOrder<BlockId>({
+    rowEl: blockEl,
+    // Полоса дня, взятая не за погоду, — ячейки сил и привычек.
+    label: (id) => t(id === 'weather' && plate !== 'weather' ? 'Сегодня коротко' : BLOCK_LABEL[id]),
+    onDrop: move,
+    onTab: () => moveWeather('tasks'),
+    // Удержание здесь ещё и открывает меню плашки: дрожь пальца его не гасит.
+    slop: DRAG_CANCEL_MOVE,
+  });
+  // Взяли за плашку — знак «взял» даёт её меню, и подпись у пальца появляется,
+  // когда палец пошёл. Меню нет — показываем сразу, как на «Ещё».
+  const taken = drag && (drag.moved || !plate) ? drag.id : null;
+  const blocks: Record<BlockId, ReactNode> = {
+    // Полоса дня вместо трёх отдельных блоков — но только для того, что уже
+    // сделано: отмеченные силы и закрытые привычки. Несделанное остаётся
+    // развёрнутым, потому что и то, и другое ставится одним тапом прямо
+    // отсюда. Подробности — в DayBand.
+    weather: (
+      <DayBand
+        showEnergy={energyCollapsed}
+        showHabits={habitsCollapsed}
+        onToggleEnergy={() => setEnergyOpen((v) => !v)}
+        onToggleHabits={() => setHabitsOpen((v) => !v)}
+      />
+    ),
+    tasks: (
+      <>
+        {noTasks ? (
+          loaded && <EmptyState icon={TodayIcon} title={t('На сегодня задач нет')} hint={t('Добавьте задачу кнопкой +')} />
+        ) : (
+          <section className="mb-3">
+            <div className="mb-2.5 flex items-end justify-between gap-3 px-1">
+              <h2 className="lh-section">{t('Задачи на сегодня')}</h2>
+              <span className="text-xs tabular-nums text-lh-text-secondary">
+                {t('{done} из {total} готово', { done: todayDone.length, total: totalToday })}
+              </span>
+            </div>
+            <TaskList tasks={[...overdue, ...todayOpen, ...todayDone]} projectById={projectById} onEdit={openEdit} />
+          </section>
+        )}
+        {/* Быстрый ввод стоит СРАЗУ ПОД задачами и ездит с ними: он про них, и
+            добавляют чаще всего после того, как посмотрели, что уже есть. */}
+        <QuickAddBar defaultDueDate={todayKey} />
+      </>
+    ),
+    // Строка раздела «Женские дни». Сама решает, показываться ли: без
+    // включённого переключателя и без данных цикла ничего не рисует.
+    cycle: <CycleTodayLine />,
+    energy: (
+      <TodayPlate id="energy">
+        <EnergyTodayLine collapsed={energyCollapsed} />
+      </TodayPlate>
+    ),
+    // Строка спорта: что сегодня по ритму и отметка одним жестом. Сама
+    // решает, показываться ли: до первой тренировки и при скрытом
+    // разделе — ничего.
+    sport: (
+      <TodayPlate id="sport">
+        <SportTodayLine />
+      </TodayPlate>
+    ),
+    habits: (
+      <TodayPlate id="habits">
+        <HabitsToday collapsed={habitsCollapsed} />
+      </TodayPlate>
+    ),
+    reminders: (
+      <TodayPlate id="reminders">
+        <RemindersBlock />
+      </TodayPlate>
+    ),
+  };
+
   return (
     <Screen
       title={hello}
@@ -143,68 +253,22 @@ export function TodayPage() {
         <IconButton icon={GFaMagnifyingGlass} size={ICON.base} label={t('Поиск')} to="/search" />
       }
     >
-      {/* ПОРЯДОК ЭКРАНА: сначала день, потом всё про день.
-          Замер до этой правки: лента 1773px при экране 668px, и блок «Задачи
-          на сегодня» начинался на 1400-м пикселе — два экрана прокрутки от
-          верха. Место занимало служебное: промо защиты данных 237px, пустой
-          блок напоминаний 155px, подсказка быстрого ввода 243px. Экран, на
-          который приложение открывается, показывал что угодно, кроме того,
-          ради чего на него заходят.
-          Погода осталась первой намеренно: это одна строка про сегодняшний
-          день, а не служебная просьба, и с неё день и начинают смотреть. */}
-      {/* Полоса дня вместо трёх отдельных блоков — но только для того, что уже
-          сделано: отмеченные силы и закрытые привычки. Несделанное остаётся
-          развёрнутым, потому что и то, и другое ставится одним тапом прямо
-          отсюда. Подробности — в DayBand. */}
-      <DayBand
-        showEnergy={energyCollapsed}
-        showHabits={habitsCollapsed}
-        onToggleEnergy={() => setEnergyOpen((v) => !v)}
-        onToggleHabits={() => setHabitsOpen((v) => !v)}
-      />
-
-      {noTasks ? (
-        loaded && <EmptyState icon={TodayIcon} title={t('На сегодня задач нет')} hint={t('Добавьте задачу кнопкой +')} />
-      ) : (
-        <section className="mb-3">
-          <div className="mb-2.5 flex items-end justify-between gap-3 px-1">
-            <h2 className="lh-section">{t('Задачи на сегодня')}</h2>
-            <span className="text-xs tabular-nums text-lh-text-secondary">
-              {t('{done} из {total} готово', { done: todayDone.length, total: totalToday })}
-            </span>
-          </div>
-          <TaskList tasks={[...overdue, ...todayOpen, ...todayDone]} projectById={projectById} onEdit={openEdit} />
-        </section>
-      )}
-
-      {/* Быстрый ввод стоит СРАЗУ ПОД задачами: он про них, и добавляют чаще
-          всего после того, как посмотрели, что уже есть. */}
-      <QuickAddBar defaultDueDate={todayKey} />
-
-      {/* Строка раздела «Женские дни». Сама решает, показываться ли: без
-          включённого переключателя и без данных цикла ничего не рисует. */}
-      <CycleTodayLine />
-
-      {/* Выше привычек намеренно: отметка энергии — одна строка и один тап,
-          а список привычек бывает длинным и утаскивает её под сгиб. */}
-      <TodayPlate id="energy">
-        <EnergyTodayLine collapsed={energyCollapsed} />
-      </TodayPlate>
-
-      {/* Строка спорта: что сегодня по ритму и отметка одним жестом. Сама
-          решает, показываться ли: до первой тренировки и при скрытом
-          разделе — ничего. */}
-      <TodayPlate id="sport">
-        <SportTodayLine />
-      </TodayPlate>
-
-      <TodayPlate id="habits">
-        <HabitsToday collapsed={habitsCollapsed} />
-      </TodayPlate>
-
-      <TodayPlate id="reminders">
-        <RemindersBlock />
-      </TodayPlate>
+      {order.map((id) => (
+        <DragBlock
+          key={id}
+          id={id}
+          onGrab={(at, target) => {
+            const held = target.closest<HTMLElement>('[data-plate]')?.dataset.plate ?? null;
+            setPlate(held);
+            start(id, at, order.filter((x) => Boolean(blockEl(x)?.offsetHeight)), held === 'weather' ? 'tasks' : null);
+          }}
+          dimmed={taken === id}
+          line={lineAt(id)}
+        >
+          {blocks[id]}
+        </DragBlock>
+      ))}
+      {taken && ghost('block-ghost')}
 
       {/* Убранные удержанием плашки — здесь же и возвращаются (канва
           «Сегодня — удаление и возврат плашек», выбран А). */}

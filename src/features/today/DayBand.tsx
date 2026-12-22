@@ -5,6 +5,7 @@ import { alive } from '../../db/repo';
 import { todayKey } from '../../lib/dates';
 import { ENERGY_LABEL, levelByDate } from '../../lib/energy';
 import { useTodayHabits } from '../habits/useTodayHabits';
+import { useWeatherOn } from '../../hooks/useBlockOrder';
 import { useNavLayout } from '../../hooks/useNavLayout';
 import {
   GFaCloud,
@@ -22,7 +23,6 @@ import {
 import { getWeather, weatherLabel, type Weather } from '../../lib/weather';
 import { ICON } from '../../components/ui/icons';
 import { t } from '../../lib/i18n';
-import { useConsent } from '../../lib/consent';
 import { SECTION_BY_ID } from '../../lib/sections';
 import { useSettings } from '../../hooks/useSettings';
 import { TodayPlate } from './TodayPlate';
@@ -111,30 +111,31 @@ function Cell({
  * задачам. Тап по ячейке возвращает развёрнутый вид: изменить отметку или
  * заглянуть в привычки можно в любой момент.
  *
- * Погода всегда живёт здесь: она ничего не требует, только сообщает.
+ * Погода живёт здесь, пока её не унесли в «Задачи»: она ничего не требует,
+ * только сообщает.
  */
 export function DayBand({
-  showEnergy: wantEnergy,
-  showHabits: wantHabits,
+  tab = 'today',
+  showEnergy: wantEnergy = false,
+  showHabits: wantHabits = false,
   onToggleEnergy,
   onToggleHabits,
 }: {
+  /** На какой вкладке стоит полоса. Погода рисуется только на своей; в
+   *  «Задачах» кроме неё в полосе ничего нет. */
+  tab?: 'today' | 'tasks';
   /** Показывать ячейку сил: решает TodayPage по снимку дня — ровно тогда,
    *  когда свёрнут блок со шкалой. Иначе значение видно дважды. */
-  showEnergy: boolean;
-  showHabits: boolean;
-  onToggleEnergy: () => void;
-  onToggleHabits: () => void;
+  showEnergy?: boolean;
+  showHabits?: boolean;
+  onToggleEnergy?: () => void;
+  onToggleHabits?: () => void;
 }) {
   const [w, setW] = useState<Weather | null | 'loading'>('loading');
-  // Погода — внешнее (Open-Meteo видит место до ~11 км и IP), выключателя у
-  // неё нет: без согласия ячейки просто нет, после «Принимаю» она появляется
-  // сама — эффект зависит от согласия.
-  const consent = useConsent();
-  // Погоду убрали с «Сегодня» удержанием — ведём себя как без согласия: ни
-  // запроса, ни ячейки, ни заглушки под неё.
+  // Без согласия, убранная удержанием или стоящая на другой вкладке — ни
+  // запроса, ни ячейки, ни заглушки под неё; «Принимаю» включает её само.
   const todayHidden = useSettings().todayHidden ?? [];
-  const weatherOn = consent && !todayHidden.includes('weather');
+  const weatherOn = useWeatherOn(tab);
   const wv = weatherOn ? w : null;
   const { hidden } = useNavLayout();
   const today = todayKey();
@@ -179,7 +180,7 @@ export function DayBand({
   // поделена, и выравнивать нечего.
   if (weather && !showEnergy && !showHabits) {
     return (
-      <TodayPlate id="weather">
+      <TodayPlate id="weather" tab={tab}>
         <section className="card mb-4 flex items-center gap-3 px-3.5 py-2.5" aria-label={t('Сегодня коротко')}>
           <span className="flex size-10 shrink-0 items-center justify-center rounded-xl tile-lh text-lh-accent">
             {weatherIcon(weather.code, weather.isDay)}

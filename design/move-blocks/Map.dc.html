@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>Карта: что двигается и в каком порядке делать</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0;background:#f6f6fa}
+</style>
+</helmet>
+<div style="width: 1100px; height: 1330px; box-sizing: border-box; padding: 40px; background: #f6f6fa; color: #26262f; display: flex; flex-direction: column; gap: 24px; font-family: -apple-system, system-ui, sans-serif">
+<h1 style="margin: 0; font-size: 28px; line-height: 34px; font-weight: 700">Карта: что двигается и в каком порядке делать</h1>
+<table style="border-collapse: collapse; width: 1020px; font-size: 16px; line-height: 23px; background: #ffffff">
+<tr><th style="text-align: left; padding: 12px 14px; border-bottom: 2px solid #c9c9d2; width: 190px">Волна</th><th style="text-align: left; padding: 12px 14px; border-bottom: 2px solid #c9c9d2; width: 560px">Что двигать</th><th style="text-align: left; padding: 12px 14px; border-bottom: 2px solid #c9c9d2; width: 270px">Что мешает</th></tr>
+<tr><td style="vertical-align: top; padding: 12px 14px; border-bottom: 1px solid #e3e3ea; font-weight: 600">Уже двигается</td><td style="vertical-align: top; padding: 12px 14px; border-bottom: 1px solid #e3e3ea; ">Проекты, подпроекты, задачи, папки заметок, шаблоны тренировок, разделы на «Ещё» и в «Настроить разделы», общие задачи семьи, группы семьи, кнопка «+», плашка звонка. Упражнения — стрелками.</td><td style="vertical-align: top; padding: 12px 14px; border-bottom: 1px solid #e3e3ea; ">—</td></tr>
+<tr><td style="vertical-align: top; padding: 12px 14px; border-bottom: 1px solid #e3e3ea; font-weight: 600">1. «Сегодня»</td><td style="vertical-align: top; padding: 12px 14px; border-bottom: 1px solid #e3e3ea; ">Погода, задачи со строкой ввода, «Женские дни», энергия, спорт, привычки, напоминания</td><td style="vertical-align: top; padding: 12px 14px; border-bottom: 1px solid #e3e3ea; ">Удержание занято меню</td></tr>
+<tr><td style="vertical-align: top; padding: 12px 14px; border-bottom: 1px solid #e3e3ea; font-weight: 600">2. «Здоровье»</td><td style="vertical-align: top; padding: 12px 14px; border-bottom: 1px solid #e3e3ea; ">«Спорт»: цель, календарь, тренировки дня, цифры, виды, недавние. «Замеры»: вес, сон, пульс, давление, анализы</td><td style="vertical-align: top; padding: 12px 14px; border-bottom: 1px solid #e3e3ea; ">Барабан дней крутится пальцем вбок</td></tr>
+<tr><td style="vertical-align: top; padding: 12px 14px; border-bottom: 1px solid #e3e3ea; font-weight: 600">3. Списки</td><td style="vertical-align: top; padding: 12px 14px; border-bottom: 1px solid #e3e3ea; ">Привычки, цели, расходы, накопления, места, пункты чек-листа, фото задачи. Место в списке у большинства уже хранится, но подвинуть нечем</td><td style="vertical-align: top; padding: 12px 14px; border-bottom: 1px solid #e3e3ea; ">Почти ничего</td></tr>
+<tr><td style="vertical-align: top; padding: 12px 14px; border-bottom: 1px solid #e3e3ea; font-weight: 600">4. «Финансы», «Статистика»</td><td style="vertical-align: top; padding: 12px 14px; border-bottom: 1px solid #e3e3ea; ">«Финансы»: сводка, списания, список, накопления. «Статистика»: эффективность, энергия, время, неделя, плитки, отчёт</td><td style="vertical-align: top; padding: 12px 14px; border-bottom: 1px solid #e3e3ea; ">Часть блоков видна, только если есть данные</td></tr>
+<tr><td style="vertical-align: top; padding: 12px 14px; border-bottom: 1px solid #e3e3ea; font-weight: 600">5. Нижние вкладки</td><td style="vertical-align: top; padding: 12px 14px; border-bottom: 1px solid #e3e3ea; ">Переставлять прямо на панели, а не в настройках</td><td style="vertical-align: top; padding: 12px 14px; border-bottom: 1px solid #e3e3ea; ">«Ещё» всегда последняя</td></tr>
+<tr><td style="vertical-align: top; padding: 12px 14px; border-bottom: 1px solid #e3e3ea; font-weight: 600">6. Остальное</td><td style="vertical-align: top; padding: 12px 14px; border-bottom: 1px solid #e3e3ea; ">«Энергия», «Женские дни», «Обучение», «Фокус», «Настройки», верх «Задач» (фото, теги, цели)</td><td style="vertical-align: top; padding: 12px 14px; border-bottom: 1px solid #e3e3ea; ">«Задачи» — после соседнего чата</td></tr>
+</table>
+<h2 style="margin: 8px 0 0; font-size: 22px; line-height: 28px; font-weight: 700">Не двигать</h2>
+<table style="border-collapse: collapse; width: 1020px; font-size: 16px; line-height: 23px; background: #ffffff">
+<tr><td style="vertical-align: top; padding: 12px 14px; border-bottom: 1px solid #e3e3ea; width: 470px; font-weight: 600">Шапка экрана, поля ввода и поиска</td><td style="vertical-align: top; padding: 12px 14px; border-bottom: 1px solid #e3e3ea">их ищут на привычном месте, а удержание в поле — это выделение текста</td></tr>
+<tr><td style="vertical-align: top; padding: 12px 14px; border-bottom: 1px solid #e3e3ea; width: 470px; font-weight: 600">Всё, что идёт по времени: чат, история, календарь, списания, выполненные, корзина</td><td style="vertical-align: top; padding: 12px 14px; border-bottom: 1px solid #e3e3ea">порядок и есть смысл: сдвинешь — собьётся</td></tr>
+<tr><td style="vertical-align: top; padding: 12px 14px; border-bottom: 1px solid #e3e3ea; width: 470px; font-weight: 600">Поля в формах и отчёт для врача</td><td style="vertical-align: top; padding: 12px 14px; border-bottom: 1px solid #e3e3ea">форма заполняется сверху вниз, отчёт — документ</td></tr>
+<tr><td style="vertical-align: top; padding: 12px 14px; border-bottom: 1px solid #e3e3ea; width: 470px; font-weight: 600">«Нет синхронизации» и «Скрыто: …» внизу «Сегодня»</td><td style="vertical-align: top; padding: 12px 14px; border-bottom: 1px solid #e3e3ea">служебные строки, их задача — быть под всеми блоками</td></tr>
+</table>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1100,"height":1330}}'>
+class Component extends DCLogic {
+renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

@@ -610,6 +610,10 @@ export interface Settings {
   // features/today/TodayPlate.tsx). Убирает только с экрана: раздел и записи
   // остаются. Device-local, как раскладка навигации.
   todayHidden?: string[];
+  // Порядок блоков экрана, если человек переставил их удержанием: экран → id
+  // блоков ('today' — BLOCKS в TodayPage.tsx, через orderBlocks; 'tasks' —
+  // ['weather'], если погоду унесли в «Задачи»). Device-local, как todayHidden.
+  blockOrder?: Record<string, string[]>;
   // ISO-время, когда пользователь закрыл одноразовое окно о смене имени/значка
   // (LifeHearth). Показывается только тем, кто уже пользовался приложением до
   // ребрендинга (onboardingDone стоит, а этот флаг ещё нет). Новым пользователям
