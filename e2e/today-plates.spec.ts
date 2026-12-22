@@ -1,4 +1,4 @@
-import { test, expect, openApp } from './fixtures';
+import { test, expect, openApp, OPEN_METEO_MATCH } from './fixtures';
 
 // Плашки «Сегодня»: удержание → «Удалить с «Сегодня»», возврат строкой внизу.
 // Главное: отпускание после удержания — не тап (цифра сил не отмечается), и
@@ -42,4 +42,34 @@ test('короткий тап по плашке работает как рань
   await page.getByRole('button', { name: /^3 — / }).click();
   await expect(page.getByRole('button', { name: /^3 — / })).toHaveAttribute('aria-pressed', 'true');
   await expect(page.getByRole('button', { name: /Удалить с «Сегодня»/ })).toHaveCount(0);
+});
+
+// Карточка полосы держит свой слой (transform) и обрезает содержимое: меню в ней
+// открывалось размером с карточку, и «Удалить» под ней не было видно.
+test('меню погоды в одной полосе с «Силами» открывается на весь экран и убирает только погоду', async ({ page }) => {
+  await page.route(OPEN_METEO_MATCH, (r) =>
+    r.fulfill({
+      json: {
+        current: { temperature_2m: -4, apparent_temperature: -9, weather_code: 2, is_day: 1 },
+        daily: { temperature_2m_max: [-2], temperature_2m_min: [-8] },
+      },
+    }),
+  );
+  await openApp(page, './');
+  await page.getByRole('button', { name: /^4 — / }).click();
+  await expect(page.getByRole('button', { name: '4 — Хорошо' })).toHaveAttribute('aria-pressed', 'true');
+  await page.reload();
+  const band = page.getByLabel('Сегодня коротко');
+  await expect(band).toContainText('Силы');
+  const weather = (await band.getByText('Малооблачно').boundingBox())!;
+
+  await page.mouse.move(weather.x + 20, weather.y + 8);
+  await page.mouse.down();
+  await page.waitForTimeout(600);
+  await page.mouse.up();
+  const { width, height } = page.viewportSize()!;
+  expect(await page.getByRole('dialog', { name: 'Погода' }).boundingBox()).toEqual({ x: 0, y: 0, width, height });
+  await page.getByRole('button', { name: /Удалить с «Сегодня»/ }).click({ timeout: 5000 });
+  await expect(band).not.toContainText('Малооблачно');
+  await expect(band).toContainText('Силы');
 });

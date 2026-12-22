@@ -1,4 +1,5 @@
 import { useEffect, useState, type PointerEvent as ReactPointerEvent } from 'react';
+import { createPortal } from 'react-dom';
 import { t } from '../../lib/i18n';
 import { GFaTrashCan } from './glyphs';
 import { HIT_SLOP_44_POSITIONED } from './hitSlop';
@@ -70,10 +71,10 @@ export function PhotoViewer({
     setDx(0);
   };
 
-  return (
+  // В body: строка задачи лежит в .card, а у карточки свой transform — fixed
+  // внутри неё считался бы от карточки, а не от экрана.
+  return createPortal(
     <div
-      // Окно поверх экрана: блок «Сегодня», в котором лежит строка задачи, по
-      // role="dialog" узнаёт, что касание не про него (DragBlock).
       role="dialog"
       aria-modal="true"
       aria-label={t('Фото')}
@@ -115,6 +116,7 @@ export function PhotoViewer({
           <GFaTrashCan size={ICON.base} aria-hidden />
         </button>
       )}
-    </div>
+    </div>,
+    document.body,
   );
 }
