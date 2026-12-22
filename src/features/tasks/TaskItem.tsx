@@ -1,6 +1,7 @@
 import { Fragment, memo, useEffect, useRef, useState, type PointerEvent, type ReactNode } from 'react';
 import type { Project, Task } from '../../db/types';
 import { HIT_SLOP_44, TaskCheck } from '../../components/ui/Checkbox';
+import { Haptic } from '../../components/ui/Haptic';
 import { PhotoViewer } from '../../components/ui/PhotoViewer';
 import { useToast } from '../../components/ui/toastContext';
 import { useDayRollover } from '../../hooks/useDayRollover';
@@ -12,10 +13,12 @@ import { addMinutesToTime, formatDueRange } from '../../lib/taskDates';
 import { describeRecurrence, nextOccurrence } from '../../lib/recurrence';
 import { getLang, t, tPlur } from '../../lib/i18n';
 import { isSleeping, launchTasks, skipTask, toggleTask } from './taskActions';
+import { taskText } from './taskText';
 import { ICON } from '../../components/ui/icons';
 import { buzz } from '../../lib/feedback';
 import {
   GFaBell,
+  GFaCopy,
   GFaForwardStep,
   GFaImageSolid,
   GFaRepeat,
@@ -215,6 +218,18 @@ export const TaskItem = memo(function TaskItem({
     toast(t('Задача удалена'), { action: { label: t('Вернуть'), onClick: () => void restore(db.tasks, task.id) } });
   };
 
+  const handleCopy = async () => {
+    setDx(0);
+    // Запись — прямо в обработчике нажатия, без await перед ней: iPhone
+    // пускает в буфер только из самого касания.
+    try {
+      await navigator.clipboard.writeText(taskText(task));
+      toast(t('Скопировано'));
+    } catch {
+      toast(t('Не удалось скопировать. Откройте задачу и выделите текст'));
+    }
+  };
+
   const onDown = (e: PointerEvent<HTMLDivElement>) => {
     drag.current = {
       x: e.clientX,
@@ -227,9 +242,14 @@ export const TaskItem = memo(function TaskItem({
     };
     swipeBuzzed.current = false;
     setDragging(true);
-    // Long-press → drag-режим. Армируем только там, где перенос поддержан.
-    if (onDragStart) {
-      clearLongPress();
+    // Long-press → drag-режим. Армируем только там, где перенос поддержан, и
+    // не под «Скопировать»: неспешный тап по ней иначе поднимал бы строку в
+    // перенос вместо копии. Свайп с этого места работает — от правого края
+    // его и начинают.
+    // Прежний таймер снимаем всегда: второй палец на иконке иначе оставил бы
+    // удержание первого взведённым.
+    clearLongPress();
+    if (onDragStart && !(e.target as Element).closest('[data-copy-task]')) {
       longPressTimer.current = setTimeout(() => {
         drag.current.longPressed = true;
         setDragging(false); // прекращаем визуальный свайп: жест ушёл в drag
@@ -473,6 +493,52 @@ export const TaskItem = memo(function TaskItem({
           <TaskCheck checked={done} onChange={handleToggle} color={project?.color} />
         </span>
         <div className="min-w-0 flex-1">
+          {!done && (
+            // Иконки — float'ом в первой строке названия, а не колонкой: место
+            // они берут только у неё, вторая и дальше, заметки и мета идут во
+            // всю ширину (канва design/task-copy, вариант Б). Высота 23px
+            // меньше строки названия (23,4) — иначе float съел бы и вторую.
+            //
+            // «Скопировать» — крайняя в каждой строке, «пропустить» — левее:
+            // стой у края она, палец, привыкший к копии, помечал бы
+            // просроченную задачу пропущенной. gap 22 — между центрами 44.
+            // «Пропустить» не слева от чекбокса: там она сдвигала строку
+            // вправо и её зона ложилась на зону чекбокса.
+            <span className="float-right mt-px ml-1 flex gap-[22px]">
+              {overdue && (
+                <button
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    void handleSkip();
+                  }}
+                  aria-label={t('Пропущено — не выполнено')}
+                  className={`top-px flex size-[22px] shrink-0 items-center justify-center rounded-[6px] active:scale-90 ${HIT_SLOP_44}`}
+                  style={{ color: 'var(--app-warning)' }}
+                >
+                  <GFaForwardStep size={ICON.base} />
+                </button>
+              )}
+              <button
+                type="button"
+                data-copy-task
+                onClick={(e) => {
+                  e.stopPropagation();
+                  // Свайп с иконки тоже кончается кликом — это не копия, и
+                  // щелчка быть не должно (PROTOCOL §6.4).
+                  if (drag.current.moved) {
+                    e.preventDefault();
+                    return;
+                  }
+                  void handleCopy();
+                }}
+                aria-label={t('Скопировать текст задачи')}
+                className={`top-px flex size-[22px] shrink-0 items-center justify-center text-lh-text-secondary active:opacity-60 ${HIT_SLOP_44}`}
+              >
+                <GFaCopy size={ICON.action} />
+                <Haptic />
+              </button>
+            </span>
+          )}
           {/* text-pretty + hyphens-auto: длинные слова переносятся по слогам с
               дефисом, а не прыгают целиком на новую строку, оставляя дыры. */}
           <p
@@ -491,7 +557,14 @@ export const TaskItem = memo(function TaskItem({
             // фото, теги текстом; колокольчик — в конце без точки. Строка нужна
             // и одному колокольчику: на «Сегодня» у задачи без времени срок не
             // пишется (inDay), а напоминание есть.
-            <div className="mt-0.5 flex flex-wrap items-center gap-x-1.5 text-xs text-lh-text-secondary">
+            //
+            // Отступ справа — только при фото: «2 фото» — кнопка, и под
+            // иконками первой строки её зона 44 легла бы на их зоны.
+            <div
+              className={`mt-0.5 flex flex-wrap items-center gap-x-1.5 text-xs text-lh-text-secondary ${
+                photoCount > 0 && !done ? (overdue ? 'pr-20' : 'pr-9') : ''
+              }`}
+            >
               {meta.map((part, i) => (
                 <Fragment key={i}>
                   {i > 0 && <span aria-hidden>·</span>}
@@ -523,28 +596,6 @@ export const TaskItem = memo(function TaskItem({
             className={`flex size-9 shrink-0 items-center justify-center self-center rounded-full bg-lh-accent-dim text-lh-accent active:opacity-70 ${HIT_SLOP_44}`}
           >
             <GFaRepeat size={ICON.action} />
-          </button>
-        )}
-        {overdue && (
-          // Кнопка пропуска — В КОНЦЕ строки, а не перед чекбоксом.
-          //
-          // Стоя первой, она сдвигала вправо всю строку на 32px: у
-          // просроченной задачи чекбокс оказывался не на одной вертикали с
-          // остальными, и левый край списка ломался ровно там, где взгляд и
-          // так тревожно останавливается. Плюс её зона касания налезала на
-          // зону чекбокса — двенадцать пикселей между двумя зонами по 44, — и
-          // это перекрытие пришлось записывать в тест как известное. Справа
-          // соседей нет, обе беды снимаются одним переносом.
-          <button
-            onClick={(e) => {
-              e.stopPropagation();
-              void handleSkip();
-            }}
-            aria-label={t('Пропущено — не выполнено')}
-            className={`mt-0.5 flex size-[22px] shrink-0 items-center justify-center rounded-[6px] active:scale-90 ${HIT_SLOP_44}`}
-            style={{ color: 'var(--app-warning)' }}
-          >
-            <GFaForwardStep size={ICON.base} />
           </button>
         )}
       </div>
