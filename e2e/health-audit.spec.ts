@@ -29,6 +29,7 @@ test('форма замера показывает записанное за в�
 
   // Поправка опечатки — в тот же день.
   await sheet.locator('input[type="date"]').fill('2026-09-15');
+  await expect(field).toHaveValue('84,5');
   await field.fill('84');
   await sheet.getByRole('button', { name: 'Сохранить' }).click();
   await expect(sheet).toHaveCount(0);

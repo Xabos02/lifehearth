@@ -336,6 +336,9 @@ test('замер веса: карточка показывает значени�
   await expect(card).toContainText('78,4');
 
   await card.getByRole('button', { name: '+ замер' }).click();
+  // Форма подставляет записанное чуть позже открытия. Приди оно между
+  // выделением и вставкой внутри fill() — в поле «78,478.1» и «Сохранить» серая.
+  await expect(page.getByPlaceholder('75')).toHaveValue('78,4');
   await page.getByPlaceholder('75').fill('78.1');
   await page.getByRole('button', { name: 'Сохранить' }).click();
   await expect(card).toContainText('78,1');
