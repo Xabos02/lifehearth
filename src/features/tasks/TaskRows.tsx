@@ -3,6 +3,7 @@ import {
   GFaChevronDown,
   GFaChevronRight,
   GFaFolderPlus,
+  GFaPen,
   GFaPlus,
   GFaRepeat,
   GFaSnowflake,
@@ -300,27 +301,54 @@ export function DropLine({ inCard = false }: { inCard?: boolean }) {
 
 /** «+ Добавить задачу» — последняя строка карточки проекта (макет 02): плюс в
  *  колонке чекбокса, текст серым. «Подпроект» — тихой второй кнопкой справа
- *  в той же строке: в макете его нет, а заводить подпроект отсюда привыкли. */
-export function AddTaskRow({ onClick, onAddSubproject }: { onClick: () => void; onAddSubproject?: () => void }) {
+ *  в той же строке: в макете его нет, а заводить подпроект отсюда привыкли.
+ *
+ *  С subproject это строка раскрытого подпроекта: сюда ушли папка, карандаш и
+ *  «+» из его заголовка (Влад, 21.12.2026). Здесь папка — одним значком: с
+ *  подписью и карандашом «Добавить задачу» не помещалось бы уже на 375px. Имя
+ *  подпроекта — в подписях для читалки: внизу вложенных подпроектов такие
+ *  строки идут подряд, и на слух они были бы одинаковыми. */
+export function AddTaskRow({
+  onClick,
+  onAddSubproject,
+  subproject,
+}: {
+  onClick: () => void;
+  onAddSubproject?: () => void;
+  subproject?: { name: string; onEdit: () => void };
+}) {
+  const label = (text: string) => (subproject ? `${text}: ${subproject.name}` : text);
   return (
     <div className="-mx-4 flex items-center">
       <button
         onClick={onClick}
-        aria-label={t('Добавить задачу')}
+        aria-label={label(subproject ? t('Добавить задачу в подпроект') : t('Добавить задачу'))}
         className="flex h-12 min-w-0 flex-1 items-center gap-3 px-4 text-left text-sm text-lh-text-secondary active:opacity-60"
       >
         <span className="flex w-[22px] shrink-0 justify-center">
           <GFaPlus size={ICON.inline} />
         </span>
-        <span className="truncate">{t('Добавить задачу')}</span>
+        {/* Без truncate: на 320px подпись встаёт в две строки и видна целиком. */}
+        <span className="min-w-0">{t('Добавить задачу')}</span>
       </button>
       {onAddSubproject && (
         <button
           onClick={onAddSubproject}
-          aria-label={t('Добавить подпроект')}
-          className="flex h-12 shrink-0 items-center gap-1.5 px-4 text-sm text-lh-text-secondary active:opacity-60"
+          aria-label={label(t('Добавить подпроект'))}
+          className={`flex h-12 shrink-0 items-center text-sm text-lh-text-secondary active:opacity-60 ${
+            subproject ? 'w-12 justify-center' : 'gap-1.5 px-4'
+          }`}
         >
-          <GFaFolderPlus size={ICON.inline} /> {t('Подпроект')}
+          <GFaFolderPlus size={ICON.inline} /> {!subproject && t('Подпроект')}
+        </button>
+      )}
+      {subproject && (
+        <button
+          onClick={subproject.onEdit}
+          aria-label={label(t('Редактировать подпроект'))}
+          className="flex size-12 shrink-0 items-center justify-center text-lh-text-secondary active:opacity-60"
+        >
+          <GFaPen size={ICON.inline} />
         </button>
       )}
     </div>
