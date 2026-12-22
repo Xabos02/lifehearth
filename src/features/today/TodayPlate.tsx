@@ -134,9 +134,10 @@ export function TodayPlate({
       onPointerUp={cancel}
       // Повёл палец, а переносить нечего (поле быстрого ввода): касание забрала
       // прокрутка, и меню уходит вместе с ней — иначе висело бы мимо плашки.
+      // Только само удержание (fired): обрыв касания в меню его не закрывает.
       onPointerCancel={() => {
         cancel();
-        setAnchor(null);
+        if (press.current.fired) setAnchor(null);
       }}
       onPointerLeave={cancel}
       // Отпускание после удержания — не тап: цифра сил не отмечается,
