@@ -1,5 +1,5 @@
 import { test, expect, openApp, answerConfirm, seedLiveWorkout, seedPast, TRAINING_A_ITEMS, TRAINING_A_SETS } from './fixtures';
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 
 // Живой режим тренировки (канва design/workout-live, вариант Б, 13.12.2026;
 // PROTOCOL §21): «Начать тренировку» в форме по шаблону, подходы одной
@@ -24,8 +24,9 @@ async function seedTemplate(page: Page) {
   }, TEMPLATE_A);
 }
 
-/** Поле минут вида на итоге. */
+/** Поля вида на итоге: минуты и километры. */
 const minutesOf = (page: Page, kind: string) => page.getByTestId('live-finish').getByRole('textbox', { name: `Минуты: ${kind}` });
+const kmOf = (page: Page, kind: string) => page.getByTestId('live-finish').getByRole('textbox', { name: `Дистанция, км: ${kind}` });
 
 interface Live {
   startedAt: number;
@@ -229,7 +230,7 @@ test('живая тренировка: старт из шаблона, отды�
   await expect(finish).toContainText('4 из 12');
   // Минуты вида — по отметкам: дорожку отметили в первые секунды — 1 мин, а не 12 из формы.
   await expect(minutesOf(page, 'Бег')).toHaveValue('1');
-  await expect(finish).toContainText(/Бег\s*2\sкм/);
+  await expect(kmOf(page, 'Бег')).toHaveValue('2');
   await expect(finish).toContainText('0,75 л');
   await expect(finish).toContainText('до старта: Хорошо');
   await expect(finish).toContainText('Заметки по ходу · 1');
@@ -698,6 +699,77 @@ test('минуты на итоге: правка переживает возвр
   await expect.poll(async () => (await workouts(page)).length).toBe(2);
   expect((await workouts(page)).map((w) => [w.type, w.minutes]).sort()).toEqual([['run', 12], ['strength', 40]]);
 });
+
+test('километры на итоге: план правится на месте, пустое — без дистанции, в запись и темп — своё', async ({ page }) => {
+  await openApp(page, '/more/health');
+  await seedLiveWorkout(page, { view: 'finish' });
+  await page.goto('/more/health');
+  const finish = page.getByTestId('live-finish');
+  const km = kmOf(page, 'Бег');
+  await expect(km).toHaveValue('2');
+  // У силовой дистанции в программе нет — и поля нет.
+  await expect(kmOf(page, 'Силовая')).toHaveCount(0);
+
+  // По знаку, как с клавиатуры: запятая не съедается, третий знак не входит.
+  await km.fill('');
+  await km.pressSequentially('1,257');
+  await expect(km).toHaveValue('1,25');
+  await km.fill('1.5');
+  await km.blur();
+  await expect(km).toHaveValue('1,5');
+
+  await finish.getByRole('button', { name: 'К тренировке' }).click();
+  await page.getByTestId('live-workout').getByRole('button', { name: 'Закончить', exact: true }).click();
+  await expect(km).toHaveValue('1,5');
+  await page.goto('/more/health');
+  await expect(km).toHaveValue('1,5');
+  await minutesOf(page, 'Бег').fill('9');
+  await finish.getByRole('button', { name: 'Сохранить тренировку' }).click();
+  const kms = async () => (await workouts(page)).filter((w) => w.type === 'run').map((w) => w.distanceKm);
+  await expect.poll(kms).toEqual([1.5]);
+  // Темп — от сделанного: 9 мин на 1,5 км, а не на 2 км плана.
+  await page.getByRole('button', { name: /^Тренировка А/ }).last().click();
+  await expect(page.getByTestId('workout-session')).toContainText('9 мин · 1,5 км · 6:00 /км');
+
+  await seedLiveWorkout(page, { view: 'finish' });
+  await page.goto('/more/health');
+  await km.fill('');
+  await km.blur();
+  await expect(km).toHaveValue('');
+  await page.goto('/more/health');
+  await expect(km).toHaveValue('');
+  await finish.getByRole('button', { name: 'Сохранить тренировку' }).click();
+  await expect.poll(async () => (await kms()).sort()).toEqual([1.5, null]);
+});
+
+for (const width of [375, 320])
+  test(`${width} px: «км» и «мин» на итоге не теснят название и не вылезают из карточки`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 700 });
+    await openApp(page, '/more/health');
+    await seedLiveWorkout(page, { view: 'finish', done: TRAINING_A_SETS });
+    // Самое длинное из встроенных названий с дистанцией.
+    await page.evaluate((k) => {
+      const s = JSON.parse(localStorage.getItem(k)!);
+      s.items[0].type = 'swim';
+      localStorage.setItem(k, JSON.stringify(s));
+    }, LIVE_KEY);
+    await page.goto('/more/health');
+    const finish = page.getByTestId('live-finish');
+    const box = async (l: Locator) => (await l.boundingBox())!;
+    const [name, km, min, minNext] = await Promise.all([
+      box(finish.getByText('Плавание', { exact: true })),
+      box(kmOf(page, 'Плавание')),
+      box(minutesOf(page, 'Плавание')),
+      box(minutesOf(page, 'Силовая')),
+    ]);
+    expect(name.height, 'название в одну строку').toBeLessThan(30);
+    // Рядом — правее названия, не встали — ниже него.
+    expect(km.x >= name.x + name.width || km.y >= name.y + name.height).toBe(true);
+    expect(min.x).toBeGreaterThan(km.x + km.width);
+    // Минуты — одной колонкой с соседним видом, то есть внутри карточки.
+    expect(Math.abs(min.x - minNext.x)).toBeLessThan(1);
+    for (const f of [km, min]) expect(Math.min(f.width, f.height)).toBeGreaterThanOrEqual(44);
+  });
 
 test('забыл закончить: часы — от минут, а не 14 часов; «готово» сразу, занимался до «Закончить» — вся половина часа', async ({ page }) => {
   await page.clock.setFixedTime(new Date('2026-12-23T19:02:00'));

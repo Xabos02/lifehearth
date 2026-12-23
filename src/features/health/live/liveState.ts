@@ -48,6 +48,8 @@ export interface LiveState {
   view: LiveView;
   /** Минуты видов, исправленные на итоге: номер вида → минуты. */
   minutes: Record<number, number>;
+  /** Километры видов, исправленные на итоге; null — дистанцию убрали. */
+  km: Record<number, number | null>;
   /** Метка «Закончить», мс; есть только в виде 'finish'. Итог и запись
    *  считают конец от неё: время на экране итога в тренировку не входит. */
   endedAt: number | null;
@@ -104,6 +106,7 @@ export function loadLive(now: number): LiveState | null {
       feelAfter: energy(p.feelAfter),
       notes: Array.isArray(p.notes) ? p.notes.filter((n) => n && num(n.at) && typeof n.text === 'string' && typeof n.where === 'string') : [],
       minutes: Object.fromEntries(Object.entries(p.minutes ?? {}).filter(([, m]) => num(m) && m >= 1 && m <= 1440)),
+      km: Object.fromEntries(Object.entries(p.km ?? {}).filter(([, v]) => v === null || (num(v) && v > 0 && v < 10_000))),
       view,
       endedAt: view === 'finish' ? (num(p.endedAt) ? p.endedAt : now) : null,
     };

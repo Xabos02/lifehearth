@@ -11,6 +11,7 @@ import {
   formatRest,
   keptKinds,
   kindMinutes,
+  kmFromText,
   nextAfter,
   noteSetIndex,
   patchExercise,
@@ -187,7 +188,7 @@ describe('kindMinutes и finishTimes — забыл закончить, един
   const runSets = flattenSets(run);
   const sets = flattenSets(TEMPLATE_A);
   const st = (items: WorkoutTemplateItem[], done: Record<string, number>, endedAt: number, minutes: Record<number, number> = {}) => ({
-    items, done, startedAt: t0, endedAt, minutes,
+    items, done, startedAt: t0, endedAt, minutes, km: {} as Record<number, number | null>,
   });
 
   it('единственный вид без упражнений — до «Закончить», а не до отметки', () => {
@@ -215,6 +216,20 @@ describe('kindMinutes и finishTimes — забыл закончить, един
   it('своя правка — вместо посчитанного; у забытой двигает и конец', () => {
     expect(finishTimes(st(run, {}, min(40), { 0: 25 }), runSets)).toMatchObject({ counted: [40], minutes: [25], endedAt: min(40) });
     expect(finishTimes(st(run, {}, min(840), { 0: 55 }), runSets)).toMatchObject({ counted: [30], minutes: [55], endedAt: min(55) });
+  });
+
+  it('километры: нетронутые — из формы, исправленные и убранные — свои', () => {
+    const at = st(TEMPLATE_A, {}, min(40));
+    expect(finishTimes(at, sets).km).toEqual([2, null, null]);
+    expect(finishTimes({ ...at, km: { 0: 3.25 } }, sets).km).toEqual([3.25, null, null]);
+    expect(finishTimes({ ...at, km: { 0: null } }, sets).km).toEqual([null, null, null]);
+  });
+
+  it('километры из поля — как в форме: запятая и точка, до сотых, пусто и ноль — нет', () => {
+    const [bike, other] = [item('bike', 45, 20, []), item('other', 60, 12.5, [])];
+    expect(['3,25', '3.25', '3,', '0', ''].map((v) => kmFromText(bike, v))).toEqual([3.25, 3.25, 3, null, null]);
+    // «Другое» с километрами из импорта: у вида дистанции нет, а у записи есть.
+    expect(kmFromText(other, '14,1')).toBe(14.1);
   });
 });
 

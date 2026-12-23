@@ -1,7 +1,7 @@
 import { t, tPlural } from '../../../lib/i18n';
 import type { WorkoutExercise, WorkoutTemplateItem } from '../../../db/types';
 import { cleanExercises } from '../exercises';
-import { exerciseRow, kindOfItem } from '../workoutItem';
+import { exerciseRow, itemFromSaved, kindOfItem, savedFromItem } from '../workoutItem';
 import { decimal } from '../workoutText';
 import type { LiveState } from './liveState';
 
@@ -33,7 +33,7 @@ function kindName(it: WorkoutTemplateItem): string {
 }
 
 /** «2 км»; без дистанции — ''. */
-export function distanceChip(it: WorkoutTemplateItem): string {
+function distanceChip(it: WorkoutTemplateItem): string {
   return it.distanceKm != null && it.distanceKm > 0 ? `${decimal(it.distanceKm)}\u00A0${t('км')}` : '';
 }
 
@@ -188,20 +188,27 @@ export function kindMinutes(
   });
 }
 
-/** Время итога — одно на экран и на запись: минуты видов (исправленные на
- *  итоге — вместо посчитанных) и конец. Дольше пяти часов от старта — забыли
+/** Километры вида из поля итога — разбором формы: запятая или точка, до сотых;
+ *  пусто и ноль — null, дистанции в записи нет. */
+export const kmFromText = (it: WorkoutTemplateItem, text: string): number | null =>
+  savedFromItem({ ...itemFromSaved(it), distance: text }).distanceKm;
+
+/** Время и километры итога — одни на экран и на запись: минуты видов
+ *  (исправленные на итоге — вместо посчитанных), км (исправленные — вместо
+ *  плана формы) и конец. Дольше пяти часов от старта — забыли
  *  закончить: конец тогда — старт и сумма минут, а не 14 часов. */
 export function finishTimes(
-  st: Pick<LiveState, 'items' | 'done' | 'startedAt' | 'endedAt' | 'minutes'>,
+  st: Pick<LiveState, 'items' | 'done' | 'startedAt' | 'endedAt' | 'minutes' | 'km'>,
   sets: LiveSet[],
-): { keep: boolean[]; counted: number[]; minutes: number[]; forgot: boolean; endedAt: number } {
+): { keep: boolean[]; counted: number[]; minutes: number[]; km: (number | null)[]; forgot: boolean; endedAt: number } {
   const end = st.endedAt ?? Date.now();
   const keep = keptKinds(st.items, sets, st.done);
   const counted = kindMinutes(st.items, sets, st.done, st.startedAt, end);
   const minutes = counted.map((m, k) => st.minutes[k] ?? m);
+  const km = st.items.map((it, k) => (k in st.km ? st.km[k] : (it.distanceKm ?? null)));
   const forgot = end - st.startedAt > TRUST_MAX * 60_000;
   const sum = minutes.reduce((acc, m, k) => acc + (keep[k] ? m : 0), 0);
-  return { keep, counted, minutes, forgot, endedAt: forgot ? st.startedAt + sum * 60_000 : end };
+  return { keep, counted, minutes, km, forgot, endedAt: forgot ? st.startedAt + sum * 60_000 : end };
 }
 
 /** Упражнения вида, как их сделали, — с номером в программе: только с

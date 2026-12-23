@@ -112,6 +112,7 @@ export function LiveWorkoutProvider({ children }: { children: ReactNode }) {
         feelAfter: null,
         notes: [],
         minutes: {},
+        km: {},
         view: 'live',
         endedAt: null,
       });
@@ -218,7 +219,7 @@ export function LiveWorkoutProvider({ children }: { children: ReactNode }) {
     if (!st) return;
     const { feelAfter, effort } = st;
     const list = flattenSets(st.items);
-    const { keep, minutes, endedAt } = finishTimes(st, list);
+    const { keep, minutes, km, endedAt } = finishTimes(st, list);
     const live: WorkoutLive = {
       startedAt: new Date(st.startedAt).toISOString(),
       endedAt: new Date(endedAt).toISOString(),
@@ -233,6 +234,7 @@ export function LiveWorkoutProvider({ children }: { children: ReactNode }) {
       .map((it, k) => ({
         ...doneItem(it, k, list, st.done),
         minutes: minutes[k],
+        distanceKm: km[k],
         date: st.date,
         effort,
         note: st.note.trim(),

@@ -44,7 +44,7 @@ export interface LiveActions {
   setNotes: (change: (notes: LiveNote[]) => LiveNote[]) => void;
   setView: (v: LiveView) => void;
   /** Выбор на итоге — в состояние: переживает «К тренировке» и перезагрузку. */
-  setFinish: (p: Partial<Pick<LiveState, 'feelAfter' | 'effort' | 'minutes'>>) => void;
+  setFinish: (p: Partial<Pick<LiveState, 'feelAfter' | 'effort' | 'minutes' | 'km'>>) => void;
   /** В базу — самочувствие после и «Как прошло» из состояния. */
   save: () => Promise<void>;
   discard: () => void;
