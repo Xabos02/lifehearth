@@ -84,12 +84,12 @@ export function newItemLike(last: Pick<WorkoutTemplateItem, 'type' | 'customLabe
  *  получают метку плана — столько человек собирался, а не сделал. Одно число с
  *  отмеченным подходом — уже факт, метки нет. */
 export function planned(it: WorkoutTemplateItem): WorkoutTemplateItem {
-  if (!Array.isArray(it.exercises)) return it;
-  return {
-    ...it,
-    exercises: it.exercises.map((e) => (e?.repsTo || /\d\s*[-–—]\s*\d/.test(e?.weight ?? '') ? { ...e, plan: true as const } : e)),
-  };
+  return Array.isArray(it.exercises) ? { ...it, exercises: it.exercises.map(plannedExercise) } : it;
 }
+
+/** То же для одного упражнения — взятого подсказкой по «+ Упражнение». */
+export const plannedExercise = (e: WorkoutExercise): WorkoutExercise =>
+  e?.repsTo || /\d\s*[-–—]\s*\d/.test(e?.weight ?? '') ? { ...e, plan: true } : e;
 
 /** Обратно: в шаблон метка не попадает — ни из набора, ни подсказкой с
  *  прошлой тренировки. */

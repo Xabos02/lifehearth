@@ -17,7 +17,7 @@ export function Chip({ active = false, onClick, hapticOff, children }: Props) {
     <button
       onClick={onClick}
       aria-pressed={active}
-      className={`shrink-0 whitespace-nowrap rounded-full border px-3.5 py-1.5 text-sm font-medium transition-colors active:scale-95 ${HIT_SLOP_44} ${
+      className={`max-w-full shrink-0 whitespace-nowrap rounded-full border px-3.5 py-1.5 text-sm font-medium transition-colors active:scale-95 ${HIT_SLOP_44} ${
         active
           ? // Сплошная заливка, а не подложка того же цвета: акцентный текст на
             // акцентной подложке упирается в 3.3:1 и выше не поднимается —
@@ -27,7 +27,9 @@ export function Chip({ active = false, onClick, hapticOff, children }: Props) {
           : 'border-lh-border bg-lh-surface text-lh-text-secondary'
       }`}
     >
-      {children}
+      {/* Обрезка — внутри: у самой кнопки она срезала бы невидимую зону 44. Имя
+          остаётся в документе целиком — читалка слышит его полностью. */}
+      <span className="block truncate">{children}</span>
       {/* Чип выбора щёлкает, как сегмент (§6.4). */}
       {onClick && <Haptic off={hapticOff} />}
     </button>

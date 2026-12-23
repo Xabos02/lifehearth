@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { decodeCsv, parseDate, parseDistance, parseDuration, parseType, parseWorkoutsCsv, splitCsv, UNDONE, withoutDuplicates } from './importWorkouts';
+import { decodeCsv, dupKey, parseDate, parseDistance, parseDuration, parseType, parseWorkoutsCsv, splitCsv, UNDONE, withoutDuplicates } from './importWorkouts';
 
 describe('разбор ячеек', () => {
   it('даты: ISO, точки, Strava «Sep 10, 2026, 6:02:11 PM», русский месяц', () => {
@@ -129,6 +129,79 @@ describe('CSV целиком', () => {
       ['2026-09-10', 'run', 30, 5.2],
       ['2026-09-11', 'kettlebell', 25, null],
     ]);
+  });
+
+  // Поиск 23.12.2026, №1: своя таблица портила минуты молча.
+  describe('«1:30» и колонка времени', () => {
+    const TODAY = '2026-12-23';
+    const table = (header: string, ...rows: string[]) => parseWorkoutsCsv([header, ...rows].join('\n'), TODAY);
+    const min = (r: ReturnType<typeof parseWorkoutsCsv>) => r.rows.map((x) => x.minutes);
+
+    it('Duration важнее Time: рядом с длительностью «Time» — время старта', () => {
+      expect(min(table('Date,Time,Type,Duration', '2026-12-01,19:30,Run,45', '2026-12-03,07:15,Run,30'))).toEqual([45, 30]);
+      expect(min(table('Дата;Время;Вид;Длительность', '01.12.2026;19:30;Бег;0:45'))).toEqual([45]);
+      expect(min(table('Дата;Время;Вид;Продолжительность', '01.12.2026;19:30;Бег;45 мин'))).toEqual([45]);
+    });
+
+    it('часы:минуты — по «0:45» и по темпу', () => {
+      expect(min(table('Дата;Вид;Длительность', '01.12.2026;Силовая;1:30', '02.12.2026;Бокс;0:45'))).toEqual([90, 45]);
+      expect(min(table('Дата;Вид;Длительность;Км', '01.12.2026;Бег;1:30;15', '02.12.2026;Силовая;1:10;'))).toEqual([90, 70]);
+      expect(min(table('Дата;Вид;Время;Км', '01.12.2026;Бег;1:30;15'))).toEqual([90]);
+    });
+
+    it('минуты:секунды — по «1:05:30», по первой части больше 12 и по темпу', () => {
+      expect(min(table('Date,Type,Duration', '2026-12-01,Run,1:05:30', '2026-12-02,Run,5:30'))).toEqual([66, 6]);
+      expect(min(table('Date,Type,Duration', '2026-12-01,Run,45:30', '2026-12-02,Run,5:30'))).toEqual([46, 6]);
+      expect(min(table('Date,Type,Duration,Km', '2026-12-01,Run,5:30,1'))).toEqual([6]);
+      expect(min(table('Date,Type,Time', '2026-12-01,Run,45:30', '2026-12-02,Run,19:30'))).toEqual([46, 20]);
+      // Excel дописывает вписанному «45:30» секунды: это не 45 часов.
+      expect(min(table('Дата;Вид;Длительность', '01.12.2026;Бег;45:30:00', '02.12.2026;Бег;5:30'))).toEqual([46, 6]);
+    });
+
+    it('признаков нет или они спорят — не угадывает, а спрашивает; выбор — на всю колонку', () => {
+      const csv = 'Дата;Вид;Длительность\n01.12.2026;Силовая;1:00\n02.12.2026;Бокс;1:30\n';
+      expect(parseWorkoutsCsv(csv, TODAY)).toEqual({ rows: [], skipped: 0, ask: { column: 'Длительность', sample: '1:30', start: false } });
+      expect(min(parseWorkoutsCsv(csv, TODAY, 'hm'))).toEqual([60, 90]);
+      expect(min(parseWorkoutsCsv(csv, TODAY, 'ms'))).toEqual([1, 2]);
+      expect(table('Date,Type,Duration', '2026-12-01,Run,0:45', '2026-12-02,Run,1:05:30').ask).toBeDefined();
+      // Строка, которой в записи не быть, вопроса не вызывает.
+      expect(table('Date,Type,Duration', '2027-12-01,Run,1:30', '2026-12-02,Run,45').ask).toBeUndefined();
+    });
+
+    it('одна колонка «Время» без длительности: «19:30» может быть началом — спрашивает, даже если темп похож', () => {
+      expect(table('Дата;Время;Вид;Км', '01.12.2026;19:30;Бег;5').ask).toEqual({ column: 'Время', sample: '19:30', start: true });
+      // С секундами читать нечего — это время начала, а не 19 часов бега.
+      expect(table('Дата;Время;Вид', '01.12.2026;19:30:00;Бег', '03.12.2026;07:15:00;Бег')).toEqual({ rows: [], skipped: 0 });
+    });
+
+    it('Garmin: «Time» — длительность чч:мм:сс, вопросов нет', () => {
+      expect(min(table('Activity Type,Date,Title,Distance,Time', 'Running,2026-12-01 07:10:00,Бег,5.2,00:32:10', 'Cycling,2026-12-02 07:10:00,Вело,60.1,02:10:05'))).toEqual([32, 130]);
+    });
+  });
+
+  it('незнакомый вид — своим названием, а не безымянным «Другое» (поиск 23.12.2026, №9)', () => {
+    const csv = 'Дата;Вид;Минуты;Км\n01.12.2026;Теннис;60;\n02.12.2026; Лыжи ;90;12,5\n03.12.2026;Другое;20;\n04.12.2026;Other;20;\n05.12.2026;;20;\n06.12.2026;Бег;30;5';
+    expect(parseWorkoutsCsv(csv, '2026-12-23').rows).toEqual([
+      { date: '2026-12-01', type: 'custom', customLabel: 'Теннис', minutes: 60, distanceKm: null, note: '' },
+      { date: '2026-12-02', type: 'custom', customLabel: 'Лыжи', minutes: 90, distanceKm: 12.5, note: '' },
+      { date: '2026-12-03', type: 'other', minutes: 20, distanceKm: null, note: '' },
+      { date: '2026-12-04', type: 'other', minutes: 20, distanceKm: null, note: '' },
+      { date: '2026-12-05', type: 'other', minutes: 20, distanceKm: null, note: '' },
+      { date: '2026-12-06', type: 'run', minutes: 30, distanceKm: 5, note: '' },
+    ]);
+    // Колонки вида нет, есть название занятия — это заметка, а не новый вид.
+    expect(parseWorkoutsCsv('Дата;Название;Минуты\n01.12.2026;С Петей на корте;60', '2026-12-23').rows).toEqual([
+      { date: '2026-12-01', type: 'other', minutes: 60, distanceKm: null, note: 'С Петей на корте' },
+    ]);
+  });
+
+  it('свои виды: разные в один день — обе записи; импортированное раньше «Другим» — уже есть', () => {
+    const row = (customLabel: string) => ({ date: '2026-12-01', type: 'custom' as const, customLabel, minutes: 60, distanceKm: null, note: '' });
+    expect(withoutDuplicates([row('Теннис'), row('Сквош'), row('теннис')], []).map((r) => r.customLabel)).toEqual(['Теннис', 'Сквош']);
+    const before = { date: '2026-12-01', type: 'other' as const, minutes: 60, distanceKm: null, importKey: '2026-12-01|other|60|' };
+    expect(withoutDuplicates([row('Теннис')], [before])).toEqual([]);
+    const now = { date: '2026-12-01', type: 'custom' as const, customLabel: 'Теннис', minutes: 75, distanceKm: null, importKey: dupKey(row('Теннис')) };
+    expect(withoutDuplicates([row('Теннис')], [now])).toEqual([]);
   });
 
   it('кавычки с запятыми внутри и без нужных колонок — не падает', () => {

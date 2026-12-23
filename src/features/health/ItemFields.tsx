@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ChangeEvent } from 'react';
+import { useEffect, useId, useRef, useState, type ChangeEvent } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { db } from '../../db/db';
 import { alive } from '../../db/repo';
@@ -11,12 +11,12 @@ import { ICON } from '../../components/ui/icons';
 import { HIT_SLOP_44 } from '../../components/ui/hitSlop';
 import { getLang, t } from '../../lib/i18n';
 import type { ExerciseDef, WorkoutExercise, WorkoutType } from '../../db/types';
-import { WORKOUT_KINDS, workoutColor } from './workouts';
+import { builtinKind, WORKOUT_KINDS, workoutColor } from './workouts';
 import { useSettings } from '../../hooks/useSettings';
 import { addExerciseDef, removeExerciseDef } from './exerciseDefRepo';
 import { confirmAction } from '../../components/ui/confirmStore';
-import { cleanExercises, exerciseSuggestions, formatAmount, UNIT_OPTIONS } from './exercises';
-import { exerciseRow, kindOfItem, savedFromItem, type ExerciseRow, type Item } from './workoutItem';
+import { cleanExercises, exerciseSuggestions, formatAmount, isNameless, UNIT_OPTIONS } from './exercises';
+import { exerciseRow, kindOfItem, plannedExercise, savedFromItem, type ExerciseRow, type Item } from './workoutItem';
 import { formatDuration } from '../../lib/duration';
 
 // Один вид внутри формы тренировки и шаблона: вид, минуты, км, упражнения.
@@ -51,11 +51,14 @@ const NUM =
 export function ItemFields({
   item,
   removable,
+  checkNames,
   onRemove,
   onChange,
 }: {
   item: Item;
   removable: boolean;
+  /** Сохранить не вышло: у упражнений без названия — подсказать (useNameCheck). */
+  checkNames: boolean;
   onRemove: () => void;
   onChange: (patch: Partial<Item>) => void;
 }) {
@@ -106,11 +109,10 @@ export function ItemFields({
     // Название встроенного вида — это он и есть: «+ Своё: бег» заводил второй
     // «бег» рядом с встроенным, без дистанции и своей строкой в сводках
     // (аудит 1.64.0, H12).
-    const lower = name.toLowerCase();
-    const builtin = WORKOUT_KINDS.find((k) => [k.label, t(k.label)].some((l) => l.toLowerCase() === lower));
+    const builtin = builtinKind(name);
     if (builtin) {
       onChange({ newKind: null });
-      pickType(builtin.value);
+      pickType(builtin);
       return;
     }
     const def = await addExerciseDef(name);
@@ -150,7 +152,8 @@ export function ItemFields({
   const [picking, setPicking] = useState(false);
   function addExercise(e?: WorkoutExercise) {
     setPicking(false);
-    const row = exerciseRow(e);
+    // Подсказка с диапазоном — план, как из шаблона: «6–8» ещё никто не сделал.
+    const row = exerciseRow(e && plannedExercise(e));
     setRows(row.open ? foldOthers([...item.exercises, row], row.key) : [...item.exercises, row]);
   }
   function moveExercise(key: string, by: -1 | 1) {
@@ -280,24 +283,28 @@ export function ItemFields({
         </div>
       )}
 
-      {item.exercises.map((ex, i) =>
-        ex.open ? (
+      {item.exercises.map((ex, i) => {
+        const invalid = checkNames && isNameless(ex);
+        // Свёрнутая строка без названия (так приходила битая запись) — раскрыта:
+        // иначе просьба вписать его не видна.
+        return ex.open || invalid ? (
           <ExerciseEditor
             key={ex.key}
             ex={ex}
+            invalid={invalid}
             first={i === 0}
             last={i === item.exercises.length - 1}
             onChange={(patch) => {
               if (patch.open === false) setRefocus(ex.key);
-              setExercise(ex.key, patch);
+              setExercise(ex.key, { open: true, ...patch });
             }}
             onMove={(by) => moveExercise(ex.key, by)}
             onRemove={() => setRows(item.exercises.filter((e) => e.key !== ex.key))}
           />
         ) : (
           <ExerciseLine key={ex.key} ex={ex} focus={refocus === ex.key} onOpen={() => openExercise(ex.key)} />
-        ),
-      )}
+        );
+      })}
 
       {/* Под свёрнутым видом без упражнений — зазор: иначе невидимая зона
           «+ Упражнение» налезала на заголовок вида (так стоит новый шаблон). */}
@@ -375,6 +382,7 @@ function ExerciseLine({ ex, focus, onOpen }: { ex: ExerciseRow; focus: boolean; 
  *  отдых — словами человека («+10–15 кг», «90 сек»). */
 function ExerciseEditor({
   ex,
+  invalid,
   first,
   last,
   onChange,
@@ -382,6 +390,8 @@ function ExerciseEditor({
   onRemove,
 }: {
   ex: ExerciseRow;
+  /** Сохранить не вышло: числа есть, а названия нет. */
+  invalid: boolean;
   first: boolean;
   last: boolean;
   onChange: (patch: Partial<ExerciseRow>) => void;
@@ -401,6 +411,9 @@ function ExerciseEditor({
   useEffect(() => {
     if (named.current) box.current?.focus({ preventScroll: true });
   }, []);
+  const id = useId();
+  // «90» — секунды или минуты, таймер живой тренировки не гадает (restSec).
+  const bareRest = /^\s*\d+([.,]\d+)?(\s*[-–—]\s*\d+([.,]\d+)?)?\s*$/.test(ex.rest);
   const caption = 'mb-1 block text-xs text-lh-text-secondary';
   const sign = 'flex h-11 items-center text-lh-text-secondary';
   const arrow =
@@ -414,15 +427,25 @@ function ExerciseEditor({
       className="my-2 space-y-3 rounded-lh-btn border border-lh-accent-border p-3 outline-none"
       data-testid="exercise-editor"
     >
-      <Input
-        value={ex.name}
-        onChange={(e: ChangeEvent<HTMLInputElement>) => onChange({ name: e.target.value })}
-        placeholder={t('Упражнение')}
-        aria-label={t('Название упражнения')}
-        maxLength={80}
-        // Новая пустая строка — сразу с курсором: её открыли, чтобы писать.
-        autoFocus={!ex.name}
-      />
+      <div>
+        <Input
+          value={ex.name}
+          onChange={(e: ChangeEvent<HTMLInputElement>) => onChange({ name: e.target.value })}
+          placeholder={t('Упражнение')}
+          aria-label={t('Название упражнения')}
+          aria-invalid={invalid || undefined}
+          aria-describedby={invalid ? `${id}-name` : undefined}
+          className="aria-invalid:border-danger"
+          maxLength={80}
+          // Новая пустая строка — сразу с курсором: её открыли, чтобы писать.
+          autoFocus={!ex.name}
+        />
+        {invalid && (
+          <p id={`${id}-name`} className="mt-1.5 px-1 text-sm text-danger" role="alert">
+            {t('Впишите название упражнения')}
+          </p>
+        )}
+      </div>
       <div className="flex items-end gap-2">
         {/* Подпись — настоящий label: читалка и голосовое управление слышат
             то слово, что на экране («Секунды», а не «Повторов»). */}
@@ -479,9 +502,20 @@ function ExerciseEditor({
               <Input value={ex.weight} onChange={(e: ChangeEvent<HTMLInputElement>) => onChange({ weight: e.target.value })} placeholder={t('+10 кг')} maxLength={40} />
             </Field>
             <Field label={t('Отдых')} className="min-w-0 flex-1">
-              <Input value={ex.rest} onChange={(e: ChangeEvent<HTMLInputElement>) => onChange({ rest: e.target.value })} placeholder={t('2 мин')} maxLength={24} />
+              <Input
+                value={ex.rest}
+                onChange={(e: ChangeEvent<HTMLInputElement>) => onChange({ rest: e.target.value })}
+                placeholder={t('2 мин')}
+                aria-describedby={bareRest ? `${id}-rest` : undefined}
+                maxLength={24}
+              />
             </Field>
           </div>
+          {bareRest && (
+            <p id={`${id}-rest`} className="-mt-1.5 px-1 text-xs leading-snug text-lh-text-secondary">
+              {t('Добавьте „сек“ или „мин“, тогда включится таймер отдыха.')}
+            </p>
+          )}
           <Field label={t('Заметка')}>
             <AutoGrowTextarea
               value={ex.note}

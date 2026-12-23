@@ -3,6 +3,7 @@ import { alive, create, uid, updateMany } from '../../db/repo';
 import { scheduleSyncSoon } from '../../lib/sync';
 import { isDateKey } from '../../lib/dates';
 import type { Workout } from '../../db/types';
+import { addExerciseDef } from './exerciseDefRepo';
 import { dupKey, UNDONE, type ParsedWorkout } from './importWorkouts';
 
 export type WorkoutDraft = Omit<Workout, keyof import('../../db/types').BaseEntity>;
@@ -20,24 +21,59 @@ export async function addWorkout(draft: WorkoutDraft): Promise<Workout> {
   return create(db.workouts, draft);
 }
 
-/** Мягкое удаление вида или всего занятия — одной записью: убитая на
+/** Ход живой тренировки (`live`: время, самочувствие, заметки по ходу) лежит в
+ *  одной записи, а принадлежит занятию. Запись уходит из занятия одна —
+ *  удалена или перенесена — ход остаётся соседу: раньше он пропадал с ней. */
+const heir = (w: Workout, mates: Workout[]) => (w.live && !mates.some((m) => m.live) ? mates[0] : undefined);
+
+/** Мягкое удаление вида или (`whole`) всего занятия — одной записью: убитая на
  *  середине вкладка не оставит полузанятие. */
-export async function removeWorkouts(ids: string[]): Promise<void> {
+export async function removeWorkouts(w: Workout, mates: Workout[], whole: boolean): Promise<void> {
   const ts = new Date().toISOString();
-  await updateMany(db.workouts, ids.map((id) => ({ id, changes: { deletedAt: ts } })));
+  const to = whole ? undefined : heir(w, mates);
+  await updateMany(db.workouts, [
+    ...[w, ...(whole ? mates : [])].map((x) => ({ id: x.id, changes: { deletedAt: ts } })),
+    ...(to ? [{ id: to.id, changes: { live: w.live } }] : []),
+  ]);
 }
 
-/** Правка вида и перенос остальных видов его занятия на тот же день — одной
- *  записью (аудит 1.64.0, H2): по одной убитая между правками вкладка
- *  оставила бы занятие на двух днях. */
-export async function updateWithMates(id: string, changes: Partial<WorkoutDraft>, mates: Workout[]): Promise<void> {
-  await updateMany(db.workouts, [{ id, changes }, ...mates.map((m) => ({ id: m.id, changes: { date: changes.date } }))]);
+/** Правка вида вместе с соседями по занятию — одной записью (аудит 1.64.0, H2):
+ *  по одной убитая между правками вкладка оставила бы занятие на двух днях.
+ *
+ *  Другой день: `whole` — занятие переезжает целиком, иначе вид уходит
+ *  отдельной тренировкой. Заметка и «как прошло» — одни на занятие (форма пишет
+ *  их во все виды): правка идёт и соседям, у которых стояло то же самое.
+ *  Разошедшиеся — записанные по-разному раньше — остаются своими. */
+export async function updateWithMates(w: Workout, changes: WorkoutDraft, mates: Workout[], whole: boolean): Promise<void> {
+  if (changes.date !== w.date && !whole) {
+    const to = heir(w, mates);
+    await updateMany(db.workouts, [
+      { id: w.id, changes: { ...changes, groupId: null, ...(to ? { live: undefined } : {}) } },
+      ...(to ? [{ id: to.id, changes: { live: w.live } }] : []),
+    ]);
+    return;
+  }
+  await updateMany(db.workouts, [
+    { id: w.id, changes },
+    ...mates.flatMap((m) => {
+      const c: Partial<WorkoutDraft> = {};
+      if (whole) c.date = changes.date;
+      // Занятие — вид и день (sessions.ts): разорванные старым переносом — порознь.
+      if (m.date === w.date) {
+        if (m.note === w.note && changes.note !== w.note) c.note = changes.note;
+        if (m.effort === w.effort && changes.effort !== w.effort) c.effort = changes.effort;
+      }
+      return Object.keys(c).length > 0 ? [{ id: m.id, changes: c }] : [];
+    }),
+  ]);
 }
 
-/** Другие живые виды того же занятия (общий groupId). */
+/** Другие живые виды того же занятия (общий groupId) — в порядке ввода. */
 export async function sessionMates(w: Workout): Promise<Workout[]> {
   if (!w.groupId) return [];
-  return alive(await db.workouts.where('groupId').equals(w.groupId).toArray()).filter((x) => x.id !== w.id);
+  return alive(await db.workouts.where('groupId').equals(w.groupId).toArray())
+    .filter((x) => x.id !== w.id)
+    .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
 }
 
 /** Несколько видов «в одно целое» — одна транзакция, один groupId на всех,
@@ -59,13 +95,24 @@ export async function addWorkoutSession(items: WorkoutDraft[]): Promise<Workout[
   return rows;
 }
 
+/** Что добавил импорт: записи и новые свои виды — «Вернуть» убирает и те, и те. */
+export interface Imported {
+  ids: string[];
+  defIds: string[];
+}
+
 /** Импорт разобранных строк — одной транзакцией: выгрузка за год это сотни
  *  строк, и по одной они бы дёргали liveQuery экрана на каждую, а обрыв на
  *  середине оставлял бы половину. Все с пометкой source=import. */
-export async function importParsed(rows: ParsedWorkout[]): Promise<string[]> {
+export async function importParsed(rows: ParsedWorkout[]): Promise<Imported> {
   const ids: string[] = [];
-  await db.transaction('rw', db.workouts, async () => {
+  const defIds = new Set<string>();
+  await db.transaction('rw', db.workouts, db.exerciseDefs, async () => {
+    const had = new Set(alive(await db.exerciseDefs.toArray()).map((d) => d.id));
     for (const r of rows) {
+      // Незнакомый вид — через тот же справочник, что «+ Своё» в форме.
+      const def = r.customLabel ? await addExerciseDef(r.customLabel) : null;
+      if (def && !had.has(def.id)) defIds.add(def.id);
       const w = await create(db.workouts, {
         date: r.date,
         type: r.type,
@@ -75,24 +122,25 @@ export async function importParsed(rows: ParsedWorkout[]): Promise<string[]> {
         note: r.note,
         source: 'import',
         groupId: null,
-        customLabel: null,
-        customColor: null,
+        customLabel: def?.label ?? null,
+        customColor: def?.color ?? null,
         importKey: dupKey(r),
       });
       ids.push(w.id);
     }
   });
-  return ids;
+  return { ids, defIds: [...defIds] };
 }
 
 /** «Вернуть» после импорта: пачка мягко удаляется одной записью (могла уже
  *  уйти в синк — жёсткое удаление вернулось бы с сервера), а её ключи
  *  помечаются отменёнными: тот же файл потом импортируется снова. */
-export async function undoImport(ids: string[]): Promise<void> {
+export async function undoImport({ ids, defIds }: Imported): Promise<void> {
   const rows = await db.workouts.bulkGet(ids);
   const ts = new Date().toISOString();
   await updateMany(
     db.workouts,
     rows.flatMap((w) => (w ? [{ id: w.id, changes: { deletedAt: ts, importKey: UNDONE + (w.importKey ?? dupKey(w)) } }] : [])),
   );
+  await updateMany(db.exerciseDefs, defIds.map((id) => ({ id, changes: { deletedAt: ts } })));
 }

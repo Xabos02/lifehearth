@@ -1,5 +1,6 @@
 import type { Workout, WorkoutType } from '../../db/types';
 import { isDateKey, todayKey, toKey } from '../../lib/dates';
+import { builtinKind } from './workouts';
 
 // Импорт тренировок из CSV — то, что реально можно «подтянуть из других
 // приложений» веб-приложению: Apple Health для него закрыт, Strava с 2026
@@ -14,14 +15,22 @@ import { isDateKey, todayKey, toKey } from '../../lib/dates';
 export interface ParsedWorkout {
   date: string;
   type: WorkoutType;
+  /** Название вида, которого нет среди встроенных («Теннис»): type — custom. */
+  customLabel?: string;
   minutes: number;
   distanceKm: number | null;
   note: string;
 }
 
+/** Что значит «1:30» в колонке длительности: часы:минуты или минуты:секунды. */
+export type Clock = 'hm' | 'ms';
+
 export interface ParseResult {
   rows: ParsedWorkout[];
   skipped: number;
+  /** Файл читается двояко — строк нет, пока человек не выбрал Clock. `start` —
+   *  колонка названа просто «Время»: в ней может стоять и время начала. */
+  ask?: { column: string; sample: string; start: boolean };
 }
 
 /** Текст файла: UTF-8, а если байты в него не складываются — Windows-1251.
@@ -83,7 +92,9 @@ function detectSeparator(text: string): string {
 const COLUMNS: Record<'date' | 'type' | 'duration' | 'distance' | 'note', string[]> = {
   date: ['activity date', 'date', 'start time', 'дата', 'начало'],
   type: ['activity type', 'type', 'sport', 'вид', 'тип', 'activity name', 'название'],
-  duration: ['moving time', 'elapsed time', 'time', 'duration', 'minutes', 'длительность', 'минуты', 'время'],
+  // «Time» — последним: рядом с «Duration» это время начала, и 19:30 уходило в
+  // запись двадцатью минутами. Одно оно — длительность, как у Garmin.
+  duration: ['moving time', 'elapsed time', 'duration', 'minutes', 'длительность', 'продолжительность', 'минуты', 'time', 'время'],
   distance: ['distance', 'дистанция', 'км', 'km'],
   note: ['activity name', 'name', 'title', 'заметка', 'описание', 'description'],
 };
@@ -138,14 +149,18 @@ function dateKeyOf(s: string): string | null {
 /** Минуты из «5400» (секунды у Strava/Garmin), «1:30:00», «45:00», «45» (минуты),
  *  «45 мин». Число без единиц больше 300 считается секундами: тренировок дольше
  *  пяти часов не бывает, а Strava пишет ровно секунды. seconds — колонка, где
- *  голое число всегда секунды (у Strava): там и 240 — это 4 минуты. */
-export function parseDuration(raw: string, seconds = false): number | null {
+ *  голое число всегда секунды (у Strava): там и 240 — это 4 минуты. clock — как
+ *  читать «1:30», решает вся колонка (clockOf). */
+export function parseDuration(raw: string, seconds = false, clock: Clock = 'ms'): number | null {
   const s = raw.trim().toLowerCase().replace(',', '.');
   if (!s) return null;
   let m = s.match(/^(\d{1,2}):(\d{2}):(\d{2})$/);
+  // Вписанное в Excel «45:30» выгружается как «45:30:00»: сутками не
+  // тренируются, это те же минуты с секундами.
+  if (m && +m[1] >= 24) return Math.round(+m[1] + +m[2] / 60);
   if (m) return Math.round(+m[1] * 60 + +m[2] + +m[3] / 60);
   m = s.match(/^(\d{1,3}):(\d{2})$/);
-  if (m) return Math.round(+m[1] + +m[2] / 60);
+  if (m) return clock === 'hm' ? +m[1] * 60 + +m[2] : Math.round(+m[1] + +m[2] / 60);
   m = s.match(/^(\d+(?:\.\d+)?)\s*(мин|min|m)?$/);
   if (m) {
     const n = +m[1];
@@ -155,6 +170,33 @@ export function parseDuration(raw: string, seconds = false): number | null {
   m = s.match(/^(\d+(?:\.\d+)?)\s*(ч|h|hr|hours?)$/);
   if (m) return Math.round(+m[1] * 60);
   return null;
+}
+
+/** «1:30» — это 90 минут или полторы? Одна ячейка не скажет, говорит колонка:
+ *  - минуты:секунды — рядом есть «1:05:30» (часы пишут отдельно) или первая
+ *    часть больше 12: столько часов не тренируются;
+ *  - часы:минуты — «0:45»: тренировок на 45 секунд не записывают;
+ *  - темп у строк с километрами: два прочтения расходятся в 60 раз, и быстрее
+ *    90 км/ч или медленнее 1,5 км/ч человек не бежит и не едет.
+ *  Признаков нет или они спорят — null: спрашиваем, а не угадываем. В колонке
+ *  «Время» (start) «19:30» бывает и временем начала, поэтому часы дня с пяти
+ *  утра там ничего не доказывают. */
+function clockOf(cells: { time: string[]; km: number | null }[], start: boolean): Clock | null {
+  const signs = new Set<Clock>();
+  for (const { time, km } of cells) {
+    const h = +time[0];
+    if (h >= 24) return 'ms';
+    else if (time.length === 3) signs.add('ms');
+    else if (h === 0) signs.add('hm');
+    else if (start && h >= 5) continue;
+    else {
+      // Мин/км, если читать минутами и секундами.
+      const pace = km ? (h + +time[1] / 60) / km : null;
+      if (pace !== null && pace < 2 / 3) signs.add('hm');
+      else if ((pace !== null && pace > 2) || h > 12) signs.add('ms');
+    }
+  }
+  return signs.size === 1 ? [...signs][0] : null;
 }
 
 /** Километры из «5.2», «5,2», «5200» (метры у Strava-экспорта в новых
@@ -189,8 +231,9 @@ export function parseType(raw: string): WorkoutType {
   return 'other';
 }
 
-/** Разобрать текст CSV в список тренировок. Первая строка — заголовок. */
-export function parseWorkoutsCsv(text: string, today: string = todayKey()): ParseResult {
+/** Разобрать текст CSV в список тренировок. Первая строка — заголовок. `clock` —
+ *  ответ человека на вопрос из `ask`. */
+export function parseWorkoutsCsv(text: string, today: string = todayKey(), clock?: Clock): ParseResult {
   const table = splitCsv(text.replace(/^\uFEFF/, ''));
   if (table.length < 2) return { rows: [], skipped: 0 };
   const header = table[0];
@@ -205,31 +248,54 @@ export function parseWorkoutsCsv(text: string, today: string = todayKey()): Pars
   // Время Strava — всегда секунды: иначе короткая запись в 240 с читалась
   // как 240 минут, по порогу «больше 300 — секунды».
   const inSeconds = ['moving time', 'elapsed time'].includes(header[ci.duration].trim().toLowerCase());
-  const rows: ParsedWorkout[] = [];
-  let skipped = 0;
-  for (const cells of table.slice(1)) {
+  // Позже сегодня — нет, как и в форме (max=сегодня): неделя засчитывала
+  // такую запись заранее, а после правки её было не сохранить.
+  const dated = table.slice(1).flatMap((cells) => {
     const date = parseDate(cells[ci.date] ?? '');
-    const minutes = parseDuration(cells[ci.duration] ?? '', inSeconds);
-    // Позже сегодня — нет, как и в форме (max=сегодня): неделя засчитывала
-    // такую запись заранее, а после правки её было не сохранить.
-    if (!date || date > today || minutes === null || minutes <= 0) {
-      skipped++;
-      continue;
-    }
-    const type = ci.type >= 0 ? parseType(cells[ci.type] ?? '') : 'other';
-    const distanceKm = ci.distance >= 0 ? parseDistance(cells[ci.distance] ?? '') : null;
-    const note = ci.note >= 0 && ci.note !== ci.type ? (cells[ci.note] ?? '').trim() : '';
-    rows.push({ date, type, minutes, distanceKm: distanceKm && distanceKm > 0 ? distanceKm : null, note });
+    return date && date <= today ? [{ cells, date, km: ci.distance >= 0 ? parseDistance(cells[ci.distance] ?? '') : null }] : [];
+  });
+  const start = ['time', 'время'].includes(header[ci.duration].trim().toLowerCase());
+  const times = dated.flatMap(({ cells, km }) => {
+    const raw = (cells[ci.duration] ?? '').trim();
+    return /^\d{1,3}(:\d{2}){1,2}$/.test(raw) ? [{ raw, time: raw.split(':'), km }] : [];
+  });
+  const short = times.filter((x) => x.time.length === 2);
+  // «19:30:00», «07:15:00» — время начала: по пять часов и больше каждый раз
+  // не тренируются. Длительности в таком файле нет.
+  if (start && times.length > 0 && short.length === 0 && times.every((x) => +x.time[0] >= 5 && +x.time[0] < 24)) return { rows: [], skipped: 0 };
+  const read = clock ?? (short.length > 0 ? clockOf(times, start) : 'ms');
+  if (!read) {
+    // Пример — с минутами: «1:30» понятнее, чем «1:00».
+    const { raw } = short.find((x) => x.time[1] !== '00') ?? short[0];
+    return { rows: [], skipped: 0, ask: { column: header[ci.duration].trim(), sample: raw, start } };
   }
-  return { rows, skipped };
+  // Вида в файле нет, есть название занятия («С Петей на корте») — это заметка.
+  const byName = ci.type >= 0 && ['activity name', 'название'].includes(header[ci.type].trim().toLowerCase());
+  const rows: ParsedWorkout[] = [];
+  for (const { cells, date, km } of dated) {
+    const minutes = parseDuration(cells[ci.duration] ?? '', inSeconds, read);
+    if (minutes === null || minutes <= 0) continue;
+    const kind = ci.type >= 0 ? (cells[ci.type] ?? '').trim() : '';
+    const type = parseType(kind);
+    const unknown = type === 'other' && /\p{L}/u.test(kind) && !builtinKind(kind);
+    rows.push({
+      date,
+      minutes,
+      distanceKm: km && km > 0 ? km : null,
+      // Незнакомый вид («Теннис») — своим, как в форме (там же предел 40).
+      ...(unknown && !byName ? { type: 'custom', customLabel: kind.slice(0, 40).trim() } : { type }),
+      note: unknown && byName ? kind : ci.note >= 0 && ci.note !== ci.type ? (cells[ci.note] ?? '').trim() : '',
+    });
+  }
+  return { rows, skipped: table.length - 1 - rows.length };
 }
 
 /** Метка ключа у записи из отменённого импорта (тост «Вернуть»). */
 export const UNDONE = 'undone|';
 
-type DupKey = Pick<Workout, 'date' | 'type' | 'minutes' | 'distanceKm'>;
+type DupKey = Pick<Workout, 'date' | 'type' | 'minutes' | 'distanceKm'> & { customLabel?: string | null };
 export const dupKey = (w: DupKey) =>
-  `${w.date}|${w.type}|${w.minutes}|${w.distanceKm == null ? '' : Math.round(w.distanceKm)}`;
+  `${w.date}|${w.customLabel ? `custom:${w.customLabel.toLowerCase()}` : w.type}|${w.minutes}|${w.distanceKm == null ? '' : Math.round(w.distanceKm)}`;
 
 /** Убрать из разобранного то, что уже есть: та же дата, вид, минуты и
  *  дистанция до целого км (две пробежки одного дня по 30 минут — утро 5 км и
@@ -244,10 +310,13 @@ export function withoutDuplicates(rows: ParsedWorkout[], existing: (DupKey & Pic
   const seen = new Set(
     existing.flatMap((w) => (w.importKey?.startsWith(UNDONE) ? [] : w.importKey ? [w.importKey, dupKey(w)] : [dupKey(w)])),
   );
+  // До 23.12.2026 незнакомый вид импортировался как «Другое» — та же строка
+  // файла под прежним ключом тоже «уже есть».
+  const old = new Set(seen);
   const out: ParsedWorkout[] = [];
   for (const r of rows) {
     const key = dupKey(r);
-    if (seen.has(key)) continue;
+    if (seen.has(key) || (r.customLabel && old.has(dupKey({ ...r, type: 'other', customLabel: null })))) continue;
     seen.add(key);
     out.push(r);
   }

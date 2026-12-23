@@ -10,12 +10,12 @@ import { GFaChevronRight as ChevronRight } from '../../components/ui/glyphs';
 import { ICON } from '../../components/ui/icons';
 import { HIT_SLOP_44 } from '../../components/ui/hitSlop';
 import { DEFAULT_WEEKLY_GOAL, workoutColor } from './workouts';
-import { formatMinutes, lastSessionLead, lastWorkout, todayAdvice, weekProgress } from './workoutStats';
-import { adviceTitle, describeWorkout, relativeDay } from './workoutText';
+import { lastSessionLead, todayAdvice, weekProgress } from './workoutStats';
+import { adviceTitle, describeSession, relativeDay } from './workoutText';
 import { WorkoutSheet } from './WorkoutSheet';
 import { shownWorkouts } from './workoutRepo';
 import { useTemplates } from './templateRepo';
-import { nextTemplate } from './sessions';
+import { nextTemplate, sessions } from './sessions';
 import type { WorkoutTemplate } from '../../db/types';
 import { useLiveNow, useLiveWorkout } from './live/liveWorkout';
 import { formatElapsed, formatRest } from './live/liveProgram';
@@ -41,9 +41,12 @@ export function SportTodayLine() {
   const templates = useTemplates();
 
   const workouts = useMemo(() => shownWorkouts(rows ?? []), [rows]);
+  const all = useMemo(() => sessions(workouts), [workouts]);
   const goal = settings.workoutWeeklyGoal ?? DEFAULT_WEEKLY_GOAL;
   const advice = todayAdvice(workouts, today, goal);
-  const last = lastWorkout(workouts, today);
+  // Последнее занятие целиком: три вида подряд — одна тренировка на 68 минут,
+  // а не бокс на одиннадцать.
+  const last = all.find((s) => s.date <= today);
   const week = weekProgress(workouts, today, goal);
 
   if (hidden.includes('health')) return null;
@@ -82,12 +85,10 @@ export function SportTodayLine() {
               {/* Без truncate: рядом с кнопкой заголовку остаётся ~180px, и
                   «Сегодня — тренировка» резалось многоточием; перенос честнее. */}
               <span className="block font-semibold leading-tight">{adviceTitle(advice)}</span>
-              <span className="block truncate text-xs text-lh-text-secondary">
-                {done
-                  ? [describeWorkout(last), last.minutes > 0 ? formatMinutes(last.minutes, t) : null].filter(Boolean).join(' · ')
-                  : last
-                    ? `${relativeDay(last.date, today)} · ${describeWorkout(last)}`
-                    : ''}
+              {/* До двух строк: у занятия из нескольких видов многоточие съедало
+                  бы минуты. */}
+              <span className="line-clamp-2 text-xs text-lh-text-secondary wrap-anywhere">
+                {last && [!done && relativeDay(last.date, today), describeSession(last)].filter(Boolean).join('\u00A0· ')}
               </span>
             </span>
             {done ? (

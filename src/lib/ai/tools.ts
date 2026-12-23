@@ -21,6 +21,7 @@ import { SECTIONS } from '../sections';
 import type { AiAction, Habit, LearningItem, Task, WorkoutTemplateItem } from '../../db/types';
 import { formatExercises } from '../../features/health/exercises';
 import { resolveKind } from '../../features/health/workouts';
+import { sessions } from '../../features/health/sessions';
 import { WRITE_TOOL_DEFS, WRITE_TOOLS, runWriteTool, shortId } from './actions';
 
 /** След вызова для интерфейса: что читали и сколько нашли.
@@ -483,10 +484,16 @@ async function runListSport(): Promise<ToolResult> {
   const tpl = templates
     .filter((x) => typeof x.name === 'string' && Array.isArray(x.items))
     .map((x) => ({ id: shortId(x.id), name: x.name, items: x.items.map(kindRow), note: x.note || undefined }));
-  const recent = workouts
-    .filter((w) => w.date >= month)
-    .sort((a, b) => a.date.localeCompare(b.date))
-    .map((w) => ({ date: w.date, ...kindRow(w), effort: w.effort ?? undefined }));
+  // Строка — занятие, а не вид: силовую, бег и бокс одного вечера модель
+  // считала тремя тренировками.
+  const recent = sessions(workouts.filter((w) => w.date >= month))
+    .reverse()
+    .map((s) => ({
+      date: s.date,
+      name: s.templateName ?? undefined,
+      effort: s.items.find((w) => w.effort)?.effort ?? undefined,
+      items: s.items.map(kindRow),
+    }));
   return { text: JSON.stringify({ today: todayKey(), templates: tpl, workouts: recent }), count: tpl.length + recent.length };
 }
 

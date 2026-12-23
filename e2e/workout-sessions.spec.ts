@@ -187,6 +187,10 @@ test('памятка шаблона видна в форме; длинная с�
   await expect(full).toHaveCount(0);
   // Переносы строк живы: двенадцать строк, а не одна в подбор.
   await expect.poll(async () => (await memo.boundingBox())!.height).toBeGreaterThan(folded + 100);
+  // И обратно: раскрытая закрывала собой виды до конца записи (23.12.2026).
+  await memo.getByRole('button', { name: 'Свернуть' }).click();
+  await expect(full).toBeVisible();
+  await expect.poll(async () => Math.abs((await memo.boundingBox())!.height - folded)).toBeLessThan(1);
 
   // Другой шаблон в той же форме — его памятка, короткой сворачиваться нечему.
   await page.locator(SHEET).getByRole('button', { name: 'Из шаблона' }).click();

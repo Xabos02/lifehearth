@@ -28,7 +28,9 @@ import { itemFromSaved, kindPending, newItem, savedFromItem, type Item } from '.
 import { formatDuration } from '../../lib/duration';
 import { templateSummary } from './workoutText';
 import { unlockTick } from './tick';
+import { useNameCheck } from './useNameCheck';
 import { confirmAction } from '../../components/ui/confirmStore';
+import { useToast } from '../../components/ui/toastContext';
 
 interface Props {
   open: boolean;
@@ -380,6 +382,8 @@ function TemplateEditor({
     template ? template.items.map((i) => itemFromSaved(i, true)) : [{ ...newItem('strength', ''), collapsed: true }],
   );
   const savingRef = useRef(false);
+  const toast = useToast();
+  const { box, missing, checkNames, refuse } = useNameCheck(items);
 
   // Пустые время и памятка — `undefined`: при правке поле уходит из записи.
   const draft: TemplateDraft = {
@@ -395,18 +399,21 @@ function TemplateEditor({
   const snapshot = JSON.stringify(draft);
   const initial = useRef(snapshot);
   useEffect(() => {
-    onDirty(snapshot !== initial.current);
-  }, [snapshot, onDirty]);
+    onDirty(snapshot !== initial.current || missing);
+  }, [snapshot, missing, onDirty]);
 
   async function save() {
-    if (!canSave || savingRef.current) return;
+    if (!canSave || savingRef.current || refuse()) return;
     // Нетронутый шаблон — назад без записи: новая метка правки и лишний круг
     // синка ни к чему (аудит 1.64.0, H17).
     if (template && snapshot === initial.current) return onDone();
     savingRef.current = true;
     try {
-      if (template) await updateTemplate(template.id, draft);
-      else await addTemplate(draft);
+      if (!template) await addTemplate(draft);
+      else if (!(await updateTemplate(template.id, draft))) {
+        await addTemplate(draft);
+        toast(t('Шаблон удалили на другом устройстве — сохранён как новый'));
+      }
       onDone();
     } finally {
       savingRef.current = false;
@@ -423,7 +430,7 @@ function TemplateEditor({
   // Порядок — как думают о тренировке: как назвать → что делать → детали.
   // Время и памятка раньше стояли первыми, до единого упражнения.
   return (
-    <div className="space-y-6 pb-2">
+    <div ref={box} className="space-y-6 pb-2">
       <Step n={1} title={t('Название')}>
         <Input
           value={name}
@@ -439,6 +446,7 @@ function TemplateEditor({
             key={it.key}
             item={it}
             removable={items.length > 1}
+            checkNames={checkNames}
             onRemove={() => setItems((prev) => prev.filter((x) => x.key !== it.key))}
             onChange={(patch) => setItems((prev) => prev.map((x) => (x.key === it.key ? { ...x, ...patch } : x)))}
           />

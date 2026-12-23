@@ -443,7 +443,7 @@ test('барабан общего времени: щелчок на каждом
   expect('totalMinutes' in (await templates(page))[0]).toBe(false);
 });
 
-test('строка без названия: остаётся открытой, в шаблон не попадает', async ({ page }) => {
+test('строка без названия: остаётся открытой; с числами — просит название, пустая в шаблон не попадает', async ({ page }) => {
   await openApp(page, '/more/health');
   await openTemplates(page);
   await page.getByRole('button', { name: 'Новый шаблон' }).click();
@@ -459,6 +459,13 @@ test('строка без названия: остаётся открытой, �
   await editor.nth(1).getByRole('button', { name: 'Готово' }).click();
   await expect(editor).toHaveCount(1);
   await expect(page.getByTestId('exercise-row')).toContainText('Планка');
+  // С числами без названия — не сохраняется молча без неё (23.12.2026, №7).
+  await page.getByRole('button', { name: 'Сохранить шаблон' }).click();
+  await expect(editor.getByText('Впишите название упражнения')).toBeVisible();
+  await expect(editor.getByLabel('Название упражнения')).toBeFocused();
+  expect(await templates(page)).toEqual([]);
+  // Совсем пустая — не упражнение: отбрасывается, как и раньше.
+  await page.getByLabel('Подходы').fill('');
   await page.getByRole('button', { name: 'Сохранить шаблон' }).click();
   await expect(page.getByRole('button', { name: /^Утро/ })).toBeVisible();
   expect((await templates(page))[0].items[0].exercises).toStrictEqual([{ name: 'Планка', sets: null, reps: null }]);

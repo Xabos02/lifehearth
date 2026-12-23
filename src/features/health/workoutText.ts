@@ -5,6 +5,7 @@ import type { Workout, WorkoutTemplate } from '../../db/types';
 import { EFFORT_LABELS, resolveKind, workoutKind } from './workouts';
 import { formatDuration } from '../../lib/duration';
 import type { TodayAdvice } from './workoutStats';
+import type { Session } from './sessions';
 
 // Слова раздела «Спорт», общие для вкладки и строки на «Сегодня».
 
@@ -54,6 +55,13 @@ export function describeWorkout(w: Workout): string {
   return `${label}${dist}`;
 }
 
+/** Занятие целиком: «Тренировка А · 1 ч 8 мин» — имя шаблона, а без него виды:
+ *  «бег 2 км, силовая, бокс · 1 ч 8 мин». */
+export function describeSession(s: Session): string {
+  const what = s.templateName ?? [...new Set(s.items.map(describeWorkout))].join(', ');
+  return s.minutes > 0 ? `${what}\u00A0· ${formatDuration(s.minutes)}` : what;
+}
+
 /** Дробь по языку (§7.7): «2,5» / «2.5» — в английском запятая читается
  *  как разделитель тысяч. Знаков — сколько есть, но не больше `digits`. */
 export function decimal(v: number, digits = 2): string {
@@ -77,10 +85,10 @@ export function adviceTitle(advice: TodayAdvice): string {
   }[advice];
 }
 
-/** «Последняя — позавчера, бег 5,2 км» или приглашение к первой. */
-export function lastLine(last: Workout | null, today: string): string {
+/** «Последняя — позавчера, бег 5,2 км · 30 мин» или приглашение к первой. */
+export function lastLine(last: Session | undefined, today: string): string {
   return last
-    ? t('Последняя — {when}, {what}', { when: relativeDay(last.date, today), what: describeWorkout(last) })
+    ? t('Последняя — {when}, {what}', { when: relativeDay(last.date, today), what: describeSession(last) })
     : t('Отметьте первую — и календарь начнёт считать ритм.');
 }
 

@@ -17,7 +17,6 @@ import {
   byType,
   formatHours,
   formatMinutes,
-  lastWorkout,
   paceMinPerKm,
   sessionCount,
   todayAdvice,
@@ -34,7 +33,7 @@ import { WorkoutCalendar, type Scale } from './WorkoutCalendar';
 import { decodeCsv, parseWorkoutsCsv, withoutDuplicates } from './importWorkouts';
 import { importParsed, undoImport } from './workoutRepo';
 import { useTemplates } from './templateRepo';
-import { confirmAction } from '../../components/ui/confirmStore';
+import { chooseAction, confirmAction } from '../../components/ui/confirmStore';
 
 interface Props {
   workouts: Workout[];
@@ -65,7 +64,6 @@ export function SportTab({ workouts, selected, onSelect, onEdit, onAddFor, onTem
   const templates = useTemplates();
 
   const advice = todayAdvice(workouts, today, goal);
-  const last = lastWorkout(workouts, today);
   const week = weekProgress(workouts, today, goal);
   const monthFrom = today.slice(0, 8) + '01';
   const month = totals(workouts, monthFrom, today);
@@ -99,7 +97,26 @@ export function SportTab({ workouts, selected, onSelect, onEdit, onAddFor, onTem
     e.target.value = '';
     if (!file) return;
     const text = decodeCsv(await file.arrayBuffer());
-    const parsed = parseWorkoutsCsv(text);
+    let parsed = parseWorkoutsCsv(text);
+    if (parsed.ask) {
+      const { column, sample, start } = parsed.ask;
+      const [a, b] = sample.split(':').map(Number);
+      // Два ответа — две кнопки; закрыли мимо — импорта нет.
+      const hours = await chooseAction({
+        title: t('«{sample}» в колонке «{column}» — это сколько?', { sample, column }),
+        message: [
+          t('По файлу не понять: часы с минутами или минуты с секундами.'),
+          start && t('Если это время начала, закройте окно: нужна колонка с длительностью.'),
+        ]
+          .filter(Boolean)
+          .join(' '),
+        confirmLabel: formatDuration(a * 60 + b),
+        cancelLabel: t('{m}\u00A0мин {s}\u00A0сек', { m: a, s: b }),
+        danger: false,
+      });
+      if (hours === null) return;
+      parsed = parseWorkoutsCsv(text, undefined, hours ? 'hm' : 'ms');
+    }
     // Сверка со ВСЕЙ таблицей, включая удалённые: иначе удалённая рукой
     // запись воскресала при следующем импорте той же выгрузки.
     const fresh = withoutDuplicates(parsed.rows, await db.workouts.toArray());
@@ -123,11 +140,11 @@ export function SportTab({ workouts, selected, onSelect, onEdit, onAddFor, onTem
       return;
     }
     if (!(await confirmAction({ title: msg, confirmLabel: t('Добавить'), danger: false }))) return;
-    const ids = await importParsed(fresh);
-    const n = ids.length;
+    const added = await importParsed(fresh);
+    const n = added.ids.length;
     // Ошибочную пачку — одной кнопкой, а не по записи (аудит 1.64.0, H14).
     toast(t('Добавлено: {n} {what}', { n, what: tPlural(n, ['тренировка', 'тренировки', 'тренировок']) }), {
-      action: { label: t('Вернуть'), onClick: () => void undoImport(ids) },
+      action: { label: t('Вернуть'), onClick: () => void undoImport(added) },
     });
   };
 
@@ -169,7 +186,7 @@ export function SportTab({ workouts, selected, onSelect, onEdit, onAddFor, onTem
         </div>
         <div className="mt-4 border-t border-lh-border pt-3">
           <p className="leading-snug">{adviceTitle(advice)}</p>
-          <p className="mt-0.5 text-xs leading-snug text-lh-text-secondary">{lastLine(last, today)}</p>
+          <p className="mt-0.5 text-xs leading-snug text-lh-text-secondary">{lastLine(all.find((s) => s.date <= today), today)}</p>
         </div>
       </section>
 
