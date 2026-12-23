@@ -4,7 +4,7 @@ import { t } from '../../../lib/i18n';
 import { useToast } from '../../../components/ui/toastContext';
 import { ensureAudio, playAlarm } from '../../focus/alarms';
 import { addWorkout, addWorkoutSession, type WorkoutDraft } from '../workoutRepo';
-import { currentIndex, flattenSets, keptKinds, kindMinutes, noteSetIndex, restAfter, whereLabel } from './liveProgram';
+import { currentIndex, doneItem, flattenSets, keptKinds, kindMinutes, noteSetIndex, restAfter, whereLabel } from './liveProgram';
 import { LIVE_KEY, loadLive, saveLive, type LiveState } from './liveState';
 import { LiveCtx, LiveNowCtx, type LiveActions } from './liveWorkout';
 
@@ -201,10 +201,11 @@ export function LiveWorkoutProvider({ children }: { children: ReactNode }) {
     if (!st) return;
     const { feelAfter, effort } = st;
     const list = flattenSets(st.items);
-    const minutes = kindMinutes(st.items, list, st.done, st.startedAt);
+    const endedAt = st.endedAt ?? Date.now();
+    const minutes = kindMinutes(st.items, list, st.done, st.startedAt, endedAt);
     const live: WorkoutLive = {
       startedAt: new Date(st.startedAt).toISOString(),
-      endedAt: new Date(st.endedAt ?? Date.now()).toISOString(),
+      endedAt: new Date(endedAt).toISOString(),
       setsDone: list.filter((x) => st.done[x.key] != null).length,
       setsTotal: list.length,
       ...(st.feelBefore != null ? { feelBefore: st.feelBefore } : {}),
@@ -215,13 +216,14 @@ export function LiveWorkoutProvider({ children }: { children: ReactNode }) {
     const keep = keptKinds(st.items, list, st.done);
     const drafts: WorkoutDraft[] = st.items
       .map((it, k) => ({
-        ...it,
+        ...doneItem(it, k, list, st.done),
         minutes: minutes[k],
         date: st.date,
         effort,
         note: st.note.trim(),
         source: 'manual' as const,
         groupId: null,
+        ...(st.title ? { templateName: st.title } : {}),
       }))
       .filter((_, k) => keep[k])
       .map((d, i) => (i === 0 ? { ...d, live } : d));

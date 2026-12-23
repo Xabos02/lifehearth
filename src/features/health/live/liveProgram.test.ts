@@ -3,6 +3,7 @@ import type { WorkoutExercise, WorkoutTemplateItem } from '../../../db/types';
 import {
   amountChip,
   currentIndex,
+  doneItem,
   flattenSets,
   formatElapsed,
   formatRest,
@@ -132,28 +133,45 @@ describe('kindMinutes', () => {
   const t0 = 1_000_000;
   const min = (m: number) => t0 + m * 60_000;
 
+  const end = min(70);
+
   it('вид с отметками — от отметки прошлого вида до своей последней', () => {
     const done = { '0.0.0': min(13), '1.0.0': min(18), '1.2.1': min(59) };
-    expect(kindMinutes(TEMPLATE_A, sets, done, t0)).toEqual([13, 46, 11]);
+    expect(kindMinutes(TEMPLATE_A, sets, done, t0, end)).toEqual([13, 46, 11]);
   });
 
   it('по времени, а не по порядку формы: силовая раньше бега — бег от конца силовой, а не от старта', () => {
     const done: Record<string, number> = { '0.0.0': min(61), '2.0.0': min(65) };
     sets.filter((x) => x.ki === 1).forEach((x, j) => (done[x.key] = min(4 + j * 4)));
-    expect(kindMinutes(TEMPLATE_A, sets, done, t0)).toEqual([21, 40, 4]);
+    expect(kindMinutes(TEMPLATE_A, sets, done, t0, end)).toEqual([21, 40, 4]);
   });
 
-  it('отметили всё разом в конце — время неизвестно, минуты формы', () => {
-    const done = Object.fromEntries(sets.map((x, j) => [x.key, min(70) + j * 1000]));
-    expect(kindMinutes(TEMPLATE_A, sets, done, t0)).toEqual([12, 45, 11]);
+  it('отметили всё разом в конце — прошедшее время делится по плану видов', () => {
+    const done = Object.fromEntries(sets.map((x, j) => [x.key, min(60) + j * 1000]));
+    // План 12 + 45 + 11 = 68, а прошло 60 минут: сумма не больше прошедшего.
+    expect(kindMinutes(TEMPLATE_A, sets, done, t0, end)).toEqual([11, 40, 10]);
+  });
+
+  it('вид, отмеченный пачкой, получает остаток, а не план: силовая 45 мин при тренировке в 18', () => {
+    const done = { '0.0.0': min(4), '1.0.0': min(18), '1.0.1': min(18) + 1000 };
+    expect(kindMinutes(TEMPLATE_A, sets, done, t0, min(18)).slice(0, 2)).toEqual([4, 14]);
   });
 
   it('отметка сразу после старта — не меньше минуты', () => {
-    expect(kindMinutes(TEMPLATE_A, sets, { '0.0.0': t0 + 5_000 }, t0)[0]).toBe(1);
+    expect(kindMinutes(TEMPLATE_A, sets, { '0.0.0': t0 + 5_000 }, t0, end)[0]).toBe(1);
   });
 
-  it('без отметок — минуты формы, и ноль тоже', () => {
-    expect(kindMinutes([item('stretch', 0, null, [])], flattenSets([item('stretch', 0, null, [])]), {}, t0)).toEqual([0]);
+  it('без отметок экран — секундомер: пишется прошедшее время, а не минуты формы', () => {
+    const run = [item('run', 30, null, [])];
+    expect(kindMinutes(run, flattenSets(run), {}, t0, min(52))).toEqual([52]);
+    const stretch = [item('stretch', 0, null, [])];
+    expect(kindMinutes(stretch, flattenSets(stretch), {}, t0, min(20))).toEqual([20]);
+  });
+
+  it('открыл и сразу закончил или забыл закончить на полдня — минуты формы', () => {
+    const run = [item('run', 30, null, [])];
+    expect(kindMinutes(run, flattenSets(run), {}, t0, min(2))).toEqual([30]);
+    expect(kindMinutes(run, flattenSets(run), {}, t0, min(700))).toEqual([30]);
   });
 });
 
@@ -164,6 +182,18 @@ describe('keptKinds', () => {
   });
   it('не отмечено ничего — вся программа формы', () => {
     expect(keptKinds(TEMPLATE_A, sets, {})).toEqual([true, true, true]);
+  });
+});
+
+describe('doneItem — в запись идёт сделанное, а не план', () => {
+  const sets = flattenSets(TEMPLATE_A);
+  it('отмечены 2 подхода подтягиваний из 4 — в записи 2, брусьев и шеи нет', () => {
+    const got = doneItem(TEMPLATE_A[1], 1, sets, { '1.0.0': 1, '1.0.1': 2 });
+    expect(got.exercises).toEqual([{ ...TEMPLATE_A[1].exercises![0], sets: 2 }]);
+  });
+  it('упражнение без подходов остаётся без них; вид без отметок — как в форме', () => {
+    expect(doneItem(TEMPLATE_A[0], 0, sets, { '0.0.0': 1 })).toEqual(TEMPLATE_A[0]);
+    expect(doneItem(TEMPLATE_A[1], 1, sets, {})).toEqual(TEMPLATE_A[1]);
   });
 });
 

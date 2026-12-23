@@ -28,7 +28,7 @@ export function LiveFinish() {
 
   const done = (pick: (ki: number) => boolean) => sets.filter((x) => pick(x.ki) && live.done[x.key] != null).length;
   const doneAll = done(() => true);
-  const minutes = kindMinutes(live.items, sets, live.done, live.startedAt);
+  const minutes = kindMinutes(live.items, sets, live.done, live.startedAt, live.endedAt ?? live.startedAt);
   const keep = keptKinds(live.items, sets, live.done);
   const color = workoutColor(settings.workoutColor);
   const day = live.date === todayKey() ? t('Сегодня') : formatRu(live.date);

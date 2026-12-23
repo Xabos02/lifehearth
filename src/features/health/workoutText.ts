@@ -1,5 +1,5 @@
 import { format } from 'date-fns';
-import { t } from '../../lib/i18n';
+import { getLang, t } from '../../lib/i18n';
 import { addDaysKey, dateLocale, fromKey, weekStartKey } from '../../lib/dates';
 import type { Workout, WorkoutTemplate } from '../../db/types';
 import { resolveKind, workoutKind } from './workouts';
@@ -27,8 +27,16 @@ export function describeWorkout(w: Workout): string {
   return `${label}${dist}`;
 }
 
+/** Дробь по языку (§7.7): «2,5» / «2.5» — в английском запятая читается
+ *  как разделитель тысяч. Знаков — сколько есть, но не больше `digits`. */
+export function decimal(v: number, digits = 2): string {
+  const s = String(Number(v.toFixed(digits)));
+  return getLang() === 'ru' ? s.replace('.', ',') : s;
+}
+
+/** «4,25 км» — ровно то, что ввели: до десятых пробежка 4,25 читалась «4,3». */
 export function formatKm(km: number): string {
-  return `${km.toFixed(1).replace('.', ',')} ${t('км')}`;
+  return `${decimal(km)} ${t('км')}`;
 }
 
 export function adviceTitle(advice: TodayAdvice): string {

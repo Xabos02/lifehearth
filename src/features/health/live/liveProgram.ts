@@ -1,6 +1,7 @@
-import { getLang, t, tPlural } from '../../../lib/i18n';
+import { t, tPlural } from '../../../lib/i18n';
 import type { WorkoutExercise, WorkoutTemplateItem } from '../../../db/types';
 import { kindOfItem } from '../workoutItem';
+import { decimal } from '../workoutText';
 
 // Программа идущей тренировки — чистые функции над видами формы (канва
 // design/workout-live, вариант Б, 13.12.2026). Подход — одна отметка: у
@@ -29,13 +30,9 @@ function kindName(it: WorkoutTemplateItem): string {
   return it.type === 'custom' ? kind.label : t(kind.label);
 }
 
-/** Дробь по языку (§7.7): «2,5» / «2.5» — в английском запятая читается
- *  как разделитель тысяч. */
-const km = (v: number) => (getLang() === 'ru' ? String(v).replace('.', ',') : String(v));
-
 /** «2 км»; без дистанции — ''. */
 export function distanceChip(it: WorkoutTemplateItem): string {
-  return it.distanceKm != null && it.distanceKm > 0 ? `${km(it.distanceKm)}\u00A0${t('км')}` : '';
+  return it.distanceKm != null && it.distanceKm > 0 ? `${decimal(it.distanceKm)}\u00A0${t('км')}` : '';
 }
 
 /** «12 мин», «2 км» — план вида из формы. */
@@ -117,31 +114,70 @@ export function restAfter(sets: LiveSet[], i: number, done: Record<string, numbe
   return sets[i].restSec;
 }
 
+/** Секундомеру верим от 5 минут до 5 часов: короче — открыли, чтобы отметить
+ *  прошедшую, длиннее — забыли закончить. */
+const TRUST_MIN = 5;
+const TRUST_MAX = 5 * 60;
+
 /** Минуты по видам для записи. Вид с отметками: от последней отметки ДРУГИХ
  *  видов, сделанной до его первой отметки (или от старта), до его последней —
  *  по времени, а не по порядку в форме: начал с силовой, пока дорожка занята, —
- *  бег не забирает её минуты. Отметки пачкой (вид из нескольких подходов
- *  отмечен меньше чем за минуту, или вся тренировка — разом в конце) времени
- *  не говорят — тогда минуты формы. Вид без отметок — тоже минуты формы. */
+ *  бег не забирает её минуты.
+ *
+ *  Отметки пачкой (вид из нескольких подходов отмечен меньше чем за минуту,
+ *  или вся тренировка — разом в конце) и вид без отметок времени не говорят.
+ *  Им достаётся остаток прошедшего времени, поделённый по плану формы: раньше
+ *  туда шёл сам план, и в записи стояло «Силовая 45 мин» при тренировке в 18,
+ *  а секундомер на 52 минуты записывался бегом на 30. */
 export function kindMinutes(
   items: WorkoutTemplateItem[],
   sets: LiveSet[],
   done: Record<string, number>,
   startedAt: number,
+  endedAt: number,
 ): number[] {
   const marked = sets.filter((x) => done[x.key] != null);
   const all = marked.map((x) => done[x.key]);
   const batch = all.length >= 2 && Math.max(...all) - Math.min(...all) < 60_000;
-  return items.map((it, k) => {
+  const known = items.map((_, k) => {
     const own = marked.filter((x) => x.ki === k).map((x) => done[x.key]);
-    if (own.length === 0) return it.minutes;
+    if (own.length === 0) return null;
     const first = Math.min(...own);
     const last = Math.max(...own);
-    if (batch || (own.length >= 2 && last - first < 60_000)) return it.minutes;
+    if (batch || (own.length >= 2 && last - first < 60_000)) return null;
     const before = marked.filter((x) => x.ki !== k && done[x.key] < first).map((x) => done[x.key]);
     const from = before.length ? Math.max(...before) : startedAt;
     return Math.max(1, Math.round((last - from) / 60_000));
   });
+  const total = Math.round(((all.length ? Math.max(...all) : endedAt) - startedAt) / 60_000);
+  const keep = keptKinds(items, sets, done);
+  const rest = items.filter((_, k) => keep[k] && known[k] == null);
+  const plan = rest.reduce((sum, it) => sum + it.minutes, 0);
+  const left = total - known.reduce<number>((sum, m) => sum + (m ?? 0), 0);
+  const trust = total >= TRUST_MIN && total <= TRUST_MAX;
+  return items.map((it, k) => {
+    const m = known[k];
+    if (m != null) return m;
+    if (!keep[k] || !trust) return it.minutes;
+    return Math.max(1, Math.round(plan > 0 ? (left * it.minutes) / plan : left / rest.length));
+  });
+}
+
+/** Вид, как его сделали: упражнения — только с отметками, подходов — сколько
+ *  отмечено. Раньше в запись уходил план целиком: два подхода подтягиваний из
+ *  десяти записывались силовой с брусьями и шеей. Вид без единой отметки —
+ *  как в форме: экран вели секундомером (keptKinds). */
+export function doneItem(it: WorkoutTemplateItem, k: number, sets: LiveSet[], done: Record<string, number>): WorkoutTemplateItem {
+  const marks = sets.filter((x) => x.ki === k && done[x.key] != null);
+  if (!it.exercises?.length || marks.length === 0) return it;
+  return {
+    ...it,
+    exercises: it.exercises.flatMap((e, ei) => {
+      const n = marks.filter((x) => x.ei === ei).length;
+      if (n === 0) return [];
+      return [e.sets == null ? e : { ...e, sets: n }];
+    }),
+  };
 }
 
 /** Какие виды войдут в запись. Вид, где не отмечен ни один подход, не делали
@@ -189,5 +225,5 @@ export function whereLabel(set: LiveSet): string {
 
 /** Воды с собой: «0,75 л»; 0 — «Без воды». */
 export function formatWater(ml: number): string {
-  return ml === 0 ? t('Без воды') : `${km(ml / 1000)}\u00A0${t('л')}`;
+  return ml === 0 ? t('Без воды') : `${decimal(ml / 1000)}\u00A0${t('л')}`;
 }
