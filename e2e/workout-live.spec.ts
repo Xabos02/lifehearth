@@ -742,6 +742,56 @@ test('километры на итоге: план правится на мес�
   await expect.poll(async () => (await kms()).sort()).toEqual([1.5, null]);
 });
 
+test('вернулся с итога и отметил ещё подход — минуты этого вида снова по часам, правка другого цела', async ({ page }) => {
+  await openApp(page, '/more/health');
+  await seedLiveWorkout(page, { view: 'finish' });
+  await page.goto('/more/health');
+  const screen = page.getByTestId('live-workout');
+  const [run, strength] = [minutesOf(page, 'Бег'), minutesOf(page, 'Силовая')];
+  const back = () => page.getByTestId('live-finish').getByRole('button', { name: 'К тренировке' }).click();
+  const finish = () => screen.getByRole('button', { name: 'Закончить', exact: true }).click();
+  await expect(strength).toHaveValue('11');
+  await run.fill('12');
+  await strength.fill('40');
+
+  await back();
+  await page.getByTestId('live-main-button').click();
+  await expect(page.getByTestId('live-main-button')).toHaveText('Пропустить отдых');
+  await finish();
+  // От дорожки (14 минут назад) до подхода, отмеченного сейчас.
+  await expect(strength).toHaveValue('14');
+  await expect(run).toHaveValue('12');
+
+  // Снятая отметка — тоже: время вида снова до первого подхода.
+  await strength.fill('40');
+  await back();
+  await screen.getByRole('button', { name: 'Вся программа' }).click();
+  const program = page.locator(SHEET);
+  await program.getByRole('button', { name: 'Снять отметку: Подтягивания с поясом, подход 2' }).click();
+  await program.getByRole('button', { name: 'Закрыть' }).click();
+  await expect(program).toHaveCount(0);
+  await finish();
+  await expect(strength).toHaveValue('11');
+  await expect(run).toHaveValue('12');
+});
+
+test('километры на итоге — и без плана: у бега поле есть, у силовой нет, вписанное — в записи', async ({ page }) => {
+  await openApp(page, '/more/health');
+  await seedLiveWorkout(page, { view: 'finish' });
+  await page.evaluate((k) => {
+    const s = JSON.parse(localStorage.getItem(k)!);
+    s.items[0].distanceKm = null;
+    localStorage.setItem(k, JSON.stringify(s));
+  }, LIVE_KEY);
+  await page.goto('/more/health');
+  const km = kmOf(page, 'Бег');
+  await expect(km).toHaveValue('');
+  await expect(kmOf(page, 'Силовая')).toHaveCount(0);
+  await km.fill('3,4');
+  await page.getByTestId('live-finish').getByRole('button', { name: 'Сохранить тренировку' }).click();
+  await expect.poll(async () => (await workouts(page)).filter((w) => w.type === 'run').map((w) => w.distanceKm)).toEqual([3.4]);
+});
+
 for (const width of [375, 320])
   test(`${width} px: «км» и «мин» на итоге не теснят название и не вылезают из карточки`, async ({ page }) => {
     await page.setViewportSize({ width, height: 700 });

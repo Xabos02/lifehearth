@@ -30,7 +30,7 @@ import { formatExercises } from './exercises';
 import { sessions, type Session } from './sessions';
 import { SessionSheet } from './SessionSheet';
 import { WorkoutCalendar, type Scale } from './WorkoutCalendar';
-import { decodeCsv, parseWorkoutsCsv, withoutDuplicates } from './importWorkouts';
+import { decodeCsv, minuteFixes, parseWorkoutsCsv, withoutDuplicates } from './importWorkouts';
 import { importParsed, undoImport } from './workoutRepo';
 import { useTemplates } from './templateRepo';
 import { chooseAction, confirmAction } from '../../components/ui/confirmStore';
@@ -119,7 +119,9 @@ export function SportTab({ workouts, selected, onSelect, onEdit, onAddFor, onTem
     }
     // Сверка со ВСЕЙ таблицей, включая удалённые: иначе удалённая рукой
     // запись воскресала при следующем импорте той же выгрузки.
-    const fresh = withoutDuplicates(parsed.rows, await db.workouts.toArray());
+    const known = await db.workouts.toArray();
+    const fresh = withoutDuplicates(parsed.rows, known);
+    const fixes = minuteFixes(parsed.rows, known);
     if (parsed.rows.length === 0) {
       // Колонки есть, но ни одна строка не подошла (дата, которой нет, или
       // позже сегодня) — говорим это, а не «нужны колонки».
@@ -135,17 +137,24 @@ export function SportTab({ workouts, selected, onSelect, onEdit, onAddFor, onTem
       fresh: fresh.length,
       skipped: parsed.skipped,
     });
-    if (fresh.length === 0) {
+    if (fresh.length === 0 && fixes.length === 0) {
       toast(t('Все записи из файла уже есть.'));
       return;
     }
-    if (!(await confirmAction({ title: msg, confirmLabel: t('Добавить'), danger: false }))) return;
-    const added = await importParsed(fresh);
+    if (fresh.length > 0 && !(await confirmAction({ title: msg, confirmLabel: t('Добавить'), danger: false }))) return;
+    const added = await importParsed(fresh, fixes);
     const n = added.ids.length;
     // Ошибочную пачку — одной кнопкой, а не по записи (аудит 1.64.0, H14).
-    toast(t('Добавлено: {n} {what}', { n, what: tPlural(n, ['тренировка', 'тренировки', 'тренировок']) }), {
-      action: { label: t('Вернуть'), onClick: () => void undoImport(added) },
-    });
+    toast(
+      [
+        n > 0 && t('Добавлено: {n} {what}', { n, what: tPlural(n, ['тренировка', 'тренировки', 'тренировок']) }),
+        // Записи есть, но прошлая версия прочла их время неверно.
+        fixes.length > 0 && t('Минуты исправлены по файлу: {n}', { n: fixes.length }),
+      ]
+        .filter(Boolean)
+        .join('. '),
+      { action: { label: t('Вернуть'), onClick: () => void undoImport(added) } },
+    );
   };
 
   return (

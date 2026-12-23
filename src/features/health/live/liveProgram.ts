@@ -134,25 +134,41 @@ export function restAfter(sets: LiveSet[], i: number, done: Record<string, numbe
   return sets[i].restSec;
 }
 
-/** Секундомеру верим от 5 минут до 5 часов: короче — открыли, чтобы отметить
- *  прошедшую, длиннее — забыли закончить. */
+const MIN = 60_000;
+/** Секундомеру без отметок верим от 5 минут до 5 часов: короче — открыли, чтобы
+ *  отметить прошедшую, длиннее — забыли закончить. */
 const TRUST_MIN = 5;
 const TRUST_MAX = 5 * 60;
 
-/** Минуты по видам для записи. Вид с отметками: от последней отметки ДРУГИХ
- *  видов, сделанной до его первой отметки (или от старта), до его последней —
- *  по времени, а не по порядку в форме: начал с силовой, пока дорожка занята, —
- *  бег не забирает её минуты.
+/** Отметки по времени: вид и когда. */
+const marksOf = (sets: LiveSet[], done: Record<string, number>) =>
+  sets
+    .filter((x) => done[x.key] != null)
+    .map((x) => ({ ki: x.ki, at: done[x.key] }))
+    .sort((a, b) => a.at - b.at);
+
+/** «Закончить» нажали, когда занятие давно кончилось: дальше пяти часов от
+ *  старта или больше часа после последней отметки. Отметка раньше пяти минут
+ *  второго не доказывает: «готово» жмут и на старте, а занимаются после. */
+function forgotToEnd(last: number | undefined, startedAt: number, endedAt: number): boolean {
+  if (endedAt - startedAt > TRUST_MAX * MIN) return true;
+  return last != null && last - startedAt >= TRUST_MIN * MIN && endedAt - last > 60 * MIN;
+}
+
+/** Минуты по видам для записи. Промежуток от прошлой отметки (или старта) до
+ *  отметки — время вида, который ею отметили: виды через подход делят час
+ *  пополам, а не берут каждый по 55 минут.
  *
- *  Отметки пачкой (вид из нескольких подходов отмечен меньше чем за минуту,
- *  или вся тренировка — разом в конце) и вид без отметок времени не говорят.
- *  Им достаётся остаток прошедшего времени, поделённый по плану формы: раньше
- *  туда шёл сам план, и в записи стояло «Силовая 45 мин» при тренировке в 18,
- *  а секундомер на 52 минуты записывался бегом на 30.
+ *  О времени молчат отметки пачкой (вид из нескольких подходов или вся
+ *  тренировка — меньше чем за минуту) и единственный подход на всю программу
+ *  (бег «30 мин»): «готово» там жмут когда придётся. Таким видам, как и
+ *  неотмеченным, достаётся остаток до конца тренировки — по плану формы, а где
+ *  его нет, по минутам вида по умолчанию. Конец — «Закончить», а если о нём
+ *  забыли (forgotToEnd) или последняя отметка не молчит, — сама отметка.
  *
- *  Единственный вид без упражнений (бег «30 мин») — тоже секундомер: «готово»
- *  там жмут когда придётся, а занимаются до «Закончить». Дольше пяти часов у
- *  одного вида — забыли закончить: минуты из формы. */
+ *  Округляется накопленное время, а не каждый вид: сумма не больше прошедшего,
+ *  если никто не дотянут до минуты. Минуты формы — когда верить нечему: вид
+ *  вышел длиннее пяти часов или отметок нет, а секундомер вне TRUST. */
 export function kindMinutes(
   items: WorkoutTemplateItem[],
   sets: LiveSet[],
@@ -160,33 +176,38 @@ export function kindMinutes(
   startedAt: number,
   endedAt: number,
 ): number[] {
-  const solo = sets.length === 1 && sets[0].ei < 0;
-  const marked = solo ? [] : sets.filter((x) => done[x.key] != null);
-  const all = marked.map((x) => done[x.key]);
-  const batch = all.length >= 2 && Math.max(...all) - Math.min(...all) < 60_000;
-  const known = items.map((_, k) => {
-    const own = marked.filter((x) => x.ki === k).map((x) => done[x.key]);
-    if (own.length === 0) return null;
-    const first = Math.min(...own);
-    const last = Math.max(...own);
-    if (batch || (own.length >= 2 && last - first < 60_000)) return null;
-    const before = marked.filter((x) => x.ki !== k && done[x.key] < first).map((x) => done[x.key]);
-    const from = before.length ? Math.max(...before) : startedAt;
-    return Math.max(1, Math.round((last - from) / 60_000));
+  const marks = marksOf(sets, done);
+  const last = marks.at(-1);
+  const batch = (list: typeof marks) => list.length > 1 && list.at(-1)!.at - list[0].at < MIN;
+  const silent = items.map((_, k) => {
+    const own = marks.filter((m) => m.ki === k);
+    return own.length === 0 || sets.length === 1 || batch(marks) || batch(own);
   });
-  const total = Math.round(((all.length ? Math.max(...all) : endedAt) - startedAt) / 60_000);
+  const end = last && (!silent[last.ki] || forgotToEnd(last.at, startedAt, endedAt)) ? last.at : endedAt;
+  const total = Math.round((end - startedAt) / MIN);
+  const trust = total >= (last ? 1 : TRUST_MIN) && total <= TRUST_MAX;
+
+  const spent = items.map(() => 0);
+  marks.forEach((m, i) => (spent[m.ki] += m.at - (marks[i - 1]?.at ?? startedAt)));
+  const rest = end - startedAt - spent.reduce((sum, ms, k) => sum + (silent[k] ? 0 : ms), 0);
   const keep = keptKinds(items, sets, done);
-  const rest = items.filter((_, k) => keep[k] && known[k] == null);
-  const plan = rest.reduce((sum, it) => sum + it.minutes, 0);
-  const left = total - known.reduce<number>((sum, m) => sum + (m ?? 0), 0);
-  const trust = total >= TRUST_MIN && total <= TRUST_MAX;
+  const plan = items.map((it, k) => (keep[k] && silent[k] ? it.minutes || kindOfItem(it).defaultMinutes : 0));
+  const planSum = plan.reduce((a, b) => a + b, 0);
+
+  let ms = 0;
   return items.map((it, k) => {
-    const m = known[k];
-    if (m != null) return m > TRUST_MAX ? it.minutes : m;
-    if (!keep[k] || !trust) return it.minutes;
-    return Math.max(1, Math.round(plan > 0 ? (left * it.minutes) / plan : left / rest.length));
+    const own = silent[k] ? (rest * plan[k]) / planSum : spent[k];
+    if (!keep[k] || (silent[k] ? !trust : own > TRUST_MAX * MIN)) return it.minutes;
+    const before = Math.round(ms / MIN);
+    ms += own;
+    return Math.max(1, Math.round(ms / MIN) - before);
   });
 }
+
+/** Новая или снятая отметка вида отменяет правку его минут на итоге: человек
+ *  вернулся доделывать, и исправленное раньше — уже не всё время вида. */
+export const forgetMinutes = (minutes: LiveState['minutes'], key: string): LiveState['minutes'] =>
+  Object.fromEntries(Object.entries(minutes).filter(([k]) => k !== key.split('.')[0]));
 
 /** Километры вида из поля итога — разбором формы: запятая или точка, до сотых;
  *  пусто и ноль — null, дистанции в записи нет. */
@@ -195,8 +216,8 @@ export const kmFromText = (it: WorkoutTemplateItem, text: string): number | null
 
 /** Время и километры итога — одни на экран и на запись: минуты видов
  *  (исправленные на итоге — вместо посчитанных), км (исправленные — вместо
- *  плана формы) и конец. Дольше пяти часов от старта — забыли
- *  закончить: конец тогда — старт и сумма минут, а не 14 часов. */
+ *  плана формы) и конец. Забыли закончить (forgotToEnd) — конец тогда старт и
+ *  сумма минут, а не 14 часов. */
 export function finishTimes(
   st: Pick<LiveState, 'items' | 'done' | 'startedAt' | 'endedAt' | 'minutes' | 'km'>,
   sets: LiveSet[],
@@ -206,9 +227,9 @@ export function finishTimes(
   const counted = kindMinutes(st.items, sets, st.done, st.startedAt, end);
   const minutes = counted.map((m, k) => st.minutes[k] ?? m);
   const km = st.items.map((it, k) => (k in st.km ? st.km[k] : (it.distanceKm ?? null)));
-  const forgot = end - st.startedAt > TRUST_MAX * 60_000;
+  const forgot = forgotToEnd(marksOf(sets, st.done).at(-1)?.at, st.startedAt, end);
   const sum = minutes.reduce((acc, m, k) => acc + (keep[k] ? m : 0), 0);
-  return { keep, counted, minutes, km, forgot, endedAt: forgot ? st.startedAt + sum * 60_000 : end };
+  return { keep, counted, minutes, km, forgot, endedAt: forgot ? st.startedAt + sum * MIN : end };
 }
 
 /** Упражнения вида, как их сделали, — с номером в программе: только с

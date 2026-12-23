@@ -2027,6 +2027,7 @@ export const EN: Record<string, string> = {
   'Давление нижнее': 'Diastolic pressure',
   'Дистанция, км': 'Distance, km',
   'Добавлено: {n} {what}': 'Added: {n} {what}',
+  'Минуты исправлены по файлу: {n}': 'Minutes corrected from the file: {n}',
   'За 30 дней по видам': 'Last 30 days by type',
   'Замеров пока нет': 'No entries yet',
   'Замеры вводятся руками: Apple Health веб-приложению закрыт. Второй замер за день заменяет первый.': 'Entries are typed in by hand: Apple Health is closed to web apps. A second entry on the same day replaces the first.',

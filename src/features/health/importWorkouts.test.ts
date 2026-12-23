@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { decodeCsv, dupKey, parseDate, parseDistance, parseDuration, parseType, parseWorkoutsCsv, splitCsv, UNDONE, withoutDuplicates } from './importWorkouts';
+import { decodeCsv, dupKey, minuteFixes, parseDate, parseDistance, parseDuration, parseType, parseWorkoutsCsv, splitCsv, UNDONE, withoutDuplicates } from './importWorkouts';
 
 describe('разбор ячеек', () => {
   it('даты: ISO, точки, Strava «Sep 10, 2026, 6:02:11 PM», русский месяц', () => {
@@ -176,6 +176,66 @@ describe('CSV целиком', () => {
 
     it('Garmin: «Time» — длительность чч:мм:сс, вопросов нет', () => {
       expect(min(table('Activity Type,Date,Title,Distance,Time', 'Running,2026-12-01 07:10:00,Бег,5.2,00:32:10', 'Cycling,2026-12-02 07:10:00,Вело,60.1,02:10:05'))).toEqual([32, 130]);
+      // Все заезды от пяти часов — не время начала: оно уже в дате.
+      expect(min(table('Activity Type,Date,Title,Distance,Time', 'Cycling,2026-12-01 07:10:00,Вело,150.2,05:12:33', 'Cycling,2026-12-02 08:00:00,Вело,190.1,06:40:00'))).toEqual([313, 400]);
+      // Полночь в дате дописал Excel — «19:30:00» рядом всё ещё начало.
+      expect(table('Дата;Время;Вид', '01.12.2026 0:00:00;19:30:00;Бег').rows).toEqual([]);
+    });
+  });
+
+  // Прошлая версия читала те же файлы иначе, и ключ повтора не совпадал: в
+  // журнале вставала вторая запись, а минуты первой так и оставались кривыми.
+  describe('файл уже загружен прошлой версией', () => {
+    const old = (minutes: number, p: object = {}) => ({
+      id: `r${minutes}`, date: '2026-12-01', type: 'run' as const, minutes, distanceKm: null, source: 'import' as const, importKey: `2026-12-01|run|${minutes}|`, deletedAt: null, ...p,
+    });
+    const file = (header: string, ...rows: string[]) => parseWorkoutsCsv([header, ...rows].join('\n'), '2026-12-23', 'hm').rows;
+    const HM = 'Дата;Вид;Длительность';
+
+    it.each([
+      ['«1:30» как полторы минуты', file(HM, '01.12.2026;Бег;1:30'), 2, 90],
+      ['«0:45» как одна минута', file(HM, '01.12.2026;Бег;0:45'), 1, 45],
+      ['Time вместо Duration', file('Date,Time,Type,Duration', '2026-12-01,19:30,Run,45'), 20, 45],
+      ['«45:30:00» как 45 часов', file(HM, '01.12.2026;Бег;45:30:00'), 2730, 46],
+    ])('%s: копии нет, минуты исправлены', (_, rows, was, now) => {
+      const row = old(was);
+      expect(rows.map((r) => r.minutes)).toEqual([now]);
+      expect(withoutDuplicates(rows, [row])).toEqual([]);
+      const [fix] = minuteFixes(rows, [row]);
+      expect(fix).toEqual({ id: row.id, changes: { minutes: now, importKey: `2026-12-01|run|${now}|` }, was: { minutes: was, importKey: row.importKey } });
+      // Следующий раз — просто «уже есть».
+      const after = { ...row, ...fix.changes };
+      expect([withoutDuplicates(rows, [after]), minuteFixes(rows, [after])]).toEqual([[], []]);
+    });
+
+    it('правленную руками, удалённую и ручную не трогает; отменённую загружает заново', () => {
+      const rows = file(HM, '01.12.2026;Бег;1:30');
+      for (const row of [old(2, { minutes: 80 }), old(2, { deletedAt: '2026-12-02T00:00:00.000Z' })])
+        expect([withoutDuplicates(rows, [row]), minuteFixes(rows, [row])]).toEqual([[], []]);
+      for (const row of [old(2, { importKey: undefined, source: 'manual' }), old(2, { importKey: `${UNDONE}2026-12-01|run|2|` })])
+        expect([withoutDuplicates(rows, [row]), minuteFixes(rows, [row])]).toEqual([rows, []]);
+      // Импорт до 15.11.2026 ключа не помнит — узнаём по полям.
+      expect(minuteFixes(rows, [old(2, { importKey: undefined })])).toHaveLength(1);
+    });
+
+    it('две строки прошлая версия прочла одинаково и записала одну: исправлена первая, вторая — новая', () => {
+      const rows = file(HM, '01.12.2026;Бег;1:30', '01.12.2026;Бег;2:10');
+      expect(withoutDuplicates(rows, [old(2)]).map((r) => r.minutes)).toEqual([130]);
+      expect(minuteFixes(rows, [old(2)]).map((f) => f.changes.minutes)).toEqual([90]);
+    });
+
+    it('своя строка файла важнее совпадения с прежним чтением чужой', () => {
+      // 20 минут загружены нынешней версией, а «19:30» прошлая прочла бы как 20.
+      const rows = file('Date,Time,Type,Duration', '2026-12-01,07:00,Run,20', '2026-12-01,19:30,Run,45');
+      expect(withoutDuplicates(rows, [old(20)]).map((r) => r.minutes)).toEqual([45]);
+      expect(minuteFixes(rows, [old(20)])).toEqual([]);
+    });
+
+    it('незнакомый вид лежал как «Другое»', () => {
+      const rows = file(HM, '01.12.2026;Теннис;1:30');
+      const row = old(2, { type: 'other', importKey: '2026-12-01|other|2|' });
+      expect(withoutDuplicates(rows, [row])).toEqual([]);
+      expect(minuteFixes(rows, [row])[0].changes).toEqual({ minutes: 90, importKey: '2026-12-01|custom:теннис|90|' });
     });
   });
 

@@ -57,6 +57,22 @@ describe('ход живой тренировки', () => {
   });
 });
 
+describe('ход живой тренировки — соседу с той же датой', () => {
+  // Занятие, разорванное переносом до 1.78.0: groupId общий, а дни разные.
+  it('первый по порядку вид лежит на другом дне — ход идёт тому, что остался на этом', async () => {
+    const [strength, run] = await addWorkoutSession([draft('strength'), draft('run', { live: LIVE }), draft('boxing')]);
+    await db.workouts.update(strength.id, { date: '2026-12-20' });
+    await removeWorkouts(run, await sessionMates(run), false);
+    expect((await stored()).map((w) => [w.type, !!w.live])).toEqual([['strength', false], ['boxing', true]]);
+  });
+  it('на этом дне соседей нет — любому другому виду занятия', async () => {
+    const [strength, run] = await addWorkoutSession([draft('strength'), draft('run', { live: LIVE })]);
+    await db.workouts.update(strength.id, { date: '2026-12-20' });
+    await removeWorkouts(run, await sessionMates(run), false);
+    expect((await stored()).map((w) => [w.type, !!w.live])).toEqual([['strength', true]]);
+  });
+});
+
 describe('заметка и «как прошло» — одни на занятие', () => {
   it('правка одного вида идёт остальным, где стояло то же; нетронутое не пишется', async () => {
     const [, strength] = await session();
@@ -88,4 +104,16 @@ it('импорт незнакомого вида заводит его в спр
   ]);
   await undoImport(added);
   expect([alive(await db.workouts.toArray()), alive(await db.exerciseDefs.toArray())]).toEqual([[], []]);
+});
+
+it('импорт чинит минуты прошлой версии вместе с добавлением, «Вернуть» возвращает и их', async () => {
+  const row = { date: '2026-12-01', type: 'run' as const, minutes: 2, distanceKm: null, note: '' };
+  const { ids } = await importParsed([row]);
+  const was = { minutes: 2, importKey: '2026-12-01|run|2|' };
+  const fix = { id: ids[0], changes: { minutes: 90, importKey: '2026-12-01|run|90|' }, was };
+  const added = await importParsed([{ ...row, date: '2026-12-02', minutes: 30 }], [fix]);
+  expect((await stored()).map((w) => w.minutes).sort()).toEqual([30, 90]);
+  expect(await db.workouts.get(ids[0])).toMatchObject(fix.changes);
+  await undoImport(added);
+  expect(await stored()).toMatchObject([{ id: ids[0], ...was }]);
 });

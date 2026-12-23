@@ -1,5 +1,6 @@
 import type { Workout, WorkoutExercise, WorkoutTemplate } from '../../db/types';
 import { addDaysKey } from '../../lib/dates';
+import { nameKey } from './exercises';
 
 // Занятия и история упражнений — чистые функции над списком живых записей
 // (канва design/workout-log, 23.12.2026). В базе занятие лежит по видам с
@@ -45,8 +46,6 @@ export interface PastExercise {
   exercise: WorkoutExercise;
 }
 
-const nameKey = (name: string) => name.trim().toLowerCase();
-
 /** Как упражнение делали раньше, свежее первым. Имя — без учёта регистра и
  *  пробелов по краям, как в подсказках (exerciseSuggestions). */
 export function exerciseHistory(workouts: Workout[], name: string): PastExercise[] {
@@ -54,8 +53,23 @@ export function exerciseHistory(workouts: Workout[], name: string): PastExercise
   const out: PastExercise[] = [];
   for (const s of sessions(workouts))
     for (const w of s.items)
-      for (const e of w.exercises ?? []) if (nameKey(e.name) === key) out.push({ date: w.date, id: w.id, exercise: e });
+      for (const e of w.exercises ?? []) if (key && nameKey(e?.name) === key) out.push({ date: w.date, id: w.id, exercise: e });
   return out;
+}
+
+const exerciseNames = (items: { exercises?: WorkoutExercise[] }[]) =>
+  new Set(items.flatMap((x) => x.exercises ?? []).map((e) => nameKey(e?.name)).filter(Boolean));
+
+/** По какому шаблону занятие, если имя не подсказало: у записей до 23.12.2026
+ *  его нет, а переименованный шаблон по старому не находится. Тот, с кем больше
+ *  всего общих упражнений, — от двух или все, что были; ничья — не угадываем.
+ *  Только для совета: в журнале имени не выдумываем. */
+function guessTemplate(s: Session, templates: WorkoutTemplate[]): WorkoutTemplate | null {
+  const names = exerciseNames(s.items);
+  const common = templates.map((tpl) => [...exerciseNames(tpl.items)].filter((n) => names.has(n)).length);
+  const best = Math.max(0, ...common);
+  if (!best || (best < 2 && best < names.size) || common.filter((n) => n === best).length > 1) return null;
+  return templates[common.indexOf(best)];
 }
 
 /** Какой шаблон следующий: тот из ходовых, что дольше всех не делали.
@@ -65,9 +79,10 @@ export function exerciseHistory(workouts: Workout[], name: string): PastExercise
 export function nextTemplate(templates: WorkoutTemplate[], workouts: Workout[], today: string): WorkoutTemplate | null {
   const last = new Map<string, string>();
   const from = addDaysKey(today, -28);
-  for (const w of workouts) {
-    if (!w.templateName || w.date > today || w.date < from) continue;
-    if (w.date > (last.get(w.templateName) ?? '')) last.set(w.templateName, w.date);
+  for (const s of sessions(workouts)) {
+    if (s.date > today || s.date < from) continue;
+    const name = (templates.find((tpl) => tpl.name === s.templateName) ?? guessTemplate(s, templates))?.name;
+    if (name && s.date > (last.get(name) ?? '')) last.set(name, s.date);
   }
   const used = templates.filter((tpl) => last.has(tpl.name));
   const pool = used.length >= 2 ? used : templates;

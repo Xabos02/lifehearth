@@ -531,4 +531,10 @@ describe('чтение отдаёт короткие id', () => {
     ]);
     expect(r.count).toBe(2);
   });
+
+  it('list_sport: неподтверждённый диапазон из шаблона — «(по плану)», а не сделанное', async () => {
+    await run('log_workout', { items: [{ type: 'strength', minutes: 45 }] });
+    await db.workouts.toCollection().modify({ exercises: [{ name: 'Тяга', sets: 4, reps: 6, repsTo: 8, plan: true }] });
+    expect((await runTool('list_sport', '{}')).text).toContain('"exercises":"Тяга 4×6–8 (по плану)"');
+  });
 });

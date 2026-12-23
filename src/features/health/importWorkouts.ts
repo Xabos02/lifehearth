@@ -18,6 +18,8 @@ export interface ParsedWorkout {
   /** Название вида, которого нет среди встроенных («Теннис»): type — custom. */
   customLabel?: string;
   minutes: number;
+  /** Минуты этой строки, как их читала версия до 23.12.2026, если иначе. */
+  wasMinutes?: number;
   distanceKm: number | null;
   note: string;
 }
@@ -99,6 +101,9 @@ const COLUMNS: Record<'date' | 'type' | 'duration' | 'distance' | 'note', string
   note: ['activity name', 'name', 'title', 'заметка', 'описание', 'description'],
 };
 
+/** Колонка длительности до 23.12.2026: «Time» шло раньше «Duration». */
+const OLD_DURATION = ['moving time', 'elapsed time', 'time', 'duration', 'minutes', 'длительность', 'минуты', 'время'];
+
 function findColumn(header: string[], names: string[]): number {
   const norm = header.map((h) => h.trim().toLowerCase());
   for (const n of names) {
@@ -150,14 +155,14 @@ function dateKeyOf(s: string): string | null {
  *  «45 мин». Число без единиц больше 300 считается секундами: тренировок дольше
  *  пяти часов не бывает, а Strava пишет ровно секунды. seconds — колонка, где
  *  голое число всегда секунды (у Strava): там и 240 — это 4 минуты. clock — как
- *  читать «1:30», решает вся колонка (clockOf). */
-export function parseDuration(raw: string, seconds = false, clock: Clock = 'ms'): number | null {
+ *  читать «1:30», решает вся колонка (clockOf); 'old' — как до 23.12.2026. */
+export function parseDuration(raw: string, seconds = false, clock: Clock | 'old' = 'ms'): number | null {
   const s = raw.trim().toLowerCase().replace(',', '.');
   if (!s) return null;
   let m = s.match(/^(\d{1,2}):(\d{2}):(\d{2})$/);
   // Вписанное в Excel «45:30» выгружается как «45:30:00»: сутками не
   // тренируются, это те же минуты с секундами.
-  if (m && +m[1] >= 24) return Math.round(+m[1] + +m[2] / 60);
+  if (m && +m[1] >= 24 && clock !== 'old') return Math.round(+m[1] + +m[2] / 60);
   if (m) return Math.round(+m[1] * 60 + +m[2] + +m[3] / 60);
   m = s.match(/^(\d{1,3}):(\d{2})$/);
   if (m) return clock === 'hm' ? +m[1] * 60 + +m[2] : Math.round(+m[1] + +m[2] / 60);
@@ -245,6 +250,7 @@ export function parseWorkoutsCsv(text: string, today: string = todayKey(), clock
     note: findColumn(header, COLUMNS.note),
   };
   if (ci.date < 0 || ci.duration < 0) return { rows: [], skipped: table.length - 1 };
+  const oldDuration = findColumn(header, OLD_DURATION);
   // Время Strava — всегда секунды: иначе короткая запись в 240 с читалась
   // как 240 минут, по порогу «больше 300 — секунды».
   const inSeconds = ['moving time', 'elapsed time'].includes(header[ci.duration].trim().toLowerCase());
@@ -254,7 +260,11 @@ export function parseWorkoutsCsv(text: string, today: string = todayKey(), clock
     const date = parseDate(cells[ci.date] ?? '');
     return date && date <= today ? [{ cells, date, km: ci.distance >= 0 ? parseDistance(cells[ci.distance] ?? '') : null }] : [];
   });
-  const start = ['time', 'время'].includes(header[ci.duration].trim().toLowerCase());
+  // Начало уже стоит в дате («2026-12-01 07:10:00» у Garmin) — «Time» рядом с
+  // ней длительность; полночь туда дописывает Excel, это не начало.
+  const start =
+    ['time', 'время'].includes(header[ci.duration].trim().toLowerCase()) &&
+    !dated.some(({ cells }) => /\d,?[ T](?!0?0:00)\d{1,2}:\d{2}/.test(cells[ci.date]));
   const times = dated.flatMap(({ cells, km }) => {
     const raw = (cells[ci.duration] ?? '').trim();
     return /^\d{1,3}(:\d{2}){1,2}$/.test(raw) ? [{ raw, time: raw.split(':'), km }] : [];
@@ -275,12 +285,15 @@ export function parseWorkoutsCsv(text: string, today: string = todayKey(), clock
   for (const { cells, date, km } of dated) {
     const minutes = parseDuration(cells[ci.duration] ?? '', inSeconds, read);
     if (minutes === null || minutes <= 0) continue;
+    // Колонки Strava у обеих версий одни и те же — inSeconds годится и здесь.
+    const was = parseDuration(cells[oldDuration] ?? '', inSeconds, 'old');
     const kind = ci.type >= 0 ? (cells[ci.type] ?? '').trim() : '';
     const type = parseType(kind);
     const unknown = type === 'other' && /\p{L}/u.test(kind) && !builtinKind(kind);
     rows.push({
       date,
       minutes,
+      ...(was && was !== minutes ? { wasMinutes: was } : {}),
       distanceKm: km && km > 0 ? km : null,
       // Незнакомый вид («Теннис») — своим, как в форме (там же предел 40).
       ...(unknown && !byName ? { type: 'custom', customLabel: kind.slice(0, 40).trim() } : { type }),
@@ -297,28 +310,75 @@ type DupKey = Pick<Workout, 'date' | 'type' | 'minutes' | 'distanceKm'> & { cust
 export const dupKey = (w: DupKey) =>
   `${w.date}|${w.customLabel ? `custom:${w.customLabel.toLowerCase()}` : w.type}|${w.minutes}|${w.distanceKm == null ? '' : Math.round(w.distanceKm)}`;
 
+type Existing = DupKey & Pick<Workout, 'importKey'> & Partial<Pick<Workout, 'id' | 'source' | 'deletedAt'>>;
+
+/** Импортированная запись помнит ключ своей строки файла: поправленные минуты
+ *  по текущим полям уже не совпадали, и повтор файла возвращал исходную копию
+ *  второй записью. Пачка, отменённая «Вернуть», — не «уже есть»: иначе тот же
+ *  файл после отмены больше не импортировался. */
+const knownKeys = (existing: Existing[]) =>
+  new Set(existing.flatMap((w) => (w.importKey?.startsWith(UNDONE) ? [] : w.importKey ? [w.importKey, dupKey(w)] : [dupKey(w)])));
+
+/** Ключ строки, как его писала версия до 23.12.2026: со своими минутами, а
+ *  незнакомый вид — «Другим». */
+const oldKey = (r: ParsedWorkout) =>
+  dupKey({ ...r, minutes: r.wasMinutes ?? r.minutes, type: r.customLabel ? 'other' : r.type, customLabel: null });
+
+/** Строка файла → запись, в которой её оставила прошлая версия с другими
+ *  минутами. Только среди импортированных: у ручной пробежки на 20 минут со
+ *  строкой «19:30» общего — одно совпадение. Одна запись — одной строке: две
+ *  строки, прочитанные прежде одинаково, записывались один раз. */
+function importedBefore<W extends Existing>(rows: ParsedWorkout[], existing: W[]): Map<ParsedWorkout, W> {
+  const have = knownKeys(existing);
+  const own = new Set(rows.map(dupKey));
+  const by = new Map<string, W>();
+  for (const w of existing) {
+    const key = w.importKey ?? (w.source === 'import' ? dupKey(w) : '');
+    // Запись, чья строка файла и сейчас читается так же, — не чужая старая.
+    if (!own.has(key)) by.set(key, w);
+  }
+  const out = new Map<ParsedWorkout, W>();
+  for (const r of rows) {
+    const w = r.wasMinutes === undefined || have.has(dupKey(r)) ? undefined : by.get(oldKey(r));
+    if (w && by.delete(oldKey(r))) out.set(r, w);
+  }
+  return out;
+}
+
+export interface MinuteFix {
+  id: string;
+  changes: { minutes: number; importKey: string };
+  /** Как было — для «Вернуть». */
+  was: { minutes: number; importKey?: string };
+}
+
+/** Повтор файла чинит минуты, которые прошлая версия прочла неверно. Правленные
+ *  с тех пор руками и удалённые — не трогает. */
+export function minuteFixes(rows: ParsedWorkout[], existing: (Existing & Pick<Workout, 'id'>)[]): MinuteFix[] {
+  return [...importedBefore(rows, existing)].flatMap(([r, w]) =>
+    w.minutes === r.wasMinutes && !w.deletedAt
+      ? [{ id: w.id, changes: { minutes: r.minutes, importKey: dupKey(r) }, was: { minutes: w.minutes, importKey: w.importKey } }]
+      : [],
+  );
+}
+
 /** Убрать из разобранного то, что уже есть: та же дата, вид, минуты и
  *  дистанция до целого км (две пробежки одного дня по 30 минут — утро 5 км и
  *  вечер 7 км — разные записи). Файл выгрузки обычно содержит всё с начала
  *  времён, а импортируют его не раз. В existing передавать ВСЮ таблицу, с
  *  удалёнными: иначе удалённая рукой запись воскресает при следующем импорте. */
-export function withoutDuplicates(rows: ParsedWorkout[], existing: (DupKey & Pick<Workout, 'importKey'>)[]): ParsedWorkout[] {
-  // Импортированная запись помнит ключ своей строки файла: поправленные
-  // минуты по текущим полям уже не совпадали, и повтор файла возвращал
-  // исходную копию второй записью. Пачка, отменённая «Вернуть», — не «уже
-  // есть»: иначе тот же файл после отмены больше не импортировался.
-  const seen = new Set(
-    existing.flatMap((w) => (w.importKey?.startsWith(UNDONE) ? [] : w.importKey ? [w.importKey, dupKey(w)] : [dupKey(w)])),
-  );
+export function withoutDuplicates(rows: ParsedWorkout[], existing: Existing[]): ParsedWorkout[] {
+  const seen = knownKeys(existing);
   // До 23.12.2026 незнакомый вид импортировался как «Другое» — та же строка
   // файла под прежним ключом тоже «уже есть».
   const old = new Set(seen);
+  const before = importedBefore(rows, existing);
   const out: ParsedWorkout[] = [];
   for (const r of rows) {
     const key = dupKey(r);
     if (seen.has(key) || (r.customLabel && old.has(dupKey({ ...r, type: 'other', customLabel: null })))) continue;
     seen.add(key);
-    out.push(r);
+    if (!before.has(r)) out.push(r);
   }
   return out;
 }

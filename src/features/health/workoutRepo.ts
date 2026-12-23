@@ -4,7 +4,7 @@ import { scheduleSyncSoon } from '../../lib/sync';
 import { isDateKey } from '../../lib/dates';
 import type { Workout } from '../../db/types';
 import { addExerciseDef } from './exerciseDefRepo';
-import { dupKey, UNDONE, type ParsedWorkout } from './importWorkouts';
+import { dupKey, UNDONE, type MinuteFix, type ParsedWorkout } from './importWorkouts';
 
 export type WorkoutDraft = Omit<Workout, keyof import('../../db/types').BaseEntity>;
 
@@ -23,8 +23,11 @@ export async function addWorkout(draft: WorkoutDraft): Promise<Workout> {
 
 /** Ход живой тренировки (`live`: время, самочувствие, заметки по ходу) лежит в
  *  одной записи, а принадлежит занятию. Запись уходит из занятия одна —
- *  удалена или перенесена — ход остаётся соседу: раньше он пропадал с ней. */
-const heir = (w: Workout, mates: Workout[]) => (w.live && !mates.some((m) => m.live) ? mates[0] : undefined);
+ *  удалена или перенесена — ход остаётся соседу: раньше он пропадал с ней.
+ *  Сосед — с того же дня: у занятий, разорванных старым переносом, groupId
+ *  общий и с чужим днём, и ход уезжал туда. */
+const heir = (w: Workout, mates: Workout[]) =>
+  w.live && !mates.some((m) => m.live) ? (mates.find((m) => m.date === w.date) ?? mates[0]) : undefined;
 
 /** Мягкое удаление вида или (`whole`) всего занятия — одной записью: убитая на
  *  середине вкладка не оставит полузанятие. */
@@ -95,16 +98,18 @@ export async function addWorkoutSession(items: WorkoutDraft[]): Promise<Workout[
   return rows;
 }
 
-/** Что добавил импорт: записи и новые свои виды — «Вернуть» убирает и те, и те. */
+/** Что сделал импорт: записи, новые свои виды и починенные минуты — «Вернуть»
+ *  отменяет всё сразу. */
 export interface Imported {
   ids: string[];
   defIds: string[];
+  fixes: MinuteFix[];
 }
 
 /** Импорт разобранных строк — одной транзакцией: выгрузка за год это сотни
  *  строк, и по одной они бы дёргали liveQuery экрана на каждую, а обрыв на
  *  середине оставлял бы половину. Все с пометкой source=import. */
-export async function importParsed(rows: ParsedWorkout[]): Promise<Imported> {
+export async function importParsed(rows: ParsedWorkout[], fixes: MinuteFix[] = []): Promise<Imported> {
   const ids: string[] = [];
   const defIds = new Set<string>();
   await db.transaction('rw', db.workouts, db.exerciseDefs, async () => {
@@ -128,19 +133,21 @@ export async function importParsed(rows: ParsedWorkout[]): Promise<Imported> {
       });
       ids.push(w.id);
     }
+    await updateMany(db.workouts, fixes);
   });
-  return { ids, defIds: [...defIds] };
+  return { ids, defIds: [...defIds], fixes };
 }
 
 /** «Вернуть» после импорта: пачка мягко удаляется одной записью (могла уже
  *  уйти в синк — жёсткое удаление вернулось бы с сервера), а её ключи
  *  помечаются отменёнными: тот же файл потом импортируется снова. */
-export async function undoImport({ ids, defIds }: Imported): Promise<void> {
+export async function undoImport({ ids, defIds, fixes }: Imported): Promise<void> {
   const rows = await db.workouts.bulkGet(ids);
   const ts = new Date().toISOString();
   await updateMany(
     db.workouts,
     rows.flatMap((w) => (w ? [{ id: w.id, changes: { deletedAt: ts, importKey: UNDONE + (w.importKey ?? dupKey(w)) } }] : [])),
   );
+  await updateMany(db.workouts, fixes.map((f) => ({ id: f.id, changes: f.was })));
   await updateMany(db.exerciseDefs, defIds.map((id) => ({ id, changes: { deletedAt: ts } })));
 }

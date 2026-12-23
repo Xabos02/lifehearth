@@ -4,7 +4,7 @@ import { t } from '../../../lib/i18n';
 import { useToast } from '../../../components/ui/toastContext';
 import { ensureAudio, playAlarm } from '../../focus/alarms';
 import { addWorkout, addWorkoutSession, type WorkoutDraft } from '../workoutRepo';
-import { currentIndex, doneItem, finishTimes, flattenSets, noteSetIndex, patchExercise, restAfter, whereLabel } from './liveProgram';
+import { currentIndex, doneItem, finishTimes, flattenSets, forgetMinutes, noteSetIndex, patchExercise, restAfter, whereLabel } from './liveProgram';
 import { LIVE_KEY, loadLive, saveLive, type LiveState } from './liveState';
 import { LiveCtx, LiveNowCtx, type LiveActions } from './liveWorkout';
 
@@ -135,7 +135,7 @@ export function LiveWorkoutProvider({ children }: { children: ReactNode }) {
     const sec = restAfter(list, i, done);
     // Отдыхать перед пустотой незачем: всё остальное уже отмечено.
     const rest = sec != null && currentIndex(list, done) >= 0 ? { until: n + sec * 1000, total: sec * 1000 } : null;
-    persist({ ...st, done, rest });
+    persist({ ...st, done, rest, minutes: forgetMinutes(st.minutes, list[i].key) });
   }, [persist]);
 
   const toggleSet = useCallback(
@@ -148,7 +148,7 @@ export function LiveWorkoutProvider({ children }: { children: ReactNode }) {
       // Отмечено всё — отдых снимается, как в check(): иначе колокольчик
       // прозвенел бы над «Все подходы отмечены».
       const rest = currentIndex(flattenSets(st.items), done) < 0 ? null : st.rest;
-      persist({ ...st, done, rest });
+      persist({ ...st, done, rest, minutes: forgetMinutes(st.minutes, key) });
     },
     [persist],
   );

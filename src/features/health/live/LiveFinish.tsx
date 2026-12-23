@@ -11,6 +11,7 @@ import { t, tPlural } from '../../../lib/i18n';
 import { formatRu, todayKey } from '../../../lib/dates';
 import { ENERGY_LABEL } from '../../../lib/energy';
 import { ExerciseFacts } from '../ExerciseHistorySheet';
+import { kindOfItem } from '../workoutItem';
 import { EFFORT_LABELS, workoutColor } from '../workouts';
 import { decimal } from '../workoutText';
 import { doneExercises, finishTimes, formatElapsed, formatWater, kmFromText } from './liveProgram';
@@ -148,12 +149,14 @@ export function LiveFinish() {
               const n = sets.filter((x) => x.ki === k).length;
               const d = done((ki) => ki === k);
               const label = sets.find((x) => x.ki === k)?.kindLabel ?? '';
+              // Километры и без плана: в форме их не вписывали, а пробежал — знает.
+              const hasKm = kindOfItem(it).hasDistance || !!it.distanceKm;
               const marks = n > 1 || d < n ? t('{done} из {total}', { done: d, total: n }) : '';
               return (
                 // Два поля рядом с длинным названием или на 320 не встают —
                 // уходят второй строкой; минуты и там под минутами соседей.
                 <div key={k} className={`flex min-h-12 flex-wrap items-center gap-x-3 px-4 py-1 ${k > 0 ? 'border-t border-lh-border' : ''}`}>
-                  <span className={`flex min-w-0 items-center gap-3 ${it.distanceKm ? 'flex-auto' : 'flex-1'}`}>
+                  <span className={`flex min-w-0 items-center gap-3 ${hasKm ? 'flex-auto' : 'flex-1'}`}>
                     <span
                       className={`size-2.5 shrink-0 rounded-full ${keep[k] ? '' : 'bg-lh-border-strong'}`}
                       style={keep[k] ? { background: color } : undefined}
@@ -170,7 +173,7 @@ export function LiveFinish() {
                   </span>
                   {keep[k] && (
                     <span className="ml-auto flex shrink-0 gap-3">
-                      {it.distanceKm ? (
+                      {hasKm && (
                         <FactField
                           label={`${t('Дистанция, км')}: ${label}`}
                           unit={t('км')}
@@ -179,7 +182,7 @@ export function LiveFinish() {
                           clean={(v) => (/^\d{0,4}([.,]\d{0,2})?$/.test(v) ? v : null)}
                           onText={(v) => setFinish({ km: { ...live.km, [k]: kmFromText(it, v) } })}
                         />
-                      ) : null}
+                      )}
                       <FactField
                         label={t('Минуты: {name}', { name: label })}
                         unit={t('мин')}

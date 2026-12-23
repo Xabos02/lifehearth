@@ -37,6 +37,11 @@ describe('exerciseHistory', () => {
       ['2026-12-01', '+5 кг'],
     ]);
   });
+  it('упражнение без названия из синка не роняет и ни с чем не совпадает', () => {
+    const rows = [w('2026-12-01', { exercises: [{ sets: 3, reps: 10 } as never, { name: 'Тяга', sets: 4, reps: 8 }] })];
+    expect(exerciseHistory(rows, 'Тяга')).toHaveLength(1);
+    expect(exerciseHistory(rows, ' ')).toEqual([]);
+  });
 });
 
 describe('nextTemplate', () => {
@@ -55,5 +60,27 @@ describe('nextTemplate', () => {
   });
   it('запись старше четырёх недель ходовым шаблон не делает', () => {
     expect(nextTemplate([A, B, C], [did('А', '2026-12-21'), did('В', '2026-10-01')], today)?.name).toBe('Б');
+  });
+
+  // У записей до 23.12.2026 имени шаблона нет, а переименованный шаблон своих
+  // занятий по имени не находит — совет всегда был «первый шаблон».
+  const full = (name: string, ...exercises: string[]) =>
+    ({ id: name, name, items: [{ type: 'strength', exercises: exercises.map((n) => ({ name: n, sets: 3, reps: 8 })) }] }) as unknown as WorkoutTemplate;
+  const [X, Y] = [full('А', 'Подтягивания', 'Брусья', 'Шея'), full('Б', 'Присед', 'Жим', 'Брусья')];
+  const old = (names: string[], p: Partial<Workout> = {}) => w('2026-12-22', { exercises: names.map((name) => ({ name, sets: 3, reps: 8 })), ...p });
+  it.each([
+    ['два общих', ['подтягивания ', 'Брусья'], {}, 'Б'],
+    ['имя старое, упражнения те же', ['Подтягивания', 'Шея', 'Планка'], { templateName: 'День 1' }, 'Б'],
+    ['одно общее из одного', ['Шея'], {}, 'Б'],
+    ['одно общее из двух — мало', ['Шея', 'Планка'], {}, 'А'],
+    ['ничья — не угадывать', ['Брусья'], {}, 'А'],
+    ['своё имя важнее упражнений', ['Присед', 'Жим'], { templateName: 'А' }, 'Б'],
+    ['без упражнений', [], {}, 'А'],
+  ])('занятие без имени шаблона — по упражнениям: %s', (_, names, p, want) => {
+    expect(nextTemplate([X, Y], [old(names, p)], today)?.name).toBe(want);
+  });
+  it('упражнения занятия — со всех его видов', () => {
+    const rows = [old(['Шея', 'Планка'], { groupId: 'g' }), old(['Подтягивания', 'Мост'], { groupId: 'g', type: 'stretch' })];
+    expect(nextTemplate([X, Y], rows, today)?.name).toBe('Б');
   });
 });
