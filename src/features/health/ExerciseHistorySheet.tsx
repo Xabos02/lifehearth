@@ -1,21 +1,9 @@
-import { format } from 'date-fns';
 import { Sheet } from '../../components/ui/Sheet';
 import { t } from '../../lib/i18n';
-import { dateLocale, fromKey, todayKey } from '../../lib/dates';
-import type { Workout, WorkoutExercise } from '../../db/types';
-import { formatAmount } from './exercises';
+import type { Workout } from '../../db/types';
+import { amountAndWeight } from './exercises';
 import { exerciseHistory } from './sessions';
-
-/** «4×6–8, +12,5 кг» — что сделано; одно имя без чисел — ''. */
-export function amountAndWeight(e: WorkoutExercise): string {
-  return [formatAmount(e), e.weight].filter(Boolean).join(', ');
-}
-
-/** «19 дек»; прошлый год — с годом: история длиннее двенадцати месяцев
- *  иначе показывала бы два одинаковых «19 дек». */
-export function shortDay(date: string): string {
-  return format(fromKey(date), date.slice(0, 4) === todayKey().slice(0, 4) ? 'd MMM' : 'd MMM yyyy', { locale: dateLocale() });
-}
+import { shortDay } from './workoutText';
 
 /** Как упражнение делали раньше: день — подходы, повторы, вес. Отсюда видно,
  *  растёт ли вес (аудит 1.64.0, H5). `name` null — шторка закрыта. */

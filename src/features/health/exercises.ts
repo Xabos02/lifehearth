@@ -34,6 +34,11 @@ export function formatExercise(e: WorkoutExercise): string {
   return e.weight ? `${head}, ${e.weight}` : head;
 }
 
+/** «4×6–8, +12,5 кг» — что сделано; одно имя без чисел — ''. */
+export function amountAndWeight(e: WorkoutExercise): string {
+  return [formatAmount(e), e.weight].filter(Boolean).join(', ');
+}
+
 /** Все упражнения вида одной строкой через « · »; нет упражнений — ''. */
 export function formatExercises(list: WorkoutExercise[] | undefined): string {
   return (list ?? []).map(formatExercise).join(' · ');

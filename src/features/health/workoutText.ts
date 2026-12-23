@@ -1,6 +1,6 @@
 import { format } from 'date-fns';
 import { getLang, t } from '../../lib/i18n';
-import { addDaysKey, dateLocale, fromKey, weekStartKey } from '../../lib/dates';
+import { addDaysKey, dateLocale, fromKey, todayKey, weekStartKey } from '../../lib/dates';
 import type { Workout, WorkoutTemplate } from '../../db/types';
 import { resolveKind, workoutKind } from './workouts';
 import { formatDuration } from '../../lib/duration';
@@ -15,6 +15,12 @@ export function relativeDay(date: string, today: string): string {
   if (date === addDaysKey(today, -2)) return t('позавчера');
   if (date >= weekStartKey(today)) return format(fromKey(date), 'EEEE', { locale: dateLocale() });
   return format(fromKey(date), 'd MMMM', { locale: dateLocale() });
+}
+
+/** «19 дек»; прошлый год — с годом: история длиннее двенадцати месяцев
+ *  иначе показывала бы два одинаковых «19 дек». */
+export function shortDay(date: string): string {
+  return format(fromKey(date), date.slice(0, 4) === todayKey().slice(0, 4) ? 'd MMM' : 'd MMM yyyy', { locale: dateLocale() });
 }
 
 /** «бег 5,2 км» / «гири». */
