@@ -1,5 +1,4 @@
-import { useEffect, useRef, useState, type ChangeEvent } from 'react';
-import { format } from 'date-fns';
+import { useEffect, useLayoutEffect, useRef, useState, type ChangeEvent } from 'react';
 import { Sheet } from '../../components/ui/Sheet';
 import { Chip } from '../../components/ui/Chip';
 import { Button } from '../../components/ui/Button';
@@ -9,20 +8,20 @@ import { ICON } from '../../components/ui/icons';
 import { HIT_SLOP_44 } from '../../components/ui/hitSlop';
 import { t } from '../../lib/i18n';
 import { todayKey } from '../../lib/dates';
-import type { EnergyLevel, Workout, WorkoutLive, WorkoutTemplate } from '../../db/types';
+import type { Workout, WorkoutTemplate } from '../../db/types';
 import { EFFORT_LABELS } from './workouts';
 import { addWorkout, addWorkoutSession, removeWorkouts, sessionMates, updateWithMates, type WorkoutDraft } from './workoutRepo';
 import { addTemplate } from './templateRepo';
 import { TemplatesSheet } from './TemplatesSheet';
+import { TemplateNameSheet } from './TemplateNameSheet';
+import { LiveSummary } from './LiveSummary';
 import { ItemFields } from './ItemFields';
 import { itemFromSaved, kindPending, newItem, newItemLike, savedFromItem, type Item } from './workoutItem';
 import { describeWorkout } from './workoutText';
 import { chooseAction, confirmAction } from '../../components/ui/confirmStore';
-import { formatDuration } from '../../lib/duration';
-import { ENERGY_LABEL } from '../../lib/energy';
+import { useToast } from '../../components/ui/toastContext';
 import { useLiveWorkout } from './live/liveWorkout';
 import { LiveStartSheet } from './live/LiveStartSheet';
-import { formatElapsed, formatWater } from './live/liveProgram';
 
 interface Props {
   open: boolean;
@@ -83,6 +82,7 @@ export function WorkoutSheet({ open, onClose, workout, date, template = null, la
           date={date}
           template={template}
           title={from?.name ?? null}
+          memo={from?.note}
           last={last}
           onTemplate={(tpl) => setPicked({ key: formKey, tpl })}
           onDirty={(d) => {
@@ -107,6 +107,7 @@ function WorkoutForm({
   date,
   template,
   title,
+  memo,
   last,
   onTemplate,
   onDirty,
@@ -116,8 +117,11 @@ function WorkoutForm({
   workout: Workout | null;
   date: string;
   template: WorkoutTemplate | null;
-  /** Имя шаблона в заголовке — уходит названием живой тренировки. */
+  /** Имя шаблона в заголовке — уходит в запись (templateName) и названием
+   *  живой тренировки. */
   title: string | null;
+  /** Памятка этого шаблона. */
+  memo: string | undefined;
   last: Workout | null;
   onTemplate: (tpl: WorkoutTemplate) => void;
   onDirty: (dirty: boolean) => void;
@@ -133,6 +137,8 @@ function WorkoutForm({
   const [note, setNote] = useState(workout?.note ?? '');
   const [templatesOpen, setTemplatesOpen] = useState(false);
   const [startOpen, setStartOpen] = useState(false);
+  const [namingOpen, setNamingOpen] = useState(false);
+  const toast = useToast();
   const savingRef = useRef(false);
   const { live: running, start: startLive, setView: setLiveView } = useLiveWorkout();
 
@@ -171,10 +177,10 @@ function WorkoutForm({
     setTemplatesOpen(false);
   }
 
-  async function saveAsTemplate() {
-    const name = window.prompt(t('Название шаблона:'))?.trim();
-    if (!name) return;
+  async function saveAsTemplate(name: string) {
     await addTemplate({ name, items: items.map(savedFromItem) });
+    setNamingOpen(false);
+    toast(t('Шаблон сохранён'), { tone: 'success' });
   }
 
   const save = async () => {
@@ -190,6 +196,9 @@ function WorkoutForm({
         // Правка вида оставляет его в занятии: с null исправленные минуты
         // превращали силовую + растяжку в две тренировки за месяц.
         groupId: workout?.groupId ?? null,
+        // Имя шаблона — на всех видах занятия; у правки ключа нет вовсе, и
+        // записанное раньше остаётся как было.
+        ...(!workout && title ? { templateName: title } : {}),
       }));
       if (workout) {
         // Перенос вида занятия на другой день — вопрос про всё занятие
@@ -271,6 +280,8 @@ function WorkoutForm({
         <Input type="date" value={day} max={todayKey()} onChange={(e: ChangeEvent<HTMLInputElement>) => setDay(e.target.value)} />
       </Field>
 
+      {memo && <Memo key={memo} text={memo} />}
+
       {items.map((it) => (
         <ItemFields
           key={it.key}
@@ -328,7 +339,7 @@ function WorkoutForm({
       {!workout && (
         <button
           type="button"
-          onClick={() => void saveAsTemplate()}
+          onClick={() => setNamingOpen(true)}
           disabled={pending}
           className={`w-full text-center text-sm font-medium text-lh-accent active:opacity-70 disabled:opacity-40 ${HIT_SLOP_44}`}
         >
@@ -346,6 +357,7 @@ function WorkoutForm({
       )}
 
       <TemplatesSheet open={templatesOpen} onClose={() => setTemplatesOpen(false)} onPick={applyTemplate} />
+      <TemplateNameSheet open={namingOpen} initial={title ?? ''} onClose={() => setNamingOpen(false)} onSave={saveAsTemplate} />
       <LiveStartSheet
         open={startOpen}
         onClose={() => setStartOpen(false)}
@@ -359,35 +371,27 @@ function WorkoutForm({
   );
 }
 
-/** «Как шла тренировка» у записи, сохранённой из живого режима — только чтение. */
-function LiveSummary({ live }: { live: WorkoutLive }) {
-  const from = new Date(live.startedAt);
-  const to = new Date(live.endedAt);
-  const min = Math.max(0, Math.round((to.getTime() - from.getTime()) / 60_000));
-  const feel = (v?: number) => (v && v >= 1 && v <= 5 ? t(ENERGY_LABEL[v as EnergyLevel]) : '—');
-  const lines = [
-    `${format(from, 'HH:mm')}–${format(to, 'HH:mm')} · ${formatDuration(min)}`,
-    live.feelBefore || live.feelAfter ? t('Самочувствие: {v}', { v: `${feel(live.feelBefore)} → ${feel(live.feelAfter)}` }) : '',
-    live.waterMl === 0 ? t('Без воды') : live.waterMl != null ? t('Воды с собой: {v}', { v: formatWater(live.waterMl) }) : '',
-    t('Подходов: {done} из {total}', { done: live.setsDone, total: live.setsTotal }),
-  ].filter(Boolean);
+/** Памятка шаблона над видами: её пишут, чтобы держать перед глазами в зале.
+ *  Длинная свёрнута до трёх строк — виды остаются на первом экране формы. */
+function Memo({ text }: { text: string }) {
+  const [full, setFull] = useState(false);
+  const [cut, setCut] = useState(false);
+  const ref = useRef<HTMLParagraphElement>(null);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (el) setCut(el.scrollHeight > el.clientHeight);
+  }, [full]);
   return (
-    <div>
-      <p className="mb-1.5 text-sm font-medium text-lh-text-secondary">{t('Как шла тренировка')}</p>
-      <div className="rounded-lh-card border border-lh-border bg-lh-surface-2 px-4 py-3 text-sm">
-        {lines.map((l, i) => (
-          <p key={i} className="tabular-nums">
-            {l}
-          </p>
-        ))}
-        {(live.notes ?? []).map((n, i) => (
-          <p key={`n${i}`} className="mt-2 break-words">
-            <span className="text-xs tabular-nums text-lh-text-secondary">{[formatElapsed(n.at), n.where].filter(Boolean).join(' · ')}</span>
-            <br />
-            {n.text}
-          </p>
-        ))}
-      </div>
+    <div className="rounded-lh-btn bg-lh-surface-2 px-3.5 py-2.5" data-testid="template-memo">
+      <p className="text-xs text-lh-text-secondary">{t('Памятка')}</p>
+      <p ref={ref} className={`mt-0.5 whitespace-pre-line text-sm wrap-anywhere ${full ? '' : 'line-clamp-3'}`}>
+        {text}
+      </p>
+      {cut && (
+        <button type="button" onClick={() => setFull(true)} className="-mb-2.5 min-h-11 text-sm font-medium text-lh-accent active:opacity-60">
+          {t('Показать целиком')}
+        </button>
+      )}
     </div>
   );
 }

@@ -271,8 +271,9 @@ test('чип в карточке дня: тренировка по шаблон�
   await expect(page.getByText('часов за месяц').locator('..')).toContainText('1,1 ч');
 
   // Из списка шаблонов — то же самое: выбор открывает запись.
+  // В шторке: записанное занятие в карточке дня тоже «Тренировка А».
   await openTemplates(page);
-  await page.getByRole('button', { name: /^Тренировка А/ }).click();
+  await page.locator(SHEET).getByRole('button', { name: /^Тренировка А/ }).click();
   await expect(page.locator(SHEET).getByRole('heading', { name: 'Тренировка А', exact: true })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Шаблоны тренировок' })).toHaveCount(0);
   await expect(page.getByTestId('exercise-row')).toHaveCount(5);

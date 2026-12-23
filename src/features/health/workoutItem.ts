@@ -1,6 +1,7 @@
 import type { ExerciseUnit, WorkoutExercise, WorkoutTemplateItem, WorkoutType } from '../../db/types';
 import { workoutKind, type WorkoutKind } from './workouts';
 import { cleanExercises } from './exercises';
+import { decimal } from './workoutText';
 
 // Строки формы одного вида — общие для тренировки и шаблона (ItemFields.tsx).
 
@@ -86,7 +87,7 @@ export function itemFromSaved(src: WorkoutTemplateItem, collapsed = false): Item
     customLabel: src.customLabel,
     customColor: src.customColor,
     minutes: src.minutes > 0 ? String(src.minutes) : '',
-    distance: src.distanceKm != null ? String(src.distanceKm).replace('.', ',') : '',
+    distance: src.distanceKm != null ? decimal(src.distanceKm) : '',
     minutesTouched: true,
     exercises: (Array.isArray(src.exercises) ? src.exercises : []).map((e) => exerciseRow(e)),
     collapsed,

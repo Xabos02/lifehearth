@@ -14,6 +14,9 @@ import { formatMinutes, lastSessionLead, lastWorkout, todayAdvice, weekProgress 
 import { adviceTitle, describeWorkout, relativeDay } from './workoutText';
 import { WorkoutSheet } from './WorkoutSheet';
 import { shownWorkouts } from './workoutRepo';
+import { useTemplates } from './templateRepo';
+import { nextTemplate } from './sessions';
+import type { WorkoutTemplate } from '../../db/types';
 import { useLiveNow, useLiveWorkout } from './live/liveWorkout';
 import { formatElapsed, formatRest } from './live/liveProgram';
 
@@ -32,8 +35,10 @@ export function SportTodayLine() {
   const rows = useLiveQuery(() => db.workouts.toArray(), []);
   // Дата формы — на нажатии «Отметить», а не из отрисовки: «Сегодня»
   // перерисовывается в полночь, и новая дата в ключе формы стирала набранное
-  // (аудит 1.64.0, H4). Тот же приём, что в HealthPage.
-  const [openOn, setOpenOn] = useState<string | null>(null);
+  // (аудит 1.64.0, H4). Тот же приём, что в HealthPage. Шаблон — тоже: после
+  // записи с другого устройства следующим стал бы уже другой.
+  const [form, setForm] = useState<{ date: string; template: WorkoutTemplate | null } | null>(null);
+  const templates = useTemplates();
 
   const workouts = useMemo(() => shownWorkouts(rows ?? []), [rows]);
   const goal = settings.workoutWeeklyGoal ?? DEFAULT_WEEKLY_GOAL;
@@ -47,6 +52,7 @@ export function SportTodayLine() {
 
   const done = advice === 'done' && last;
   const color = workoutColor(settings.workoutColor);
+  const next = advice === 'train' ? nextTemplate(templates ?? [], workouts, today) : null;
 
   return (
     <section className="mb-5" data-testid="sport-today">
@@ -57,46 +63,72 @@ export function SportTodayLine() {
       {live ? (
         <LiveLine />
       ) : (
-        <div
-          role={done ? 'button' : undefined}
-          tabIndex={done ? 0 : undefined}
-          onClick={done ? () => navigate('/more/health') : undefined}
-          onKeyDown={
-            done
-              ? (e) => {
-                  if (e.key === 'Enter' || e.key === ' ') navigate('/more/health');
-                }
-              : undefined
-          }
-          className={`card flex items-center gap-3 px-4 py-3 ${done ? 'active:opacity-80' : ''}`}
-        >
-          <span className="size-2.5 shrink-0 rounded-full" style={{ background: color }} aria-hidden />
-          <span className="min-w-0 flex-1">
-            {/* Без truncate: рядом с кнопкой заголовку остаётся ~180px, и
-                «Сегодня — тренировка» резалось многоточием; перенос честнее. */}
-            <span className="block font-semibold leading-tight">{adviceTitle(advice)}</span>
-            <span className="block truncate text-xs text-lh-text-secondary">
-              {done
-                ? [describeWorkout(last), last.minutes > 0 ? formatMinutes(last.minutes, t) : null].filter(Boolean).join(' · ')
-                : last
-                  ? `${relativeDay(last.date, today)} · ${describeWorkout(last)}`
-                  : ''}
+        <div className="card">
+          <div
+            role={done ? 'button' : undefined}
+            tabIndex={done ? 0 : undefined}
+            onClick={done ? () => navigate('/more/health') : undefined}
+            onKeyDown={
+              done
+                ? (e) => {
+                    if (e.key === 'Enter' || e.key === ' ') navigate('/more/health');
+                  }
+                : undefined
+            }
+            className={`flex items-center gap-3 px-4 py-3 ${done ? 'active:opacity-80' : ''}`}
+          >
+            <span className="size-2.5 shrink-0 rounded-full" style={{ background: color }} aria-hidden />
+            <span className="min-w-0 flex-1">
+              {/* Без truncate: рядом с кнопкой заголовку остаётся ~180px, и
+                  «Сегодня — тренировка» резалось многоточием; перенос честнее. */}
+              <span className="block font-semibold leading-tight">{adviceTitle(advice)}</span>
+              <span className="block truncate text-xs text-lh-text-secondary">
+                {done
+                  ? [describeWorkout(last), last.minutes > 0 ? formatMinutes(last.minutes, t) : null].filter(Boolean).join(' · ')
+                  : last
+                    ? `${relativeDay(last.date, today)} · ${describeWorkout(last)}`
+                    : ''}
+              </span>
             </span>
-          </span>
-          {done ? (
-            <ChevronRight size={ICON.inline} className="shrink-0 text-lh-text-secondary" />
-          ) : (
+            {done ? (
+              <ChevronRight size={ICON.inline} className="shrink-0 text-lh-text-secondary" />
+            ) : (
+              <button
+                type="button"
+                onClick={() => setForm({ date: todayKey(), template: null })}
+                className={`shrink-0 rounded-full bg-lh-accent px-3.5 py-1.5 text-sm font-semibold text-lh-bg active:opacity-80 ${HIT_SLOP_44}`}
+              >
+                {t('Отметить')}
+              </button>
+            )}
+          </div>
+          {/* Программа чередуется («А», потом «Б») — следующая в один тап, без
+              похода в «Здоровье» за чипом. */}
+          {next && (
             <button
               type="button"
-              onClick={() => setOpenOn(todayKey())}
-              className={`shrink-0 rounded-full bg-lh-accent px-3.5 py-1.5 text-sm font-semibold text-lh-bg active:opacity-80 ${HIT_SLOP_44}`}
+              onClick={() => setForm({ date: todayKey(), template: next })}
+              className="flex min-h-11 w-full items-center gap-3 border-t border-lh-border px-4 py-2.5 text-left active:opacity-70"
             >
-              {t('Отметить')}
+              {/* Пустое место под точкой: текст строк карточки — по одной линии. */}
+              <span className="size-2.5 shrink-0" aria-hidden />
+              <span className="min-w-0 flex-1">
+                <span className="block font-medium leading-tight wrap-anywhere">{next.name}</span>
+                <span className="block text-xs text-lh-text-secondary">{t('Следующая по шаблону')}</span>
+              </span>
+              <ChevronRight size={ICON.inline} className="shrink-0 text-lh-text-secondary" />
             </button>
           )}
         </div>
       )}
-      <WorkoutSheet open={openOn !== null} onClose={() => setOpenOn(null)} workout={null} date={openOn ?? today} last={lastSessionLead(workouts, today)} />
+      <WorkoutSheet
+        open={form !== null}
+        onClose={() => setForm(null)}
+        workout={null}
+        date={form?.date ?? today}
+        template={form?.template}
+        last={lastSessionLead(workouts, today)}
+      />
     </section>
   );
 }

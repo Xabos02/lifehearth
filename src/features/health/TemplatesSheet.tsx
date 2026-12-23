@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import { Sheet } from '../../components/ui/Sheet';
 import { Button } from '../../components/ui/Button';
 import { AutoGrowTextarea, Field, Input } from '../../components/ui/Input';
-import { GFaChevronDown, GFaPen, GFaPlus } from '../../components/ui/glyphs';
+import { GFaChevronDown, GFaChevronLeft, GFaPen, GFaPlus } from '../../components/ui/glyphs';
 import { ICON } from '../../components/ui/icons';
 import { HIT_SLOP_44 } from '../../components/ui/hitSlop';
 import { t } from '../../lib/i18n';
@@ -59,16 +59,13 @@ export function TemplatesSheet({ open, onClose, onPick }: Props) {
     dirty.current = false;
     setEditing(null);
   };
+  // Шаблон на тридцать упражнений набирают долго: случайный свайп вниз или
+  // «‹ Шаблоны» не должны стирать набранное молча (PROTOCOL §5.5). Вопрос —
+  // тот же, что у задачи (TaskEditSheet).
+  const mayLeave = async () =>
+    !editing || !dirty.current || confirmAction({ title: t('Закрыть без сохранения?'), confirmLabel: t('Закрыть без сохранения') });
   const close = async () => {
-    // Шаблон на тридцать упражнений набирают долго: случайный свайп вниз не
-    // должен стирать набранное молча (PROTOCOL §5.5). Вопрос — тот же, что у
-    // задачи (TaskEditSheet).
-    if (
-      editing &&
-      dirty.current &&
-      !(await confirmAction({ title: t('Закрыть без сохранения?'), confirmLabel: t('Закрыть без сохранения') }))
-    )
-      return;
+    if (!(await mayLeave())) return;
     back();
     onClose();
   };
@@ -78,6 +75,19 @@ export function TemplatesSheet({ open, onClose, onPick }: Props) {
       <div ref={top} />
       {open && !editing && list && (
         <TemplateList list={list} onPick={onPick} onEdit={setEditing} onNew={() => setEditing('new')} />
+      )}
+      {open && editing && (
+        // Из редактора к списку: крестик закрывает шторку целиком.
+        <button
+          type="button"
+          onClick={async () => {
+            if (await mayLeave()) back();
+          }}
+          aria-label={t('Назад: {label}', { label: t('Шаблоны') })}
+          className="-ml-1 -mt-2 mb-1 flex min-h-11 items-center gap-1 pr-1 text-base text-lh-accent active:opacity-60"
+        >
+          <GFaChevronLeft size={ICON.base} className="shrink-0" /> {t('Шаблоны')}
+        </button>
       )}
       {open && editing && (
         <TemplateEditor

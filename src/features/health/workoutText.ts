@@ -2,7 +2,7 @@ import { format } from 'date-fns';
 import { getLang, t } from '../../lib/i18n';
 import { addDaysKey, dateLocale, fromKey, todayKey, weekStartKey } from '../../lib/dates';
 import type { Workout, WorkoutTemplate } from '../../db/types';
-import { resolveKind, workoutKind } from './workouts';
+import { EFFORT_LABELS, resolveKind, workoutKind } from './workouts';
 import { formatDuration } from '../../lib/duration';
 import type { TodayAdvice } from './workoutStats';
 
@@ -21,6 +21,27 @@ export function relativeDay(date: string, today: string): string {
  *  иначе показывала бы два одинаковых «19 дек». */
 export function shortDay(date: string): string {
   return format(fromKey(date), date.slice(0, 4) === todayKey().slice(0, 4) ? 'd MMM' : 'd MMM yyyy', { locale: dateLocale() });
+}
+
+/** Название вида: своё — как его ввёл человек, встроенное — переводом. */
+export function kindLabel(w: Pick<Workout, 'type' | 'customLabel'>): string {
+  const kind = resolveKind(w);
+  return w.type === 'custom' ? kind.label : t(kind.label);
+}
+
+/** «тяжело» — «как прошло» записи или занятия. Форма пишет оценку во все виды
+ *  занятия, поэтому без повторов; у разных видов она разойдётся только после
+ *  правки одного из них. */
+export function effortText(items: Workout[]): string {
+  const values = new Set(items.map((w) => w.effort));
+  return EFFORT_LABELS.filter((e) => values.has(e.value))
+    .map((e) => t(e.label).toLowerCase())
+    .join(', ');
+}
+
+/** Заметки занятия — тоже без повторов: форма пишет одну во все виды. */
+export function sessionNotes(items: Workout[]): string[] {
+  return [...new Set(items.map((w) => w.note).filter(Boolean))];
 }
 
 /** «бег 5,2 км» / «гири». */

@@ -6,14 +6,15 @@ import { Chip } from '../../components/ui/Chip';
 import { Button } from '../../components/ui/Button';
 import { AutoGrowTextarea, Field, Input } from '../../components/ui/Input';
 import { Sheet } from '../../components/ui/Sheet';
-import { GFaChevronDown, GFaPlus, GFaXmark } from '../../components/ui/glyphs';
+import { GFaChevronDown, GFaPlus, GFaTrashCan, GFaXmark } from '../../components/ui/glyphs';
 import { ICON } from '../../components/ui/icons';
 import { HIT_SLOP_44 } from '../../components/ui/hitSlop';
 import { getLang, t } from '../../lib/i18n';
-import type { WorkoutExercise, WorkoutType } from '../../db/types';
+import type { ExerciseDef, WorkoutExercise, WorkoutType } from '../../db/types';
 import { WORKOUT_KINDS, workoutColor } from './workouts';
 import { useSettings } from '../../hooks/useSettings';
-import { addExerciseDef } from './exerciseDefRepo';
+import { addExerciseDef, removeExerciseDef } from './exerciseDefRepo';
+import { confirmAction } from '../../components/ui/confirmStore';
 import { cleanExercises, exerciseSuggestions, formatAmount, UNIT_OPTIONS } from './exercises';
 import { exerciseRow, kindOfItem, savedFromItem, type ExerciseRow, type Item } from './workoutItem';
 import { formatDuration } from '../../lib/duration';
@@ -115,6 +116,18 @@ export function ItemFields({
     const def = await addExerciseDef(name);
     pickType('custom', def.label, def.color);
     onChange({ newKind: null });
+  }
+
+  /** Свой вид с опечаткой иначе висел бы чипом всегда. Записи хранят название
+   *  сами (customLabel), поэтому и они, и эта форма остаются как есть. */
+  async function removeKind(d: ExerciseDef) {
+    const ok = await confirmAction({
+      title: t('Убрать вид «{name}»?', { name: d.label }),
+      message: t('Записи с ним останутся.'),
+      // «Убрать» — омоним, как у крестика вида: английская ветка явная.
+      confirmLabel: getLang() === 'en' ? 'Remove' : 'Убрать',
+    });
+    if (ok) await removeExerciseDef(d.id);
   }
 
   // Строка, только что свёрнутая кнопкой «Готово»: фокус возвращается на неё.
@@ -219,6 +232,26 @@ export function ItemFields({
               <Button className="shrink-0" disabled={!item.newKind.trim()} onClick={() => void confirmCustom()}>
                 {t('Добавить')}
               </Button>
+            </div>
+          )}
+          {item.newKind !== null && aliveDefs.length > 0 && (
+            <div data-testid="own-kinds">
+              <p className="px-1 text-xs text-lh-text-secondary">{t('Свои виды')}</p>
+              <ul className="divide-y divide-lh-border">
+                {aliveDefs.map((d) => (
+                  <li key={d.id} className="flex items-center gap-2 pl-1">
+                    <span className="min-w-0 flex-1 wrap-anywhere">{d.label}</span>
+                    <button
+                      type="button"
+                      onClick={() => void removeKind(d)}
+                      aria-label={t('Убрать вид «{name}»', { name: d.label })}
+                      className="flex size-11 shrink-0 items-center justify-center text-lh-text-secondary active:opacity-60"
+                    >
+                      <GFaTrashCan size={ICON.action} />
+                    </button>
+                  </li>
+                ))}
+              </ul>
             </div>
           )}
 
