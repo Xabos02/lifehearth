@@ -1,41 +1,73 @@
-import { useRef } from 'react';
+import { useRef, useState } from 'react';
 import { format } from 'date-fns';
 import { Button } from '../../../components/ui/Button';
 import { Chip } from '../../../components/ui/Chip';
-import { GFaChevronLeft } from '../../../components/ui/glyphs';
+import { GFaChevronLeft, GFaPen } from '../../../components/ui/glyphs';
 import { ICON } from '../../../components/ui/icons';
 import { confirmAction } from '../../../components/ui/confirmStore';
+import { useToast } from '../../../components/ui/toastContext';
 import { useSettings } from '../../../hooks/useSettings';
 import { t, tPlural } from '../../../lib/i18n';
 import { formatRu, todayKey } from '../../../lib/dates';
 import { ENERGY_LABEL } from '../../../lib/energy';
+import { ExerciseFacts } from '../ExerciseHistorySheet';
 import { EFFORT_LABELS, workoutColor } from '../workouts';
-import { distanceChip, formatElapsed, formatWater, keptKinds, kindMinutes } from './liveProgram';
+import { distanceChip, doneExercises, finishTimes, formatElapsed, formatWater } from './liveProgram';
 import { useLiveWorkout } from './liveWorkout';
+import { LiveEditSheet } from './LiveEditSheet';
 import { FeelPicker } from './LiveStartSheet';
-import { LiveNoteRow } from './LiveNoteSheet';
+import { LiveNoteRow, LiveNoteSheet } from './LiveNoteSheet';
 
 const SETS_FORMS = ['подхода', 'подходов', 'подходов'] as const;
 
-/** Итог: время, подходы, вода, минуты по видам, самочувствие после и «как
- *  прошло». В базу тренировка уходит только здесь — «Сохранить тренировку».
+/** Минуты вида: посчитанные по отметкам, поверх — свои. Стёр — вернулись
+ *  посчитанные, но только когда ушёл из поля: иначе поле нельзя было бы
+ *  очистить, чтобы вписать другое. */
+function MinutesField({ name, value, counted, onChange }: { name: string; value: number; counted: number; onChange: (m: number | null) => void }) {
+  const [draft, setDraft] = useState<string | null>(null);
+  return (
+    <label className="flex shrink-0 items-center gap-2 text-sm text-lh-text-secondary">
+      <input
+        inputMode="numeric"
+        value={draft ?? (value > 0 ? String(value) : '')}
+        onChange={(e) => {
+          const text = e.target.value.replace(/[.,].*$/, '').replace(/\D/g, '').slice(0, 4);
+          setDraft(text);
+          onChange(Number(text) > 0 ? Math.min(Number(text), 1440) : null);
+        }}
+        onBlur={() => setDraft(null)}
+        placeholder={counted > 0 ? String(counted) : '—'}
+        aria-label={t('Минуты: {name}', { name })}
+        className="h-11 w-14 rounded-lh-btn border border-lh-border bg-lh-surface-2 text-center tabular-nums text-lh-text-primary outline-none transition-[border-color,box-shadow] placeholder:text-lh-text-secondary focus:border-lh-accent-border focus:ring-2 focus:ring-lh-accent-dim"
+      />
+      {t('мин')}
+    </label>
+  );
+}
+
+/** Итог: время, подходы, вода, минуты по видам, сделанные упражнения,
+ *  самочувствие после и «как прошло». Минуты и упражнения правятся здесь же:
+ *  после «Сохранить» это уже журнал. В базу тренировка уходит только здесь — «Сохранить тренировку».
  *  Часы итога стоят: конец — метка «Закончить», тик сюда не подписан. */
 export function LiveFinish() {
   const { live, sets, setView, setFinish, save, discard } = useLiveWorkout();
   const settings = useSettings();
+  const toast = useToast();
   const saving = useRef(false);
+  const [edit, setEdit] = useState<{ ki: number; ei: number } | null>(null);
+  /** Номер заметки на правке. */
+  const [note, setNote] = useState<number | null>(null);
   if (!live) return null;
 
   const done = (pick: (ki: number) => boolean) => sets.filter((x) => pick(x.ki) && live.done[x.key] != null).length;
   const doneAll = done(() => true);
-  const minutes = kindMinutes(live.items, sets, live.done, live.startedAt, live.endedAt ?? live.startedAt);
-  const keep = keptKinds(live.items, sets, live.done);
+  const { keep, counted, minutes, forgot, endedAt: end } = finishTimes(live, sets);
+  const made = live.items.flatMap((it, ki) => (keep[ki] ? doneExercises(it, ki, sets, live.done).map((x) => ({ ki, ...x })) : []));
   // Не отмечено вообще ничего — в запись идёт вся программа (keptKinds), и
   // строка «только отмеченные» была бы неправдой.
   const partial = doneAll > 0 && sets.some((x) => keep[x.ki] && live.done[x.key] == null);
   const color = workoutColor(settings.workoutColor);
   const day = live.date === todayKey() ? t('Сегодня') : formatRu(live.date);
-  const end = live.endedAt ?? live.startedAt;
   // Диапазон чисел — «–» без пробелов (§7.5), как время задачи «10:00–11:00».
   const span = `${format(live.startedAt, 'HH:mm')}–${format(end, 'HH:mm')}`;
   const effort = live.effort;
@@ -45,6 +77,9 @@ export function LiveFinish() {
     saving.current = true;
     try {
       await save();
+    } catch {
+      // Состояние стирается только после записи в базу — отметки на месте.
+      toast(t('Не удалось сохранить тренировку. Данные целы — попробуйте ещё раз'));
     } finally {
       saving.current = false;
     }
@@ -93,14 +128,10 @@ export function LiveFinish() {
             {live.items.map((it, k) => {
               const n = sets.filter((x) => x.ki === k).length;
               const d = done((ki) => ki === k);
-              const label = sets.find((x) => x.ki === k)?.kindLabel;
-              const meta = [
-                minutes[k] > 0 ? t('{m}\u00A0мин', { m: minutes[k] }) : '',
-                distanceChip(it),
-                n > 1 || d < n ? t('{done} из {total}', { done: d, total: n }) : '',
-              ].filter(Boolean);
+              const label = sets.find((x) => x.ki === k)?.kindLabel ?? '';
+              const meta = [distanceChip(it), n > 1 || d < n ? t('{done} из {total}', { done: d, total: n }) : ''].filter(Boolean);
               return (
-                <div key={k} className={`flex min-h-12 items-center gap-3 px-4 ${k > 0 ? 'border-t border-lh-border' : ''}`}>
+                <div key={k} className={`flex min-h-12 items-center gap-3 px-4 py-1 ${k > 0 ? 'border-t border-lh-border' : ''}`}>
                   <span
                     className={`size-2.5 shrink-0 rounded-full ${keep[k] ? '' : 'bg-lh-border-strong'}`}
                     style={keep[k] ? { background: color } : undefined}
@@ -108,12 +139,24 @@ export function LiveFinish() {
                   />
                   {keep[k] ? (
                     <>
-                      <span className="min-w-0 flex-1 text-base">{label}</span>
-                      <span className="shrink-0 text-sm tabular-nums text-lh-text-secondary">{meta.join(' · ')}</span>
+                      <span className="min-w-0 flex-1">
+                        <span className="block text-base break-words">{label}</span>
+                        {meta.length > 0 && <span className="block text-xs tabular-nums text-lh-text-secondary">{meta.join(' · ')}</span>}
+                      </span>
+                      <MinutesField
+                        name={label}
+                        value={minutes[k]}
+                        counted={counted[k]}
+                        onChange={(m) => {
+                          const own = { ...live.minutes };
+                          if (m === null) delete own[k];
+                          else own[k] = m;
+                          setFinish({ minutes: own });
+                        }}
+                      />
                     </>
                   ) : (
-                    // Пометка длиннее цифр — второй строкой: ширину с названием не делит.
-                    <span className="min-w-0 flex-1 py-2">
+                    <span className="min-w-0 flex-1 py-1">
                       <span className="block text-base break-words">{label}</span>
                       <span className="block text-xs text-lh-text-secondary">{t('не отмечено — в запись не войдёт')}</span>
                     </span>
@@ -122,8 +165,33 @@ export function LiveFinish() {
               );
             })}
           </div>
+          {forgot && <p className="mt-2 px-1 text-xs text-warning">{t('Похоже, тренировку забыли закончить. Проверьте минуты.')}</p>}
           {partial && <p className="mt-2 px-1 text-xs text-lh-text-secondary">{t('В запись пойдут только отмеченные подходы.')}</p>}
         </div>
+
+        {made.length > 0 && (
+          <div>
+            <p className="lh-section px-1 pb-2">{t('Упражнения')}</p>
+            <div className="card" data-testid="live-made">
+              {made.map(({ ki, ei, ex }, i) => (
+                <button
+                  key={`${ki}.${ei}`}
+                  type="button"
+                  onClick={() => setEdit({ ki, ei })}
+                  className={`flex min-h-12 w-full items-center gap-3 px-4 py-2 text-left active:opacity-70 ${i > 0 ? 'border-t border-lh-border' : ''}`}
+                >
+                  <span className="min-w-0 flex-1">
+                    <ExerciseFacts e={ex} />
+                  </span>
+                  <GFaPen size={ICON.inline} className="shrink-0 text-lh-text-secondary" />
+                </button>
+              ))}
+            </div>
+            {made.some((x) => x.ex.plan) && (
+              <p className="mt-2 px-1 text-xs text-lh-text-secondary">{t('Нажмите, чтобы записать, сколько вышло на самом деле.')}</p>
+            )}
+          </div>
+        )}
 
         <FeelPicker
           title={t('Самочувствие после')}
@@ -154,7 +222,7 @@ export function LiveFinish() {
             <p className="lh-section px-1 pb-2">{t('Заметки по ходу · {n}', { n: live.notes.length })}</p>
             <div className="card px-4">
               {live.notes.map((n, i) => (
-                <LiveNoteRow key={i} note={n} first={i === 0} />
+                <LiveNoteRow key={i} note={n} first={i === 0} onClick={() => setNote(i)} />
               ))}
             </div>
           </div>
@@ -173,6 +241,8 @@ export function LiveFinish() {
           </button>
         </div>
       </div>
+      <LiveEditSheet at={edit} onClose={() => setEdit(null)} />
+      <LiveNoteSheet open={note !== null} note={note} onClose={() => setNote(null)} openedAt={end} />
     </div>
   );
 }

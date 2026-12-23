@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { cleanExercises, exerciseSuggestions, formatAmount, formatExercises } from './exercises';
-import { exerciseRow, itemFromSaved, savedFromItem } from './workoutItem';
+import { cleanExercises, exerciseSuggestions, formatAmount, formatExercises, pastText } from './exercises';
+import { exerciseRow, itemFromSaved, planned, savedFromItem, type ExerciseRow } from './workoutItem';
 import { templateSummary } from './workoutText';
 
 describe('упражнения внутри вида', () => {
@@ -108,6 +108,31 @@ describe('упражнения внутри вида', () => {
     expect(itemFromSaved(saved, true).collapsed).toBe(true);
     expect(itemFromSaved(saved).collapsed).toBe(false);
     expect(exerciseRow().open).toBe(true);
+  });
+
+  // Находка 23.12.2026: «4×6–8, +10–15 кг» из шаблона ложилось в журнал так,
+  // будто столько и подняли.
+  it('метка плана: только у диапазона из шаблона, держится до первой правки любого поля', () => {
+    const tpl = {
+      type: 'strength' as const, customLabel: null, customColor: null, minutes: 45, distanceKm: null,
+      exercises: [
+        { name: 'Подтягивания', sets: 4, reps: 6, repsTo: 8 },
+        { name: 'Тяга', sets: 4, reps: 8, weight: '60-65 кг' },
+        { name: 'Жим', sets: 4, reps: 8, weight: '+12,5 кг' },
+        { name: 'Отжимания', sets: 3, reps: 15 },
+      ],
+    };
+    const form = itemFromSaved(planned(tpl), true);
+    const saved = savedFromItem(form);
+    expect(saved.exercises!.map((e) => e.plan)).toEqual([true, true, undefined, undefined]);
+    // Правка любого поля — уже факт; раскрыл и свернул — ещё план.
+    const plan = (patch: Partial<ExerciseRow>) => cleanExercises([{ ...form.exercises[0], ...patch }])[0].plan;
+    expect(plan({ open: true })).toBe(true);
+    for (const patch of [{ reps: '7' }, { repsTo: '' }, { sets: '3' }, { weight: '+10 кг' }, { note: 'легко' }]) expect(plan(patch)).toBeUndefined();
+    // Запись с меткой открыли и сохранили как есть — метка цела; без метки — не появляется.
+    expect(savedFromItem(itemFromSaved(saved))).toStrictEqual(saved);
+    expect(savedFromItem(itemFromSaved(tpl))).toStrictEqual(tpl);
+    expect(saved.exercises!.map(pastText)).toEqual(['4×6–8 (по плану)', '4×8, 60-65 кг (по плану)', '4×8, +12,5 кг', '3×15']);
   });
 
   it('сводка шаблона: виды без повторов, общее время важнее суммы минут', () => {

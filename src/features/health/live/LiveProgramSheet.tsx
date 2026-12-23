@@ -1,6 +1,6 @@
 import { Sheet } from '../../../components/ui/Sheet';
 import { Haptic } from '../../../components/ui/Haptic';
-import { GFaCheck } from '../../../components/ui/glyphs';
+import { GFaCheck, GFaPen } from '../../../components/ui/glyphs';
 import { ICON } from '../../../components/ui/icons';
 import { HIT_SLOP_44 } from '../../../components/ui/hitSlop';
 import { t } from '../../../lib/i18n';
@@ -8,17 +8,20 @@ import { formatAmount } from '../exercises';
 import { kindChips, type LiveSet } from './liveProgram';
 import { useLiveWorkout } from './liveWorkout';
 
+type OnEdit = (ki: number, ei: number) => void;
+
 /** «Вся программа»: виды и упражнения с кружками подходов. Кружком отметку
- *  можно поставить и снять — исправить промах главной кнопкой. */
-export function LiveProgramSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
+ *  можно поставить и снять — исправить промах главной кнопкой; карандаш —
+ *  «Вес и повторы», отметок он не трогает. */
+export function LiveProgramSheet({ open, onClose, onEdit }: { open: boolean; onClose: () => void; onEdit: OnEdit }) {
   return (
     <Sheet open={open} onClose={onClose} title={t('Программа')}>
-      <Program />
+      <Program onEdit={onEdit} />
     </Sheet>
   );
 }
 
-function Program() {
+function Program({ onEdit }: { onEdit: OnEdit }) {
   const { live, sets, cur, toggleSet } = useLiveWorkout();
   if (!live) return null;
   return (
@@ -47,10 +50,26 @@ function Program() {
                   : kindChips(it);
                 return (
                   <div key={first.key} className={`px-4 py-3 ${r > 0 ? 'border-t border-lh-border' : ''}`}>
-                    <p className="text-sm font-semibold">{first.name}</p>
-                    {meta.some(Boolean) && (
-                      <p className="text-xs tabular-nums text-lh-text-secondary">{meta.filter(Boolean).join(' · ')}</p>
-                    )}
+                    <div className="flex items-start gap-2">
+                      <div className="min-w-0 flex-1">
+                        <p className="text-sm font-semibold break-words">{first.name}</p>
+                        {meta.some(Boolean) && (
+                          <p className="text-xs tabular-nums text-lh-text-secondary">{meta.filter(Boolean).join(' · ')}</p>
+                        )}
+                      </div>
+                      {/* -mt-2: карандаш 44 заходит в отступ строки, и до зон
+                          кружков ниже (44 вокруг 36) остаётся 4px (§5.1). */}
+                      {e && (
+                        <button
+                          type="button"
+                          onClick={() => onEdit(ki, first.ei)}
+                          aria-label={t('Изменить: {name}', { name: first.name })}
+                          className="-mt-2 -mr-3 flex size-11 shrink-0 items-center justify-center text-lh-text-secondary active:opacity-60"
+                        >
+                          <GFaPen size={ICON.inline} />
+                        </button>
+                      )}
+                    </div>
                     {/* Кружок 36 через gap-2 — шаг 44: соседние зоны не налезают (§5.1). */}
                     <div className="mt-2 flex flex-wrap gap-2">
                       {row.map((x) => {

@@ -7,9 +7,8 @@ import { t } from '../../lib/i18n';
 import { dateLocale, dayMonthFormat, fromKey } from '../../lib/dates';
 import { formatDuration } from '../../lib/duration';
 import type { Workout } from '../../db/types';
-import { ExerciseHistorySheet } from './ExerciseHistorySheet';
+import { ExerciseFacts, ExerciseHistorySheet } from './ExerciseHistorySheet';
 import { LiveSummary } from './LiveSummary';
-import { amountAndWeight } from './exercises';
 import type { Session } from './sessions';
 import { PACE_TYPES } from './workouts';
 import { paceMinPerKm } from './workoutStats';
@@ -105,16 +104,7 @@ function KindCard({ w, onEdit, onExercise }: { w: Workout; onEdit: () => void; o
           className="flex min-h-11 w-full items-center gap-2 border-t border-lh-border py-2.5 text-left active:opacity-70"
         >
           <span className="min-w-0 flex-1">
-            {/* Сначала переносится название — по словам, до самого длинного, и
-                только потом «4×6–8, +12,5 кг». Без min-w-0: на 320 слово
-                рвалось посередине («Подтягивани|я»). Единица — всегда при
-                числе, иначе «кг» уезжает на свою строку. */}
-            <span className="flex items-baseline justify-between gap-3">
-              <span className="max-w-[65%] shrink-[999] leading-snug break-words">{e.name}</span>
-              <span className="min-w-0 max-w-[60%] text-right text-sm tabular-nums break-words">
-                {amountAndWeight(e).replace(/ (?=\S+$)/, '\u00A0')}
-              </span>
-            </span>
+            <ExerciseFacts e={e} />
             {e.note && <span className="mt-0.5 block whitespace-pre-line text-xs text-lh-text-secondary wrap-anywhere">{e.note}</span>}
           </span>
           <ChevronRight size={ICON.inline} className="shrink-0 text-lh-text-secondary" />

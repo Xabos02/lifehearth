@@ -3,6 +3,7 @@ import type { WorkoutExercise, WorkoutTemplateItem } from '../../../db/types';
 import { cleanExercises } from '../exercises';
 import { exerciseRow, kindOfItem } from '../workoutItem';
 import { decimal } from '../workoutText';
+import type { LiveState } from './liveState';
 
 // Программа идущей тренировки — чистые функции над видами формы (канва
 // design/workout-live, вариант Б, 13.12.2026). Подход — одна отметка: у
@@ -99,13 +100,17 @@ export type ExercisePatch = Partial<Pick<WorkoutExercise, 'reps' | 'repsTo' | 'w
 
 /** Правка упражнения по ходу — через ту же чистку, что у формы: «8–6» встаёт
  *  по порядку, пустые вес и верхняя граница из записи убираются. Подходы и
- *  ключи отметок не меняются. */
+ *  ключи отметок не меняются. Метка плана снимается и без изменений: «Готово»
+ *  — это «да, столько и вышло». */
 export function patchExercise(items: WorkoutTemplateItem[], ki: number, ei: number, patch: ExercisePatch): WorkoutTemplateItem[] {
-  return items.map((it, k) =>
-    k !== ki
-      ? it
-      : { ...it, exercises: it.exercises?.map((e, i) => (i === ei ? (cleanExercises([exerciseRow({ ...e, ...patch })])[0] ?? e) : e)) },
-  );
+  const edit = (e: WorkoutExercise): WorkoutExercise => {
+    const [out] = cleanExercises([exerciseRow({ ...e, ...patch, plan: undefined })]);
+    if (!out) return e;
+    // Единица без числа в форме не хранится, а здесь это «стёр, впишу потом»:
+    // без неё планка в секундах открылась бы снова повторами.
+    return e.unit ? { ...out, unit: e.unit } : out;
+  };
+  return items.map((it, k) => (k !== ki ? it : { ...it, exercises: it.exercises?.map((e, i) => (i === ei ? edit(e) : e)) }));
 }
 
 /** Первый неотмеченный подход; −1 — отмечено всё. */
@@ -143,7 +148,11 @@ const TRUST_MAX = 5 * 60;
  *  или вся тренировка — разом в конце) и вид без отметок времени не говорят.
  *  Им достаётся остаток прошедшего времени, поделённый по плану формы: раньше
  *  туда шёл сам план, и в записи стояло «Силовая 45 мин» при тренировке в 18,
- *  а секундомер на 52 минуты записывался бегом на 30. */
+ *  а секундомер на 52 минуты записывался бегом на 30.
+ *
+ *  Единственный вид без упражнений (бег «30 мин») — тоже секундомер: «готово»
+ *  там жмут когда придётся, а занимаются до «Закончить». Дольше пяти часов у
+ *  одного вида — забыли закончить: минуты из формы. */
 export function kindMinutes(
   items: WorkoutTemplateItem[],
   sets: LiveSet[],
@@ -151,7 +160,8 @@ export function kindMinutes(
   startedAt: number,
   endedAt: number,
 ): number[] {
-  const marked = sets.filter((x) => done[x.key] != null);
+  const solo = sets.length === 1 && sets[0].ei < 0;
+  const marked = solo ? [] : sets.filter((x) => done[x.key] != null);
   const all = marked.map((x) => done[x.key]);
   const batch = all.length >= 2 && Math.max(...all) - Math.min(...all) < 60_000;
   const known = items.map((_, k) => {
@@ -172,27 +182,51 @@ export function kindMinutes(
   const trust = total >= TRUST_MIN && total <= TRUST_MAX;
   return items.map((it, k) => {
     const m = known[k];
-    if (m != null) return m;
+    if (m != null) return m > TRUST_MAX ? it.minutes : m;
     if (!keep[k] || !trust) return it.minutes;
     return Math.max(1, Math.round(plan > 0 ? (left * it.minutes) / plan : left / rest.length));
   });
 }
 
-/** Вид, как его сделали: упражнения — только с отметками, подходов — сколько
- *  отмечено. Раньше в запись уходил план целиком: два подхода подтягиваний из
- *  десяти записывались силовой с брусьями и шеей. Вид без единой отметки —
- *  как в форме: экран вели секундомером (keptKinds). */
-export function doneItem(it: WorkoutTemplateItem, k: number, sets: LiveSet[], done: Record<string, number>): WorkoutTemplateItem {
+/** Время итога — одно на экран и на запись: минуты видов (исправленные на
+ *  итоге — вместо посчитанных) и конец. Дольше пяти часов от старта — забыли
+ *  закончить: конец тогда — старт и сумма минут, а не 14 часов. */
+export function finishTimes(
+  st: Pick<LiveState, 'items' | 'done' | 'startedAt' | 'endedAt' | 'minutes'>,
+  sets: LiveSet[],
+): { keep: boolean[]; counted: number[]; minutes: number[]; forgot: boolean; endedAt: number } {
+  const end = st.endedAt ?? Date.now();
+  const keep = keptKinds(st.items, sets, st.done);
+  const counted = kindMinutes(st.items, sets, st.done, st.startedAt, end);
+  const minutes = counted.map((m, k) => st.minutes[k] ?? m);
+  const forgot = end - st.startedAt > TRUST_MAX * 60_000;
+  const sum = minutes.reduce((acc, m, k) => acc + (keep[k] ? m : 0), 0);
+  return { keep, counted, minutes, forgot, endedAt: forgot ? st.startedAt + sum * 60_000 : end };
+}
+
+/** Упражнения вида, как их сделали, — с номером в программе: только с
+ *  отметками, подходов — сколько отмечено. Раньше в запись уходил план целиком:
+ *  два подхода подтягиваний из десяти записывались силовой с брусьями и шеей.
+ *  Вид без единой отметки — как в форме: экран вели секундомером (keptKinds). */
+export function doneExercises(
+  it: WorkoutTemplateItem,
+  k: number,
+  sets: LiveSet[],
+  done: Record<string, number>,
+): { ei: number; ex: WorkoutExercise }[] {
+  const list = (Array.isArray(it.exercises) ? it.exercises : []).map((ex, ei) => ({ ei, ex }));
   const marks = sets.filter((x) => x.ki === k && done[x.key] != null);
-  if (!it.exercises?.length || marks.length === 0) return it;
-  return {
-    ...it,
-    exercises: it.exercises.flatMap((e, ei) => {
-      const n = marks.filter((x) => x.ei === ei).length;
-      if (n === 0) return [];
-      return [e.sets == null ? e : { ...e, sets: n }];
-    }),
-  };
+  if (marks.length === 0) return list;
+  return list.flatMap(({ ei, ex }) => {
+    const n = marks.filter((x) => x.ei === ei).length;
+    if (n === 0) return [];
+    return [{ ei, ex: ex.sets == null ? ex : { ...ex, sets: n } }];
+  });
+}
+
+/** Вид для записи: поля формы и сделанные упражнения. */
+export function doneItem(it: WorkoutTemplateItem, k: number, sets: LiveSet[], done: Record<string, number>): WorkoutTemplateItem {
+  return it.exercises?.length ? { ...it, exercises: doneExercises(it, k, sets, done).map((x) => x.ex) } : it;
 }
 
 /** Какие виды войдут в запись. Вид, где не отмечен ни один подход, не делали

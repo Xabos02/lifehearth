@@ -3,7 +3,9 @@ import type { WorkoutExercise, WorkoutTemplateItem } from '../../../db/types';
 import {
   amountChip,
   currentIndex,
+  doneExercises,
   doneItem,
+  finishTimes,
   flattenSets,
   formatElapsed,
   formatRest,
@@ -176,6 +178,46 @@ describe('kindMinutes', () => {
   });
 });
 
+// Находка 2 от 23.12.2026: «готово» на пятой секунде и полчаса занятия — 1
+// минута в записи; забыл закончить — 853 минуты и «14,2 ч за месяц».
+describe('kindMinutes и finishTimes — забыл закончить, единственный вид, правка', () => {
+  const t0 = 1_000_000;
+  const min = (m: number) => t0 + m * 60_000;
+  const run = [item('run', 30, null, [])];
+  const runSets = flattenSets(run);
+  const sets = flattenSets(TEMPLATE_A);
+  const st = (items: WorkoutTemplateItem[], done: Record<string, number>, endedAt: number, minutes: Record<number, number> = {}) => ({
+    items, done, startedAt: t0, endedAt, minutes,
+  });
+
+  it('единственный вид без упражнений — до «Закончить», а не до отметки', () => {
+    expect(kindMinutes(run, runSets, { '0.k': t0 + 5_000 }, t0, min(30))).toEqual([30]);
+    expect(kindMinutes(run, runSets, { '0.k': min(20) }, t0, min(42))).toEqual([42]);
+  });
+
+  it('забыл закончить: минуты из формы, конец — старт и сумма минут', () => {
+    for (const done of [{}, { '0.k': min(840) }, { '0.k': t0 + 5_000 }] as Record<string, number>[]) {
+      expect(finishTimes(st(run, done, min(853)), runSets)).toMatchObject({ minutes: [30], forgot: true, endedAt: min(30) });
+    }
+  });
+
+  it('последняя отметка давно: виды — по отметкам, без 14 часов в конце; вид дольше пяти часов — из формы', () => {
+    const done = { '0.0.0': min(13), '1.0.0': min(18), '1.2.1': min(59) };
+    // Бокс не отмечен — в сумму не входит.
+    expect(finishTimes(st(TEMPLATE_A, done, min(840)), sets)).toMatchObject({ keep: [true, true, false], minutes: [13, 46, 11], forgot: true, endedAt: min(59) });
+    expect(finishTimes(st(TEMPLATE_A, { ...done, '2.0.0': min(840) }, min(841)), sets)).toMatchObject({ minutes: [13, 46, 11], endedAt: min(70) });
+  });
+
+  it('ровно пять часов — ещё тренировка, конец — «Закончить»', () => {
+    expect(finishTimes(st(run, {}, min(300)), runSets)).toMatchObject({ minutes: [300], forgot: false, endedAt: min(300) });
+  });
+
+  it('своя правка — вместо посчитанного; у забытой двигает и конец', () => {
+    expect(finishTimes(st(run, {}, min(40), { 0: 25 }), runSets)).toMatchObject({ counted: [40], minutes: [25], endedAt: min(40) });
+    expect(finishTimes(st(run, {}, min(840), { 0: 55 }), runSets)).toMatchObject({ counted: [30], minutes: [55], endedAt: min(55) });
+  });
+});
+
 describe('keptKinds', () => {
   const sets = flattenSets(TEMPLATE_A);
   it('вид без единой отметки в запись не идёт', () => {
@@ -191,6 +233,10 @@ describe('doneItem — в запись идёт сделанное, а не пл
   it('отмечены 2 подхода подтягиваний из 4 — в записи 2, брусьев и шеи нет', () => {
     const got = doneItem(TEMPLATE_A[1], 1, sets, { '1.0.0': 1, '1.0.1': 2 });
     expect(got.exercises).toEqual([{ ...TEMPLATE_A[1].exercises![0], sets: 2 }]);
+  });
+  it('сделанные — с номером в программе (итог правит их по нему), метка плана цела', () => {
+    const it0 = { ...TEMPLATE_A[1], exercises: TEMPLATE_A[1].exercises!.map((e) => ({ ...e, plan: true as const })) };
+    expect(doneExercises(it0, 1, sets, { '1.1.0': 1 })).toEqual([{ ei: 1, ex: { ...it0.exercises[1], sets: 1 } }]);
   });
   it('упражнение без подходов остаётся без них; вид без отметок — как в форме', () => {
     expect(doneItem(TEMPLATE_A[0], 0, sets, { '0.0.0': 1 })).toEqual(TEMPLATE_A[0]);
@@ -215,6 +261,21 @@ describe('patchExercise — «Вес и повторы» по ходу', () => {
     expect(patchExercise(TEMPLATE_A, 1, 2, { reps: 20, repsTo: undefined })[1].exercises![2]).toStrictEqual({
       name: 'Изометрия на шею', sets: 2, reps: 20, unit: 'sec', rest: '30 сек',
     });
+  });
+});
+
+describe('patchExercise — метка плана и единица', () => {
+  const one = (e: WorkoutExercise, patch: Parameters<typeof patchExercise>[3]) =>
+    patchExercise([item('strength', 0, null, [e])], 0, 0, patch)[0].exercises![0];
+  it('«Готово» снимает метку и без изменений', () => {
+    const e = ex({ name: 'Подтягивания', sets: 4, reps: 6, repsTo: 8, weight: '+10–15 кг' });
+    expect(one({ ...e, plan: true }, { reps: 6, repsTo: 8, weight: '+10–15 кг' })).toStrictEqual(e);
+  });
+  it('стёр секунды — единица остаётся, и вписанное потом — снова секунды', () => {
+    const empty = one(ex({ name: 'Планка', sets: 3, reps: 60, unit: 'sec' }), { reps: null, repsTo: undefined, weight: '' });
+    expect(empty).toStrictEqual({ name: 'Планка', sets: 3, reps: null, unit: 'sec' });
+    expect(amountChip(empty)).toBe('');
+    expect(one(empty, { reps: 45, repsTo: undefined, weight: '' })).toStrictEqual({ name: 'Планка', sets: 3, reps: 45, unit: 'sec' });
   });
 });
 

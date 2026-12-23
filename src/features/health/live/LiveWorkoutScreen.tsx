@@ -1,5 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react';
-import { useLiveQuery } from 'dexie-react-hooks';
+import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import {
   GFaBackwardStep,
   GFaCheck,
@@ -16,16 +15,13 @@ import {
 import { ICON } from '../../../components/ui/icons';
 import { Haptic } from '../../../components/ui/Haptic';
 import { HIT_SLOP_44 } from '../../../components/ui/hitSlop';
-import { db } from '../../../db/db';
 import { useSettings } from '../../../hooks/useSettings';
 import { t, tPlural } from '../../../lib/i18n';
 import { ExerciseHistorySheet } from '../ExerciseHistorySheet';
-import { amountAndWeight, formatAmount } from '../exercises';
-import { exerciseHistory } from '../sessions';
-import { shownWorkouts } from '../workoutRepo';
+import { formatAmount, pastText } from '../exercises';
 import { shortDay } from '../workoutText';
 import { formatElapsed, formatRest, nextAfter, type LiveSet } from './liveProgram';
-import { useLiveNow, useLiveWorkout, useTapGuard } from './liveWorkout';
+import { useLastTime, useLiveNow, useLiveWorkout, useTapGuard } from './liveWorkout';
 import type { LiveState } from './liveState';
 import { LiveEditSheet } from './LiveEditSheet';
 import { LiveFinish } from './LiveFinish';
@@ -111,7 +107,9 @@ function RestClock({ rest }: { rest: NonNullable<LiveState['rest']> }) {
   const frac = rest.total > 0 ? 1 - left / rest.total : 1;
   return (
     <>
-      <div className="mt-2 flex items-end justify-between gap-3">
+      {/* flex-wrap: от 10 минут («12:30») часам и кнопке на 320 тесно — кнопка
+          встаёт строкой ниже, а не за край карточки. */}
+      <div className="mt-2 flex flex-wrap items-end justify-between gap-3">
         <span className="text-[72px] font-light leading-none tabular-nums tracking-tight">{formatRest(left)}</span>
         <button
           type="button"
@@ -157,13 +155,12 @@ function Chips({ list, small = false, children }: { list: string[]; small?: bool
 const setOf = (x: LiveSet) => t('Подход {k} из {n}', { k: x.s + 1, n: x.n });
 
 function LiveMain({ live }: { live: LiveState }) {
-  const { sets, cur, check, skipRest, setView, editExercise } = useLiveWorkout();
+  const { sets, cur, check, skipRest, setView } = useLiveWorkout();
   const settings = useSettings();
   const [noteAt, setNoteAt] = useState<number | null>(null);
   const [programOpen, setProgramOpen] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
-  /** Вид и упражнение на правке. По номерам, а не «текущее»: пока шторка
-   *  открыта, другая вкладка может отметить подход и сдвинуть текущее. */
+  /** Вид и упражнение на правке. */
   const [edit, setEdit] = useState<{ ki: number; ei: number } | null>(null);
 
   const total = sets.length;
@@ -174,15 +171,8 @@ function LiveMain({ live }: { live: LiveState }) {
   const title = live.title || t('Тренировка');
   const exCount = set ? (live.items[set.ki].exercises ?? []).length : 0;
 
-  // «В прошлый раз»: записи — здесь, а не под часами: этот узел на тик не
-  // подписан, и список перебирается только на новом упражнении или записи.
-  const rows = useLiveQuery(() => db.workouts.toArray(), []);
-  const workouts = useMemo(() => shownWorkouts(rows ?? []), [rows]);
   const exName = set && set.ei >= 0 ? set.name : null;
-  const last = useMemo(
-    () => (exName ? (exerciseHistory(workouts, exName).find((p) => amountAndWeight(p.exercise)) ?? null) : null),
-    [workouts, exName],
-  );
+  const { workouts, last } = useLastTime(exName);
 
   const nextI = cur >= 0 ? nextAfter(sets, live.done, cur) : -1;
   const next = nextI >= 0 ? sets[nextI] : null;
@@ -293,7 +283,7 @@ function LiveMain({ live }: { live: LiveState }) {
                   {/* inline-block: не влезло — переносится целиком, «кг» не висит одно. */}
                   <span className="min-w-0 tabular-nums">
                     <span className="text-lh-text-secondary">{t('В прошлый раз, {date}:', { date: shortDay(last.date) })}</span>{' '}
-                    <span className="inline-block max-w-full break-words">{amountAndWeight(last.exercise)}</span>
+                    <span className="inline-block max-w-full break-words">{pastText(last.exercise)}</span>
                   </span>
                   <GFaChevronRight size={ICON.inline} className="shrink-0 text-lh-text-secondary" />
                 </button>
@@ -361,14 +351,9 @@ function LiveMain({ live }: { live: LiveState }) {
       </div>
 
       <LiveNoteSheet open={noteAt !== null} onClose={() => setNoteAt(null)} openedAt={noteAt ?? 0} />
-      <LiveProgramSheet open={programOpen} onClose={() => setProgramOpen(false)} />
+      <LiveProgramSheet open={programOpen} onClose={() => setProgramOpen(false)} onEdit={(ki, ei) => setEdit({ ki, ei })} />
       <ExerciseHistorySheet name={historyOpen ? exName : null} workouts={workouts} onClose={() => setHistoryOpen(false)} />
-      <LiveEditSheet
-        ex={edit ? (live.items[edit.ki]?.exercises?.[edit.ei] ?? null) : null}
-        last={last}
-        onSave={(patch) => edit && editExercise(edit.ki, edit.ei, patch)}
-        onClose={() => setEdit(null)}
-      />
+      <LiveEditSheet at={edit} onClose={() => setEdit(null)} />
     </>
   );
 }

@@ -5,25 +5,21 @@ import { Field, Input } from '../../../components/ui/Input';
 import { confirmAction } from '../../../components/ui/confirmStore';
 import type { WorkoutExercise } from '../../../db/types';
 import { t } from '../../../lib/i18n';
-import { amountAndWeight, UNIT_OPTIONS } from '../exercises';
+import { pastText, UNIT_OPTIONS } from '../exercises';
 import type { PastExercise } from '../sessions';
 import { exerciseRow } from '../workoutItem';
 import type { ExercisePatch } from './liveProgram';
+import { useLastTime, useLiveWorkout } from './liveWorkout';
 
-/** «Вес и повторы» по ходу: в программе стоит план («+10–15 кг»), а записать
- *  нужно взятое. Правка — на все подходы упражнения, шаблон не меняется.
- *  `ex` null — шторка закрыта. */
-export function LiveEditSheet({
-  ex,
-  last,
-  onSave,
-  onClose,
-}: {
-  ex: WorkoutExercise | null;
-  last: PastExercise | null;
-  onSave: (patch: ExercisePatch) => void;
-  onClose: () => void;
-}) {
+/** «Вес и повторы» — по ходу, из «Вся программа» и с итога: в программе стоит
+ *  план («+10–15 кг»), а записать нужно взятое. Правка — на все подходы
+ *  упражнения, шаблон не меняется. `at` — вид и упражнение по номерам, а не
+ *  «текущее»: пока шторка открыта, другая вкладка может отметить подход и
+ *  сдвинуть текущее. null — шторка закрыта. */
+export function LiveEditSheet({ at, onClose }: { at: { ki: number; ei: number } | null; onClose: () => void }) {
+  const { live, editExercise } = useLiveWorkout();
+  const ex = (at && live?.items[at.ki]?.exercises?.[at.ei]) || null;
+  const { last } = useLastTime(ex?.name ?? null);
   // Набранное не пропадает молча (PROTOCOL §5.5) — как в «Заметке».
   const dirty = useRef(false);
   const leave = () => {
@@ -44,7 +40,7 @@ export function LiveEditSheet({
             dirty.current = d;
           }}
           onDone={(patch) => {
-            onSave(patch);
+            if (at) editExercise(at.ki, at.ei, patch);
             leave();
           }}
         />
@@ -101,7 +97,7 @@ function EditForm({
         </Field>
         {last && (
           <p className="mt-2 px-1 text-xs tabular-nums break-words text-lh-text-secondary">
-            {t('В прошлый раз: {what}', { what: amountAndWeight(last.exercise) })}
+            {t('В прошлый раз: {what}', { what: pastText(last.exercise) })}
           </p>
         )}
       </div>

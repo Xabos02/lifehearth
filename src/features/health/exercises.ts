@@ -39,6 +39,12 @@ export function amountAndWeight(e: WorkoutExercise): string {
   return [formatAmount(e), e.weight].filter(Boolean).join(', ');
 }
 
+/** То же для «В прошлый раз»: неподтверждённый план — с пометкой, иначе
+ *  «4×6–8, +10–15 кг» читается как сделанное. */
+export function pastText(e: WorkoutExercise): string {
+  return e.plan ? `${amountAndWeight(e)} (${t('по плану')})` : amountAndWeight(e);
+}
+
 /** Все упражнения вида одной строкой через « · »; нет упражнений — ''. */
 export function formatExercises(list: WorkoutExercise[] | undefined): string {
   return (list ?? []).map(formatExercise).join(' · ');
@@ -54,7 +60,19 @@ export interface ExerciseInput {
   weight?: string;
   rest?: string;
   note?: string;
+  /** planKey неподтверждённого плана; у остальных поля нет. */
+  plan?: string;
 }
+
+/** Слепок полей упражнения с меткой плана. Метка держится, пока поля те же:
+ *  правка любого снимает её сама, без кода в каждом поле формы. */
+export const planKey = (r: ExerciseInput) =>
+  JSON.stringify([r.name, r.sets, r.reps, r.repsTo, r.unit, r.weight, r.rest, r.note]);
+
+/** Числа, вес или пометка вписаны, а названия нет: сохранить такую строку
+ *  нечем, а выбросить — потерять набранное. Форма просит название (useNameCheck). */
+export const isNameless = (r: ExerciseInput): boolean =>
+  !r.name.trim() && [r.sets, r.reps, r.repsTo, r.weight, r.rest, r.note].some((v) => v?.trim());
 
 /** Строки ввода → то, что хранится. Строка без имени выпадает молча: это
  *  недописанная строка, а не упражнение. Всё, кроме имени, — по желанию:
@@ -78,6 +96,7 @@ export function cleanExercises(rows: ExerciseInput[]): WorkoutExercise[] {
         const v = r[k]?.trim();
         if (v) out[k] = v;
       }
+      if (r.plan && r.plan === planKey(r)) out.plan = true;
       return out;
     })
     .filter((e) => e.name.length > 0);

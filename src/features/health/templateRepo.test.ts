@@ -2,7 +2,7 @@ import 'fake-indexeddb/auto';
 import { beforeEach, expect, it } from 'vitest';
 import { db } from '../../db/db';
 import type { WorkoutTemplate } from '../../db/types';
-import { addTemplate, byTemplateOrder, saveTemplateOrder, templateOrderChanges, withTemplateOrder } from './templateRepo';
+import { addTemplate, byTemplateOrder, saveTemplateOrder, templateOrderChanges, updateTemplate, withTemplateOrder } from './templateRepo';
 
 // Порядок шаблонов (канва design/template-order, А, 17.11.2026): у старых
 // шаблонов поля нет — они не должны прыгать после обновления, а первый же
@@ -63,6 +63,22 @@ it('новый шаблон — первым, и над переставленн
   await addTemplate({ name: 'Ярмарка', items: [] });
   const list = (await db.workoutTemplates.toArray()).sort(byTemplateOrder);
   expect(names(list)).toEqual(['Ярмарка', 'Тренировка А', 'Авангард']);
+});
+
+it('метка плана в шаблон не попадает — ни новым, ни правкой', async () => {
+  const items = [
+    { type: 'strength' as const, customLabel: null, customColor: null, minutes: 45, distanceKm: null, exercises: [{ name: 'Подтягивания', sets: 4, reps: 6, repsTo: 8, plan: true as const }] },
+    { type: 'run' as const, customLabel: null, customColor: null, minutes: 12, distanceKm: 2 },
+  ];
+  const { id } = await addTemplate({ name: 'А', items });
+  const saved = async () => (await db.workoutTemplates.get(id))!.items;
+  const clean = [{ ...items[0], exercises: [{ name: 'Подтягивания', sets: 4, reps: 6, repsTo: 8 }] }, items[1]];
+  expect(await saved()).toStrictEqual(clean);
+  await updateTemplate(id, { items });
+  expect(await saved()).toStrictEqual(clean);
+  // Правка без видов их не трогает.
+  await updateTemplate(id, { name: 'Б' });
+  expect(await saved()).toStrictEqual(clean);
 });
 
 it('запись порядка — одной пачкой с одним updatedAt, остальные поля целы', async () => {
