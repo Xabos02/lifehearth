@@ -577,7 +577,8 @@ test('iPhone SE: карточка с длинным названием, поме
   await page.evaluate(
     ({ k, name }) => {
       const s = JSON.parse(localStorage.getItem(k)!);
-      Object.assign(s.items[1].exercises[0], { name, note: 'Разминка 1×5–6, рабочие подходы без раскачки' });
+      // Пометка — заведомо в две строки: у коротких перенос зависел от системы.
+      Object.assign(s.items[1].exercises[0], { name, note: 'Разминка 1×5–6, рабочие подходы без раскачки корпуса и рывков' });
       localStorage.setItem(k, JSON.stringify(s));
     },
     { k: LIVE_KEY, name: LONG },

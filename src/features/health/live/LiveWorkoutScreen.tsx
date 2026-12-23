@@ -261,7 +261,7 @@ function LiveMain({ live }: { live: LiveState }) {
                   ? `${set.kindLabel} · ${t('упражнение {i} из {n}', { i: set.ei + 1, n: exCount })}`
                   : set.kindLabel}
               </p>
-              <p className="mt-2 text-2xl font-semibold break-words">{set.name}</p>
+              <p className="mt-2 text-2xl font-semibold break-words [@media(max-height:700px)]:mt-1">{set.name}</p>
               <Chips list={set.chips}>
                 {set.ei >= 0 && (
                   <button
@@ -289,7 +289,7 @@ function LiveMain({ live }: { live: LiveState }) {
                 </button>
               )}
               {set.note && <p className="mt-2 text-xs text-lh-text-secondary">{set.note}</p>}
-              <div className="mt-3 flex flex-col gap-2 [@media(max-height:700px)]:flex-row-reverse [@media(max-height:700px)]:items-center [@media(max-height:700px)]:gap-3">
+              <div className="mt-3 flex flex-col gap-2 [@media(max-height:700px)]:mt-2 [@media(max-height:700px)]:flex-row-reverse [@media(max-height:700px)]:items-center [@media(max-height:700px)]:gap-3">
                 <div className="flex gap-1.5 [@media(max-height:700px)]:flex-1" aria-hidden>
                   {Array.from({ length: set.n }, (_, s) => {
                     const k = sets[cur - set.s + s]?.key;
