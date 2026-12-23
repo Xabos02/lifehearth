@@ -14,6 +14,15 @@ import { HIT_SLOP_44_POSITIONED } from './hitSlop';
 const base =
   'w-full rounded-lh-btn bg-lh-surface-2 border border-lh-border px-3.5 py-3 text-lh-text-primary placeholder:text-lh-text-secondary outline-none transition-[border-color,box-shadow] focus:border-lh-accent-border focus:ring-2 focus:ring-lh-accent-dim';
 
+/** Поле даты на iPhone вылезало за правый край экрана. Причина — системный вид:
+ *  пока appearance не none, WebKit на iOS сам ставит полю минимальную ширину под
+ *  самую длинную дату и box-sizing: content-box (RenderThemeIOS,
+ *  adjustInputElementButtonStyle), и наши 100% ширины получают отступы и рамку
+ *  сверху. Инлайном и с префиксом — как у Select ниже. Текст слева: на iOS он по
+ *  центру, а значение наследует выравнивание поля. Высоту пустого поля держит
+ *  preflight Tailwind (::-webkit-date-and-time-value, min-height: 1lh). */
+const DATE_STYLE = { WebkitAppearance: 'none', minWidth: 0, maxWidth: '100%', textAlign: 'left' } as const;
+
 /** Круглый крестик в начале поля — стирает весь набранный текст одним тапом.
  *  Абсолютное позиционирование: родитель должен быть relative; вертикаль
  *  задаётся className (top-1/2 -translate-y-1/2 для input, top-3 для textarea). */
@@ -66,12 +75,13 @@ export function Input({
   // которые человек в этот момент набирает (пока дата неполная, value пуст,
   // и класс сам не снимется).
   const isEmptyDate = props.type === 'date' && !props.value;
+  const css = props.type === 'date' ? { ...DATE_STYLE, ...style } : style;
   const input = (
     <input
       className={`${base} ${isEmptyDate ? 'date-empty ' : ''}${className}`}
       // Инлайн-отступ (а не класс pl-10): гарантированно перебивает любые
       // px-* из className независимо от порядка утилит в собранном CSS.
-      style={showClear ? { ...style, paddingLeft: '2.5rem' } : style}
+      style={showClear ? { ...css, paddingLeft: '2.5rem' } : css}
       {...props}
     />
   );

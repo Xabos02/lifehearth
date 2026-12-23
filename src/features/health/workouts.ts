@@ -1,4 +1,5 @@
 import type { WorkoutType } from '../../db/types';
+import { EN } from '../../lib/i18n/en';
 
 // Справочник видов тренировок: подпись, есть ли дистанция, минуты по
 // умолчанию (чтобы отметить занятие в два касания).
@@ -56,6 +57,14 @@ export const WORKOUT_KINDS: WorkoutKind[] = [
 
 export function workoutKind(type: WorkoutType): WorkoutKind {
   return WORKOUT_KINDS.find((k) => k.value === type) ?? WORKOUT_KINDS[WORKOUT_KINDS.length - 1];
+}
+
+/** Встроенный вид по названию — на обоих языках, без учёта регистра, и по коду:
+ *  «Бег», «running», «run». null — такого среди встроенных нет, вид свой. Второй
+ *  «Бег» рядом с встроенным — без дистанции и своей строкой в сводках (H12). */
+export function builtinKind(name: string): WorkoutType | null {
+  const s = name.trim().toLowerCase();
+  return WORKOUT_KINDS.find((k) => [k.value, k.label, EN[k.label]].some((l) => l?.toLowerCase() === s))?.value ?? null;
 }
 
 /** Палитра для своих упражнений — по кругу, чтобы у каждого нового имени была

@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState, type ChangeEvent } from 'react';
-import { format } from 'date-fns';
+import { useEffect, useLayoutEffect, useRef, useState, type ChangeEvent } from 'react';
+import { useLiveQuery } from 'dexie-react-hooks';
 import { Sheet } from '../../components/ui/Sheet';
 import { Chip } from '../../components/ui/Chip';
 import { Button } from '../../components/ui/Button';
@@ -7,22 +7,25 @@ import { Field, Input } from '../../components/ui/Input';
 import { GFaPlay, GFaPlus, GFaTrashCan } from '../../components/ui/glyphs';
 import { ICON } from '../../components/ui/icons';
 import { HIT_SLOP_44 } from '../../components/ui/hitSlop';
-import { t } from '../../lib/i18n';
+import { getLang, t } from '../../lib/i18n';
 import { todayKey } from '../../lib/dates';
-import type { EnergyLevel, Workout, WorkoutLive, WorkoutTemplate } from '../../db/types';
+import { db } from '../../db/db';
+import { alive } from '../../db/repo';
+import type { Workout, WorkoutTemplate } from '../../db/types';
 import { EFFORT_LABELS } from './workouts';
 import { addWorkout, addWorkoutSession, removeWorkouts, sessionMates, updateWithMates, type WorkoutDraft } from './workoutRepo';
 import { addTemplate } from './templateRepo';
 import { TemplatesSheet } from './TemplatesSheet';
+import { TemplateNameSheet } from './TemplateNameSheet';
+import { LiveSummary } from './LiveSummary';
 import { ItemFields } from './ItemFields';
-import { itemFromSaved, kindPending, newItem, newItemLike, savedFromItem, type Item } from './workoutItem';
+import { itemFromSaved, kindPending, newItem, newItemLike, planned, savedFromItem, type Item } from './workoutItem';
 import { describeWorkout } from './workoutText';
+import { useNameCheck } from './useNameCheck';
 import { chooseAction, confirmAction } from '../../components/ui/confirmStore';
-import { formatDuration } from '../../lib/duration';
-import { ENERGY_LABEL } from '../../lib/energy';
+import { useToast } from '../../components/ui/toastContext';
 import { useLiveWorkout } from './live/liveWorkout';
 import { LiveStartSheet } from './live/LiveStartSheet';
-import { formatElapsed, formatWater } from './live/liveProgram';
 
 interface Props {
   open: boolean;
@@ -56,6 +59,10 @@ export function WorkoutSheet({ open, onClose, workout, date, template = null, la
   // design/template-title, А): заголовок — имя, а то, что это новая запись,
   // — строкой под ним.
   const from = workout ? null : picked?.key === formKey ? picked.tpl : template;
+  // Свой вид, убранный из списка, новой тренировкой не возвращается: форма
+  // открывалась с ним, и «Сохранить» писала его снова.
+  const defs = useLiveQuery(() => db.exerciseDefs.toArray(), []);
+  const gone = last?.type === 'custom' && !!defs && !alive(defs).some((d) => d.label === last.customLabel);
   // Набранное не пропадает молча (аудит 1.64.0, H20; PROTOCOL §5.5): крестик,
   // свайп и тап мимо спрашивают, как у задачи и шаблона. Сохранение и
   // удаление закрывают мимо вопроса.
@@ -83,7 +90,8 @@ export function WorkoutSheet({ open, onClose, workout, date, template = null, la
           date={date}
           template={template}
           title={from?.name ?? null}
-          last={last}
+          memo={from?.note}
+          last={gone ? null : last}
           onTemplate={(tpl) => setPicked({ key: formKey, tpl })}
           onDirty={(d) => {
             dirty.current = d;
@@ -99,7 +107,7 @@ export function WorkoutSheet({ open, onClose, workout, date, template = null, la
 /** Виды шаблона → строки формы, свёрнутые до заголовков: их читают как
  *  программу. Пустой шаблон — обычная новая форма. */
 function itemsFromTemplate(tpl: WorkoutTemplate): Item[] {
-  return tpl.items.length ? tpl.items.map((i) => itemFromSaved(i, true)) : [newItem()];
+  return tpl.items.length ? tpl.items.map((i) => itemFromSaved(planned(i), true)) : [newItem()];
 }
 
 function WorkoutForm({
@@ -107,6 +115,7 @@ function WorkoutForm({
   date,
   template,
   title,
+  memo,
   last,
   onTemplate,
   onDirty,
@@ -116,8 +125,11 @@ function WorkoutForm({
   workout: Workout | null;
   date: string;
   template: WorkoutTemplate | null;
-  /** Имя шаблона в заголовке — уходит названием живой тренировки. */
+  /** Имя шаблона в заголовке — уходит в запись (templateName) и названием
+   *  живой тренировки. */
   title: string | null;
+  /** Памятка этого шаблона. */
+  memo: string | undefined;
   last: Workout | null;
   onTemplate: (tpl: WorkoutTemplate) => void;
   onDirty: (dirty: boolean) => void;
@@ -133,15 +145,25 @@ function WorkoutForm({
   const [note, setNote] = useState(workout?.note ?? '');
   const [templatesOpen, setTemplatesOpen] = useState(false);
   const [startOpen, setStartOpen] = useState(false);
+  const [namingOpen, setNamingOpen] = useState(false);
+  const toast = useToast();
   const savingRef = useRef(false);
   const { live: running, start: startLive, setView: setLiveView } = useLiveWorkout();
+  // Ход живой тренировки лежит в одной записи занятия, а виден из любой.
+  const mateLive = useLiveQuery(
+    async () => (workout ? (await sessionMates(workout)).find((m) => m.live && m.date === workout.date)?.live : undefined),
+    [workout],
+  );
+  const live = workout?.live ?? mateLive;
 
   // «Изменено» — по тому, что уйдёт в запись (savedFromItem), а не по
   // касаниям: key у строки каждый раз новый, а раскрыл-свернул — та же
   // тренировка. Загруженный шаблон становится новой точкой отсчёта видов.
   const itemsSnap = JSON.stringify(items.map(savedFromItem));
   const [base, setBase] = useState(() => ({ day, effort, note, items: itemsSnap }));
-  const itemsTouched = itemsSnap !== base.items || kindPending(items);
+  const { box, missing, checkNames, refuse } = useNameCheck(items);
+  // Упражнение без названия в itemsSnap не попадает, но набрано.
+  const itemsTouched = itemsSnap !== base.items || kindPending(items) || missing;
   const dirty = itemsTouched || day !== base.day || effort !== base.effort || note !== base.note;
   useEffect(() => onDirty(dirty), [dirty, onDirty]);
 
@@ -171,14 +193,14 @@ function WorkoutForm({
     setTemplatesOpen(false);
   }
 
-  async function saveAsTemplate() {
-    const name = window.prompt(t('Название шаблона:'))?.trim();
-    if (!name) return;
+  async function saveAsTemplate(name: string) {
     await addTemplate({ name, items: items.map(savedFromItem) });
+    setNamingOpen(false);
+    toast(t('Шаблон сохранён'), { tone: 'success' });
   }
 
   const save = async () => {
-    if (savingRef.current || !canSave) return;
+    if (savingRef.current || !canSave || refuse()) return;
     savingRef.current = true;
     try {
       const drafts: WorkoutDraft[] = items.map((it) => ({
@@ -190,14 +212,18 @@ function WorkoutForm({
         // Правка вида оставляет его в занятии: с null исправленные минуты
         // превращали силовую + растяжку в две тренировки за месяц.
         groupId: workout?.groupId ?? null,
+        // Имя шаблона — на всех видах занятия; у правки ключа нет вовсе, и
+        // записанное раньше остаётся как было.
+        ...(!workout && title ? { templateName: title } : {}),
       }));
       if (workout) {
         // Перенос вида занятия на другой день — вопрос про всё занятие
         // (аудит 1.64.0, H2). «Только этот вид» — как раньше: он уходит
         // отдельной тренировкой; не обнулить groupId значило бы одно
         // занятие на двух днях. Тап мимо вопроса — передумал: форма остаётся.
-        const mates = day !== workout.date ? await sessionMates(workout) : [];
+        const mates = await sessionMates(workout);
         const whole =
+          day !== workout.date &&
           mates.length > 0 &&
           (await chooseAction({
             title: t('Перенести всё занятие?'),
@@ -207,8 +233,7 @@ function WorkoutForm({
             danger: false,
           }));
         if (whole === null) return;
-        const moved = day !== workout.date && !whole;
-        await updateWithMates(workout.id, moved ? { ...drafts[0], groupId: null } : drafts[0], whole ? mates : []);
+        await updateWithMates(workout, drafts[0], mates, whole);
       } else if (drafts.length === 1) await addWorkout(drafts[0]);
       else await addWorkoutSession(drafts);
       onClose();
@@ -232,12 +257,12 @@ function WorkoutForm({
         cancelLabel: t('Только этот вид'),
       }));
     if (whole === null) return;
-    await removeWorkouts(whole ? [workout.id, ...mates.map((m) => m.id)] : [workout.id]);
+    await removeWorkouts(workout, mates, whole);
     onClose();
   };
 
   return (
-    <div className="space-y-4 pb-2">
+    <div ref={box} className="space-y-4 pb-2">
       {startable && (
         <>
           {running ? (
@@ -254,7 +279,7 @@ function WorkoutForm({
             </Button>
           ) : (
             <div>
-              <Button className="h-13 w-full" disabled={items.length === 0 || pending} onClick={() => setStartOpen(true)}>
+              <Button className="h-13 w-full" disabled={items.length === 0 || pending} onClick={() => !refuse() && setStartOpen(true)}>
                 <GFaPlay size={ICON.action} /> {t('Начать тренировку')}
               </Button>
               <p className="mt-2 text-center text-xs text-lh-text-secondary">{t('Таймер, галочки подходов, заметки по ходу')}</p>
@@ -271,11 +296,14 @@ function WorkoutForm({
         <Input type="date" value={day} max={todayKey()} onChange={(e: ChangeEvent<HTMLInputElement>) => setDay(e.target.value)} />
       </Field>
 
+      {memo && <Memo key={memo} text={memo} />}
+
       {items.map((it) => (
         <ItemFields
           key={it.key}
           item={it}
           removable={!workout && items.length > 1}
+          checkNames={checkNames}
           onRemove={() => setItems((prev) => prev.filter((x) => x.key !== it.key))}
           onChange={(patch) => updateItem(it.key, patch)}
         />
@@ -300,7 +328,7 @@ function WorkoutForm({
         </div>
       )}
 
-      {workout?.live && <LiveSummary live={workout.live} />}
+      {live && <LiveSummary live={live} />}
 
       <div>
         <p className="mb-1.5 text-sm font-medium text-lh-text-secondary">{t('Как прошло')}</p>
@@ -328,7 +356,7 @@ function WorkoutForm({
       {!workout && (
         <button
           type="button"
-          onClick={() => void saveAsTemplate()}
+          onClick={() => !refuse() && setNamingOpen(true)}
           disabled={pending}
           className={`w-full text-center text-sm font-medium text-lh-accent active:opacity-70 disabled:opacity-40 ${HIT_SLOP_44}`}
         >
@@ -346,6 +374,7 @@ function WorkoutForm({
       )}
 
       <TemplatesSheet open={templatesOpen} onClose={() => setTemplatesOpen(false)} onPick={applyTemplate} />
+      <TemplateNameSheet open={namingOpen} initial={title ?? ''} onClose={() => setNamingOpen(false)} onSave={saveAsTemplate} />
       <LiveStartSheet
         open={startOpen}
         onClose={() => setStartOpen(false)}
@@ -359,35 +388,33 @@ function WorkoutForm({
   );
 }
 
-/** «Как шла тренировка» у записи, сохранённой из живого режима — только чтение. */
-function LiveSummary({ live }: { live: WorkoutLive }) {
-  const from = new Date(live.startedAt);
-  const to = new Date(live.endedAt);
-  const min = Math.max(0, Math.round((to.getTime() - from.getTime()) / 60_000));
-  const feel = (v?: number) => (v && v >= 1 && v <= 5 ? t(ENERGY_LABEL[v as EnergyLevel]) : '—');
-  const lines = [
-    `${format(from, 'HH:mm')}–${format(to, 'HH:mm')} · ${formatDuration(min)}`,
-    live.feelBefore || live.feelAfter ? t('Самочувствие: {v}', { v: `${feel(live.feelBefore)} → ${feel(live.feelAfter)}` }) : '',
-    live.waterMl === 0 ? t('Без воды') : live.waterMl != null ? t('Воды с собой: {v}', { v: formatWater(live.waterMl) }) : '',
-    t('Подходов: {done} из {total}', { done: live.setsDone, total: live.setsTotal }),
-  ].filter(Boolean);
+/** Памятка шаблона над видами: её пишут, чтобы держать перед глазами в зале.
+ *  Длинная свёрнута до трёх строк — виды остаются на первом экране формы. */
+function Memo({ text }: { text: string }) {
+  const [full, setFull] = useState(false);
+  const [cut, setCut] = useState(false);
+  const ref = useRef<HTMLParagraphElement>(null);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (el) setCut(el.scrollHeight > el.clientHeight);
+  }, []);
   return (
-    <div>
-      <p className="mb-1.5 text-sm font-medium text-lh-text-secondary">{t('Как шла тренировка')}</p>
-      <div className="rounded-lh-card border border-lh-border bg-lh-surface-2 px-4 py-3 text-sm">
-        {lines.map((l, i) => (
-          <p key={i} className="tabular-nums">
-            {l}
-          </p>
-        ))}
-        {(live.notes ?? []).map((n, i) => (
-          <p key={`n${i}`} className="mt-2 break-words">
-            <span className="text-xs tabular-nums text-lh-text-secondary">{[formatElapsed(n.at), n.where].filter(Boolean).join(' · ')}</span>
-            <br />
-            {n.text}
-          </p>
-        ))}
-      </div>
+    <div className="rounded-lh-btn bg-lh-surface-2 px-3.5 py-2.5" data-testid="template-memo">
+      <p className="text-xs text-lh-text-secondary">{t('Памятка')}</p>
+      <p ref={ref} className={`mt-0.5 whitespace-pre-line text-sm wrap-anywhere ${full ? '' : 'line-clamp-3'}`}>
+        {text}
+      </p>
+      {cut && (
+        <button
+          type="button"
+          onClick={() => setFull((v) => !v)}
+          aria-expanded={full}
+          className="-mb-2.5 min-h-11 text-sm font-medium text-lh-accent active:opacity-60"
+        >
+          {/* «Свернуть» — омоним: в словаре «Minimize» (окно живой тренировки). */}
+          {!full ? t('Показать целиком') : getLang() === 'en' ? 'Show less' : 'Свернуть'}
+        </button>
+      )}
     </div>
   );
 }

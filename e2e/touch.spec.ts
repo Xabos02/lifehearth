@@ -1,4 +1,4 @@
-import { test, expect, openApp, openFamilyCard, seedFamilyChats, openFoldersDrawer, openNoteFolder, folderRow, seedLiveWorkout, TRAINING_A_ITEMS } from './fixtures';
+import { test, expect, openApp, openFamilyCard, seedFamilyChats, openFoldersDrawer, openNoteFolder, folderRow, seedLiveWorkout, seedPast, TRAINING_A_ITEMS } from './fixtures';
 import type { Page } from '@playwright/test';
 
 // Зона касания меньше 44×44 — самый частый дефект мобильной вёрстки и
@@ -867,15 +867,27 @@ test('живая тренировка: экран, отдых, итог, што�
   await openApp(page, '/more/health', { workoutMusic: true });
   const main = page.getByTestId('live-main-button');
 
+  // Прошлая запись — с ней на экране строка «В прошлый раз».
+  await seedPast(page, ['Подтягивания с поясом'], true);
   await seedLiveWorkout(page);
   await page.goto('/more/health');
   await expect(main).toHaveText('Подход 2 из 4 — готово');
   await expect(page.getByRole('link', { name: 'Следующий трек' })).toBeVisible();
+  await expect(page.getByRole('button', { name: /^В прошлый раз/ })).toBeVisible();
   await check('подход', LIVE);
+
+  await page.getByRole('button', { name: 'Вес и повторы' }).click();
+  await expect(page.locator(SHEET).getByText(/^В прошлый раз/)).toBeVisible();
+  await check('вес и повторы', SHEET);
+  await page.locator(SHEET).getByRole('button', { name: 'Закрыть' }).click();
+  await expect(page.locator(SHEET)).toHaveCount(0);
 
   await page.getByRole('button', { name: 'Заметка' }).click();
   await expect(page.locator(SHEET)).toContainText('Уже записано · 1');
   await check('заметка', SHEET);
+  await page.locator(SHEET).getByRole('button', { name: /Пояс натирает/ }).click();
+  await expect(page.locator(SHEET).getByRole('button', { name: 'Удалить' })).toBeVisible();
+  await check('правка заметки', SHEET);
   await page.locator(SHEET).getByRole('button', { name: 'Закрыть' }).click();
   await expect(page.locator(SHEET)).toHaveCount(0);
 
@@ -888,9 +900,9 @@ test('живая тренировка: экран, отдых, итог, што�
   await expect(main).toHaveText('Пропустить отдых');
   await check('отдых', LIVE);
 
-  await seedLiveWorkout(page, { view: 'finish' });
+  await seedLiveWorkout(page, { view: 'finish', plan: true });
   await page.goto('/more/health');
-  await expect(page.getByTestId('live-finish')).toBeVisible();
+  await expect(page.getByTestId('live-made').getByText('по плану')).toBeVisible();
   await check('итог', LIVE);
 
   await seedLiveWorkout(page, { view: 'mini' });

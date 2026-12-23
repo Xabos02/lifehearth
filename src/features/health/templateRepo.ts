@@ -5,6 +5,7 @@ import { alive, create, remove, update, updateMany } from '../../db/repo';
 import type { WorkoutTemplate } from '../../db/types';
 import { newSortOrder } from '../tasks/taskActions';
 import { reorderWithin } from '../notes/folderTree';
+import { unplanned } from './workoutItem';
 
 export type TemplateDraft = Omit<WorkoutTemplate, keyof import('../../db/types').BaseEntity>;
 
@@ -15,6 +16,7 @@ export async function addTemplate(draft: TemplateDraft): Promise<WorkoutTemplate
   const { totalMinutes, note, ...rest } = draft;
   return create(db.workoutTemplates, {
     ...rest,
+    items: rest.items.map(unplanned),
     sortOrder: newSortOrder(),
     ...(totalMinutes ? { totalMinutes } : {}),
     ...(note ? { note } : {}),
@@ -22,13 +24,25 @@ export async function addTemplate(draft: TemplateDraft): Promise<WorkoutTemplate
 }
 
 /** Правка шаблона. Снятое время и стёртая памятка приходят как `undefined` —
- *  Dexie по нему удаляет поле из записи, а не хранит пустое. */
-export async function updateTemplate(id: string, changes: Partial<TemplateDraft>): Promise<void> {
-  await update(db.workoutTemplates, id, changes);
+ *  Dexie по нему удаляет поле из записи, а не хранит пустое. false — шаблона
+ *  уже нет (удалили на другом устройстве, пока он был открыт): правка легла бы
+ *  в удалённую запись и пропала. */
+export async function updateTemplate(id: string, changes: Partial<TemplateDraft>): Promise<boolean> {
+  const was = await db.workoutTemplates.get(id);
+  if (!was || was.deletedAt) return false;
+  await update(db.workoutTemplates, id, changes.items ? { ...changes, items: changes.items.map(unplanned) } : changes);
+  return true;
 }
 
 export async function removeTemplate(id: string): Promise<void> {
   await remove(db.workoutTemplates, id);
+}
+
+/** Имя занято другим живым шаблоном — без регистра и пробелов по краям: две
+ *  «Тренировки А» не отличить в чипах, и совет «следующая» идёт по имени. */
+export function templateNameTaken(templates: WorkoutTemplate[] | undefined, name: string, exceptId?: string): boolean {
+  const key = name.trim().toLowerCase();
+  return !!templates?.some((tpl) => tpl.id !== exceptId && tpl.name.trim().toLowerCase() === key);
 }
 
 /** Порядок шаблонов: свой (sortOrder), без него — после пронумерованных и по

@@ -1,6 +1,7 @@
 import type { ExerciseUnit, WorkoutExercise, WorkoutTemplateItem, WorkoutType } from '../../db/types';
 import { workoutKind, type WorkoutKind } from './workouts';
-import { cleanExercises } from './exercises';
+import { cleanExercises, planKey } from './exercises';
+import { decimal } from './workoutText';
 
 // Строки формы одного вида — общие для тренировки и шаблона (ItemFields.tsx).
 
@@ -16,6 +17,8 @@ export interface ExerciseRow {
   weight: string;
   rest: string;
   note: string;
+  /** Метка плана — слепок полей (planKey); нет поля — метки нет. */
+  plan?: string;
   /** Раскрыто для правки. Сохранённое упражнение читается строкой, новое
    *  пустое открыто сразу — в него сейчас будут писать. */
   open: boolean;
@@ -77,6 +80,35 @@ export function newItemLike(last: Pick<WorkoutTemplateItem, 'type' | 'customLabe
   return { ...newItem(last.type), customLabel: custom ? last.customLabel : null, customColor: custom ? last.customColor : null };
 }
 
+/** Вид шаблона ложится в запись: упражнения с диапазоном («6–8», «+10–15 кг»)
+ *  получают метку плана — столько человек собирался, а не сделал. Одно число с
+ *  отмеченным подходом — уже факт, метки нет. */
+export function planned(it: WorkoutTemplateItem): WorkoutTemplateItem {
+  return Array.isArray(it.exercises) ? { ...it, exercises: it.exercises.map(plannedExercise) } : it;
+}
+
+/** Диапазон в весе: «+10–15 кг», «10 кг – 15 кг», «от 10 до 15 кг». */
+const WEIGHT_RANGE = /\d\s*(?:(?:кг|kg)\.?\s*)?(?:[-–—]|до|to)\s*\+?\d/i;
+
+/** То же для одного упражнения — взятого подсказкой по «+ Упражнение». */
+export const plannedExercise = (e: WorkoutExercise): WorkoutExercise =>
+  e?.repsTo || WEIGHT_RANGE.test(e?.weight ?? '') ? { ...e, plan: true } : e;
+
+/** Обратно: в шаблон метка не попадает — ни из набора, ни подсказкой с
+ *  прошлой тренировки. */
+export function unplanned(it: WorkoutTemplateItem): WorkoutTemplateItem {
+  if (!Array.isArray(it.exercises)) return it;
+  return {
+    ...it,
+    exercises: it.exercises.map((e) => {
+      if (!e?.plan) return e;
+      const rest = { ...e };
+      delete rest.plan;
+      return rest;
+    }),
+  };
+}
+
 /** Сохранённый вид (запись или строка шаблона) → строки формы. Минуты 0 —
  *  «не указано», в поле — пусто, а не «0». `collapsed` — вид из шаблона. */
 export function itemFromSaved(src: WorkoutTemplateItem, collapsed = false): Item {
@@ -86,7 +118,7 @@ export function itemFromSaved(src: WorkoutTemplateItem, collapsed = false): Item
     customLabel: src.customLabel,
     customColor: src.customColor,
     minutes: src.minutes > 0 ? String(src.minutes) : '',
-    distance: src.distanceKm != null ? String(src.distanceKm).replace('.', ',') : '',
+    distance: src.distanceKm != null ? decimal(src.distanceKm) : '',
     minutesTouched: true,
     exercises: (Array.isArray(src.exercises) ? src.exercises : []).map((e) => exerciseRow(e)),
     collapsed,
@@ -103,7 +135,7 @@ export function exerciseRow(e?: WorkoutExercise): ExerciseRow {
   // уходила обратно в запись. Берём только то, что форма умеет показать.
   const text = (v: unknown) => (typeof v === 'string' ? v : '');
   const count = (v: unknown) => (typeof v === 'number' && v > 0 ? String(v) : '');
-  return {
+  const row: ExerciseRow = {
     key: nextKey('e'),
     name: text(e?.name),
     sets: count(e?.sets),
@@ -115,6 +147,7 @@ export function exerciseRow(e?: WorkoutExercise): ExerciseRow {
     note: text(e?.note),
     open: !e,
   };
+  return e?.plan === true ? { ...row, plan: planKey(row) } : row;
 }
 
 export function kindOfItem(it: Pick<Item, 'type' | 'customLabel'>): WorkoutKind {

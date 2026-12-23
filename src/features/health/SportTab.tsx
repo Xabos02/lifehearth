@@ -1,22 +1,22 @@
-import { useMemo, useRef, type ChangeEvent, type ReactNode } from 'react';
+import { Fragment, useMemo, useRef, useState, type ChangeEvent, type ReactNode } from 'react';
 import { format } from 'date-fns';
 import { db } from '../../db/db';
 import { EmptyState } from '../../components/ui/EmptyState';
-import { GFaChevronRight as ChevronRight, GFaFileImport, GFaMinus, GFaPersonRunning, GFaPlus } from '../../components/ui/glyphs';
+import { GFaChevronDown, GFaChevronRight as ChevronRight, GFaFileImport, GFaMinus, GFaPersonRunning, GFaPlus } from '../../components/ui/glyphs';
 import { ICON } from '../../components/ui/icons';
 import { Haptic } from '../../components/ui/Haptic';
 import { useToast } from '../../components/ui/toastContext';
 import { t, tPlural } from '../../lib/i18n';
-import { addDaysKey, dateLocale, fromKey, todayKey, weekStartKey } from '../../lib/dates';
+import { addDaysKey, dateLocale, dayMonthFormat, fromKey, todayKey, weekStartKey } from '../../lib/dates';
+import { formatDuration } from '../../lib/duration';
 import { updateSettings, useSettings } from '../../hooks/useSettings';
 import type { Workout, WorkoutTemplate } from '../../db/types';
-import { DEFAULT_WEEKLY_GOAL, EFFORT_LABELS, PACE_TYPES, resolveKind, workoutColor } from './workouts';
+import { DEFAULT_WEEKLY_GOAL, PACE_TYPES, resolveKind, workoutColor } from './workouts';
 import {
   avgIntervalDays,
   byType,
   formatHours,
   formatMinutes,
-  lastWorkout,
   paceMinPerKm,
   sessionCount,
   todayAdvice,
@@ -25,13 +25,15 @@ import {
   weekStreak,
   withGoalChange,
 } from './workoutStats';
-import { adviceTitle, formatKm, lastLine } from './workoutText';
+import { adviceTitle, decimal, effortText, formatKm, kindLabel, lastLine, sessionNotes } from './workoutText';
 import { formatExercises } from './exercises';
+import { sessions, type Session } from './sessions';
+import { SessionSheet } from './SessionSheet';
 import { WorkoutCalendar, type Scale } from './WorkoutCalendar';
-import { decodeCsv, parseWorkoutsCsv, withoutDuplicates } from './importWorkouts';
+import { decodeCsv, minuteFixes, parseWorkoutsCsv, withoutDuplicates } from './importWorkouts';
 import { importParsed, undoImport } from './workoutRepo';
 import { useTemplates } from './templateRepo';
-import { confirmAction } from '../../components/ui/confirmStore';
+import { chooseAction, confirmAction } from '../../components/ui/confirmStore';
 
 interface Props {
   workouts: Workout[];
@@ -47,6 +49,10 @@ interface Props {
   onScale: (scale: Scale) => void;
 }
 
+/** «Недавние»: столько занятий сразу и столько добавляет «Показать ещё». */
+const RECENT = 6;
+const RECENT_STEP = 10;
+
 /** Вкладка «Спорт»: что сегодня по ритму, календарь, сводки, недавние. */
 export function SportTab({ workouts, selected, onSelect, onEdit, onAddFor, onTemplate, onTemplates, scale, onScale }: Props) {
   const today = todayKey();
@@ -58,7 +64,6 @@ export function SportTab({ workouts, selected, onSelect, onEdit, onAddFor, onTem
   const templates = useTemplates();
 
   const advice = todayAdvice(workouts, today, goal);
-  const last = lastWorkout(workouts, today);
   const week = weekProgress(workouts, today, goal);
   const monthFrom = today.slice(0, 8) + '01';
   const month = totals(workouts, monthFrom, today);
@@ -80,33 +85,43 @@ export function SportTab({ workouts, selected, onSelect, onEdit, onAddFor, onTem
   // Ни у одного вида нет минут (одни упражнения) — полосы по числу занятий, как подпись.
   const maxKindCount = Math.max(1, ...kinds.map((k) => k.count));
 
-  const selectedList = useMemo(
-    () => workouts.filter((w) => w.date === selected).sort((a, b) => a.createdAt.localeCompare(b.createdAt)),
-    [workouts, selected],
-  );
-  // Записи — свежие первыми, а виды одного занятия — в порядке ввода, как в
-  // карточке дня: их метки идут подряд по миллисекунде (addWorkoutSession).
-  const recent = useMemo(
-    () =>
-      [...workouts]
-        .sort(
-          (a, b) =>
-            b.date.localeCompare(a.date) ||
-            (a.groupId && a.groupId === b.groupId ? a.createdAt.localeCompare(b.createdAt) : b.createdAt.localeCompare(a.createdAt)),
-        )
-        .slice(0, 8),
-    [workouts],
-  );
+  const all = useMemo(() => sessions(workouts), [workouts]);
+  // В карточке дня — в порядке ввода, а в «Недавних» свежие первыми.
+  const daySessions = useMemo(() => all.filter((s) => s.date === selected).reverse(), [all, selected]);
+  const [shown, setShown] = useState(RECENT);
+  // Открытое занятие — ключом, а не снимком: правка вида видна сразу.
+  const [opened, setOpened] = useState<string | null>(null);
 
   const importCsv = async (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file) return;
     const text = decodeCsv(await file.arrayBuffer());
-    const parsed = parseWorkoutsCsv(text);
+    let parsed = parseWorkoutsCsv(text);
+    if (parsed.ask) {
+      const { column, sample, start } = parsed.ask;
+      const [a, b] = sample.split(':').map(Number);
+      // Два ответа — две кнопки; закрыли мимо — импорта нет.
+      const hours = await chooseAction({
+        title: t('«{sample}» в колонке «{column}» — это сколько?', { sample, column }),
+        message: [
+          t('По файлу не понять: часы с минутами или минуты с секундами.'),
+          start && t('Если это время начала, закройте окно: нужна колонка с длительностью.'),
+        ]
+          .filter(Boolean)
+          .join(' '),
+        confirmLabel: formatDuration(a * 60 + b),
+        cancelLabel: t('{m}\u00A0мин {s}\u00A0сек', { m: a, s: b }),
+        danger: false,
+      });
+      if (hours === null) return;
+      parsed = parseWorkoutsCsv(text, undefined, hours ? 'hm' : 'ms');
+    }
     // Сверка со ВСЕЙ таблицей, включая удалённые: иначе удалённая рукой
     // запись воскресала при следующем импорте той же выгрузки.
-    const fresh = withoutDuplicates(parsed.rows, await db.workouts.toArray());
+    const known = await db.workouts.toArray();
+    const fresh = withoutDuplicates(parsed.rows, known);
+    const fixes = minuteFixes(parsed.rows, known);
     if (parsed.rows.length === 0) {
       // Колонки есть, но ни одна строка не подошла (дата, которой нет, или
       // позже сегодня) — говорим это, а не «нужны колонки».
@@ -122,17 +137,24 @@ export function SportTab({ workouts, selected, onSelect, onEdit, onAddFor, onTem
       fresh: fresh.length,
       skipped: parsed.skipped,
     });
-    if (fresh.length === 0) {
+    if (fresh.length === 0 && fixes.length === 0) {
       toast(t('Все записи из файла уже есть.'));
       return;
     }
-    if (!(await confirmAction({ title: msg, confirmLabel: t('Добавить'), danger: false }))) return;
-    const ids = await importParsed(fresh);
-    const n = ids.length;
+    if (fresh.length > 0 && !(await confirmAction({ title: msg, confirmLabel: t('Добавить'), danger: false }))) return;
+    const added = await importParsed(fresh, fixes);
+    const n = added.ids.length;
     // Ошибочную пачку — одной кнопкой, а не по записи (аудит 1.64.0, H14).
-    toast(t('Добавлено: {n} {what}', { n, what: tPlural(n, ['тренировка', 'тренировки', 'тренировок']) }), {
-      action: { label: t('Вернуть'), onClick: () => void undoImport(ids) },
-    });
+    toast(
+      [
+        n > 0 && t('Добавлено: {n} {what}', { n, what: tPlural(n, ['тренировка', 'тренировки', 'тренировок']) }),
+        // Записи есть, но прошлая версия прочла их время неверно.
+        fixes.length > 0 && t('Минуты исправлены по файлу: {n}', { n: fixes.length }),
+      ]
+        .filter(Boolean)
+        .join('. '),
+      { action: { label: t('Вернуть'), onClick: () => void undoImport(added) } },
+    );
   };
 
   return (
@@ -173,7 +195,7 @@ export function SportTab({ workouts, selected, onSelect, onEdit, onAddFor, onTem
         </div>
         <div className="mt-4 border-t border-lh-border pt-3">
           <p className="leading-snug">{adviceTitle(advice)}</p>
-          <p className="mt-0.5 text-xs leading-snug text-lh-text-secondary">{lastLine(last, today)}</p>
+          <p className="mt-0.5 text-xs leading-snug text-lh-text-secondary">{lastLine(all.find((s) => s.date <= today), today)}</p>
         </div>
       </section>
 
@@ -187,17 +209,38 @@ export function SportTab({ workouts, selected, onSelect, onEdit, onAddFor, onTem
           <button
             type="button"
             onClick={() => onAddFor(selected)}
-            className="-my-3 min-h-11 text-xs text-lh-accent active:opacity-60"
+            className="relative -my-3 min-h-11 text-xs text-lh-accent active:opacity-60"
           >
             {t('+ Тренировка')}
           </button>
         </div>
         <div className="card">
-        {selectedList.length === 0 ? (
+        {daySessions.length === 0 ? (
           <p className="px-4 py-3.5 text-sm text-lh-text-secondary">{t('Тренировок не отмечено.')}</p>
         ) : (
           <div className="divide-y divide-lh-border">
-            {selectedList.map((w) => <WorkoutRow key={w.id} w={w} color={color} onClick={() => onEdit(w)} />)}
+            {daySessions.map((s) => (
+              <Fragment key={s.key}>
+                {/* Занятие целиком — своей строкой над видами; у одного вида без
+                    шаблона оно и есть этот вид. */}
+                {(s.templateName || s.items.length > 1) && (
+                  <button
+                    type="button"
+                    onClick={() => setOpened(s.key)}
+                    className="flex min-h-11 w-full items-center gap-3 px-4 py-2.5 text-left active:opacity-70"
+                  >
+                    <span className="min-w-0 flex-1 leading-snug wrap-anywhere">
+                      <span className="font-semibold">{s.templateName ?? t('Тренировка')}</span>
+                      {s.minutes > 0 && <span className="text-lh-text-secondary">{` · ${formatDuration(s.minutes)}`}</span>}
+                    </span>
+                    <ChevronRight size={ICON.inline} className="shrink-0 text-lh-text-secondary" />
+                  </button>
+                )}
+                {s.items.map((w) => (
+                  <Row key={w.id} title={kindLabel(w)} sub={workoutSub(w)} items={[w]} color={color} onClick={() => onEdit(w)} />
+                ))}
+              </Fragment>
+            ))}
           </div>
         )}
         {/* Шаблоны — там же, где день (канва design/sport-templates): чип
@@ -237,7 +280,7 @@ export function SportTab({ workouts, selected, onSelect, onEdit, onAddFor, onTem
       <section className="grid grid-cols-2 gap-3">
         <Stat value={String(monthSessions)} label={t('тренировок за месяц')} />
         <Stat value={formatHours(month.minutes, t)} label={t('часов за месяц')} />
-        <Stat value={interval === null ? '—' : interval.toFixed(1).replace('.', ',')} label={t('дней между тренировками')} />
+        <Stat value={interval === null ? '—' : decimal(interval, 1)} label={t('дней между тренировками')} />
         <Stat value={String(streak)} label={t('недель подряд с целью')} accent={streak > 0} />
       </section>
 
@@ -275,14 +318,32 @@ export function SportTab({ workouts, selected, onSelect, onEdit, onAddFor, onTem
 
       <section>
         <h2 className="mb-2.5 px-1 lh-section">{t('Недавние')}</h2>
-        {recent.length === 0 ? (
+        {all.length === 0 ? (
           <div className="card">
             <EmptyState icon={GFaPersonRunning} title={t('Пока пусто')} hint={t('Нажмите «+», чтобы отметить тренировку.')} />
           </div>
         ) : (
           <div className="card divide-y divide-lh-border">
-            {recent.map((w) => <WorkoutRow key={w.id} w={w} color={color} onClick={() => onEdit(w)} withDate />)}
+            {all.slice(0, shown).map((s) => (
+              // Один вид без упражнений читать нечего — сразу правка, как раньше.
+              <SessionRow
+                key={s.key}
+                s={s}
+                color={color}
+                onClick={() => (s.items.length === 1 && !s.items[0].exercises?.length ? onEdit(s.items[0]) : setOpened(s.key))}
+              />
+            ))}
           </div>
+        )}
+        {all.length > shown && (
+          <button
+            type="button"
+            onClick={() => setShown((n) => n + RECENT_STEP)}
+            className="mt-2 flex w-full items-center justify-center gap-1.5 rounded-lh-btn border border-dashed border-lh-border-strong py-3 text-sm font-semibold text-lh-text-secondary active:opacity-70"
+          >
+            {t('Показать ещё')}
+            <GFaChevronDown size={ICON.inline} />
+          </button>
         )}
       </section>
 
@@ -303,6 +364,16 @@ export function SportTab({ workouts, selected, onSelect, onEdit, onAddFor, onTem
         </button>
         <input ref={fileRef} type="file" accept=".csv,text/csv" className="hidden" onChange={(e) => void importCsv(e)} data-testid="workout-csv" />
       </section>
+
+      <SessionSheet
+        session={all.find((s) => s.key === opened) ?? null}
+        workouts={workouts}
+        onClose={() => setOpened(null)}
+        onEdit={(w) => {
+          setOpened(null);
+          onEdit(w);
+        }}
+      />
     </div>
   );
 }
@@ -329,22 +400,39 @@ function Stat({ value, label, accent = false }: { value: string; label: string; 
   );
 }
 
-function WorkoutRow({ w, color, onClick, withDate = false }: { w: Workout; color: string; onClick: () => void; withDate?: boolean }) {
-  const kind = resolveKind(w);
-  const effort = EFFORT_LABELS.find((e) => e.value === w.effort)?.label;
+// Пробел перед точкой неразрывный: при переносе она остаётся в конце строки, а
+// не начинает следующую.
+const DOT = '\u00A0· ';
+
+/** Подпись вида: темп, упражнения, «как прошло», заметка. */
+function workoutSub(w: Workout): string {
   // Темп для бега и ходьбы: прогресс на 3–5 км — это темп, а не минуты.
   const pace = PACE_TYPES.has(w.type) ? paceMinPerKm(w.minutes, w.distanceKm) : null;
-  const sub = [
-    // EEEEEE — «вс», а не «вск»: у date-fns/ru трёхбуквенные «вск, птн, срд» —
-    // формы, которых в русской традиции нет.
-    withDate ? format(fromKey(w.date), 'EEEEEE, d MMMM', { locale: dateLocale() }) : null,
-    pace ? `${pace} /${t('км')}` : null,
-    formatExercises(w.exercises) || null,
-    effort ? t(effort).toLowerCase() : null,
-    w.note || null,
-  ]
-    .filter(Boolean)
-    .join(' · ');
+  // Без невидимого соединителя подпись рвалась посреди единицы: «6:09 /» и «км».
+  return [pace && `${pace}\u00A0/\u2060${t('км')}`, formatExercises(w.exercises), effortText([w]), w.note].filter(Boolean).join(DOT);
+}
+
+/** Занятие в «Недавних»: по шаблону — его имя и виды; виды уже в заголовке —
+ *  «как прошло» и заметка; один вид — его обычная подпись. */
+function SessionRow({ s, color, onClick }: { s: Session; color: string; onClick: () => void }) {
+  const names = [...new Set(s.items.map(kindLabel))].join(', ');
+  const sub = s.templateName
+    ? names
+    : s.items.length === 1
+      ? workoutSub(s.items[0])
+      : [effortText(s.items), ...sessionNotes(s.items)].filter(Boolean).join(DOT);
+  // EEEEEE — «вс», а не «вск»: у date-fns/ru трёхбуквенные «вск, птн, срд» —
+  // формы, которых в русской традиции нет.
+  const date = format(fromKey(s.date), `EEEEEE, ${dayMonthFormat()}`, { locale: dateLocale() });
+  return <Row title={s.templateName ?? names} sub={[date, sub].filter(Boolean).join(DOT)} items={s.items} color={color} onClick={onClick} wrap />;
+}
+
+/** Строка записи или занятия: точка, название с подписью, справа время и км.
+ *  wrap — до двух строк: рядом с датой виды занятия в одну не помещаются. */
+function Row({ title, sub, items, color, onClick, wrap = false }: { title: string; sub: string; items: Workout[]; color: string; onClick: () => void; wrap?: boolean }) {
+  const minutes = items.reduce((sum, w) => sum + w.minutes, 0);
+  const km = items.reduce((sum, w) => sum + (w.distanceKm ?? 0), 0);
+  const fit = wrap ? 'line-clamp-2 wrap-anywhere' : 'block truncate';
   return (
     <button
       type="button"
@@ -355,12 +443,12 @@ function WorkoutRow({ w, color, onClick, withDate = false }: { w: Workout; color
         <span className="size-2.5 rounded-full" style={{ background: color }} />
       </span>
       <span className="min-w-0 flex-1">
-        <span className="block truncate">{w.type === 'custom' ? kind.label : t(kind.label)}</span>
-        {sub && <span className="block truncate text-xs text-lh-text-secondary">{sub}</span>}
+        <span className={fit}>{title}</span>
+        {sub && <span className={`${fit} text-xs text-lh-text-secondary`}>{sub}</span>}
       </span>
       <span className="shrink-0 text-right text-sm tabular-nums">
-        {w.minutes > 0 && formatMinutes(w.minutes, t)}
-        {w.distanceKm != null && <span className="block text-xs text-lh-text-secondary">{formatKm(w.distanceKm)}</span>}
+        {minutes > 0 && formatMinutes(minutes, t)}
+        {km > 0 && <span className="block text-xs text-lh-text-secondary">{formatKm(km)}</span>}
       </span>
       <ChevronRight size={ICON.inline} className="shrink-0 text-lh-text-secondary" />
     </button>

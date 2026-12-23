@@ -1,5 +1,6 @@
 import { addDaysKey, weekStartKey } from '../../lib/dates';
 import type { Workout, WorkoutType } from '../../db/types';
+import { decimal } from './workoutText';
 
 // Чистые расчёты раздела «Спорт» — без React и без базы, чтобы гонять юнитами.
 // На входе всегда список живых тренировок (deletedAt уже отфильтрован).
@@ -193,7 +194,7 @@ export function formatMinutes(min: number, t: (s: string) => string): string {
 
 /** «3,3 ч» / «0 ч» — часы одним числом для плиток, где «3 ч 20 м» не влезает. */
 export function formatHours(min: number, t: (s: string) => string): string {
-  return `${(min / 60).toFixed(1).replace('.', ',').replace(/,0$/, '')} ${t('ч')}`;
+  return `${decimal(min / 60, 1)} ${t('ч')}`;
 }
 
 /** Темп «5:45» (мин/км) для бега и ходьбы; null — нет дистанции. Прогресс в

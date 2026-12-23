@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import { Sheet } from '../../components/ui/Sheet';
 import { Button } from '../../components/ui/Button';
 import { AutoGrowTextarea, Field, Input } from '../../components/ui/Input';
-import { GFaChevronDown, GFaPen, GFaPlus } from '../../components/ui/glyphs';
+import { GFaChevronDown, GFaChevronLeft, GFaPen, GFaPlus } from '../../components/ui/glyphs';
 import { ICON } from '../../components/ui/icons';
 import { HIT_SLOP_44 } from '../../components/ui/hitSlop';
 import { t } from '../../lib/i18n';
@@ -13,6 +13,7 @@ import {
   removeTemplate,
   saveTemplateOrder,
   templateOrderChanges,
+  templateNameTaken,
   updateTemplate,
   useTemplates,
   withTemplateOrder,
@@ -28,7 +29,9 @@ import { itemFromSaved, kindPending, newItem, savedFromItem, type Item } from '.
 import { formatDuration } from '../../lib/duration';
 import { templateSummary } from './workoutText';
 import { unlockTick } from './tick';
+import { useNameCheck } from './useNameCheck';
 import { confirmAction } from '../../components/ui/confirmStore';
+import { useToast } from '../../components/ui/toastContext';
 
 interface Props {
   open: boolean;
@@ -59,16 +62,13 @@ export function TemplatesSheet({ open, onClose, onPick }: Props) {
     dirty.current = false;
     setEditing(null);
   };
+  // Шаблон на тридцать упражнений набирают долго: случайный свайп вниз или
+  // «‹ Шаблоны» не должны стирать набранное молча (PROTOCOL §5.5). Вопрос —
+  // тот же, что у задачи (TaskEditSheet).
+  const mayLeave = async () =>
+    !editing || !dirty.current || confirmAction({ title: t('Закрыть без сохранения?'), confirmLabel: t('Закрыть без сохранения') });
   const close = async () => {
-    // Шаблон на тридцать упражнений набирают долго: случайный свайп вниз не
-    // должен стирать набранное молча (PROTOCOL §5.5). Вопрос — тот же, что у
-    // задачи (TaskEditSheet).
-    if (
-      editing &&
-      dirty.current &&
-      !(await confirmAction({ title: t('Закрыть без сохранения?'), confirmLabel: t('Закрыть без сохранения') }))
-    )
-      return;
+    if (!(await mayLeave())) return;
     back();
     onClose();
   };
@@ -78,6 +78,19 @@ export function TemplatesSheet({ open, onClose, onPick }: Props) {
       <div ref={top} />
       {open && !editing && list && (
         <TemplateList list={list} onPick={onPick} onEdit={setEditing} onNew={() => setEditing('new')} />
+      )}
+      {open && editing && (
+        // Из редактора к списку: крестик закрывает шторку целиком.
+        <button
+          type="button"
+          onClick={async () => {
+            if (await mayLeave()) back();
+          }}
+          aria-label={t('Назад: {label}', { label: t('Шаблоны') })}
+          className="-ml-1 -mt-2 mb-1 flex min-h-11 items-center gap-1 pr-1 text-base text-lh-accent active:opacity-60"
+        >
+          <GFaChevronLeft size={ICON.base} className="shrink-0" /> {t('Шаблоны')}
+        </button>
       )}
       {open && editing && (
         <TemplateEditor
@@ -370,6 +383,8 @@ function TemplateEditor({
     template ? template.items.map((i) => itemFromSaved(i, true)) : [{ ...newItem('strength', ''), collapsed: true }],
   );
   const savingRef = useRef(false);
+  const toast = useToast();
+  const { box, missing, checkNames, refuse } = useNameCheck(items);
 
   // Пустые время и памятка — `undefined`: при правке поле уходит из записи.
   const draft: TemplateDraft = {
@@ -378,25 +393,31 @@ function TemplateEditor({
     totalMinutes: total > 0 ? total : undefined,
     note: note.trim() || undefined,
   };
-  const canSave = draft.name.length > 0 && items.length > 0 && !kindPending(items);
+  // Имя, с которым шаблон открыли, не проверяем: дубль, заведённый до этой
+  // версии, иначе не дал бы сохранить другую правку.
+  const taken = templateNameTaken(useTemplates(), name, template?.id) && draft.name !== template?.name;
+  const canSave = draft.name.length > 0 && !taken && items.length > 0 && !kindPending(items);
 
   // «Изменено» — по тому, что уйдёт в запись, а не по касаниям: раскрыл и
   // свернул строку — шаблон тот же, вопроса при закрытии нет.
   const snapshot = JSON.stringify(draft);
   const initial = useRef(snapshot);
   useEffect(() => {
-    onDirty(snapshot !== initial.current);
-  }, [snapshot, onDirty]);
+    onDirty(snapshot !== initial.current || missing);
+  }, [snapshot, missing, onDirty]);
 
   async function save() {
-    if (!canSave || savingRef.current) return;
+    if (!canSave || savingRef.current || refuse()) return;
     // Нетронутый шаблон — назад без записи: новая метка правки и лишний круг
     // синка ни к чему (аудит 1.64.0, H17).
     if (template && snapshot === initial.current) return onDone();
     savingRef.current = true;
     try {
-      if (template) await updateTemplate(template.id, draft);
-      else await addTemplate(draft);
+      if (!template) await addTemplate(draft);
+      else if (!(await updateTemplate(template.id, draft))) {
+        await addTemplate(draft);
+        toast(t('Шаблон удалили на другом устройстве — сохранён как новый'));
+      }
       onDone();
     } finally {
       savingRef.current = false;
@@ -413,7 +434,7 @@ function TemplateEditor({
   // Порядок — как думают о тренировке: как назвать → что делать → детали.
   // Время и памятка раньше стояли первыми, до единого упражнения.
   return (
-    <div className="space-y-6 pb-2">
+    <div ref={box} className="space-y-6 pb-2">
       <Step n={1} title={t('Название')}>
         <Input
           value={name}
@@ -422,6 +443,11 @@ function TemplateEditor({
           placeholder={t('Например, «День ног»')}
           maxLength={60}
         />
+        {taken && (
+          <p className="px-1 text-sm text-danger" role="status">
+            {t('Шаблон с таким названием уже есть')}
+          </p>
+        )}
       </Step>
       <Step n={2} title={t('Упражнения')}>
         {items.map((it) => (
@@ -429,6 +455,7 @@ function TemplateEditor({
             key={it.key}
             item={it}
             removable={items.length > 1}
+            checkNames={checkNames}
             onRemove={() => setItems((prev) => prev.filter((x) => x.key !== it.key))}
             onChange={(patch) => setItems((prev) => prev.map((x) => (x.key === it.key ? { ...x, ...patch } : x)))}
           />

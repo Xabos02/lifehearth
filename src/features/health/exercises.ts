@@ -26,12 +26,30 @@ export function formatAmount(e: WorkoutExercise, x = '×'): string {
   return '';
 }
 
+/** Имя для сравнения: без регистра и пробелов по краям. Из синка упражнение
+ *  приходит и без имени — оно ни с чем не совпадает. */
+export const nameKey = (name: unknown): string => (typeof name === 'string' ? name.trim().toLowerCase() : '');
+
+/** « (по плану)» — диапазон из шаблона, который никто не подтвердил: иначе
+ *  «4×6–8, +10–15 кг» читается как сделанное. */
+const planMark = (e: WorkoutExercise) => (e.plan ? ` (${t('по плану')})` : '');
+
 /** «Отжимания 3×15» / «Планка 60 сек» / «Колесо 3 подх.» / «Махи» /
  *  «Подтягивания 4×6–8, +12,5 кг» — вес в строке списка виден, отдых и
  *  пометка остаются в самой записи. */
 export function formatExercise(e: WorkoutExercise): string {
   const head = [e.name, formatAmount(e)].filter(Boolean).join(' ');
-  return e.weight ? `${head}, ${e.weight}` : head;
+  return (e.weight ? `${head}, ${e.weight}` : head) + planMark(e);
+}
+
+/** «4×6–8, +12,5 кг» — что сделано; одно имя без чисел — ''. */
+export function amountAndWeight(e: WorkoutExercise): string {
+  return [formatAmount(e), e.weight].filter(Boolean).join(', ');
+}
+
+/** То же для «В прошлый раз», с пометкой плана. */
+export function pastText(e: WorkoutExercise): string {
+  return amountAndWeight(e) + planMark(e);
 }
 
 /** Все упражнения вида одной строкой через « · »; нет упражнений — ''. */
@@ -49,7 +67,19 @@ export interface ExerciseInput {
   weight?: string;
   rest?: string;
   note?: string;
+  /** planKey неподтверждённого плана; у остальных поля нет. */
+  plan?: string;
 }
+
+/** Слепок того, что метка плана называет неподтверждённым: сколько и с каким
+ *  весом. Метка держится, пока он тот же, — без кода в каждом поле формы.
+ *  Подходы, отдых, заметка и название — не ответ на «сколько вышло». */
+export const planKey = (r: ExerciseInput) => JSON.stringify([r.reps, r.repsTo, r.unit, r.weight]);
+
+/** Числа, вес или пометка вписаны, а названия нет: сохранить такую строку
+ *  нечем, а выбросить — потерять набранное. Форма просит название (useNameCheck). */
+export const isNameless = (r: ExerciseInput): boolean =>
+  !r.name.trim() && [r.sets, r.reps, r.repsTo, r.weight, r.rest, r.note].some((v) => v?.trim());
 
 /** Строки ввода → то, что хранится. Строка без имени выпадает молча: это
  *  недописанная строка, а не упражнение. Всё, кроме имени, — по желанию:
@@ -73,6 +103,7 @@ export function cleanExercises(rows: ExerciseInput[]): WorkoutExercise[] {
         const v = r[k]?.trim();
         if (v) out[k] = v;
       }
+      if (r.plan && r.plan === planKey(r)) out.plan = true;
       return out;
     })
     .filter((e) => e.name.length > 0);
@@ -94,12 +125,12 @@ export function exerciseSuggestions(
   present: string[],
   limit = 5,
 ): WorkoutExercise[] {
-  const seen = new Set(present.map((n) => n.trim().toLowerCase()));
+  const seen = new Set(present.map(nameKey));
   const out: WorkoutExercise[] = [];
   for (const s of sources) {
     if (s.type !== kind.type || (s.type === 'custom' && s.customLabel !== kind.customLabel)) continue;
     for (const e of s.exercises ?? []) {
-      const key = e.name.trim().toLowerCase();
+      const key = nameKey(e?.name);
       if (!key || seen.has(key)) continue;
       seen.add(key);
       out.push(e);

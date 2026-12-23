@@ -1,4 +1,4 @@
-import { test, expect, openApp, openFamilyCard, seedFamilyChats, openFoldersDrawer, folderRow, seedLiveWorkout, TRAINING_A_ITEMS, TRAINING_A_SETS } from './fixtures';
+import { test, expect, openApp, openFamilyCard, seedFamilyChats, openFoldersDrawer, folderRow, seedLiveWorkout, seedPast, TRAINING_A_ITEMS, TRAINING_A_SETS } from './fixtures';
 import type { Locator, Page } from '@playwright/test';
 
 // Контраст текста и иконок — по пикселям в живом браузере.
@@ -955,22 +955,35 @@ test('редактор заметки: полоса, плашка «Сохран
 // на «Сегодня». Слой есть только при засеянной тренировке — обход SCREENS его
 // не видит.
 test('живая тренировка: подход, отдых, итог, «Перед стартом», программа и строка — AA в обеих темах', async ({ page }) => {
+  test.setTimeout(60_000); // дюжина экранов по две темы
   await openApp(page, '/more/health', { workoutMusic: true });
   const screen = page.getByTestId('live-workout');
   const main = page.getByTestId('live-main-button');
   const sheet = page.locator('body > div.fixed.inset-0.z-50').last();
   const bad: string[] = [];
 
+  // Прошлая запись — с ней на экране и в шторке веса строка «В прошлый раз».
+  await seedPast(page, ['Подтягивания с поясом'], true);
   await seedLiveWorkout(page);
   await page.goto('/more/health');
   await expect(main).toHaveText('Подход 2 из 4 — готово');
   await expect(screen.getByRole('link', { name: 'Следующий трек' })).toBeVisible();
+  await expect(screen.getByRole('button', { name: /^В прошлый раз/ })).toBeVisible();
   bad.push(...(await scanThemes(page, 'подход', screen)));
+
+  await screen.getByRole('button', { name: 'Вес и повторы' }).click();
+  await expect(sheet.getByText(/^В прошлый раз/)).toBeVisible();
+  bad.push(...(await scanThemes(page, 'вес и повторы', sheet)));
+  await sheet.getByRole('button', { name: 'Закрыть' }).click();
+  await expect(sheet).toHaveCount(0);
 
   // В засеянной тренировке одна заметка — «Уже записано · 1» тоже в кадре.
   await screen.getByRole('button', { name: 'Заметка' }).click();
   await expect(sheet).toContainText('Уже записано · 1');
   bad.push(...(await scanThemes(page, 'заметка', sheet)));
+  await sheet.getByRole('button', { name: /Пояс натирает/ }).click();
+  await expect(sheet.getByRole('button', { name: 'Удалить' })).toBeVisible();
+  bad.push(...(await scanThemes(page, 'правка заметки', sheet)));
   await sheet.getByRole('button', { name: 'Закрыть' }).click();
   await expect(sheet).toHaveCount(0);
 
@@ -1000,9 +1013,16 @@ test('живая тренировка: подход, отдых, итог, «П�
   await expect(mini).toContainText('Отдых');
   bad.push(...(await scanThemes(page, 'строка над таб-баром', mini)));
 
-  await seedLiveWorkout(page, { view: 'finish' });
+  await seedLiveWorkout(page, { view: 'finish', plan: true });
+  // Забыли закончить: предупреждение под видами — тоже в кадре.
+  await page.evaluate(() => {
+    const s = JSON.parse(localStorage.getItem('life-hub-workout-live')!);
+    localStorage.setItem('life-hub-workout-live', JSON.stringify({ ...s, startedAt: s.startedAt - 6 * 3_600_000 }));
+  });
   await page.goto('/more/health');
   const finish = page.getByTestId('live-finish');
+  await expect(finish.getByText('Похоже, тренировку забыли закончить. Проверьте минуты.')).toBeVisible();
+  await expect(page.getByTestId('live-made').getByText('по плану')).toBeVisible();
   await finish.getByRole('button', { name: '3 — Рабочий режим' }).click();
   await finish.getByRole('button', { name: 'Тяжело', exact: true }).click();
   await expect(finish.getByRole('button', { name: 'Тяжело', exact: true })).toHaveAttribute('aria-pressed', 'true');

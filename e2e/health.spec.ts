@@ -196,7 +196,7 @@ test('занятие из двух видов — одна тренировка:
   expect(groups[1]).toBe(groups[0]);
 });
 
-test('виды занятия — в порядке ввода: в карточке дня и в «Недавних»', async ({ page }) => {
+test('виды занятия — в порядке ввода: строками в карточке дня, одной строкой в «Недавних»', async ({ page }) => {
   await openApp(page, '/more/health');
   await page.getByRole('button', { name: 'Отметить тренировку' }).click();
   // Первый вид — бег по умолчанию, дальше по одному.
@@ -209,13 +209,13 @@ test('виды занятия — в порядке ввода: в карточ�
   // У всех видов занятия была одна метка времени, и список вставал по
   // случайному id: «Растяжка, Бег, Силовая».
   const order = ['Бег', 'Силовая', 'Растяжка', 'Гири'];
-  for (const heading of ['Сегодня', 'Недавние']) {
-    const rows = page
-      .locator('section', { has: page.getByRole('heading', { name: heading, exact: true }) })
-      .getByRole('button', { name: new RegExp(`^(${order.join('|')})`) });
-    await expect(rows).toHaveCount(4);
-    expect((await rows.allInnerTexts()).map((s) => s.split('\n')[0])).toEqual(order);
-  }
+  const section = (heading: string) => page.locator('section', { has: page.getByRole('heading', { name: heading, exact: true }) });
+  const rows = section('Сегодня').getByRole('button', { name: new RegExp(`^(${order.join('|')})`) });
+  await expect(rows).toHaveCount(4);
+  expect((await rows.allInnerTexts()).map((s) => s.split('\n')[0])).toEqual(order);
+  // «Недавние» — по занятиям (23.12.2026): четыре вида — одна строка.
+  await expect(section('Недавние').getByRole('button')).toHaveCount(1);
+  await expect(section('Недавние').getByRole('button')).toContainText(order.join(', '));
   // Точка дня в ленте — одна на день и цвета отметки, а не по точке на вид
   // (до 16.11.2026 их было три: бег, силовая, растяжка — каждая своим цветом).
   const dots = page.getByTestId('workout-week').locator('button').last().locator('span.rounded-full');
