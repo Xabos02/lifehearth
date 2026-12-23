@@ -514,6 +514,12 @@ body {
   select {
     color: inherit;
   }
+  /* Подсказка в пустом поле — обычный вторичный текст. Tailwind красит её
+     половиной цвета поля: в светлой теме это 2.5–3.6 при норме 4.5. */
+  ::placeholder {
+    color: var(--lh-text-secondary);
+    opacity: 1;
+  }
 }
 
 /* iOS зумит поля с шрифтом < 16px. Вне слоёв намеренно: перебивает text-xs и
@@ -1050,6 +1056,16 @@ input[type='date'].date-empty:not(:focus) {
 }
 :root.light .member-color {
   color: var(--lh-text-secondary);
+}
+
+/* Пользовательский цвет метки — точки, рамки, полосы, кольца (PROTOCOL §1.8).
+   Обе ступени кладёт в style toneVars() из lib/colors.ts: в тёмной теме сам
+   цвет, в светлой — он же темнее, до 3:1. */
+.user-tone {
+  --tone: var(--tone-dark);
+}
+:root.light .user-tone {
+  --tone: var(--tone-light);
 }
 
 /* Тактильный отклик (components/ui/Haptic.tsx). Кнопке с label-переключателем

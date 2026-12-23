@@ -4,7 +4,7 @@ import { Button } from '../../components/ui/Button';
 import { Field, Input } from '../../components/ui/Input';
 import { db } from '../../db/db';
 import { create, update, remove } from '../../db/repo';
-import { PRESET_COLORS } from '../../lib/colors';
+import { PRESET_COLORS, swatchEdge } from '../../lib/colors';
 import { t } from '../../lib/i18n';
 import type { NoteFolder } from '../../db/types';
 import { confirmAction } from '../../components/ui/confirmStore';
@@ -138,7 +138,7 @@ export function FolderSheet({
                 aria-label={t('Цвет {c}', { c })}
                 aria-pressed={color === c}
                 onClick={() => setColor(c)}
-                className={`size-11 rounded-full transition-transform ${
+                className={`size-11 rounded-full transition-transform ${swatchEdge(c)} ${
                   color === c ? 'scale-110 ring-2 ring-lh-text-primary ring-offset-2 ring-offset-lh-surface' : ''
                 }`}
                 style={{ background: c }}

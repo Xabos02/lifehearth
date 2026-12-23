@@ -16,6 +16,7 @@ import { TaskItem } from './TaskItem';
 import { ICON } from '../../components/ui/icons';
 import { HIT_SLOP_44 } from '../../components/ui/hitSlop';
 import { useToast } from '../../components/ui/toastContext';
+import { toneVars } from '../../lib/colors';
 import { formatDueDate, formatRu, toKey } from '../../lib/dates';
 import { unfreezeAll, unfreezeTask } from './taskActions';
 
@@ -32,7 +33,7 @@ import { unfreezeAll, unfreezeTask } from './taskActions';
  *  (облик Abacus, макет 02, решение Влада 20.11.2026). Эмодзи проекта в базе
  *  остаётся: это выбор человека, просто список его больше не рисует. */
 export function ProjectDot({ color }: { color: string }) {
-  return <span aria-hidden className="size-2.5 shrink-0 rounded-full" style={{ background: color }} />;
+  return <span aria-hidden className="user-tone size-2.5 shrink-0 rounded-full" style={{ ...toneVars(color), background: 'var(--tone)' }} />;
 }
 
 /** Строки задач — без своей карточки: карточкой служит секция проекта, где
@@ -134,15 +135,15 @@ export function CompletedSubsection({
         {/* Полоска выполнения — в этой же строке, а не своей: экран не растёт
             ни на пиксель (вариант Б канвы design/project-progress, выбор
             владельца 16.11.2026). Цифра несёт значение, полоска — образ:
-            заливка цветом проекта в светлой теме слабее 3:1 к фону.
+            заливка цветом проекта, в светлой теме он темнее (user-tone).
             Дорожка — border-strong: surface-2 в светлой давал 1.06 к фону,
             пустой части полоски на экране не было. */}
         {progress !== null && (
           <span className="ml-3 flex min-w-0 flex-1 items-center gap-2.5">
             <span className="h-1 min-w-0 flex-1 overflow-hidden rounded-full bg-lh-border-strong" aria-hidden>
               <span
-                className="block h-1 rounded-full transition-[width] duration-300 motion-reduce:transition-none"
-                style={{ width: `${progress}%`, background: color || 'var(--lh-accent)' }}
+                className="user-tone block h-1 rounded-full transition-[width] duration-300 motion-reduce:transition-none"
+                style={{ ...toneVars(color || 'var(--lh-accent)'), width: `${progress}%`, background: 'var(--tone)' }}
               />
             </span>
             {/* Диктору — со смыслом, а не «Выполненные 7 70%» двумя числами подряд. */}
@@ -162,8 +163,8 @@ export function CompletedSubsection({
         <div
           className={
             inCard
-              ? 'divide-y divide-lh-border border-t border-lh-border px-4 opacity-60'
-              : 'card mt-1 divide-y divide-lh-border px-4 opacity-60'
+              ? 'divide-y divide-lh-border border-t border-lh-border px-4'
+              : 'card mt-1 divide-y divide-lh-border px-4'
           }
         >
           <TaskRowList tasks={tasks} projectById={projectById} onEdit={onEdit} muted />

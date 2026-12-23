@@ -39,12 +39,12 @@ export function Switch({
     >
       <span
         className={`flex h-[26px] w-11 items-center rounded-full p-[3px] transition-colors duration-200 motion-reduce:transition-none ${
-          checked ? 'bg-lh-accent' : 'bg-lh-border-strong'
+          checked ? 'bg-lh-accent' : 'bg-lh-surface-2 ring-[1.5px] ring-inset ring-lh-text-secondary'
         }`}
       >
         <span
-          className={`size-5 rounded-full bg-white shadow-sm transition-transform duration-200 motion-reduce:transition-none ${
-            checked ? 'translate-x-[18px]' : ''
+          className={`size-5 rounded-full shadow-sm transition-[translate,background-color] duration-200 motion-reduce:transition-none ${
+            checked ? 'translate-x-[18px] bg-lh-bg' : 'bg-lh-text-secondary'
           }`}
         />
       </span>

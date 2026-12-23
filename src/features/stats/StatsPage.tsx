@@ -166,8 +166,9 @@ function StatTile({ value, label, color }: { value: ReactNode; label: string; co
   );
 }
 
-/** Столбики по дням недели. Значение подписано над столбиком: серый столбик
- *  на тёмной карточке сам по себе не держит контраст, число — держит. */
+/** Столбики по дням недели, значение подписано над столбиком. Прошлые дни —
+ *  вторичный серый на 75%: графика держит 3:1 (3.43 в тёмной, 3.25 в светлой),
+ *  а сегодняшнее золото остаётся ярче. Пустой день — тонкая черта. */
 function WeekBars({
   days,
   max,
@@ -184,8 +185,8 @@ function WeekBars({
           <span className="h-4 text-2xs tabular-nums text-lh-text-secondary">{format(d.value)}</span>
           <div className="flex w-full flex-1 items-end">
             <div
-              className={`w-full rounded-[4px] transition-[height] duration-300 ${d.isToday ? 'bg-lh-accent' : 'bg-lh-surface-2'}`}
-              style={{ height: `${Math.round((d.value / max) * 100)}%`, minHeight: 4 }}
+              className={`w-full rounded-[4px] transition-[height] duration-300 ${d.isToday ? 'bg-lh-accent' : 'bg-lh-text-secondary/75'}`}
+              style={{ height: `${Math.round((d.value / max) * 100)}%`, minHeight: d.value > 0 ? 4 : 2 }}
             />
           </div>
           <span className={`text-2xs ${d.isToday ? 'font-semibold text-lh-accent' : 'text-lh-text-secondary'}`}>

@@ -21,6 +21,7 @@ import {
 } from '../../components/ui/glyphs';
 import { db } from '../../db/db';
 import { alive, update } from '../../db/repo';
+import { toneVars } from '../../lib/colors';
 import type { Goal, LearningItem, LearningKind, Task } from '../../db/types';
 import { formatRu, fromKey, todayKey } from '../../lib/dates';
 import { formatNum } from '../../lib/finance';
@@ -201,7 +202,7 @@ export function GoalDetailPage() {
           </div>
         </div>
         <span className="mt-5 inline-flex items-center gap-2 text-xs text-lh-text-secondary">
-          <span className="size-2 rounded-full" style={{ background: goal.color }} />
+          <span className="user-tone size-2 rounded-full" style={{ ...toneVars(goal.color), background: 'var(--tone)' }} />
           {t(STATUS_LABEL[goal.status])}
         </span>
         <h1 className="mt-2 break-words px-4 text-2xl font-light leading-tight tracking-tight">{goal.title}</h1>
@@ -245,8 +246,8 @@ export function GoalDetailPage() {
             onChange={(e: ChangeEvent<HTMLInputElement>) =>
               update(db.goals, goal.id, { progressManual: Number(e.target.value) })
             }
-            className="w-full"
-            style={{ accentColor: goal.color }}
+            className="user-tone w-full"
+            style={{ ...toneVars(goal.color), accentColor: 'var(--tone)' }}
           />
         </div>
       )}

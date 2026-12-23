@@ -6,7 +6,7 @@ import type { Project } from '../../db/types';
 import { Sheet } from '../../components/ui/Sheet';
 import { Button } from '../../components/ui/Button';
 import { AutoGrowTextarea, Field, Input, Select } from '../../components/ui/Input';
-import { PRESET_COLORS } from '../../lib/colors';
+import { PRESET_COLORS, swatchEdge } from '../../lib/colors';
 import { ProjectDot } from './TaskRows';
 import { t } from '../../lib/i18n';
 import { depthOf, parentCandidates } from './projectTree';
@@ -156,7 +156,7 @@ function ProjectEditForm({
                 key={c}
                 aria-label={t('Цвет {c}', { c })}
                 onClick={() => setColor(c)}
-                className={`size-9 rounded-full border-2 transition-colors ${
+                className={`size-9 rounded-full border-2 transition-colors ${swatchEdge(c)} ${
                   color === c ? 'border-lh-text-primary' : 'border-transparent'
                 }`}
                 style={{ background: c }}

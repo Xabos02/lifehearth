@@ -145,7 +145,7 @@ export function FreezeSheet({ open, onClose }: { open: boolean; onClose: () => v
       >
         <span
           className={`flex size-5 shrink-0 items-center justify-center rounded-[6px] border transition-colors ${
-            on ? 'border-frost-fill bg-frost-fill text-on-light' : 'border-lh-border-strong'
+            on ? 'border-frost-fill bg-frost-fill text-on-light' : 'border-lh-text-secondary'
           }`}
         >
           {on && <GFaCheck size={ICON.inline} />}

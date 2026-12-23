@@ -48,7 +48,7 @@ import { TaskCheck } from '../../components/ui/Checkbox';
 import { MicButton } from '../../components/ui/MicButton';
 import { addDaysKey, formatDueDate, formatRu, todayKey, WEEKDAY_LABELS } from '../../lib/dates';
 import { describeRecurrence } from '../../lib/recurrence';
-import { PRESET_COLORS } from '../../lib/colors';
+import { PRESET_COLORS, swatchEdge, toneVars } from '../../lib/colors';
 import { ALLDAY_REMIND_TIME, cancelReminder, scheduleReminder } from '../../lib/push';
 import { compressImage } from '../../lib/image';
 import { syncTaskPhotos } from '../../lib/taskPhotos';
@@ -763,7 +763,7 @@ function TaskEditForm({ onClose, onCreated, task, defaults }: TaskEditProps) {
           <span className="sr-only">{`${t('Задача')}: `}</span>
           {project ? (
             <>
-              <span aria-hidden="true" className="size-2 shrink-0 rounded-full" style={{ backgroundColor: project.color }} />
+              <span aria-hidden="true" className="user-tone size-2 shrink-0 rounded-full" style={{ ...toneVars(project.color), background: 'var(--tone)' }} />
               {projectPath.map((p, i) => (
                 <Fragment key={p.id}>
                   {i > 0 && <GFaChevronRight size={ICON.inline} className="shrink-0" />}
@@ -1249,7 +1249,7 @@ function TaskEditForm({ onClose, onCreated, task, defaults }: TaskEditProps) {
                     type="button"
                     aria-label={t('Цвет {c}', { c })}
                     onClick={() => setNewProjectColor(c)}
-                    className={`size-7 rounded-full transition-transform active:scale-90 ${HIT_SLOP_44}`}
+                    className={`size-7 rounded-full transition-transform active:scale-90 ${swatchEdge(c)} ${HIT_SLOP_44}`}
                     style={{
                       backgroundColor: c,
                       outline: newProjectColor === c ? `2px solid ${c}` : 'none',

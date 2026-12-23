@@ -7,7 +7,7 @@ import { Haptic } from '../../components/ui/Haptic';
 import type { FamilyTask, FamilyMember, Priority } from '../../db/types';
 import { createFamilyTask, updateFamilyTask, deleteFamilyTask } from '../../lib/family/familyRepo';
 import { addDaysKey, todayKey } from '../../lib/dates';
-import { PRESET_COLORS, isLightColor } from '../../lib/colors';
+import { PRESET_COLORS, isLightColor, swatchEdge } from '../../lib/colors';
 import { ALLDAY_REMIND_TIME } from '../../lib/push';
 import { GFaCheck as Check } from '../../components/ui/glyphs';
 import { ICON } from '../../components/ui/icons';
@@ -19,8 +19,8 @@ type PStr = '0' | '1' | '2' | '3';
 // Цвет полосы приоритета — тот же, что и в личных задачах (TaskItem.PRIORITY_BAR):
 // один язык цвета на всё приложение, а не отдельная палитра для семьи.
 const PRIORITIES: { value: PStr; label: string; dot: string }[] = [
-  { value: '0', label: 'Нет', dot: 'bg-lh-border-strong' },
-  { value: '1', label: 'Низкий', dot: 'bg-lh-text-tertiary' },
+  { value: '0', label: 'Нет', dot: 'border-[1.5px] border-lh-text-secondary' },
+  { value: '1', label: 'Низкий', dot: 'bg-lh-text-secondary' },
   { value: '2', label: 'Средний', dot: 'bg-warning' },
   { value: '3', label: 'Высокий', dot: 'bg-danger' },
 ];
@@ -173,7 +173,7 @@ function FamilyTaskForm({ familyId, task, members, onClose }: { familyId: string
               aria-label={t('Цвет {c}', { c })}
               onClick={() => setColor(c)}
               style={{ background: c }}
-              className={`flex size-8 items-center justify-center rounded-full ${HIT_SLOP_44} ${color === c ? 'ring-2 ring-lh-accent ring-offset-2 ring-offset-lh-surface' : ''}`}
+              className={`flex size-8 items-center justify-center rounded-full ${swatchEdge(c)} ${HIT_SLOP_44} ${color === c ? 'ring-2 ring-lh-accent ring-offset-2 ring-offset-lh-surface' : ''}`}
             >
               {color === c && <Check size={ICON.inline} className={isLightColor(c) ? 'text-on-light' : 'text-white'} />}
             </button>

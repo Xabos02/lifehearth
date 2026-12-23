@@ -252,7 +252,7 @@ export function CalendarPage() {
                   <span
                     aria-hidden
                     className={`absolute inset-x-2 top-1 h-0.5 rounded-full ${
-                      isSelected ? 'bg-white/80' : 'bg-danger'
+                      isSelected ? 'bg-lh-bg' : 'bg-danger'
                     }`}
                   />
                 )}
@@ -261,7 +261,7 @@ export function CalendarPage() {
                   <span
                     className={`absolute bottom-1.5 size-1.5 rounded-full ${
                       isSelected
-                        ? 'bg-white'
+                        ? 'bg-lh-bg'
                         : stat.overdue
                           ? 'bg-danger'
                           : 'bg-lh-accent'

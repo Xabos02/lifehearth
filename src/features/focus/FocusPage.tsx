@@ -318,7 +318,7 @@ function CycleDots({ done, total, color }: { done: number; total: number; color:
               ? { background: color }
               : i === current && done < total
                 ? { boxShadow: `inset 0 0 0 2px ${color}` }
-                : { background: 'var(--app-hairline)' }
+                : { boxShadow: 'inset 0 0 0 1px var(--lh-text-secondary)' }
           }
         />
       ))}
