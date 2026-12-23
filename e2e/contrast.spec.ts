@@ -123,14 +123,18 @@ async function scan(page: Page, root = page.locator('body')): Promise<Finding[]>
 
     // opacity на строке гасит и текст, и его подложку, а в цвете её не видно:
     // «Выполненные» под opacity-60 шли на 2.5 при зелёном страже. Группа
-    // смешивается с тем, что под ней.
+    // смешивается с тем, что под ней; вложенные прозрачности перемножаются.
     const faded = (el: Element) => {
+      let k = 1;
+      let under: number[] = [];
       for (let n: Element | null = el; n; n = n.parentElement) {
-        const k = Number(getComputedStyle(n).opacity);
+        const own = Number(getComputedStyle(n).opacity);
         // Пульс звонка гаснет и загорается сам — это движение, а не цвет.
-        if (k < 1 && !n.getAnimations().length) return { k, under: bgOf(n.parentElement ?? n).bgs[0] };
+        if (own === 1 || n.getAnimations().length) continue;
+        k *= own;
+        under = bgOf(n.parentElement ?? n).bgs[0];
       }
-      return null;
+      return k < 1 ? { k, under } : null;
     };
 
     const found: Finding[] = [];
@@ -143,11 +147,16 @@ async function scan(page: Page, root = page.locator('body')): Promise<Finding[]>
       const ownText = [...el.childNodes]
         .filter((n) => n.nodeType === 3).map((n) => n.textContent!.trim()).join('');
       const isIcon = el.tagName === 'svg';
-      if (!ownText && !isIcon) continue;
-      const fg = px(isIcon ? (cs.stroke !== 'none' ? cs.stroke : cs.color) : cs.color);
+      // Подсказка пустого поля — тоже текст, но узла у неё нет.
+      const hint = (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) && !el.value ? el.placeholder : '';
+      if (!ownText && !isIcon && !hint) continue;
+      const ps = getComputedStyle(el, '::placeholder');
+      const fg = px(hint ? ps.color : isIcon ? (cs.stroke !== 'none' ? cs.stroke : cs.color) : cs.color);
+      if (hint) fg[3] *= Number(ps.opacity);
       const { bgs, fill } = bgOf(el);
-      // Неактивное нормой не меряется (WCAG 1.4.3): погашенные кнопки и дни
-      // барабана в «Спорте» по бокам от выбранного — они скрыты и от читалки.
+      // Прозрачность неактивной кнопки нормой не меряется (WCAG 1.4.3). Дни
+      // барабана в «Спорте» гаснут к краям намеренно: выбранный — посередине,
+      // остальные скрыты от читалки, та же дата есть в календаре.
       const fade = el.closest(':disabled, [aria-disabled="true"], button[aria-hidden="true"]') ? null : faded(el);
       const dim = (c: number[]) => (fade ? over([...c, fade.k], fade.under) : c);
       const c = Math.min(...bgs.map((bg) => ratio(dim(over(fg, bg)), dim(bg))));
@@ -158,7 +167,7 @@ async function scan(page: Page, root = page.locator('body')): Promise<Finding[]>
       const need = !fill && (isIcon || size >= 24 || (bold && size >= 19)) ? 3 : 4.5;
       if (c < need) {
         found.push({
-          что: (isIcon ? `иконка ${el.getAttribute('class') ?? ''}` : ownText).slice(0, 40),
+          что: (isIcon ? `иконка ${el.getAttribute('class') ?? ''}` : ownText || `подсказка ${hint}`).slice(0, 40),
           класс: (el.getAttribute('class') || '').slice(0, 70),
           контраст: c, нужно: need,
         });
@@ -1057,6 +1066,7 @@ async function weakMarks(page: Page, marks: Array<[string, Locator, MarkProp]>):
         const css = getComputedStyle(el)[prop];
         const colors = prop === 'boxShadow' ? (css.match(/[a-z]+\([^)]*\)/g) ?? []) : [css];
         const fg = colors.map(px).find((c) => c[3] > 0) ?? [0, 0, 0, 0];
+        for (let n: Element | null = el; n; n = n.parentElement) fg[3] *= Number(getComputedStyle(n).opacity);
         const [x, y] = [lum(over(fg, bg)), lum(bg)].sort((p, q) => q - p);
         return +((x + 0.05) / (y + 0.05)).toFixed(2);
       }, prop);
@@ -1092,6 +1102,11 @@ test('метки и пустые отметки видны: графика от 
       ...base('mh'), name: 'Белая привычка', emoji: '💧', color: '#ffffff', schedule: { type: 'daily' }, target: null, unit: '',
       goalId: null, archivedAt: null, sortOrder: 0,
     } as never);
+    await db.habits.put({
+      ...base('mz'), name: 'Замороженная', emoji: '💧', color: '#ffffff', schedule: { type: 'daily' }, target: null, unit: '',
+      goalId: null, archivedAt: null, sortOrder: 1, frozenRanges: [{ from: todayKey(), origin: 'manual' }],
+    } as never);
+    await db.energyLogs.put({ ...base('mel'), date: addDaysKey(todayKey(), -9), level: 4 } as never);
     await db.energyItems.put({
       ...base('me'), title: 'Прогулка', description: '', category: 'Тело', effectiveness: 2, effort: 'low', sortOrder: 0,
     } as never);
@@ -1134,12 +1149,18 @@ test('метки и пустые отметки видны: графика от 
   await check('/goals', [['кольцо цели', at('svg circle:nth-child(2)'), 'stroke']]);
   await check('/goals/mg', [['точка цели', at('span.size-2.rounded-full'), 'backgroundColor']]);
   await check('/more/habits', [['галочка привычки', page.getByRole('button', { name: 'Выполнить' }), 'borderTopColor']]);
+  await expect(page.getByText(/Заморожена с/)).toBeVisible();
+  bad.push(...(await scanThemes(page, 'замороженная привычка')));
   await check('/more/energy', [
+    ['столбик прошлой недели', at('button[aria-label$="Хорошо"] span.rounded-sm'), 'backgroundColor'],
     ['день без отметки', at('button[aria-label$="нет отметки"] span.rounded-sm'), 'backgroundColor'],
     ['пустая точка «Помогает»', at('span.size-1\\.5.rounded-full:last-child'), 'boxShadow'],
   ]);
   await check('/more/learning/ml', [['день без занятий', at('.h-20 .rounded-md'), 'backgroundColor']]);
-  await check('/stats', [['столбик прошлого дня', at('.h-28 .rounded-\\[4px\\]'), 'backgroundColor']]);
+  await check('/stats', [
+    ['столбик прошлого дня', at('.h-28 .rounded-\\[4px\\]'), 'backgroundColor'],
+    ['«Не выполнено» в полосе', at('.h-full.ring-inset'), 'boxShadow'],
+  ]);
   await check('/more/focus', [
     ['круг впереди', page.getByTestId('cycle-dots').locator('span:last-child'), 'boxShadow'],
     ['выключенный переключатель', at('[role=switch][aria-checked=false] > span'), 'boxShadow'],

@@ -363,9 +363,9 @@ export function StatsPage() {
   const segOpen = Math.max(0, b.open - segOverdue - segPartial);
   const segments = [
     { key: 'done', label: t('Выполнено'), value: b.completed, className: 'bg-lh-accent' },
-    { key: 'partial', label: t('Частично'), value: segPartial, className: 'bg-[color-mix(in_oklab,var(--lh-accent)_50%,var(--lh-surface))]' },
+    { key: 'partial', label: t('Частично'), value: segPartial, className: 'bg-[color-mix(in_oklab,var(--lh-accent)_70%,var(--lh-surface))]' },
     { key: 'overdue', label: t('Просрочено'), value: segOverdue, className: 'bg-danger' },
-    { key: 'open', label: t('Не выполнено'), value: segOpen, className: 'bg-lh-surface-2 ring-1 ring-inset ring-lh-border-strong' },
+    { key: 'open', label: t('Не выполнено'), value: segOpen, className: 'bg-lh-surface-2 ring-1 ring-inset ring-lh-text-secondary' },
   ];
   const segTotal = segments.reduce((s, x) => s + x.value, 0);
 

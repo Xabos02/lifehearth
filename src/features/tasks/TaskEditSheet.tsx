@@ -1252,7 +1252,7 @@ function TaskEditForm({ onClose, onCreated, task, defaults }: TaskEditProps) {
                     className={`size-7 rounded-full transition-transform active:scale-90 ${swatchEdge(c)} ${HIT_SLOP_44}`}
                     style={{
                       backgroundColor: c,
-                      outline: newProjectColor === c ? `2px solid ${c}` : 'none',
+                      outline: newProjectColor === c ? '2px solid var(--lh-text-primary)' : 'none',
                       outlineOffset: '2px',
                     }}
                   />

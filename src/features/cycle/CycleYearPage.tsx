@@ -118,7 +118,7 @@ export function CycleYearPage() {
  *  тонкая версия того же столбика: спутать «было чуть-чуть» с «было мало, но
  *  это менструация» нельзя, у них разный медицинский смысл. */
 const BLEEDING_HEIGHT: Record<'light' | 'medium' | 'heavy', string> = {
-  light: 'h-1.5 opacity-60',
+  light: 'h-1.5 opacity-70',
   medium: 'h-3.5 opacity-80',
   heavy: 'h-full opacity-100',
 };

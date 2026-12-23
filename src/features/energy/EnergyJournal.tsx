@@ -50,7 +50,7 @@ export function EnergyJournal({ byDate }: Props) {
                 <span aria-hidden className="flex h-10 w-full items-end">
                   <span
                     className={`w-full rounded-sm ${
-                      level ? `bg-lh-accent ${i < 7 ? 'opacity-60' : ''}` : 'bg-lh-text-secondary'
+                      level ? `bg-lh-accent ${i < 7 ? 'opacity-70' : ''}` : 'bg-lh-text-secondary'
                     } ${isToday ? 'ring-1 ring-lh-accent' : ''}`}
                     style={{ height: level ? `${(level / 5) * 100}%` : 2 }}
                   />
