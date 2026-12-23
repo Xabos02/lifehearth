@@ -1,3 +1,5 @@
+import { toneVars } from '../../lib/colors';
+
 interface Props {
   /** 0..100 */
   value: number;
@@ -9,8 +11,8 @@ export function ProgressBar({ value, color = 'var(--lh-accent)' }: Props) {
   return (
     <div className="h-1.5 w-full overflow-hidden rounded-full bg-lh-accent-dim">
       <div
-        className="h-full rounded-full transition-[width] duration-300"
-        style={{ width: `${clamped}%`, background: color }}
+        className="user-tone h-full rounded-full transition-[width] duration-300"
+        style={{ ...toneVars(color), width: `${clamped}%`, background: 'var(--tone)' }}
       />
     </div>
   );

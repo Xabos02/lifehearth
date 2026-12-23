@@ -10,7 +10,7 @@ import { subscribePresence } from '../../lib/family/familyChat';
 import { callManager } from '../../lib/family/familyCall';
 import { t } from '../../lib/i18n';
 import { ICON } from '../../components/ui/icons';
-import { isLightColor } from '../../lib/colors';
+import { MemberAvatar } from './MemberAvatar';
 
 /**
  * Звонок из семейного экрана.
@@ -95,13 +95,7 @@ function MemberRow({
       onClick={onCall}
       className="flex w-full min-h-14 items-center gap-3 rounded-xl px-2 text-left active:bg-lh-surface-2"
     >
-      <span
-        aria-hidden
-        className={`flex size-10 shrink-0 items-center justify-center rounded-full text-sm font-semibold ${isLightColor(member.color) ? 'text-on-light' : 'text-white'}`}
-        style={{ background: member.color }}
-      >
-        {member.displayName.slice(0, 1).toUpperCase()}
-      </span>
+      <MemberAvatar member={member} className="size-10 text-sm" />
       <span className="min-w-0 flex-1">
         <span className="block truncate font-medium">{member.displayName}</span>
         {/* «Не в сети» — не запрет, а предупреждение: звонок уйдёт пушем, и

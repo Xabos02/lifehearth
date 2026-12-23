@@ -357,12 +357,12 @@ export function SectionsSettingsPage() {
             onClick={() => setTimeout(() => toggle(id))}
             aria-label={hidden ? t('Включить раздел {name}', { name: t(sec.label) }) : t('Выключить раздел {name}', { name: t(sec.label) })}
             className={`h-[31px] w-[51px] shrink-0 rounded-full transition-colors ${HIT_SLOP_44} ${
-              hidden ? 'bg-lh-surface-2 ring-1 ring-inset ring-lh-border-strong' : 'bg-lh-accent'
+              hidden ? 'bg-lh-surface-2 ring-[1.5px] ring-inset ring-lh-text-secondary' : 'bg-lh-accent'
             }`}
           >
             <span
               className={`absolute top-[2px] size-[27px] rounded-full shadow transition-all ${
-                hidden ? 'left-[2px] bg-lh-text-secondary' : 'left-[22px] bg-white'
+                hidden ? 'left-[2px] bg-lh-text-secondary' : 'left-[22px] bg-lh-bg'
               }`}
             />
             <Haptic />

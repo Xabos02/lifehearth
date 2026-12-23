@@ -52,7 +52,7 @@ function ToggleRow({
       <span
         aria-hidden
         className={`mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-[6px] border transition-colors ${
-          checked ? 'border-lh-accent bg-lh-accent text-lh-bg' : 'border-lh-border-strong bg-lh-surface-2'
+          checked ? 'border-lh-accent bg-lh-accent text-lh-bg' : 'border-lh-text-secondary bg-lh-surface-2'
         }`}
       >
         {checked && <GFaCheck size={ICON.inline} />}

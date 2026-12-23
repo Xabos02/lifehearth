@@ -176,7 +176,7 @@ export function CycleCalendar({ data, month, onMonth, onPick }: Props) {
                     <span key={k} className="size-1 rounded-full bg-danger" />
                   ))
                 )}
-                {hasSymptoms && dots === 0 && <span className="size-1 rounded-full bg-lh-text-tertiary" />}
+                {hasSymptoms && dots === 0 && <span className="size-1 rounded-full bg-lh-text-secondary" />}
               </span>
             </button>
           );

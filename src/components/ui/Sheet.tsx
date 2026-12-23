@@ -317,7 +317,7 @@ export function Sheet({ open, onClose, title, subtitle, header, footer, side = '
             left ? 'pt-[calc(env(safe-area-inset-top)+12px)]' : 'pt-2.5'
           }`}
         >
-          {!left && <div className="mx-auto mb-2.5 h-1 w-9 rounded-full bg-lh-border-strong" />}
+          {!left && <div className="mx-auto mb-2.5 h-1 w-9 rounded-full bg-lh-text-secondary/75" />}
           <div className="flex items-center justify-between gap-3">
             {/* Без заголовка (меню «⋯» заметок) — без пустого h2: читалка
                 объявляла бы безымянный заголовок. ml-auto держит крестик справа. */}

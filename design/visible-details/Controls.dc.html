@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>4. Переключатели и погасший текст</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0;background:#f6f6fa}
+</style>
+</helmet>
+<div style="width: 1652px; height: 1501px; box-sizing: border-box; padding: 40px; background: #f6f6fa; color: #26262f; display: flex; flex-direction: column; gap: 24px; font-family: -apple-system, system-ui, sans-serif">
+<h1 style="margin: 0; font-size: 34px; line-height: 42px; font-weight: 700">Переключатели и погасший текст</h1>
+<p style="margin: 0; font-size: 19px; line-height: 28px; color: #5f5f6b; max-width: 1100px">Вариант один. Выключено: контур и серый кружок. Включено: золото, кружок в тёмной теме тёмный. Зачёркнутое остаётся зачёркнутым, но читается. Белую галочку и полоску в светлой теме исправляет лист 2.</p>
+<div style="display: flex; gap: 24px; align-items: flex-start">
+<div style="width: 375px"><p style="margin: 0; font-size: 20px; line-height: 28px; font-weight: 700">Сейчас</p><p style="margin: 4px 0 0; font-size: 16px; line-height: 22px; color: #5f5f6b">тёмная</p></div>
+<div style="width: 375px"><p style="margin: 0; font-size: 20px; line-height: 28px; font-weight: 700">Станет</p><p style="margin: 4px 0 0; font-size: 16px; line-height: 22px; color: #5f5f6b">тёмная</p></div>
+<div style="width: 375px"><p style="margin: 0; font-size: 20px; line-height: 28px; font-weight: 700">Сейчас</p><p style="margin: 4px 0 0; font-size: 16px; line-height: 22px; color: #5f5f6b">светлая</p></div>
+<div style="width: 375px"><p style="margin: 0; font-size: 20px; line-height: 28px; font-weight: 700">Станет</p><p style="margin: 4px 0 0; font-size: 16px; line-height: 22px; color: #5f5f6b">светлая</p></div>
+</div>
+<div style="display: flex; flex-direction: column; gap: 8px"><p style="margin: 0; font-size: 18px; line-height: 26px; font-weight: 600">Выключенный переключатель: в тёмной читается и сейчас, меняется ради одного вида в обеих темах</p><div style="display: flex; gap: 24px; align-items: flex-start">
+<img src="shots/d-switchOff-now-dark.webp" alt="Выключенный переключатель: в тёмной читается и сейчас, меняется ради одного вида в обеих темах: сейчас, тёмная" style="display: block; width: 375px; height: 68px; border-radius: 12px">
+<img src="shots/d-switchOff-fix-dark.webp" alt="Выключенный переключатель: в тёмной читается и сейчас, меняется ради одного вида в обеих темах: станет, тёмная" style="display: block; width: 375px; height: 68px; border-radius: 12px">
+<img src="shots/d-switchOff-now-light.webp" alt="Выключенный переключатель: в тёмной читается и сейчас, меняется ради одного вида в обеих темах: сейчас, светлая" style="display: block; width: 375px; height: 68px; border-radius: 12px">
+<img src="shots/d-switchOff-fix-light.webp" alt="Выключенный переключатель: в тёмной читается и сейчас, меняется ради одного вида в обеих темах: станет, светлая" style="display: block; width: 375px; height: 68px; border-radius: 12px">
+</div></div>
+<div style="display: flex; flex-direction: column; gap: 8px"><p style="margin: 0; font-size: 18px; line-height: 26px; font-weight: 600">Включённый переключатель</p><div style="display: flex; gap: 24px; align-items: flex-start">
+<img src="shots/d-switchOn-now-dark.webp" alt="Включённый переключатель: сейчас, тёмная" style="display: block; width: 375px; height: 73px; border-radius: 12px">
+<img src="shots/d-switchOn-fix-dark.webp" alt="Включённый переключатель: станет, тёмная" style="display: block; width: 375px; height: 73px; border-radius: 12px">
+<img src="shots/d-switchOn-now-light.webp" alt="Включённый переключатель: сейчас, светлая" style="display: block; width: 375px; height: 73px; border-radius: 12px">
+<img src="shots/d-switchOn-fix-light.webp" alt="Включённый переключатель: станет, светлая" style="display: block; width: 375px; height: 73px; border-radius: 12px">
+</div></div>
+<div style="display: flex; flex-direction: column; gap: 8px"><p style="margin: 0; font-size: 18px; line-height: 26px; font-weight: 600">«Женские дни»: пустая галочка в настройках</p><div style="display: flex; gap: 24px; align-items: flex-start">
+<img src="shots/d-cycle-now-dark.webp" alt="«Женские дни»: пустая галочка в настройках: сейчас, тёмная" style="display: block; width: 375px; height: 150px; border-radius: 12px">
+<img src="shots/d-cycle-fix-dark.webp" alt="«Женские дни»: пустая галочка в настройках: станет, тёмная" style="display: block; width: 375px; height: 150px; border-radius: 12px">
+<img src="shots/d-cycle-now-light.webp" alt="«Женские дни»: пустая галочка в настройках: сейчас, светлая" style="display: block; width: 375px; height: 150px; border-radius: 12px">
+<img src="shots/d-cycle-fix-light.webp" alt="«Женские дни»: пустая галочка в настройках: станет, светлая" style="display: block; width: 375px; height: 150px; border-radius: 12px">
+</div></div>
+<div style="display: flex; flex-direction: column; gap: 8px"><p style="margin: 0; font-size: 18px; line-height: 26px; font-weight: 600">«Выполненные» задачи, раскрытый список</p><div style="display: flex; gap: 24px; align-items: flex-start">
+<img src="shots/d-done-now-dark.webp" alt="«Выполненные» задачи, раскрытый список: сейчас, тёмная" style="display: block; width: 375px; height: 128px; border-radius: 12px">
+<img src="shots/d-done-fix-dark.webp" alt="«Выполненные» задачи, раскрытый список: станет, тёмная" style="display: block; width: 375px; height: 128px; border-radius: 12px">
+<img src="shots/d-done-now-light.webp" alt="«Выполненные» задачи, раскрытый список: сейчас, светлая" style="display: block; width: 375px; height: 128px; border-radius: 12px">
+<img src="shots/d-done-fix-light.webp" alt="«Выполненные» задачи, раскрытый список: станет, светлая" style="display: block; width: 375px; height: 128px; border-radius: 12px">
+</div></div>
+<div style="display: flex; flex-direction: column; gap: 8px"><p style="margin: 0; font-size: 18px; line-height: 26px; font-weight: 600">ИИ: отменённое изменение</p><div style="display: flex; gap: 24px; align-items: flex-start">
+<img src="shots/d-aiUndone-now-dark.webp" alt="ИИ: отменённое изменение: сейчас, тёмная" style="display: block; width: 375px; height: 266px; border-radius: 12px">
+<img src="shots/d-aiUndone-fix-dark.webp" alt="ИИ: отменённое изменение: станет, тёмная" style="display: block; width: 375px; height: 266px; border-radius: 12px">
+<img src="shots/d-aiUndone-now-light.webp" alt="ИИ: отменённое изменение: сейчас, светлая" style="display: block; width: 375px; height: 266px; border-radius: 12px">
+<img src="shots/d-aiUndone-fix-light.webp" alt="ИИ: отменённое изменение: станет, светлая" style="display: block; width: 375px; height: 266px; border-radius: 12px">
+</div></div>
+<div style="display: flex; flex-direction: column; gap: 8px"><p style="margin: 0; font-size: 18px; line-height: 26px; font-weight: 600">ИИ: подсказка в пустом поле</p><div style="display: flex; gap: 24px; align-items: flex-start">
+<img src="shots/d-aiField-now-dark.webp" alt="ИИ: подсказка в пустом поле: сейчас, тёмная" style="display: block; width: 375px; height: 61px; border-radius: 12px">
+<img src="shots/d-aiField-fix-dark.webp" alt="ИИ: подсказка в пустом поле: станет, тёмная" style="display: block; width: 375px; height: 61px; border-radius: 12px">
+<img src="shots/d-aiField-now-light.webp" alt="ИИ: подсказка в пустом поле: сейчас, светлая" style="display: block; width: 375px; height: 61px; border-radius: 12px">
+<img src="shots/d-aiField-fix-light.webp" alt="ИИ: подсказка в пустом поле: станет, светлая" style="display: block; width: 375px; height: 61px; border-radius: 12px">
+</div></div>
+<div style="display: flex; flex-direction: column; gap: 8px"><p style="margin: 0; font-size: 18px; line-height: 26px; font-weight: 600">«Семья»: исключённый участник</p><div style="display: flex; gap: 24px; align-items: flex-start">
+<img src="shots/d-member-now-dark.webp" alt="«Семья»: исключённый участник: сейчас, тёмная" style="display: block; width: 375px; height: 69px; border-radius: 12px">
+<img src="shots/d-member-fix-dark.webp" alt="«Семья»: исключённый участник: станет, тёмная" style="display: block; width: 375px; height: 69px; border-radius: 12px">
+<img src="shots/d-member-now-light.webp" alt="«Семья»: исключённый участник: сейчас, светлая" style="display: block; width: 375px; height: 69px; border-radius: 12px">
+<img src="shots/d-member-fix-light.webp" alt="«Семья»: исключённый участник: станет, светлая" style="display: block; width: 375px; height: 69px; border-radius: 12px">
+</div></div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1652,"height":1501}}'>
+class Component extends DCLogic {
+renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

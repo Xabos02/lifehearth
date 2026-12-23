@@ -109,7 +109,7 @@ function GoalForm({ goal, onClose }: { goal: SavingsGoal | null; onClose: () => 
               onClick={() => setColor(c)}
               aria-label={t('Цвет {c}', { c })}
               className={`size-8 rounded-full transition-transform ${HIT_SLOP_44} ${
-                color === c ? 'scale-110 ring-2 ring-white/70' : ''
+                color === c ? 'scale-110 ring-2 ring-lh-text-primary' : ''
               }`}
               style={{ background: c }}
             />

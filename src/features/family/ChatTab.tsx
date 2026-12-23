@@ -1326,7 +1326,7 @@ export function ChatTab({ familyId }: { familyId: string }) {
           <button
             onClick={() => clearUndecrypted(familyId)}
             aria-label={t('Скрыть')}
-            className={`shrink-0 p-1 opacity-70 active:opacity-40 ${HIT_SLOP_44}`}
+            className={`shrink-0 p-1 active:opacity-40 ${HIT_SLOP_44}`}
           >
             <GFaXmark size={ICON.inline} />
           </button>

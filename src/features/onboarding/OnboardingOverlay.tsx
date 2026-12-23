@@ -183,7 +183,7 @@ export function OnboardingOverlay() {
             <span
               key={i}
               className={`h-1.5 rounded-full transition-all ${
-                i === step ? 'w-6 bg-lh-accent' : 'w-1.5 bg-lh-text-tertiary/50'
+                i === step ? 'w-6 bg-lh-accent' : 'w-1.5 bg-lh-text-secondary/75'
               }`}
             />
           ))}

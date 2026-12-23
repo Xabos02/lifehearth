@@ -62,7 +62,7 @@ function EffectivenessDots({ value }: { value: number }) {
       {[1, 2, 3, 4, 5].map((n) => (
         <span
           key={n}
-          className={`size-1.5 rounded-full ${n <= value ? 'bg-lh-accent' : 'bg-lh-surface-2'}`}
+          className={`size-1.5 rounded-full ${n <= value ? 'bg-lh-accent' : 'ring-1 ring-inset ring-lh-text-secondary'}`}
         />
       ))}
     </span>

@@ -79,7 +79,7 @@ export function GenderGate() {
                 <span
                   aria-hidden
                   className={`flex size-6 shrink-0 items-center justify-center rounded-full ${
-                    sel ? 'bg-lh-accent text-lh-bg' : 'border-2 border-lh-border-strong'
+                    sel ? 'bg-lh-accent text-lh-bg' : 'border-2 border-lh-text-secondary'
                   }`}
                 >
                   {sel && <GFaCheck size={ICON.inline} />}
