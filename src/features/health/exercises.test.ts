@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { cleanExercises, exerciseSuggestions, formatAmount, formatExercises } from './exercises';
-import { exerciseRow, itemFromSaved, savedFromItem } from './workoutItem';
+import { cleanExercises, exerciseSuggestions, formatAmount, formatExercises, pastText } from './exercises';
+import { exerciseRow, itemFromSaved, planned, plannedExercise, savedFromItem, type ExerciseRow } from './workoutItem';
 import { templateSummary } from './workoutText';
 
 describe('упражнения внутри вида', () => {
@@ -108,6 +108,53 @@ describe('упражнения внутри вида', () => {
     expect(itemFromSaved(saved, true).collapsed).toBe(true);
     expect(itemFromSaved(saved).collapsed).toBe(false);
     expect(exerciseRow().open).toBe(true);
+  });
+
+  // Находка 23.12.2026: «4×6–8, +10–15 кг» из шаблона ложилось в журнал так,
+  // будто столько и подняли.
+  it('метка плана: только у диапазона из шаблона, держится до правки повторов, границы, единицы или веса', () => {
+    const tpl = {
+      type: 'strength' as const, customLabel: null, customColor: null, minutes: 45, distanceKm: null,
+      exercises: [
+        { name: 'Подтягивания', sets: 4, reps: 6, repsTo: 8 },
+        { name: 'Тяга', sets: 4, reps: 8, weight: '60-65 кг' },
+        { name: 'Жим', sets: 4, reps: 8, weight: '+12,5 кг' },
+        { name: 'Отжимания', sets: 3, reps: 15 },
+      ],
+    };
+    const form = itemFromSaved(planned(tpl), true);
+    const saved = savedFromItem(form);
+    expect(saved.exercises!.map((e) => e.plan)).toEqual([true, true, undefined, undefined]);
+    // Сколько вышло — уже факт; раскрыл, назвал иначе, поправил отдых — ещё план.
+    const plan = (patch: Partial<ExerciseRow>) => cleanExercises([{ ...form.exercises[0], ...patch }])[0].plan;
+    for (const patch of [{ open: true }, { sets: '3' }, { rest: '3 мин' }, { note: 'легко' }, { name: 'Подтягивания с поясом' }]) expect(plan(patch)).toBe(true);
+    for (const patch of [{ reps: '7' }, { repsTo: '' }, { unit: 'sec' as const }, { weight: '+10 кг' }]) expect(plan(patch)).toBeUndefined();
+    // Запись с меткой открыли и сохранили как есть — метка цела; без метки — не появляется.
+    expect(savedFromItem(itemFromSaved(saved))).toStrictEqual(saved);
+    expect(savedFromItem(itemFromSaved(tpl))).toStrictEqual(tpl);
+    expect(saved.exercises!.map(pastText)).toEqual(['4×6–8 (по плану)', '4×8, 60-65 кг (по плану)', '4×8, +12,5 кг', '3×15']);
+    // Строка списка («Недавние», карточка дня, ассистент) — с той же пометкой.
+    expect(formatExercises(saved.exercises)).toBe(
+      'Подтягивания 4×6–8 (по плану) · Тяга 4×8, 60-65 кг (по плану) · Жим 4×8, +12,5 кг · Отжимания 3×15',
+    );
+  });
+
+  it.each([
+    ['+10–15 кг', true],
+    ['10 кг – 15 кг', true],
+    ['от 10 до 15 кг', true],
+    ['от 10 кг до 15 кг', true],
+    ['+10 – +15 кг', true],
+    ['+12,5 кг', undefined],
+    ['до 15 кг', undefined],
+    ['2 гири 24 кг', undefined],
+  ])('вес «%s» — диапазон: %s', (weight, plan) => {
+    expect(plannedExercise({ name: 'Тяга', sets: 4, reps: 8, weight }).plan).toBe(plan);
+  });
+
+  it('упражнение без названия из синка подсказки не роняет', () => {
+    const sources = [{ type: 'strength' as const, customLabel: null, exercises: [{ sets: 3, reps: 10 } as never, { name: 'Планка', sets: 3, reps: 60 }] }];
+    expect(exerciseSuggestions(sources, { type: 'strength', customLabel: null }, []).map((e) => e.name)).toEqual(['Планка']);
   });
 
   it('сводка шаблона: виды без повторов, общее время важнее суммы минут', () => {

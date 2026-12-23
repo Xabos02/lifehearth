@@ -1,7 +1,12 @@
-import { createContext, useCallback, useContext, useEffect, useRef } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef } from 'react';
+import { useLiveQuery } from 'dexie-react-hooks';
+import { db } from '../../../db/db';
 import type { EnergyLevel, Workout, WorkoutTemplateItem } from '../../../db/types';
-import type { LiveSet } from './liveProgram';
-import type { LiveState, LiveView } from './liveState';
+import { amountAndWeight } from '../exercises';
+import { exerciseHistory } from '../sessions';
+import { shownWorkouts } from '../workoutRepo';
+import type { ExercisePatch, LiveSet } from './liveProgram';
+import type { LiveNote, LiveState, LiveView } from './liveState';
 
 // Контексты и хуки живой тренировки — отдельно от провайдера: файл с
 // компонентом экспортирует только компоненты (react-refresh).
@@ -28,14 +33,18 @@ export interface LiveActions {
   check: () => void;
   /** «Вся программа»: поставить или снять отметку. Отдых не трогает. */
   toggleSet: (key: string) => void;
+  /** «Вес и повторы»: правит упражнение идущей тренировки, шаблон не трогает. */
+  editExercise: (ki: number, ei: number, patch: ExercisePatch) => void;
   skipRest: () => void;
   /** +30 секунд к отдыху. */
   addRest: () => void;
   /** when — метка, которую показывал чип шторки, мс. */
   addNote: (text: string, when: number) => void;
+  /** Исправить, убрать или вернуть записанное по ходу. */
+  setNotes: (change: (notes: LiveNote[]) => LiveNote[]) => void;
   setView: (v: LiveView) => void;
   /** Выбор на итоге — в состояние: переживает «К тренировке» и перезагрузку. */
-  setFinish: (p: { feelAfter?: EnergyLevel | null; effort?: Workout['effort'] }) => void;
+  setFinish: (p: Partial<Pick<LiveState, 'feelAfter' | 'effort' | 'minutes' | 'km'>>) => void;
   /** В базу — самочувствие после и «Как прошло» из состояния. */
   save: () => Promise<void>;
   discard: () => void;
@@ -55,6 +64,18 @@ export function useLiveWorkout(): LiveActions {
 /** Тик — только для тех, кто показывает часы. */
 export function useLiveNow(): number {
   return useContext(LiveNowCtx);
+}
+
+/** «В прошлый раз» упражнения и записи для его истории. Звать там, где нет
+ *  тика: список перебирается только на новом имени или записи. */
+export function useLastTime(name: string | null) {
+  const rows = useLiveQuery(() => db.workouts.toArray(), []);
+  const workouts = useMemo(() => shownWorkouts(rows ?? []), [rows]);
+  const last = useMemo(
+    () => (name ? (exerciseHistory(workouts, name).find((p) => amountAndWeight(p.exercise)) ?? null) : null),
+    [workouts, name],
+  );
+  return { workouts, last };
 }
 
 /** Сколько главная кнопка не принимает нажатий после смены роли. */

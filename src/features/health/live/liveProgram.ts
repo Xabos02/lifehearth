@@ -1,6 +1,9 @@
-import { getLang, t, tPlural } from '../../../lib/i18n';
+import { t, tPlural } from '../../../lib/i18n';
 import type { WorkoutExercise, WorkoutTemplateItem } from '../../../db/types';
-import { kindOfItem } from '../workoutItem';
+import { cleanExercises } from '../exercises';
+import { exerciseRow, itemFromSaved, kindOfItem, savedFromItem } from '../workoutItem';
+import { decimal } from '../workoutText';
+import type { LiveState } from './liveState';
 
 // Программа идущей тренировки — чистые функции над видами формы (канва
 // design/workout-live, вариант Б, 13.12.2026). Подход — одна отметка: у
@@ -29,13 +32,9 @@ function kindName(it: WorkoutTemplateItem): string {
   return it.type === 'custom' ? kind.label : t(kind.label);
 }
 
-/** Дробь по языку (§7.7): «2,5» / «2.5» — в английском запятая читается
- *  как разделитель тысяч. */
-const km = (v: number) => (getLang() === 'ru' ? String(v).replace('.', ',') : String(v));
-
 /** «2 км»; без дистанции — ''. */
-export function distanceChip(it: WorkoutTemplateItem): string {
-  return it.distanceKm != null && it.distanceKm > 0 ? `${km(it.distanceKm)}\u00A0${t('км')}` : '';
+function distanceChip(it: WorkoutTemplateItem): string {
+  return it.distanceKm != null && it.distanceKm > 0 ? `${decimal(it.distanceKm)}\u00A0${t('км')}` : '';
 }
 
 /** «12 мин», «2 км» — план вида из формы. */
@@ -96,6 +95,24 @@ export function flattenSets(items: WorkoutTemplateItem[]): LiveSet[] {
   return out;
 }
 
+/** Что взял сегодня: повторы и вес по ходу. */
+export type ExercisePatch = Partial<Pick<WorkoutExercise, 'reps' | 'repsTo' | 'weight'>>;
+
+/** Правка упражнения по ходу — через ту же чистку, что у формы: «8–6» встаёт
+ *  по порядку, пустые вес и верхняя граница из записи убираются. Подходы и
+ *  ключи отметок не меняются. Метка плана снимается и без изменений: «Готово»
+ *  — это «да, столько и вышло». */
+export function patchExercise(items: WorkoutTemplateItem[], ki: number, ei: number, patch: ExercisePatch): WorkoutTemplateItem[] {
+  const edit = (e: WorkoutExercise): WorkoutExercise => {
+    const [out] = cleanExercises([exerciseRow({ ...e, ...patch, plan: undefined })]);
+    if (!out) return e;
+    // Единица без числа в форме не хранится, а здесь это «стёр, впишу потом»:
+    // без неё планка в секундах открылась бы снова повторами.
+    return e.unit ? { ...out, unit: e.unit } : out;
+  };
+  return items.map((it, k) => (k !== ki ? it : { ...it, exercises: it.exercises?.map((e, i) => (i === ei ? edit(e) : e)) }));
+}
+
 /** Первый неотмеченный подход; −1 — отмечено всё. */
 export function currentIndex(sets: LiveSet[], done: Record<string, number>): number {
   return sets.findIndex((x) => done[x.key] == null);
@@ -117,31 +134,127 @@ export function restAfter(sets: LiveSet[], i: number, done: Record<string, numbe
   return sets[i].restSec;
 }
 
-/** Минуты по видам для записи. Вид с отметками: от последней отметки ДРУГИХ
- *  видов, сделанной до его первой отметки (или от старта), до его последней —
- *  по времени, а не по порядку в форме: начал с силовой, пока дорожка занята, —
- *  бег не забирает её минуты. Отметки пачкой (вид из нескольких подходов
- *  отмечен меньше чем за минуту, или вся тренировка — разом в конце) времени
- *  не говорят — тогда минуты формы. Вид без отметок — тоже минуты формы. */
+const MIN = 60_000;
+/** Секундомеру без отметок верим от 5 минут до 5 часов: короче — открыли, чтобы
+ *  отметить прошедшую, длиннее — забыли закончить. */
+const TRUST_MIN = 5;
+const TRUST_MAX = 5 * 60;
+
+/** Отметки по времени: вид и когда. */
+const marksOf = (sets: LiveSet[], done: Record<string, number>) =>
+  sets
+    .filter((x) => done[x.key] != null)
+    .map((x) => ({ ki: x.ki, at: done[x.key] }))
+    .sort((a, b) => a.at - b.at);
+
+/** «Закончить» нажали, когда занятие давно кончилось: дальше пяти часов от
+ *  старта или больше часа после последней отметки. Отметка раньше пяти минут
+ *  второго не доказывает: «готово» жмут и на старте, а занимаются после. */
+function forgotToEnd(last: number | undefined, startedAt: number, endedAt: number): boolean {
+  if (endedAt - startedAt > TRUST_MAX * MIN) return true;
+  return last != null && last - startedAt >= TRUST_MIN * MIN && endedAt - last > 60 * MIN;
+}
+
+/** Минуты по видам для записи. Промежуток от прошлой отметки (или старта) до
+ *  отметки — время вида, который ею отметили: виды через подход делят час
+ *  пополам, а не берут каждый по 55 минут.
+ *
+ *  О времени молчат отметки пачкой (вид из нескольких подходов или вся
+ *  тренировка — меньше чем за минуту) и единственный подход на всю программу
+ *  (бег «30 мин»): «готово» там жмут когда придётся. Таким видам, как и
+ *  неотмеченным, достаётся остаток до конца тренировки — по плану формы, а где
+ *  его нет, по минутам вида по умолчанию. Конец — «Закончить», а если о нём
+ *  забыли (forgotToEnd) или последняя отметка не молчит, — сама отметка.
+ *
+ *  Округляется накопленное время, а не каждый вид: сумма не больше прошедшего,
+ *  если никто не дотянут до минуты. Минуты формы — когда верить нечему: вид
+ *  вышел длиннее пяти часов или отметок нет, а секундомер вне TRUST. */
 export function kindMinutes(
   items: WorkoutTemplateItem[],
   sets: LiveSet[],
   done: Record<string, number>,
   startedAt: number,
+  endedAt: number,
 ): number[] {
-  const marked = sets.filter((x) => done[x.key] != null);
-  const all = marked.map((x) => done[x.key]);
-  const batch = all.length >= 2 && Math.max(...all) - Math.min(...all) < 60_000;
-  return items.map((it, k) => {
-    const own = marked.filter((x) => x.ki === k).map((x) => done[x.key]);
-    if (own.length === 0) return it.minutes;
-    const first = Math.min(...own);
-    const last = Math.max(...own);
-    if (batch || (own.length >= 2 && last - first < 60_000)) return it.minutes;
-    const before = marked.filter((x) => x.ki !== k && done[x.key] < first).map((x) => done[x.key]);
-    const from = before.length ? Math.max(...before) : startedAt;
-    return Math.max(1, Math.round((last - from) / 60_000));
+  const marks = marksOf(sets, done);
+  const last = marks.at(-1);
+  const batch = (list: typeof marks) => list.length > 1 && list.at(-1)!.at - list[0].at < MIN;
+  const silent = items.map((_, k) => {
+    const own = marks.filter((m) => m.ki === k);
+    return own.length === 0 || sets.length === 1 || batch(marks) || batch(own);
   });
+  const end = last && (!silent[last.ki] || forgotToEnd(last.at, startedAt, endedAt)) ? last.at : endedAt;
+  const total = Math.round((end - startedAt) / MIN);
+  const trust = total >= (last ? 1 : TRUST_MIN) && total <= TRUST_MAX;
+
+  const spent = items.map(() => 0);
+  marks.forEach((m, i) => (spent[m.ki] += m.at - (marks[i - 1]?.at ?? startedAt)));
+  const rest = end - startedAt - spent.reduce((sum, ms, k) => sum + (silent[k] ? 0 : ms), 0);
+  const keep = keptKinds(items, sets, done);
+  const plan = items.map((it, k) => (keep[k] && silent[k] ? it.minutes || kindOfItem(it).defaultMinutes : 0));
+  const planSum = plan.reduce((a, b) => a + b, 0);
+
+  let ms = 0;
+  return items.map((it, k) => {
+    const own = silent[k] ? (rest * plan[k]) / planSum : spent[k];
+    if (!keep[k] || (silent[k] ? !trust : own > TRUST_MAX * MIN)) return it.minutes;
+    const before = Math.round(ms / MIN);
+    ms += own;
+    return Math.max(1, Math.round(ms / MIN) - before);
+  });
+}
+
+/** Новая или снятая отметка вида отменяет правку его минут на итоге: человек
+ *  вернулся доделывать, и исправленное раньше — уже не всё время вида. */
+export const forgetMinutes = (minutes: LiveState['minutes'], key: string): LiveState['minutes'] =>
+  Object.fromEntries(Object.entries(minutes).filter(([k]) => k !== key.split('.')[0]));
+
+/** Километры вида из поля итога — разбором формы: запятая или точка, до сотых;
+ *  пусто и ноль — null, дистанции в записи нет. */
+export const kmFromText = (it: WorkoutTemplateItem, text: string): number | null =>
+  savedFromItem({ ...itemFromSaved(it), distance: text }).distanceKm;
+
+/** Время и километры итога — одни на экран и на запись: минуты видов
+ *  (исправленные на итоге — вместо посчитанных), км (исправленные — вместо
+ *  плана формы) и конец. Забыли закончить (forgotToEnd) — конец тогда старт и
+ *  сумма минут, а не 14 часов. */
+export function finishTimes(
+  st: Pick<LiveState, 'items' | 'done' | 'startedAt' | 'endedAt' | 'minutes' | 'km'>,
+  sets: LiveSet[],
+): { keep: boolean[]; counted: number[]; minutes: number[]; km: (number | null)[]; forgot: boolean; endedAt: number } {
+  const end = st.endedAt ?? Date.now();
+  const keep = keptKinds(st.items, sets, st.done);
+  const counted = kindMinutes(st.items, sets, st.done, st.startedAt, end);
+  const minutes = counted.map((m, k) => st.minutes[k] ?? m);
+  const km = st.items.map((it, k) => (k in st.km ? st.km[k] : (it.distanceKm ?? null)));
+  const forgot = forgotToEnd(marksOf(sets, st.done).at(-1)?.at, st.startedAt, end);
+  const sum = minutes.reduce((acc, m, k) => acc + (keep[k] ? m : 0), 0);
+  return { keep, counted, minutes, km, forgot, endedAt: forgot ? st.startedAt + sum * MIN : end };
+}
+
+/** Упражнения вида, как их сделали, — с номером в программе: только с
+ *  отметками, подходов — сколько отмечено. Раньше в запись уходил план целиком:
+ *  два подхода подтягиваний из десяти записывались силовой с брусьями и шеей.
+ *  Вид без единой отметки — как в форме: экран вели секундомером (keptKinds). */
+export function doneExercises(
+  it: WorkoutTemplateItem,
+  k: number,
+  sets: LiveSet[],
+  done: Record<string, number>,
+): { ei: number; ex: WorkoutExercise }[] {
+  const list = (Array.isArray(it.exercises) ? it.exercises : []).map((ex, ei) => ({ ei, ex }));
+  const marks = sets.filter((x) => x.ki === k && done[x.key] != null);
+  if (marks.length === 0) return list;
+  return list.flatMap(({ ei, ex }) => {
+    const n = marks.filter((x) => x.ei === ei).length;
+    if (n === 0) return [];
+    return [{ ei, ex: ex.sets == null ? ex : { ...ex, sets: n } }];
+  });
+}
+
+/** Вид для записи: поля формы и сделанные упражнения. */
+export function doneItem(it: WorkoutTemplateItem, k: number, sets: LiveSet[], done: Record<string, number>): WorkoutTemplateItem {
+  return it.exercises?.length ? { ...it, exercises: doneExercises(it, k, sets, done).map((x) => x.ex) } : it;
 }
 
 /** Какие виды войдут в запись. Вид, где не отмечен ни один подход, не делали
@@ -189,5 +302,5 @@ export function whereLabel(set: LiveSet): string {
 
 /** Воды с собой: «0,75 л»; 0 — «Без воды». */
 export function formatWater(ml: number): string {
-  return ml === 0 ? t('Без воды') : `${km(ml / 1000)}\u00A0${t('л')}`;
+  return ml === 0 ? t('Без воды') : `${decimal(ml / 1000)}\u00A0${t('л')}`;
 }

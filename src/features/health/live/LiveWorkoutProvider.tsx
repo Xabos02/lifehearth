@@ -4,7 +4,7 @@ import { t } from '../../../lib/i18n';
 import { useToast } from '../../../components/ui/toastContext';
 import { ensureAudio, playAlarm } from '../../focus/alarms';
 import { addWorkout, addWorkoutSession, type WorkoutDraft } from '../workoutRepo';
-import { currentIndex, flattenSets, keptKinds, kindMinutes, noteSetIndex, restAfter, whereLabel } from './liveProgram';
+import { currentIndex, doneItem, finishTimes, flattenSets, forgetMinutes, noteSetIndex, patchExercise, restAfter, whereLabel } from './liveProgram';
 import { LIVE_KEY, loadLive, saveLive, type LiveState } from './liveState';
 import { LiveCtx, LiveNowCtx, type LiveActions } from './liveWorkout';
 
@@ -111,6 +111,8 @@ export function LiveWorkoutProvider({ children }: { children: ReactNode }) {
         waterMl: p.waterMl,
         feelAfter: null,
         notes: [],
+        minutes: {},
+        km: {},
         view: 'live',
         endedAt: null,
       });
@@ -133,7 +135,7 @@ export function LiveWorkoutProvider({ children }: { children: ReactNode }) {
     const sec = restAfter(list, i, done);
     // Отдыхать перед пустотой незачем: всё остальное уже отмечено.
     const rest = sec != null && currentIndex(list, done) >= 0 ? { until: n + sec * 1000, total: sec * 1000 } : null;
-    persist({ ...st, done, rest });
+    persist({ ...st, done, rest, minutes: forgetMinutes(st.minutes, list[i].key) });
   }, [persist]);
 
   const toggleSet = useCallback(
@@ -146,7 +148,15 @@ export function LiveWorkoutProvider({ children }: { children: ReactNode }) {
       // Отмечено всё — отдых снимается, как в check(): иначе колокольчик
       // прозвенел бы над «Все подходы отмечены».
       const rest = currentIndex(flattenSets(st.items), done) < 0 ? null : st.rest;
-      persist({ ...st, done, rest });
+      persist({ ...st, done, rest, minutes: forgetMinutes(st.minutes, key) });
+    },
+    [persist],
+  );
+
+  const editExercise: LiveActions['editExercise'] = useCallback(
+    (ki, ei, patch) => {
+      const st = sRef.current;
+      if (st) persist({ ...st, items: patchExercise(st.items, ki, ei, patch) });
     },
     [persist],
   );
@@ -176,6 +186,14 @@ export function LiveWorkoutProvider({ children }: { children: ReactNode }) {
     [persist],
   );
 
+  const setNotes: LiveActions['setNotes'] = useCallback(
+    (change) => {
+      const st = sRef.current;
+      if (st) persist({ ...st, notes: change(st.notes) });
+    },
+    [persist],
+  );
+
   const setView: LiveActions['setView'] = useCallback(
     (view) => {
       const st = sRef.current;
@@ -201,10 +219,10 @@ export function LiveWorkoutProvider({ children }: { children: ReactNode }) {
     if (!st) return;
     const { feelAfter, effort } = st;
     const list = flattenSets(st.items);
-    const minutes = kindMinutes(st.items, list, st.done, st.startedAt);
+    const { keep, minutes, km, endedAt } = finishTimes(st, list);
     const live: WorkoutLive = {
       startedAt: new Date(st.startedAt).toISOString(),
-      endedAt: new Date(st.endedAt ?? Date.now()).toISOString(),
+      endedAt: new Date(endedAt).toISOString(),
       setsDone: list.filter((x) => st.done[x.key] != null).length,
       setsTotal: list.length,
       ...(st.feelBefore != null ? { feelBefore: st.feelBefore } : {}),
@@ -212,16 +230,17 @@ export function LiveWorkoutProvider({ children }: { children: ReactNode }) {
       ...(st.waterMl != null ? { waterMl: st.waterMl } : {}),
       ...(st.notes.length ? { notes: st.notes } : {}),
     };
-    const keep = keptKinds(st.items, list, st.done);
     const drafts: WorkoutDraft[] = st.items
       .map((it, k) => ({
-        ...it,
+        ...doneItem(it, k, list, st.done),
         minutes: minutes[k],
+        distanceKm: km[k],
         date: st.date,
         effort,
         note: st.note.trim(),
         source: 'manual' as const,
         groupId: null,
+        ...(st.title ? { templateName: st.title } : {}),
       }))
       .filter((_, k) => keep[k])
       .map((d, i) => (i === 0 ? { ...d, live } : d));
@@ -237,8 +256,8 @@ export function LiveWorkoutProvider({ children }: { children: ReactNode }) {
   }, [persist, toast]);
 
   const actions = useMemo(
-    () => ({ live: s, sets, cur, start, check, toggleSet, skipRest, addRest, addNote, setView, setFinish, save, discard }),
-    [s, sets, cur, start, check, toggleSet, skipRest, addRest, addNote, setView, setFinish, save, discard],
+    () => ({ live: s, sets, cur, start, check, toggleSet, editExercise, skipRest, addRest, addNote, setNotes, setView, setFinish, save, discard }),
+    [s, sets, cur, start, check, toggleSet, editExercise, skipRest, addRest, addNote, setNotes, setView, setFinish, save, discard],
   );
 
   return (

@@ -203,15 +203,17 @@ export const TRAINING_A_SETS = ['0.0.0', '1.0.0', '1.0.1', '1.0.2', '1.0.3', '1.
 /** Идущая тренировка «Тренировка А» на устройстве (живой режим, PROTOCOL §21):
  *  18 минут от старта, дорожка и первый подход подтягиваний отмечены, одна
  *  заметка. restMs — идёт отдых, столько осталось из 2 минут. done — свои
- *  отмеченные подходы (ключи TRAINING_A_SETS), каждый минуту назад. Провайдер
- *  читает состояние при запуске — после сидинга нужен page.goto. */
+ *  отмеченные подходы (ключи TRAINING_A_SETS), каждый минуту назад. plan —
+ *  упражнения с диапазоном помечены планом, как после старта из шаблона;
+ *  без него — состояние прежней версии. Провайдер читает состояние при запуске — после сидинга нужен page.goto. */
 export async function seedLiveWorkout(
   page: Page,
-  { view = 'live', restMs, done }: { view?: 'live' | 'mini' | 'finish'; restMs?: number; done?: string[] } = {},
+  { view = 'live', restMs, done, plan = false }: { view?: 'live' | 'mini' | 'finish'; restMs?: number; done?: string[]; plan?: boolean } = {},
 ) {
   await page.evaluate(
-    async ({ items, view, restMs, done }) => {
+    async ({ items, view, restMs, done, plan }) => {
       const { todayKey } = await import('/src/lib/dates.ts');
+      const { planned } = await import('/src/features/health/workoutItem.ts');
       const now = Date.now();
       localStorage.setItem(
         'life-hub-workout-live',
@@ -220,13 +222,13 @@ export async function seedLiveWorkout(
           startedAt: now - 18 * 60_000,
           date: todayKey(),
           title: 'Тренировка А',
-          items,
+          items: plan ? items.map((it) => planned(it as never)) : items,
           note: '',
           effort: null,
           done: done
             ? Object.fromEntries(done.map((k) => [k, now - 60_000]))
             : { '0.0.0': now - 14 * 60_000, '1.0.0': now - 3 * 60_000 },
-          rest: restMs == null ? null : { until: now + restMs, total: 120_000 },
+          rest: restMs == null ? null : { until: now + restMs, total: Math.max(restMs, 120_000) },
           feelBefore: 4,
           waterMl: 750,
           notes: [{ at: 270_000, text: 'Пояс натирает', where: 'Дорожка' }],
@@ -234,7 +236,32 @@ export async function seedLiveWorkout(
         }),
       );
     },
-    { items: TRAINING_A_ITEMS, view, restMs, done },
+    { items: TRAINING_A_ITEMS, view, restMs, done, plan },
+  );
+}
+
+/** Прошлые силовые с этими упражнениями: 16 декабря «+10 кг», 19-го
+ *  «+12,5 кг», оба по 4×6–8. plan — числа из шаблона никто не подтвердил. */
+export async function seedPast(page: Page, names: string[], plan = false) {
+  await page.evaluate(
+    async ({ names, plan }) => {
+      const { addWorkout } = await import('/src/features/health/workoutRepo.ts');
+      for (const [date, weight] of [['2026-12-16', '+10 кг'], ['2026-12-19', '+12,5 кг']])
+        await addWorkout({
+          date,
+          type: 'strength',
+          minutes: 45,
+          distanceKm: null,
+          effort: null,
+          note: '',
+          source: 'manual',
+          groupId: null,
+          customLabel: null,
+          customColor: null,
+          exercises: names.map((name) => ({ name, sets: 4, reps: 6, repsTo: 8, weight, ...(plan ? { plan } : {}) })),
+        } as never);
+    },
+    { names, plan },
   );
 }
 

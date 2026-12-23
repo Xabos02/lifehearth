@@ -1,23 +1,29 @@
-import { useEffect, useRef, useState, type MouseEvent } from 'react';
+import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import {
   GFaBackwardStep,
   GFaCheck,
+  GFaChevronRight,
   GFaComment,
   GFaCompress,
   GFaFlagCheckered,
   GFaForwardStep,
   GFaListUl,
   GFaPause,
+  GFaPen,
   GFaPlay,
 } from '../../../components/ui/glyphs';
 import { ICON } from '../../../components/ui/icons';
 import { Haptic } from '../../../components/ui/Haptic';
+import { HIT_SLOP_44 } from '../../../components/ui/hitSlop';
 import { useSettings } from '../../../hooks/useSettings';
 import { t, tPlural } from '../../../lib/i18n';
-import { formatAmount } from '../exercises';
+import { ExerciseHistorySheet } from '../ExerciseHistorySheet';
+import { formatAmount, pastText } from '../exercises';
+import { shortDay } from '../workoutText';
 import { formatElapsed, formatRest, nextAfter, type LiveSet } from './liveProgram';
-import { useLiveNow, useLiveWorkout, useTapGuard } from './liveWorkout';
+import { useLastTime, useLiveNow, useLiveWorkout, useTapGuard } from './liveWorkout';
 import type { LiveState } from './liveState';
+import { LiveEditSheet } from './LiveEditSheet';
 import { LiveFinish } from './LiveFinish';
 import { LiveNoteSheet } from './LiveNoteSheet';
 import { LiveProgramSheet } from './LiveProgramSheet';
@@ -79,11 +85,15 @@ function WakeLock() {
   return null;
 }
 
+// Невысокий экран (iPhone SE, 667): карточка с длинным названием, пометкой и
+// «В прошлый раз» должна помещаться целиком — над ней ужимается шапка: подпись
+// часов остаётся читалке, часы — text-5xl вместо 72 (классы max-height ниже).
+
 /** Общее время — от метки старта, тикает только этот узел. */
 function TotalClock({ startedAt }: { startedAt: number }) {
   const now = useLiveNow();
   return (
-    <span className="mt-2 block text-[72px] font-light leading-none tabular-nums tracking-tight" data-testid="live-clock">
+    <span className="mt-1 block text-[72px] font-light leading-none tabular-nums tracking-tight [@media(max-height:700px)]:text-5xl" data-testid="live-clock">
       {formatElapsed(now - startedAt)}
     </span>
   );
@@ -97,7 +107,9 @@ function RestClock({ rest }: { rest: NonNullable<LiveState['rest']> }) {
   const frac = rest.total > 0 ? 1 - left / rest.total : 1;
   return (
     <>
-      <div className="mt-2 flex items-end justify-between gap-3">
+      {/* flex-wrap: от 10 минут («12:30») часам и кнопке на 320 тесно — кнопка
+          встаёт строкой ниже, а не за край карточки. */}
+      <div className="mt-2 flex flex-wrap items-end justify-between gap-3">
         <span className="text-[72px] font-light leading-none tabular-nums tracking-tight">{formatRest(left)}</span>
         <button
           type="button"
@@ -122,8 +134,8 @@ function RestClock({ rest }: { rest: NonNullable<LiveState['rest']> }) {
   );
 }
 
-function Chips({ list, small = false }: { list: string[]; small?: boolean }) {
-  if (!list.length) return null;
+function Chips({ list, small = false, children }: { list: string[]; small?: boolean; children?: ReactNode }) {
+  if (!list.length && !children) return null;
   return (
     <div className={`flex flex-wrap gap-2 ${small ? 'mt-2' : 'mt-3'}`}>
       {list.map((c, i) => (
@@ -134,6 +146,7 @@ function Chips({ list, small = false }: { list: string[]; small?: boolean }) {
           {c}
         </span>
       ))}
+      {children}
     </div>
   );
 }
@@ -146,6 +159,9 @@ function LiveMain({ live }: { live: LiveState }) {
   const settings = useSettings();
   const [noteAt, setNoteAt] = useState<number | null>(null);
   const [programOpen, setProgramOpen] = useState(false);
+  const [historyOpen, setHistoryOpen] = useState(false);
+  /** Вид и упражнение на правке. */
+  const [edit, setEdit] = useState<{ ki: number; ei: number } | null>(null);
 
   const total = sets.length;
   const doneCount = sets.filter((x) => live.done[x.key] != null).length;
@@ -154,6 +170,9 @@ function LiveMain({ live }: { live: LiveState }) {
   const pass = useTapGuard(role);
   const title = live.title || t('Тренировка');
   const exCount = set ? (live.items[set.ki].exercises ?? []).length : 0;
+
+  const exName = set && set.ei >= 0 ? set.name : null;
+  const { workouts, last } = useLastTime(exName);
 
   const nextI = cur >= 0 ? nextAfter(sets, live.done, cur) : -1;
   const next = nextI >= 0 ? sets[nextI] : null;
@@ -198,11 +217,11 @@ function LiveMain({ live }: { live: LiveState }) {
         </button>
       </div>
 
-      <div className="shrink-0 px-5 pt-2 text-center">
-        <p className="lh-section">{t('Общее время')}</p>
+      <div className="shrink-0 px-5 pt-1 text-center [@media(max-height:700px)]:pt-0">
+        <p className="lh-section [@media(max-height:700px)]:sr-only">{t('Общее время')}</p>
         <TotalClock startedAt={live.startedAt} />
         <div
-          className="mx-auto mt-4 h-[3px] w-[260px] max-w-full overflow-hidden rounded-full bg-lh-surface-2"
+          className="mx-auto mt-3 h-[3px] w-[260px] max-w-full overflow-hidden rounded-full bg-lh-surface-2"
           role="progressbar"
           aria-valuemin={0}
           aria-valuemax={total}
@@ -216,8 +235,8 @@ function LiveMain({ live }: { live: LiveState }) {
         </p>
       </div>
 
-      <div className="min-h-0 flex-1 overflow-y-auto px-4 pt-5">
-        <div className="card p-4" data-testid="live-card">
+      <div className="min-h-0 flex-1 overflow-y-auto px-4 pt-4 [@media(max-height:700px)]:pt-3">
+        <div className="card p-4 [@media(max-height:700px)]:p-3" data-testid="live-card">
           {!set ? (
             <>
               <p className="text-lg font-semibold">{t('Все подходы отмечены')}</p>
@@ -242,24 +261,51 @@ function LiveMain({ live }: { live: LiveState }) {
                   ? `${set.kindLabel} · ${t('упражнение {i} из {n}', { i: set.ei + 1, n: exCount })}`
                   : set.kindLabel}
               </p>
-              <p className="mt-2 text-2xl font-semibold break-words">{set.name}</p>
-              <Chips list={set.chips} />
-              {set.note && <p className="mt-2.5 text-xs text-lh-text-secondary">{set.note}</p>}
-              <div className="mt-4 flex gap-1.5" aria-hidden>
-                {Array.from({ length: set.n }, (_, s) => {
-                  const k = sets[cur - set.s + s]?.key;
-                  const bg = k && live.done[k] != null ? 'bg-lh-accent' : s === set.s ? 'bg-lh-accent-border' : 'bg-lh-border-strong';
-                  return <span key={s} className={`h-1 flex-1 rounded-full ${bg}`} />;
-                })}
+              <p className="mt-2 text-2xl font-semibold break-words [@media(max-height:700px)]:mt-1">{set.name}</p>
+              <Chips list={set.chips}>
+                {set.ei >= 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setEdit({ ki: set.ki, ei: set.ei })}
+                    className={`inline-flex h-8 items-center gap-1.5 rounded-full border border-lh-border-strong px-3 text-sm font-medium active:opacity-70 ${HIT_SLOP_44} after:w-full`}
+                  >
+                    <GFaPen size={ICON.inline} className="shrink-0 text-lh-text-secondary" /> {t('Вес и повторы')}
+                  </button>
+                )}
+              </Chips>
+              {/* mt-2: зона чипа-кнопки выступает вниз на 6px — ряды не налезают (§5.1). */}
+              {last && (
+                <button
+                  type="button"
+                  onClick={() => setHistoryOpen(true)}
+                  className="mt-2 flex min-h-11 w-full items-center justify-between gap-2 text-left text-sm active:opacity-60"
+                >
+                  {/* inline-block: не влезло — переносится целиком, «кг» не висит одно. */}
+                  <span className="min-w-0 tabular-nums">
+                    <span className="text-lh-text-secondary">{t('В прошлый раз, {date}:', { date: shortDay(last.date) })}</span>{' '}
+                    <span className="inline-block max-w-full break-words">{pastText(last.exercise)}</span>
+                  </span>
+                  <GFaChevronRight size={ICON.inline} className="shrink-0 text-lh-text-secondary" />
+                </button>
+              )}
+              {set.note && <p className="mt-2 text-xs text-lh-text-secondary">{set.note}</p>}
+              <div className="mt-3 flex flex-col gap-2 [@media(max-height:700px)]:mt-2 [@media(max-height:700px)]:flex-row-reverse [@media(max-height:700px)]:items-center [@media(max-height:700px)]:gap-3">
+                <div className="flex gap-1.5 [@media(max-height:700px)]:flex-1" aria-hidden>
+                  {Array.from({ length: set.n }, (_, s) => {
+                    const k = sets[cur - set.s + s]?.key;
+                    const bg = k && live.done[k] != null ? 'bg-lh-accent' : s === set.s ? 'bg-lh-accent-border' : 'bg-lh-border-strong';
+                    return <span key={s} className={`h-1 flex-1 rounded-full ${bg}`} />;
+                  })}
+                </div>
+                <p className="text-base font-semibold">{setOf(set)}</p>
               </div>
-              <p className="mt-2 text-base font-semibold">{setOf(set)}</p>
             </>
           )}
         </div>
         {set && !live.rest && <p className="mt-3 px-1 text-xs text-lh-text-secondary">{nextLine}</p>}
       </div>
 
-      <div className="flex shrink-0 flex-col gap-1 px-4 pt-3 pb-2">
+      <div className="flex shrink-0 flex-col px-4 pt-3 pb-2">
         <button
           type="button"
           onClick={onMain}
@@ -305,7 +351,9 @@ function LiveMain({ live }: { live: LiveState }) {
       </div>
 
       <LiveNoteSheet open={noteAt !== null} onClose={() => setNoteAt(null)} openedAt={noteAt ?? 0} />
-      <LiveProgramSheet open={programOpen} onClose={() => setProgramOpen(false)} />
+      <LiveProgramSheet open={programOpen} onClose={() => setProgramOpen(false)} onEdit={(ki, ei) => setEdit({ ki, ei })} />
+      <ExerciseHistorySheet name={historyOpen ? exName : null} workouts={workouts} onClose={() => setHistoryOpen(false)} />
+      <LiveEditSheet at={edit} onClose={() => setEdit(null)} />
     </>
   );
 }

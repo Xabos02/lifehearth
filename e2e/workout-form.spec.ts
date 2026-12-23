@@ -128,7 +128,9 @@ test('занятие из двух видов переносится и удал
   await expect(monthTile.locator('p').first()).toHaveText('1');
 
   // Тап мимо вопроса — передумал: ничего не записано, форма открыта.
-  await page.getByRole('button', { name: /^Растяжка/ }).first().click();
+  // День не выбран — занятие из «Недавних»: одной строкой, вид за карандашом.
+  await page.getByRole('button', { name: /^Силовая, Растяжка/ }).click();
+  await sheet.getByRole('button', { name: 'Изменить: Растяжка' }).click();
   await sheet.locator('input[type="date"]').fill('2026-09-14');
   await sheet.getByRole('button', { name: 'Сохранить', exact: true }).click();
   await expect(page.getByTestId('confirm-sheet')).toBeVisible();
@@ -148,7 +150,8 @@ test('занятие из двух видов переносится и удал
 
   // Удаление: сначала «удалить?», потом — всё занятие или один вид.
   await seed(page, [{ id: 'c', date: '2026-09-15', type: 'boxing', minutes: 30, groupId: 'g1', createdAt: '2026-09-15T10:00:00.002Z' }]);
-  await page.getByRole('button', { name: /^Бокс/ }).first().click();
+  await page.getByRole('button', { name: /^Бокс, Силовая/ }).click();
+  await sheet.getByRole('button', { name: 'Изменить: Бокс' }).click();
   await sheet.getByRole('button', { name: 'Удалить' }).click();
   await confirmDeleteOfMate(page);
   // Тап мимо второго вопроса — ничего не удалено.

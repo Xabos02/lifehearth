@@ -34,8 +34,9 @@ import { descendantsOf } from '../../features/tasks/projectTree';
 import { addTemplate } from '../../features/health/templateRepo';
 import { addWorkout, addWorkoutSession, type WorkoutDraft } from '../../features/health/workoutRepo';
 import { addExerciseDef } from '../../features/health/exerciseDefRepo';
-import { cleanExercises } from '../../features/health/exercises';
-import { workoutKind } from '../../features/health/workouts';
+import { cleanExercises, isNameless, type ExerciseInput } from '../../features/health/exercises';
+import { builtinKind, workoutKind } from '../../features/health/workouts';
+import { decimal } from '../../features/health/workoutText';
 import { PRESET_COLORS } from '../colors';
 import { isDateKey, todayKey } from '../dates';
 import { cancelReminder, scheduleReminder } from '../push';
@@ -428,52 +429,81 @@ async function createGoal(args: Record<string, unknown>): Promise<WriteResult> {
 
 // ─── Спорт ────────────────────────────────────────────────────────────────
 
+const MINUTES = 'minutes: число от 1 до 1440';
 const BUILTIN: WorkoutType[] = ['run', 'strength', 'boxing', 'kettlebell', 'stretch', 'walk', 'bike', 'swim', 'other'];
 
-/** Вид от модели → строка вида шаблона или тренировки. Вида нет в списке, но
- *  есть название — своё упражнение, через тот же справочник, что «+ Своё». */
-async function itemArg(raw: unknown, newDefs: string[]): Promise<WorkoutTemplateItem> {
-  const r = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
+/** Число от модели: 30, "30", "30 мин" (`unit` — какую единицу можно дописать).
+ *  Пусто и ноль — не задано. Остальное — ошибка: «30 мин» раньше молча
+ *  становилось нулём, а 100000 минут — записью (поиск 23.12.2026, №6). */
+function amountArg(v: unknown, what: string, max: number, unit = /^$/): number | null {
+  if (v == null || v === '') return null;
+  const m = /^(\d+(?:[.,]\d+)?)\s*(\D*)$/.exec(String(v).trim().toLowerCase());
+  const n = m && (m[2] === '' || unit.test(m[2])) ? Number(m[1].replace(',', '.')) : NaN;
+  if (!(n <= max)) throw new ArgError(`${what}, а пришло ${JSON.stringify(v).slice(0, 40)}`);
+  return n || null;
+}
+
+/** Вес и отдых — словами, как в форме («+10 кг», «2 мин»); голому числу
+ *  дописывается единица. */
+function wordsArg(v: unknown, what: string, unit: string, min = 0): string {
+  if (v == null) return '';
+  if (typeof v !== 'string' && typeof v !== 'number') throw new ArgError(`${what}, а пришло ${JSON.stringify(v).slice(0, 40)}`);
+  const s = String(v).trim();
+  const m = /^([-+−]?)(\d+(?:[.,]\d+)?)$/.exec(s);
+  if (!m) return s;
+  const n = Number(m[2].replace(',', '.'));
+  if (n > 0 && n < min) throw new ArgError(`${what}, а пришло ${s}`);
+  return n > 0 ? `${m[1]}${decimal(n)} ${t(unit)}` : '';
+}
+
+function exerciseArg(x: Record<string, unknown>): ExerciseInput {
+  const reps = 'reps: целое число или «6-8»; секунды и метры — в unit, слова — в note';
+  const range = /^(\d+)\s*[-–—]\s*(\d+)$/.exec(str(x.reps));
+  const unit = str(x.unit).toLowerCase();
+  const known = unit === 'sec' || unit === 'min' || unit === 'm' ? unit : null;
+  if (unit && !known && !/^(rep|повтор)/.test(unit)) throw new ArgError(`unit: sec, min или m, у повторов — без unit, а пришло «${unit}»`);
+  const count = (v: unknown, what: string, max: number) => {
+    const n = amountArg(v, what, max) ?? 0;
+    if (!Number.isInteger(n)) throw new ArgError(`${what}, а пришло ${n}`);
+    return n ? String(n) : '';
+  };
+  const out: ExerciseInput = {
+    name: str(x.name),
+    sets: count(x.sets, 'sets: целое число от 1 до 99', 99),
+    reps: count(range ? range[1] : x.reps, reps, 9999),
+    repsTo: count(range ? range[2] : x.reps_to, 'reps_to: целое число — верх диапазона', 9999),
+    unit: known,
+    weight: wordsArg(x.weight, 'weight: строка вроде «60 кг»', 'кг'),
+    // «2» — минуты или секунды, не угадать, а две секунды не отдыхают.
+    rest: wordsArg(x.rest, 'rest: с единицей — «90 сек» или «2 мин»', 'сек', 10),
+    note: str(x.note),
+  };
+  if (isNameless(out)) throw new ArgError('у упражнения с числами нужен name');
+  return out;
+}
+
+/** Вид от модели → строка вида шаблона или тренировки. `own` — название своего
+ *  вида: в справочник он идёт потом, когда разобран весь список. Имя
+ *  встроенного («Бег») — это он и есть, как в форме. */
+function itemArg(r: Record<string, unknown>): { item: WorkoutTemplateItem; own: string | null } {
   const name = str(r.name);
   let type = (BUILTIN as string[]).includes(str(r.type)) ? (str(r.type) as WorkoutType) : null;
-  let customLabel: string | null = null;
-  let customColor: string | null = null;
-  if ((!type || type === 'other') && name) {
-    const had = new Set(alive(await db.exerciseDefs.toArray()).map((d) => d.id));
-    const def = await addExerciseDef(name);
-    // Новый вид в справочнике — часть изменения: отмена убирает и его.
-    if (!had.has(def.id)) newDefs.push(def.id);
-    type = 'custom';
-    customLabel = def.label;
-    customColor = def.color;
-  }
+  if ((!type || type === 'other') && name) type = builtinKind(name) ?? 'custom';
   type ??= 'other';
-  const hasDistance = type !== 'custom' && workoutKind(type).hasDistance;
-  const km = num(r.distance_km);
+  const km = amountArg(r.distance_km, 'distance_km: километры числом, до 500', 500, /^(км|km)$/);
   const list = Array.isArray(r.exercises) ? r.exercises : [];
   if (list.length > MAX_EXERCISES) throw new ArgError(`упражнений в виде — не больше ${MAX_EXERCISES}`);
   return {
-    type,
-    customLabel,
-    customColor,
-    minutes: Math.max(0, Math.round(num(r.minutes) ?? 0)),
-    distanceKm: hasDistance && km && km > 0 ? Math.round(km * 100) / 100 : null,
-    exercises: cleanExercises(
-      list.map((e) => {
-        const x = (e && typeof e === 'object' ? e : {}) as Record<string, unknown>;
-        const unit = str(x.unit);
-        return {
-          name: str(x.name),
-          sets: String(num(x.sets) ?? ''),
-          reps: String(num(x.reps) ?? ''),
-          repsTo: String(num(x.reps_to) ?? ''),
-          unit: unit === 'sec' || unit === 'min' || unit === 'm' ? unit : null,
-          weight: str(x.weight),
-          rest: str(x.rest),
-          note: str(x.note),
-        };
-      }),
-    ),
+    item: {
+      type,
+      customLabel: null,
+      customColor: null,
+      minutes: Math.round(amountArg(r.minutes, MINUTES, 1440, /^(мин|мин\.|минут[аы]?|min|mins|minutes?)$/) ?? 0),
+      // У своего вида километры видны и без поля в форме, как после импорта.
+      distanceKm: km && (type === 'custom' || workoutKind(type).hasDistance) ? Math.round(km * 100) / 100 : null,
+      exercises: cleanExercises(list.map(exerciseArg)),
+    },
+    own: type === 'custom' ? name : null,
   };
 }
 
@@ -492,8 +522,17 @@ async function itemsArg(v: unknown, newDefs: string[]): Promise<WorkoutTemplateI
       (r.exercises == null || (Array.isArray(r.exercises) && r.exercises.every(isObj)));
     if (!ok) throw new ArgError(`вид — объект {type из списка или name, minutes, distance_km, exercises: [{name, …}]}, а пришло ${JSON.stringify(r).slice(0, 80)}`);
   }
+  // Сначала разбор всех, потом справочник: ошибка в третьем виде не оставляет
+  // в нём первого.
+  const parsed = (raw as Record<string, unknown>[]).map(itemArg);
+  const had = new Set(alive(await db.exerciseDefs.toArray()).map((d) => d.id));
   const out: WorkoutTemplateItem[] = [];
-  for (const r of raw) out.push(await itemArg(r, newDefs));
+  for (const { item, own } of parsed) {
+    const def = own ? await addExerciseDef(own) : null;
+    // Новый вид в справочнике — часть изменения: отмена убирает и его.
+    if (def && !had.has(def.id) && !newDefs.includes(def.id)) newDefs.push(def.id);
+    out.push(def ? { ...item, customLabel: def.label, customColor: def.color } : item);
+  }
   return out;
 }
 
@@ -503,9 +542,9 @@ const kindsTitle = (items: WorkoutTemplateItem[]) =>
 async function createTemplate(args: Record<string, unknown>): Promise<WriteResult> {
   const name = str(args.name);
   if (!name) throw new ArgError('нет названия шаблона');
+  const total = Math.round(amountArg(args.total_minutes, `total_${MINUTES}`, 1440, /^(мин|min)$/) ?? 0);
   const newDefs: string[] = [];
   const items = await itemsArg(args.items, newDefs);
-  const total = Math.round(num(args.total_minutes) ?? 0);
   const tpl = await addTemplate({ name, items, totalMinutes: total > 0 ? total : undefined, note: str(args.note) || undefined });
   return done([{ op: 'create', kind: 'template', ids: [tpl.id], title: name, state: 'done', ...(newDefs.length ? { defIds: newDefs } : {}) }], { id: shortId(tpl.id) });
 }
@@ -513,13 +552,16 @@ async function createTemplate(args: Record<string, unknown>): Promise<WriteResul
 async function logWorkout(args: Record<string, unknown>): Promise<WriteResult> {
   // Дата — до видов: неверная дата не должна успеть завести упражнения в справочник.
   const date = dateArg(args.date, 'дата') ?? todayKey();
+  // Как в форме: запись вперёд засчитывалась в неделю заранее, а поправить её
+  // формой было нельзя.
+  if (date > todayKey()) throw new ArgError(`дата: записываются проведённые тренировки, не позже ${todayKey()}, а пришло ${date}`);
+  const e = Math.round(amountArg(args.effort, 'effort: число от 1 (легко) до 4 (на пределе)', 4) ?? 0);
   const newDefs: string[] = [];
   const items = await itemsArg(args.items, newDefs);
-  const e = Math.round(num(args.effort) ?? 0);
   const drafts: WorkoutDraft[] = items.map((it) => ({
     ...it,
     date,
-    effort: e >= 1 && e <= 4 ? (e as 1 | 2 | 3 | 4) : null,
+    effort: e ? (e as 1 | 2 | 3 | 4) : null,
     note: str(args.note),
     source: 'manual',
     groupId: null,

@@ -1,10 +1,11 @@
 import { format } from 'date-fns';
-import { t } from '../../lib/i18n';
-import { addDaysKey, dateLocale, fromKey, weekStartKey } from '../../lib/dates';
+import { getLang, t } from '../../lib/i18n';
+import { addDaysKey, dateLocale, fromKey, todayKey, weekStartKey } from '../../lib/dates';
 import type { Workout, WorkoutTemplate } from '../../db/types';
-import { resolveKind, workoutKind } from './workouts';
+import { EFFORT_LABELS, resolveKind, workoutKind } from './workouts';
 import { formatDuration } from '../../lib/duration';
 import type { TodayAdvice } from './workoutStats';
+import type { Session } from './sessions';
 
 // Слова раздела «Спорт», общие для вкладки и строки на «Сегодня».
 
@@ -17,6 +18,33 @@ export function relativeDay(date: string, today: string): string {
   return format(fromKey(date), 'd MMMM', { locale: dateLocale() });
 }
 
+/** «19 дек»; прошлый год — с годом: история длиннее двенадцати месяцев
+ *  иначе показывала бы два одинаковых «19 дек». */
+export function shortDay(date: string): string {
+  return format(fromKey(date), date.slice(0, 4) === todayKey().slice(0, 4) ? 'd MMM' : 'd MMM yyyy', { locale: dateLocale() });
+}
+
+/** Название вида: своё — как его ввёл человек, встроенное — переводом. */
+export function kindLabel(w: Pick<Workout, 'type' | 'customLabel'>): string {
+  const kind = resolveKind(w);
+  return w.type === 'custom' ? kind.label : t(kind.label);
+}
+
+/** «тяжело» — «как прошло» записи или занятия. Форма пишет оценку во все виды
+ *  занятия, поэтому без повторов; у разных видов она разойдётся только после
+ *  правки одного из них. */
+export function effortText(items: Workout[]): string {
+  const values = new Set(items.map((w) => w.effort));
+  return EFFORT_LABELS.filter((e) => values.has(e.value))
+    .map((e) => t(e.label).toLowerCase())
+    .join(', ');
+}
+
+/** Заметки занятия — тоже без повторов: форма пишет одну во все виды. */
+export function sessionNotes(items: Workout[]): string[] {
+  return [...new Set(items.map((w) => w.note).filter(Boolean))];
+}
+
 /** «бег 5,2 км» / «гири». */
 export function describeWorkout(w: Workout): string {
   const kind = resolveKind(w);
@@ -27,8 +55,23 @@ export function describeWorkout(w: Workout): string {
   return `${label}${dist}`;
 }
 
+/** Занятие целиком: «Тренировка А · 1 ч 8 мин» — имя шаблона, а без него виды:
+ *  «бег 2 км, силовая, бокс · 1 ч 8 мин». */
+export function describeSession(s: Session): string {
+  const what = s.templateName ?? [...new Set(s.items.map(describeWorkout))].join(', ');
+  return s.minutes > 0 ? `${what}\u00A0· ${formatDuration(s.minutes)}` : what;
+}
+
+/** Дробь по языку (§7.7): «2,5» / «2.5» — в английском запятая читается
+ *  как разделитель тысяч. Знаков — сколько есть, но не больше `digits`. */
+export function decimal(v: number, digits = 2): string {
+  const s = String(Number(v.toFixed(digits)));
+  return getLang() === 'ru' ? s.replace('.', ',') : s;
+}
+
+/** «4,25 км» — ровно то, что ввели: до десятых пробежка 4,25 читалась «4,3». */
 export function formatKm(km: number): string {
-  return `${km.toFixed(1).replace('.', ',')} ${t('км')}`;
+  return `${decimal(km)} ${t('км')}`;
 }
 
 export function adviceTitle(advice: TodayAdvice): string {
@@ -42,10 +85,10 @@ export function adviceTitle(advice: TodayAdvice): string {
   }[advice];
 }
 
-/** «Последняя — позавчера, бег 5,2 км» или приглашение к первой. */
-export function lastLine(last: Workout | null, today: string): string {
+/** «Последняя — позавчера, бег 5,2 км · 30 мин» или приглашение к первой. */
+export function lastLine(last: Session | undefined, today: string): string {
   return last
-    ? t('Последняя — {when}, {what}', { when: relativeDay(last.date, today), what: describeWorkout(last) })
+    ? t('Последняя — {when}, {what}', { when: relativeDay(last.date, today), what: describeSession(last) })
     : t('Отметьте первую — и календарь начнёт считать ритм.');
 }
 

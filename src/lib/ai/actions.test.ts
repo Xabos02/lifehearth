@@ -17,6 +17,7 @@ const { settleAction, shortId } = await import('./actions');
 const { toContext } = await import('./llmRepo');
 const push = await import('../push');
 const { alive } = await import('../../db/repo');
+const { toKey } = await import('../dates');
 type AiAction = import('../../db/types').AiAction;
 
 beforeEach(async () => {
@@ -336,6 +337,81 @@ describe('спорт', () => {
     await settleAction('m1', 0, 'undo');
     expect(alive(await db.workouts.toArray())).toHaveLength(0);
   });
+
+  // Поиск 23.12.2026, №5 и №6: дата вперёд и потерянные поля с ответом «ok».
+  it('log_workout: дата позже сегодняшней — ошибка, вчера — запись', async () => {
+    const day = (by: number) => toKey(new Date(Date.now() + by * 86_400_000));
+    const r = await run('log_workout', { date: day(1), items: [{ type: 'run', minutes: 30 }] });
+    expect(String(r.json.error)).toContain(`не позже ${day(0)}`);
+    expect(await db.workouts.count()).toBe(0);
+    await run('log_workout', { date: day(-1), items: [{ type: 'run', minutes: 30 }] });
+    expect((await db.workouts.toArray()).map((w) => w.date)).toEqual([day(-1)]);
+  });
+
+  it('диапазон строкой, вес и отдых числом, минуты и км с единицей — в запись, а не в никуда', async () => {
+    const r = await run('log_workout', {
+      items: [
+        {
+          type: 'strength', minutes: '30 мин',
+          exercises: [
+            { name: 'Присед', sets: '4', reps: '6-8', weight: 60, rest: 90 },
+            { name: 'Жим', sets: 3, reps: '6–8', weight: '62,5', rest: '2 мин' },
+            { name: 'Планка', sets: 3, reps: 60, unit: 'sec', weight: 0, rest: '60' },
+            { name: 'Брусья', reps: 8, reps_to: 10, unit: 'reps', weight: '+10 кг' },
+            { name: 'Подтягивания', reps: 5, weight: '+10' },
+          ],
+        },
+        { type: 'run', minutes: 0, distance_km: '5,2 км' },
+      ],
+    });
+    expect(r.json.ok).toBe(true);
+    const rows = await db.workouts.toArray();
+    const strength = rows.find((w) => w.type === 'strength')!;
+    expect(strength.minutes).toBe(30);
+    expect(strength.exercises).toEqual([
+      { name: 'Присед', sets: 4, reps: 6, repsTo: 8, weight: '60 кг', rest: '90 сек' },
+      { name: 'Жим', sets: 3, reps: 6, repsTo: 8, weight: '62,5 кг', rest: '2 мин' },
+      { name: 'Планка', sets: 3, reps: 60, unit: 'sec', rest: '60 сек' },
+      { name: 'Брусья', sets: null, reps: 8, repsTo: 10, weight: '+10 кг' },
+      { name: 'Подтягивания', sets: null, reps: 5, weight: '+10 кг' },
+    ]);
+    expect(rows.find((w) => w.type === 'run')).toMatchObject({ minutes: 0, distanceKm: 5.2 });
+  });
+
+  it('имя встроенного вида — он и есть, на обоих языках; км своего вида не теряются', async () => {
+    await run('log_workout', { items: [{ name: 'Бег', distance_km: 5 }, { type: 'other', name: 'running', distance_km: 3 }, { name: 'БОКС' }, { name: 'Лыжи', distance_km: 12.5 }] });
+    const rows = (await db.workouts.toArray()).sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+    expect(rows.map((w) => [w.type, w.customLabel, w.distanceKm])).toEqual([
+      ['run', null, 5], ['run', null, 3], ['boxing', null, null], ['custom', 'Лыжи', 12.5],
+    ]);
+    expect((await db.exerciseDefs.toArray()).map((d) => d.label)).toEqual(['Лыжи']);
+  });
+
+  it('невозможное и неразборчивое — ошибка с подсказкой, ни записи, ни вида в справочнике', async () => {
+    const ex = (e: object) => ({ items: [{ name: 'Йога' }, { type: 'strength', exercises: [{ name: 'Присед', ...e }] }] });
+    const cases: [Record<string, unknown>, string][] = [
+      [{ items: [{ type: 'run', minutes: 100_000 }] }, 'minutes: число от 1 до 1440'],
+      [{ items: [{ type: 'run', minutes: -5 }] }, 'minutes'],
+      [{ items: [{ type: 'run', minutes: 'полчаса' }] }, 'полчаса'],
+      [{ items: [{ type: 'run', distance_km: 5000 }] }, 'distance_km'],
+      [{ items: [{ type: 'run', distance_km: '800 м' }] }, 'distance_km'],
+      [ex({ sets: 500 }), 'sets'],
+      [ex({ sets: '3-4' }), 'sets'],
+      [ex({ reps: 2.5, unit: 'min' }), 'целое'],
+      [ex({ reps: 'до отказа' }), 'note'],
+      [ex({ reps: 60, unit: 'kg' }), 'unit'],
+      [ex({ rest: 2 }), '«2 мин»'],
+      [ex({ weight: { kg: 60 } }), 'weight'],
+      [{ items: [{ type: 'strength', exercises: [{ sets: 4, reps: 12 }] }] }, 'name'],
+      [{ items: [{ type: 'run' }], effort: 9 }, 'effort'],
+    ];
+    for (const [args, hint] of cases) {
+      const r = await run('log_workout', args);
+      expect(String(r.json.error), JSON.stringify(args)).toContain(hint);
+    }
+    expect(String((await run('create_workout_template', { name: 'А', total_minutes: 5000, items: [{ name: 'Йога' }] })).json.error)).toContain('total_minutes');
+    expect([await db.workouts.count(), await db.workoutTemplates.count(), await db.exerciseDefs.count()]).toEqual([0, 0, 0]);
+  });
 });
 
 describe('финансы', () => {
@@ -442,5 +518,23 @@ describe('чтение отдаёт короткие id', () => {
     expect(tasks.tasks[0].id).toHaveLength(8);
     const sport = JSON.parse((await runTool('list_sport', '{}')).text) as { templates: { id: string; name: string; items: { kind: string; minutes: number }[] }[] };
     expect(sport.templates[0]).toMatchObject({ name: 'Б', items: [{ kind: 'Бег', minutes: 20 }] });
+  });
+
+  it('list_sport: занятие из трёх видов — одна строка, а не три тренировки', async () => {
+    await run('log_workout', { items: [{ type: 'run', minutes: 12, distance_km: 2 }, { type: 'strength', minutes: 45 }, { type: 'boxing', minutes: 11 }], effort: 3 });
+    await db.workouts.toCollection().modify({ templateName: 'Тренировка А' });
+    await run('log_workout', { items: [{ type: 'run', minutes: 30 }], date: toKey(new Date(Date.now() - 86_400_000)) });
+    const r = await runTool('list_sport', '{}');
+    expect((JSON.parse(r.text) as { workouts: unknown[] }).workouts).toEqual([
+      { date: toKey(new Date(Date.now() - 86_400_000)), items: [{ kind: 'Бег', minutes: 30 }] },
+      { date: toKey(new Date()), name: 'Тренировка А', effort: 3, items: [{ kind: 'Бег', minutes: 12, km: 2 }, { kind: 'Силовая', minutes: 45 }, { kind: 'Бокс', minutes: 11 }] },
+    ]);
+    expect(r.count).toBe(2);
+  });
+
+  it('list_sport: неподтверждённый диапазон из шаблона — «(по плану)», а не сделанное', async () => {
+    await run('log_workout', { items: [{ type: 'strength', minutes: 45 }] });
+    await db.workouts.toCollection().modify({ exercises: [{ name: 'Тяга', sets: 4, reps: 6, repsTo: 8, plan: true }] });
+    expect((await runTool('list_sport', '{}')).text).toContain('"exercises":"Тяга 4×6–8 (по плану)"');
   });
 });
