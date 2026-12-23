@@ -267,6 +267,12 @@ test('редактор шаблона: «‹ Шаблоны» — к списк�
   await answerConfirm(page, true);
   await expect(list).toBeVisible();
   expect((await live(page, 'workoutTemplates')).map((x) => x.name)).toEqual(['Тренировка А']);
+
+  // Чужое имя редактор не принимает: две «Тренировки А» не отличить.
+  await page.locator(SHEET).getByRole('button', { name: 'Новый шаблон' }).click();
+  await name.fill(' тренировка а ');
+  await expect(page.getByText('Шаблон с таким названием уже есть')).toBeVisible();
+  await expect(page.getByRole('button', { name: /^Сохранить/ })).toBeDisabled();
 });
 
 test('свой вид убирается из списка: записи с ним и выбранный в форме остаются', async ({ page }) => {
@@ -302,6 +308,10 @@ test('свой вид убирается из списка: записи с ни
   await page.getByRole('button', { name: 'Сохранить', exact: true }).click();
   await expect(page.locator(SHEET)).toHaveCount(0);
   await expect(section(page, 'Недавние').getByRole('button', { name: /^Йгоа/ })).toHaveCount(2);
+  // Новая тренировка с убранного вида не начинается, хоть он и последний.
+  await page.getByRole('button', { name: 'Отметить тренировку' }).click();
+  await expect(kind.getByRole('button', { name: 'Бег', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await expect(kind.getByText('Йгоа')).toHaveCount(0);
 });
 
 test('«Сегодня»: следующая по шаблону — та, что давно не делали; тап открывает её форму', async ({ page }) => {

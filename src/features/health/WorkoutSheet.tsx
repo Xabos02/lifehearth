@@ -9,6 +9,8 @@ import { ICON } from '../../components/ui/icons';
 import { HIT_SLOP_44 } from '../../components/ui/hitSlop';
 import { getLang, t } from '../../lib/i18n';
 import { todayKey } from '../../lib/dates';
+import { db } from '../../db/db';
+import { alive } from '../../db/repo';
 import type { Workout, WorkoutTemplate } from '../../db/types';
 import { EFFORT_LABELS } from './workouts';
 import { addWorkout, addWorkoutSession, removeWorkouts, sessionMates, updateWithMates, type WorkoutDraft } from './workoutRepo';
@@ -57,6 +59,10 @@ export function WorkoutSheet({ open, onClose, workout, date, template = null, la
   // design/template-title, А): заголовок — имя, а то, что это новая запись,
   // — строкой под ним.
   const from = workout ? null : picked?.key === formKey ? picked.tpl : template;
+  // Свой вид, убранный из списка, новой тренировкой не возвращается: форма
+  // открывалась с ним, и «Сохранить» писала его снова.
+  const defs = useLiveQuery(() => db.exerciseDefs.toArray(), []);
+  const gone = last?.type === 'custom' && !!defs && !alive(defs).some((d) => d.label === last.customLabel);
   // Набранное не пропадает молча (аудит 1.64.0, H20; PROTOCOL §5.5): крестик,
   // свайп и тап мимо спрашивают, как у задачи и шаблона. Сохранение и
   // удаление закрывают мимо вопроса.
@@ -85,7 +91,7 @@ export function WorkoutSheet({ open, onClose, workout, date, template = null, la
           template={template}
           title={from?.name ?? null}
           memo={from?.note}
-          last={last}
+          last={gone ? null : last}
           onTemplate={(tpl) => setPicked({ key: formKey, tpl })}
           onDirty={(d) => {
             dirty.current = d;

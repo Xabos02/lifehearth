@@ -3,7 +3,7 @@ import { Sheet } from '../../components/ui/Sheet';
 import { Button } from '../../components/ui/Button';
 import { Field, Input } from '../../components/ui/Input';
 import { t } from '../../lib/i18n';
-import { useTemplates } from './templateRepo';
+import { templateNameTaken, useTemplates } from './templateRepo';
 
 /** «Сделать из этого набора шаблон» → как назвать. Раньше спрашивал системный
  *  prompt: он молча заводил второй шаблон с тем же именем, и чипы «Тренировка А»
@@ -26,13 +26,11 @@ export function TemplateNameSheet({
   );
 }
 
-const nameKey = (name: string) => name.trim().toLowerCase();
-
 function NameForm({ initial, onSave }: { initial: string; onSave: (name: string) => Promise<void> }) {
   const [name, setName] = useState(initial);
   const [saving, setSaving] = useState(false);
   const templates = useTemplates();
-  const taken = !!templates?.some((tpl) => nameKey(tpl.name) === nameKey(name));
+  const taken = templateNameTaken(templates, name);
   return (
     <form
       className="space-y-4 pb-2"

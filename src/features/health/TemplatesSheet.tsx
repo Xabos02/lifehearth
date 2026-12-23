@@ -13,6 +13,7 @@ import {
   removeTemplate,
   saveTemplateOrder,
   templateOrderChanges,
+  templateNameTaken,
   updateTemplate,
   useTemplates,
   withTemplateOrder,
@@ -392,7 +393,10 @@ function TemplateEditor({
     totalMinutes: total > 0 ? total : undefined,
     note: note.trim() || undefined,
   };
-  const canSave = draft.name.length > 0 && items.length > 0 && !kindPending(items);
+  // Имя, с которым шаблон открыли, не проверяем: дубль, заведённый до этой
+  // версии, иначе не дал бы сохранить другую правку.
+  const taken = templateNameTaken(useTemplates(), name, template?.id) && draft.name !== template?.name;
+  const canSave = draft.name.length > 0 && !taken && items.length > 0 && !kindPending(items);
 
   // «Изменено» — по тому, что уйдёт в запись, а не по касаниям: раскрыл и
   // свернул строку — шаблон тот же, вопроса при закрытии нет.
@@ -439,6 +443,11 @@ function TemplateEditor({
           placeholder={t('Например, «День ног»')}
           maxLength={60}
         />
+        {taken && (
+          <p className="px-1 text-sm text-danger" role="status">
+            {t('Шаблон с таким названием уже есть')}
+          </p>
+        )}
       </Step>
       <Step n={2} title={t('Упражнения')}>
         {items.map((it) => (

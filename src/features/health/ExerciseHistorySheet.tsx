@@ -25,7 +25,7 @@ export function ExerciseFacts({ e }: { e: WorkoutExercise }) {
         {e.weight && (
           <>
             {' '}
-            <span className="inline-block max-w-full">{e.weight.replace(/ (?=\S+$)/, '\u00A0')}</span>
+            <span className="inline-block max-w-full">{String(e.weight).replace(/ (?=\S+$)/, '\u00A0')}</span>
           </>
         )}
         <PlanMark e={e} />

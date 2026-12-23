@@ -38,6 +38,13 @@ export async function removeTemplate(id: string): Promise<void> {
   await remove(db.workoutTemplates, id);
 }
 
+/** Имя занято другим живым шаблоном — без регистра и пробелов по краям: две
+ *  «Тренировки А» не отличить в чипах, и совет «следующая» идёт по имени. */
+export function templateNameTaken(templates: WorkoutTemplate[] | undefined, name: string, exceptId?: string): boolean {
+  const key = name.trim().toLowerCase();
+  return !!templates?.some((tpl) => tpl.id !== exceptId && tpl.name.trim().toLowerCase() === key);
+}
+
 /** Порядок шаблонов: свой (sortOrder), без него — после пронумерованных и по
  *  алфавиту. Старые шаблоны поля не имеют, и после обновления не прыгают:
  *  стоят, как стояли, пока их не переставят. Не число (битая строка синка) —

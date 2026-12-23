@@ -209,7 +209,7 @@ export function SportTab({ workouts, selected, onSelect, onEdit, onAddFor, onTem
           <button
             type="button"
             onClick={() => onAddFor(selected)}
-            className="-my-3 min-h-11 text-xs text-lh-accent active:opacity-60"
+            className="relative -my-3 min-h-11 text-xs text-lh-accent active:opacity-60"
           >
             {t('+ Тренировка')}
           </button>
