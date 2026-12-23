@@ -3,7 +3,7 @@ import { GFaCheck } from '../../components/ui/glyphs';
 import { db } from '../../db/db';
 import { alive, create, remove, update } from '../../db/repo';
 import type { Goal, GoalProgressMode, GoalStatus } from '../../db/types';
-import { PRESET_COLORS, isLightColor, ON_COLOR_DARK } from '../../lib/colors';
+import { PRESET_COLORS, isLightColor, ON_COLOR_DARK, swatchEdge } from '../../lib/colors';
 import { t } from '../../lib/i18n';
 import { Button } from '../../components/ui/Button';
 import { AutoGrowTextarea, Field, Input } from '../../components/ui/Input';
@@ -137,7 +137,7 @@ function GoalEditForm({
                 type="button"
                 aria-label={t('Цвет {c}', { c })}
                 onClick={() => setColor(c)}
-                className="flex size-9 items-center justify-center rounded-full"
+                className={`flex size-9 items-center justify-center rounded-full ${swatchEdge(c)}`}
                 style={{ background: c }}
               >
                 {color === c && (

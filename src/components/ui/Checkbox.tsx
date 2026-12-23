@@ -1,5 +1,5 @@
 import { GFaCheck } from '../../components/ui/glyphs';
-import { isLightColor, ON_COLOR_DARK } from '../../lib/colors';
+import { isLightColor, ON_COLOR_DARK, toneVars } from '../../lib/colors';
 import { t } from '../../lib/i18n';
 
 interface Props {
@@ -35,7 +35,6 @@ import { Haptic } from './Haptic';
  *  спокойная серая рамка; выполненный — заливка цветом проекта/акцента
  *  и галочка. Лаконичнее прежнего крупного цветного кольца. */
 export function TaskCheck({ checked, onChange, color, size = 22 }: Props) {
-  const c = color || 'var(--lh-accent)';
   // На цвете проекта — белая или тёмная галочка, какая контрастнее
   // (isLightColor): белая держит 4.5 лишь на двух цветах палитры из 27.
   // Золото по умолчанию — глиф --lh-bg, как у золотых кнопок: в
@@ -49,12 +48,13 @@ export function TaskCheck({ checked, onChange, color, size = 22 }: Props) {
         if (onChange() === false) e.preventDefault();
       }}
       aria-label={checked ? t('Снять отметку') : t('Выполнить')}
-      className={`flex shrink-0 items-center justify-center rounded-[6px] border-2 transition-transform duration-150 active:scale-90 ${HIT_SLOP_44}`}
+      className={`flex shrink-0 items-center justify-center rounded-[6px] border-2 transition-transform duration-150 active:scale-90 user-tone ${HIT_SLOP_44}`}
       style={{
+        ...toneVars(color || 'var(--lh-accent)'),
         width: size,
         height: size,
-        borderColor: c, // рамка цвета проекта и у пустого квадрата — видно цвет
-        background: checked ? c : 'transparent',
+        borderColor: 'var(--tone)', // рамка цвета проекта и у пустого квадрата — видно цвет
+        background: checked ? 'var(--tone)' : 'transparent',
       }}
     >
       {checked && <GFaCheck size={size - 10} style={{ color: checkColor }} />}

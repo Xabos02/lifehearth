@@ -1,4 +1,4 @@
-import { useRef, useState, type ChangeEvent } from 'react';
+import { useRef, useState, type ChangeEvent, type CSSProperties } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { GFaTrashCan } from '../../components/ui/glyphs';
 import { Button } from '../../components/ui/Button';
@@ -73,7 +73,12 @@ function DepositForm({ goal, onClose }: { goal: SavingsGoal; onClose: () => void
     <div className="space-y-4 pb-2">
       <div className="rounded-2xl bg-lh-surface-2 p-4 text-center">
         <p className="text-sm text-lh-text-secondary">{t('Накоплено')}</p>
-        <p className="text-2xl font-extralight tabular-nums" style={{ color: goal.color }}>
+        {/* Цвет цели на тексте — только в тёмной теме (PROTOCOL §1.8): в
+            светлой белый давал 1.14. */}
+        <p
+          className="user-tone text-2xl font-extralight tabular-nums"
+          style={{ '--tone-dark': goal.color, '--tone-light': 'var(--lh-text-primary)', color: 'var(--tone)' } as CSSProperties}
+        >
           {formatRub(saved)}
         </p>
         <p className="text-sm text-lh-text-secondary">{t('из')} {formatRub(goal.targetAmount)}</p>

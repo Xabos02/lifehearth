@@ -114,7 +114,7 @@ test('заморозка из шита прячет привычку с «Сег
   await page.goto('/more/habits');
   const card = habitCard(page, 'Отжимания');
   await expect(card).toBeVisible();
-  await expect(card).toHaveClass(/opacity-45/);
+  await expect(card.getByText('Отжимания', { exact: true })).toHaveClass(/text-lh-text-secondary/);
   await expect(card.getByText(/Заморожена с/)).toBeVisible();
 });
 

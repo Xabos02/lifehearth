@@ -325,7 +325,7 @@ function NoteRow({
           <span
             aria-hidden
             className={`mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-full ${
-              selected ? 'bg-lh-accent text-lh-bg' : 'border-2 border-lh-border-strong'
+              selected ? 'bg-lh-accent text-lh-bg' : 'border-2 border-lh-text-secondary'
             }`}
           >
             {selected && <GFaCheck size={ICON.inline} />}

@@ -304,7 +304,7 @@ export function MembersTab({
                   </span>
                   <span className="min-w-0 flex-1">
                     <span className="block break-words leading-snug">
-                      <span className={m.removedAt ? 'line-through opacity-60' : undefined}>{m.displayName}</span>
+                      <span className={m.removedAt ? 'text-lh-text-secondary line-through' : undefined}>{m.displayName}</span>
                       {isSelf ? (
                         <span className="text-sm text-lh-text-secondary"> · {t('вы')}</span>
                       ) : m.removedAt ? (

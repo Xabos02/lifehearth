@@ -5,7 +5,7 @@ import { SegmentedControl } from '../../components/ui/SegmentedControl';
 import { Sheet } from '../../components/ui/Sheet';
 import { db } from '../../db/db';
 import { create, now, remove, restore, update } from '../../db/repo';
-import { PRESET_COLORS } from '../../lib/colors';
+import { PRESET_COLORS, swatchEdge } from '../../lib/colors';
 import { WEEKDAY_LABELS } from '../../lib/dates';
 import { isFrozenNow } from '../../lib/habits';
 import { t } from '../../lib/i18n';
@@ -211,7 +211,7 @@ function HabitForm({ item, onClose }: { item: Habit | null; onClose: () => void 
               type="button"
               aria-label={t('Цвет {c}', { c })}
               onClick={() => setColor(c)}
-              className={`size-9 rounded-full border-2 transition-colors ${HIT_SLOP_44} ${
+              className={`size-9 rounded-full border-2 transition-colors ${swatchEdge(c)} ${HIT_SLOP_44} ${
                 color === c ? 'border-lh-text-primary' : 'border-transparent'
               }`}
               style={{ background: c }}

@@ -129,10 +129,10 @@ export function ActionsCard({ actions, ...h }: ActionsCardProps) {
           const pending = a.state === 'pending';
           return (
             <li key={i} className={`flex items-center gap-2 py-1.5 pr-1.5 pl-3.5 ${pending ? 'flex-wrap justify-end' : ''}`}>
-              <Link to={actionLink(a)} className={`flex min-w-0 items-center gap-2.5 py-1 ${pending ? 'basis-full' : 'flex-1'} ${a.state === 'undone' ? 'opacity-50' : ''}`}>
+              <Link to={actionLink(a)} className={`flex min-w-0 items-center gap-2.5 py-1 ${pending ? 'basis-full' : 'flex-1'}`}>
                 <KindIcon a={a} tone={pending ? 'danger' : a.state === 'undone' ? 'muted' : 'accent'} />
                 <span className="min-w-0">
-                  <span className={`block text-sm font-medium ${pending ? 'break-words' : 'truncate'} ${a.state === 'undone' ? 'line-through' : ''}`}>{a.title}</span>
+                  <span className={`block text-sm font-medium ${pending ? 'break-words' : 'truncate'} ${a.state === 'undone' ? 'text-lh-text-secondary line-through' : ''}`}>{a.title}</span>
                   <span className={`block truncate text-xs ${pending ? 'text-danger' : 'text-lh-text-secondary'}`}>
                     {pending ? t(CONFIRM_LABELS[a.kind] ?? 'Удалить?') : actionLabel(a)}
                   </span>

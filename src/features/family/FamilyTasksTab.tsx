@@ -11,6 +11,7 @@ import type { FamilyTask } from '../../db/types';
 import { TaskCheck } from '../../components/ui/Checkbox';
 import { Button } from '../../components/ui/Button';
 import { SegmentedControl } from '../../components/ui/SegmentedControl';
+import { toneVars } from '../../lib/colors';
 import { formatDueDate, todayKey } from '../../lib/dates';
 import { toggleFamilyTask, reorderFamilyTasks } from '../../lib/family/familyRepo';
 import { FamilyTaskSheet } from './FamilyTaskSheet';
@@ -23,7 +24,7 @@ import { buzz } from '../../lib/feedback';
 const PRIORITY_BAR: Record<number, string> = {
   3: 'bg-danger',
   2: 'bg-warning',
-  1: 'bg-lh-text-tertiary',
+  1: 'bg-lh-text-secondary/75',
   0: 'bg-transparent',
 };
 
@@ -267,8 +268,8 @@ export function FamilyTasksTab({ familyId }: { familyId: string }) {
         {!done && (task.color || task.priority > 0) && (
           <span
             aria-hidden
-            className={`absolute top-3 bottom-3 left-0 w-1 rounded-r-sm ${task.color ? '' : PRIORITY_BAR[task.priority]}`}
-            style={task.color ? { background: task.color } : undefined}
+            className={`absolute top-3 bottom-3 left-0 w-1 rounded-r-sm ${task.color ? 'user-tone' : PRIORITY_BAR[task.priority]}`}
+            style={task.color ? { ...toneVars(task.color), background: 'var(--tone)' } : undefined}
           />
         )}
         <TaskCheck

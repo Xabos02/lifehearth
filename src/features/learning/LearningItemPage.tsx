@@ -414,8 +414,8 @@ function Sessions({ logs }: { logs: LearningLog[] }) {
           {week.map((d) => (
             <div key={d.label} className="flex flex-1 flex-col items-center gap-1.5">
               <div
-                className={`w-full rounded-md ${d.minutes > 0 ? 'bg-lh-accent' : 'bg-lh-surface-2'}`}
-                style={{ height: `${d.minutes > 0 ? Math.max(8, (56 * d.minutes) / max) : 4}px` }}
+                className={`w-full rounded-md ${d.minutes > 0 ? 'bg-lh-accent' : 'bg-lh-text-secondary/75'}`}
+                style={{ height: `${d.minutes > 0 ? Math.max(8, (56 * d.minutes) / max) : 2}px` }}
               />
               <span className={`text-2xs ${d.isToday ? 'font-semibold text-lh-text-primary' : 'text-lh-text-secondary'}`}>
                 {t(d.label)}

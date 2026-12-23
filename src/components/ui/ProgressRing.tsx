@@ -1,3 +1,5 @@
+import { toneVars } from '../../lib/colors';
+
 interface Props {
   /** 0..100 */
   value: number;
@@ -26,7 +28,7 @@ export function ProgressRing({
   // компонент, но падать на его глазах он не обязан — ноль честнее NaN.
   const clamped = Number.isFinite(value) ? Math.max(0, Math.min(100, value)) : 0;
   return (
-    <div className="relative shrink-0" style={{ width: size, height: size }}>
+    <div className="user-tone relative shrink-0" style={{ ...toneVars(color), width: size, height: size }}>
       <svg width={size} height={size} className="-rotate-90">
         <circle
           cx={size / 2}
@@ -41,12 +43,12 @@ export function ProgressRing({
           cy={size / 2}
           r={r}
           fill="none"
-          stroke={color}
+          stroke="var(--tone)"
           strokeWidth={strokeWidth}
           strokeLinecap="round"
           strokeDasharray={circumference}
           strokeDashoffset={circumference * (1 - clamped / 100)}
-          style={{ filter: clamped > 0 ? `drop-shadow(0 0 3px ${color})` : undefined }}
+          style={{ filter: clamped > 0 ? 'drop-shadow(0 0 3px var(--tone))' : undefined }}
           className="transition-[stroke-dashoffset] duration-500 ease-out"
         />
       </svg>

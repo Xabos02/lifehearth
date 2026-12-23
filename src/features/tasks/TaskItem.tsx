@@ -29,7 +29,7 @@ import {
 const PRIORITY_BAR: Record<number, string> = {
   3: 'bg-danger',
   2: 'bg-warning',
-  1: 'bg-lh-text-tertiary',
+  1: 'bg-lh-text-secondary/75',
   0: 'bg-transparent',
 };
 
@@ -89,8 +89,8 @@ export const TaskItem = memo(function TaskItem({
   /** Скрыть метку проекта — на TasksPage задача уже под заголовком проекта. */
   hideProject?: boolean;
   /** ↻ у спящей задачи ручного повтора — только в живом списке «Задач»: там
-   *  она стоит на своём месте. В приглушённых списках («Сделано» на «Сегодня»,
-   *  opacity-60) кнопка теряет контраст, а запуск — дело проекта. */
+   *  она стоит на своём месте. В «Сделано» на «Сегодня» её нет: запуск —
+   *  дело проекта. */
   launchable?: boolean;
   /** Список одного дня («Сегодня», день «Календаря»): день и так назван над
    *  списком — в мете только время, без «Сегодня» золотом в каждой строке
@@ -389,11 +389,15 @@ export const TaskItem = memo(function TaskItem({
         {t('{a} из {b}', { a: checklistDone, b: task.checklist.length })}
       </span>,
     );
+  // Золотая капсула сама отделена от соседей — точки вокруг неё не нужны.
+  const capsuleAt = photoCount > 0 && !done ? meta.length : -1;
   if (photoCount > 0)
     meta.push(
       // Снимки — подписью «2 фото», а не миниатюрами (макет 02). Подпись —
       // кнопка: тап открывает просмотр, а не форму задачи — прикрепляют фото
-      // именно чтобы его рассмотреть.
+      // именно чтобы его рассмотреть. Капсулой — чтобы отметка не терялась
+      // среди серых соседей (канва design/visible-details, выбор владельца
+      // 23.12.2026); у сделанной задачи она гаснет вместе со строкой, как срок.
       <button
         type="button"
         aria-label={t('Открыть фото')}
@@ -404,7 +408,9 @@ export const TaskItem = memo(function TaskItem({
           if (drag.current.longPressed || drag.current.moved) return;
           setViewerAt(0);
         }}
-        className={`flex items-center gap-1 active:opacity-70 ${HIT_SLOP_44}`}
+        className={`inline-flex items-center gap-1 active:opacity-70 ${HIT_SLOP_44} ${
+          done ? '' : 'rounded-full bg-lh-accent-dim px-2 py-0.5 font-medium text-lh-accent'
+        }`}
       >
         <GFaImageSolid size={ICON.inline} />
         {tPlur(photoCount, ['фото', 'фото', 'фото'])}
@@ -554,7 +560,7 @@ export const TaskItem = memo(function TaskItem({
           )}
           {(meta.length > 0 || bell) && (
             // Мета одной строкой через « · » (макет 02): срок, повтор, чек-лист,
-            // фото, теги текстом; колокольчик — в конце без точки. Строка нужна
+            // теги текстом, фото капсулой; колокольчик — в конце без точки. Строка нужна
             // и одному колокольчику: на «Сегодня» у задачи без времени срок не
             // пишется (inDay), а напоминание есть.
             //
@@ -567,7 +573,7 @@ export const TaskItem = memo(function TaskItem({
             >
               {meta.map((part, i) => (
                 <Fragment key={i}>
-                  {i > 0 && <span aria-hidden>·</span>}
+                  {i > 0 && i !== capsuleAt && i - 1 !== capsuleAt && <span aria-hidden>·</span>}
                   {part}
                 </Fragment>
               ))}

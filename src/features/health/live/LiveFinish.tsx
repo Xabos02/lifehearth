@@ -158,7 +158,7 @@ export function LiveFinish() {
                 <div key={k} className={`flex min-h-12 flex-wrap items-center gap-x-3 px-4 py-1 ${k > 0 ? 'border-t border-lh-border' : ''}`}>
                   <span className={`flex min-w-0 items-center gap-3 ${hasKm ? 'flex-auto' : 'flex-1'}`}>
                     <span
-                      className={`size-2.5 shrink-0 rounded-full ${keep[k] ? '' : 'bg-lh-border-strong'}`}
+                      className={`size-2.5 shrink-0 rounded-full ${keep[k] ? '' : 'ring-1 ring-inset ring-lh-text-secondary'}`}
                       style={keep[k] ? { background: color } : undefined}
                       aria-hidden
                     />

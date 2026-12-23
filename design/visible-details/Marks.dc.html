@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>3. Графики, точки, пустые отметки</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0;background:#f6f6fa}
+</style>
+</helmet>
+<div style="width: 1652px; height: 1469px; box-sizing: border-box; padding: 40px; background: #f6f6fa; color: #26262f; display: flex; flex-direction: column; gap: 24px; font-family: -apple-system, system-ui, sans-serif">
+<h1 style="margin: 0; font-size: 34px; line-height: 42px; font-weight: 700">Графики, точки, пустые отметки</h1>
+<p style="margin: 0; font-size: 19px; line-height: 28px; color: #5f5f6b; max-width: 1100px">Вариант один: пустое и второстепенное рисуется серым, который уже есть в приложении. Самым ярким остаётся золото.</p>
+<div style="display: flex; gap: 24px; align-items: flex-start">
+<div style="width: 375px"><p style="margin: 0; font-size: 20px; line-height: 28px; font-weight: 700">Сейчас</p><p style="margin: 4px 0 0; font-size: 16px; line-height: 22px; color: #5f5f6b">тёмная</p></div>
+<div style="width: 375px"><p style="margin: 0; font-size: 20px; line-height: 28px; font-weight: 700">Станет</p><p style="margin: 4px 0 0; font-size: 16px; line-height: 22px; color: #5f5f6b">тёмная</p></div>
+<div style="width: 375px"><p style="margin: 0; font-size: 20px; line-height: 28px; font-weight: 700">Сейчас</p><p style="margin: 4px 0 0; font-size: 16px; line-height: 22px; color: #5f5f6b">светлая</p></div>
+<div style="width: 375px"><p style="margin: 0; font-size: 20px; line-height: 28px; font-weight: 700">Станет</p><p style="margin: 4px 0 0; font-size: 16px; line-height: 22px; color: #5f5f6b">светлая</p></div>
+</div>
+<div style="display: flex; flex-direction: column; gap: 8px"><p style="margin: 0; font-size: 18px; line-height: 26px; font-weight: 600">«Статистика»: столбики прошлых дней</p><div style="display: flex; gap: 24px; align-items: flex-start">
+<img src="shots/d-stats-now-dark.webp" alt="«Статистика»: столбики прошлых дней: сейчас, тёмная" style="display: block; width: 375px; height: 126px; border-radius: 12px">
+<img src="shots/d-stats-fix-dark.webp" alt="«Статистика»: столбики прошлых дней: станет, тёмная" style="display: block; width: 375px; height: 126px; border-radius: 12px">
+<img src="shots/d-stats-now-light.webp" alt="«Статистика»: столбики прошлых дней: сейчас, светлая" style="display: block; width: 375px; height: 126px; border-radius: 12px">
+<img src="shots/d-stats-fix-light.webp" alt="«Статистика»: столбики прошлых дней: станет, светлая" style="display: block; width: 375px; height: 126px; border-radius: 12px">
+</div></div>
+<div style="display: flex; flex-direction: column; gap: 8px"><p style="margin: 0; font-size: 18px; line-height: 26px; font-weight: 600">«Энергия»: дни без отметки</p><div style="display: flex; gap: 24px; align-items: flex-start">
+<img src="shots/d-energy-now-dark.webp" alt="«Энергия»: дни без отметки: сейчас, тёмная" style="display: block; width: 375px; height: 190px; border-radius: 12px">
+<img src="shots/d-energy-fix-dark.webp" alt="«Энергия»: дни без отметки: станет, тёмная" style="display: block; width: 375px; height: 190px; border-radius: 12px">
+<img src="shots/d-energy-now-light.webp" alt="«Энергия»: дни без отметки: сейчас, светлая" style="display: block; width: 375px; height: 190px; border-radius: 12px">
+<img src="shots/d-energy-fix-light.webp" alt="«Энергия»: дни без отметки: станет, светлая" style="display: block; width: 375px; height: 190px; border-radius: 12px">
+</div></div>
+<div style="display: flex; flex-direction: column; gap: 8px"><p style="margin: 0; font-size: 18px; line-height: 26px; font-weight: 600">«Энергия»: пустая точка у «Помогает»</p><div style="display: flex; gap: 24px; align-items: flex-start">
+<img src="shots/d-helps-now-dark.webp" alt="«Энергия»: пустая точка у «Помогает»: сейчас, тёмная" style="display: block; width: 375px; height: 118px; border-radius: 12px">
+<img src="shots/d-helps-fix-dark.webp" alt="«Энергия»: пустая точка у «Помогает»: станет, тёмная" style="display: block; width: 375px; height: 118px; border-radius: 12px">
+<img src="shots/d-helps-now-light.webp" alt="«Энергия»: пустая точка у «Помогает»: сейчас, светлая" style="display: block; width: 375px; height: 118px; border-radius: 12px">
+<img src="shots/d-helps-fix-light.webp" alt="«Энергия»: пустая точка у «Помогает»: станет, светлая" style="display: block; width: 375px; height: 118px; border-radius: 12px">
+</div></div>
+<div style="display: flex; flex-direction: column; gap: 8px"><p style="margin: 0; font-size: 18px; line-height: 26px; font-weight: 600">«Фокус»: круги впереди</p><div style="display: flex; gap: 24px; align-items: flex-start">
+<img src="shots/d-focusDots-now-dark.webp" alt="«Фокус»: круги впереди: сейчас, тёмная" style="display: block; width: 375px; height: 132px; border-radius: 12px">
+<img src="shots/d-focusDots-fix-dark.webp" alt="«Фокус»: круги впереди: станет, тёмная" style="display: block; width: 375px; height: 132px; border-radius: 12px">
+<img src="shots/d-focusDots-now-light.webp" alt="«Фокус»: круги впереди: сейчас, светлая" style="display: block; width: 375px; height: 132px; border-radius: 12px">
+<img src="shots/d-focusDots-fix-light.webp" alt="«Фокус»: круги впереди: станет, светлая" style="display: block; width: 375px; height: 132px; border-radius: 12px">
+</div></div>
+<div style="display: flex; flex-direction: column; gap: 8px"><p style="margin: 0; font-size: 18px; line-height: 26px; font-weight: 600">«Календарь»: точка задач на выбранном дне</p><div style="display: flex; gap: 24px; align-items: flex-start">
+<img src="shots/d-calendar-now-dark.webp" alt="«Календарь»: точка задач на выбранном дне: сейчас, тёмная" style="display: block; width: 375px; height: 113px; border-radius: 12px">
+<img src="shots/d-calendar-fix-dark.webp" alt="«Календарь»: точка задач на выбранном дне: станет, тёмная" style="display: block; width: 375px; height: 113px; border-radius: 12px">
+<img src="shots/d-calendar-now-light.webp" alt="«Календарь»: точка задач на выбранном дне: сейчас, светлая" style="display: block; width: 375px; height: 113px; border-radius: 12px">
+<img src="shots/d-calendar-fix-light.webp" alt="«Календарь»: точка задач на выбранном дне: станет, светлая" style="display: block; width: 375px; height: 113px; border-radius: 12px">
+</div></div>
+<div style="display: flex; flex-direction: column; gap: 8px"><p style="margin: 0; font-size: 18px; line-height: 26px; font-weight: 600">«Задачи»: полоса низкого приоритета слева</p><div style="display: flex; gap: 24px; align-items: flex-start">
+<img src="shots/d-low-now-dark.webp" alt="«Задачи»: полоса низкого приоритета слева: сейчас, тёмная" style="display: block; width: 375px; height: 70px; border-radius: 12px">
+<img src="shots/d-low-fix-dark.webp" alt="«Задачи»: полоса низкого приоритета слева: станет, тёмная" style="display: block; width: 375px; height: 70px; border-radius: 12px">
+<img src="shots/d-low-now-light.webp" alt="«Задачи»: полоса низкого приоритета слева: сейчас, светлая" style="display: block; width: 375px; height: 70px; border-radius: 12px">
+<img src="shots/d-low-fix-light.webp" alt="«Задачи»: полоса низкого приоритета слева: станет, светлая" style="display: block; width: 375px; height: 70px; border-radius: 12px">
+</div></div>
+<div style="display: flex; flex-direction: column; gap: 8px"><p style="margin: 0; font-size: 18px; line-height: 26px; font-weight: 600">Ручка сверху у любой шторки</p><div style="display: flex; gap: 24px; align-items: flex-start">
+<img src="shots/d-handle-now-dark.webp" alt="Ручка сверху у любой шторки: сейчас, тёмная" style="display: block; width: 375px; height: 62px; border-radius: 12px">
+<img src="shots/d-handle-fix-dark.webp" alt="Ручка сверху у любой шторки: станет, тёмная" style="display: block; width: 375px; height: 62px; border-radius: 12px">
+<img src="shots/d-handle-now-light.webp" alt="Ручка сверху у любой шторки: сейчас, светлая" style="display: block; width: 375px; height: 62px; border-radius: 12px">
+<img src="shots/d-handle-fix-light.webp" alt="Ручка сверху у любой шторки: станет, светлая" style="display: block; width: 375px; height: 62px; border-radius: 12px">
+</div></div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1652,"height":1469}}'>
+class Component extends DCLogic {
+renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

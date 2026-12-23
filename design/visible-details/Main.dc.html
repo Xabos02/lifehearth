@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>1. Фото в задаче</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0;background:#f6f6fa}
+</style>
+</helmet>
+<div style="width: 1652px; height: 1605px; box-sizing: border-box; padding: 40px; background: #f6f6fa; color: #26262f; display: flex; flex-direction: column; gap: 24px; font-family: -apple-system, system-ui, sans-serif">
+<h1 style="margin: 0; font-size: 34px; line-height: 42px; font-weight: 700">Фото в задаче</h1>
+<p style="margin: 0; font-size: 19px; line-height: 28px; color: #5f5f6b; max-width: 1100px">Как видно, что к задаче приложены фото. Тап по отметке открывает их на весь экран, как сейчас. Белые галочки в светлой теме пропали и сейчас, их исправляет лист 2.</p>
+<div style="display: flex; gap: 24px; align-items: flex-start">
+<div style="width: 375px"><p style="margin: 0; font-size: 20px; line-height: 28px; font-weight: 700">Сейчас</p><p style="margin: 4px 0 0; font-size: 16px; line-height: 22px; color: #5f5f6b">Серая подпись среди серых.</p></div>
+<div style="width: 375px"><p style="margin: 0; font-size: 20px; line-height: 28px; font-weight: 700">А. Золотая капсула<span style="margin-left: 10px; padding: 3px 10px; border-radius: 999px; background: #7d6000; color: #ffffff; font-size: 15px; font-weight: 600">советую</span></p><p style="margin: 4px 0 0; font-size: 16px; line-height: 22px; color: #5f5f6b">Видно сразу и похоже на кнопку. Строка с фото выше на 4 точки.</p></div>
+<div style="width: 375px"><p style="margin: 0; font-size: 20px; line-height: 28px; font-weight: 700">Б. Миниатюры</p><p style="margin: 4px 0 0; font-size: 16px; line-height: 22px; color: #5f5f6b">Видно само фото. Строка с фото выше на 39–56 точек, список длиннее.</p></div>
+<div style="width: 375px"><p style="margin: 0; font-size: 20px; line-height: 28px; font-weight: 700">В. Золотой текст</p><p style="margin: 4px 0 0; font-size: 16px; line-height: 22px; color: #5f5f6b">Высота прежняя. Путается с золотым «Сегодня».</p></div>
+</div>
+<p style="margin: 0; font-size: 16px; line-height: 22px; font-weight: 600; color: #5f5f6b">Тёмная тема</p>
+<div style="display: flex; gap: 24px; align-items: flex-start">
+<img src="shots/photo-now-dark.webp" alt="Сейчас, тёмная тема" style="display: block; width: 375px; height: 448px; border-radius: 16px">
+<img src="shots/photo-A-dark.webp" alt="А. Золотая капсула, тёмная тема" style="display: block; width: 375px; height: 460px; border-radius: 16px">
+<img src="shots/photo-B-dark.webp" alt="Б. Миниатюры, тёмная тема" style="display: block; width: 375px; height: 581px; border-radius: 16px">
+<img src="shots/photo-C-dark.webp" alt="В. Золотой текст, тёмная тема" style="display: block; width: 375px; height: 448px; border-radius: 16px">
+</div>
+<p style="margin: 0; font-size: 16px; line-height: 22px; font-weight: 600; color: #5f5f6b">Светлая тема</p>
+<div style="display: flex; gap: 24px; align-items: flex-start">
+<img src="shots/photo-now-light.webp" alt="Сейчас, светлая тема" style="display: block; width: 375px; height: 448px; border-radius: 16px">
+<img src="shots/photo-A-light.webp" alt="А. Золотая капсула, светлая тема" style="display: block; width: 375px; height: 460px; border-radius: 16px">
+<img src="shots/photo-B-light.webp" alt="Б. Миниатюры, светлая тема" style="display: block; width: 375px; height: 581px; border-radius: 16px">
+<img src="shots/photo-C-light.webp" alt="В. Золотой текст, светлая тема" style="display: block; width: 375px; height: 448px; border-radius: 16px">
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1652,"height":1605}}'>
+class Component extends DCLogic {
+renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

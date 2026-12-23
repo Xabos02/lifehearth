@@ -118,30 +118,31 @@ export function HabitsPage() {
             const counted = habit.target != null;
             const target = habit.target ?? 0;
             const pct = counted && target > 0 ? Math.min(100, (todayValue / target) * 100) : 0;
-            // Заморожена «сейчас» (открытый интервал) — приглушаем карточку тем
-            // же opacity, что и выключенные разделы в настройках, и прячем
-            // статистику серии за честной строкой «Заморожена с …»: отметка
-            // выполненности на замороженный день недоступна.
+            // Заморожена «сейчас» (открытый интервал) — название вторичным
+            // текстом, а не вся карточка под opacity: «Заморожена с …» шла на
+            // 1.9 при норме 4.5. Статистика серии спрятана за этой честной
+            // строкой: отметка на замороженный день недоступна.
             const frozen = isFrozenNow(habit);
             const frozenSince = frozen
               ? habit.frozenRanges!.find((r) => r.to === undefined)!.from
               : null;
+            const muted = habit.archivedAt || frozen;
             return (
               <div
                 key={habit.id}
                 onClick={() => openEdit(habit)}
-                className={`card flex items-center gap-3 p-4 active:opacity-90 ${
-                  habit.archivedAt || frozen ? 'opacity-45' : ''
-                }`}
+                className="card flex items-center gap-3 p-4 active:opacity-90"
               >
                 <span
-                  className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-lh-surface-2 text-xl leading-none"
+                  className={`flex size-10 shrink-0 items-center justify-center rounded-xl bg-lh-surface-2 text-xl leading-none ${
+                    muted ? 'grayscale' : ''
+                  }`}
                   aria-hidden
                 >
                   {habit.emoji}
                 </span>
                 <div className="min-w-0 flex-1">
-                  <p className="break-words leading-snug">{habit.name}</p>
+                  <p className={`break-words leading-snug ${muted ? 'text-lh-text-secondary' : ''}`}>{habit.name}</p>
                   {frozen ? (
                     <p className="mt-0.5 text-xs text-lh-text-secondary">
                       {t('Заморожена с {date}', { date: formatRu(frozenSince!) })}
@@ -168,7 +169,7 @@ export function HabitsPage() {
                     </>
                   )}
                 </div>
-                {habit.archivedAt || frozen ? null : !plannedToday ? (
+                {muted ? null : !plannedToday ? (
                   <span className="shrink-0 text-2xs text-lh-text-secondary">{t('не сегодня')}</span>
                 ) : counted ? (
                   <button
