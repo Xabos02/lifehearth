@@ -11,6 +11,7 @@ import {
   kindMinutes,
   nextAfter,
   noteSetIndex,
+  patchExercise,
   restAfter,
   restSec,
   whereLabel,
@@ -194,6 +195,26 @@ describe('doneItem — в запись идёт сделанное, а не пл
   it('упражнение без подходов остаётся без них; вид без отметок — как в форме', () => {
     expect(doneItem(TEMPLATE_A[0], 0, sets, { '0.0.0': 1 })).toEqual(TEMPLATE_A[0]);
     expect(doneItem(TEMPLATE_A[1], 1, sets, {})).toEqual(TEMPLATE_A[1]);
+  });
+});
+
+describe('patchExercise — «Вес и повторы» по ходу', () => {
+  it('правит одно упражнение: границы по порядку, программа и остальные поля целы', () => {
+    const before = structuredClone(TEMPLATE_A);
+    const got = patchExercise(TEMPLATE_A, 1, 0, { reps: 8, repsTo: 6, weight: ' +12,5 кг ' });
+    expect(got[1].exercises![0]).toEqual({ ...TEMPLATE_A[1].exercises![0], reps: 6, repsTo: 8, weight: '+12,5 кг' });
+    expect(got[1].exercises!.slice(1)).toEqual(TEMPLATE_A[1].exercises!.slice(1));
+    expect([got[0], got[2]]).toEqual([TEMPLATE_A[0], TEMPLATE_A[2]]);
+    expect(flattenSets(got).map((x) => x.key)).toEqual(flattenSets(TEMPLATE_A).map((x) => x.key));
+    expect(TEMPLATE_A).toEqual(before);
+  });
+  it('пустой вес и верхняя граница убираются из записи, единица остаётся', () => {
+    expect(patchExercise(TEMPLATE_A, 1, 0, { reps: 6, repsTo: undefined, weight: '' })[1].exercises![0]).toStrictEqual({
+      name: 'Подтягивания с поясом', sets: 4, reps: 6, rest: '2 мин', note: 'Разминка 1×5–6',
+    });
+    expect(patchExercise(TEMPLATE_A, 1, 2, { reps: 20, repsTo: undefined })[1].exercises![2]).toStrictEqual({
+      name: 'Изометрия на шею', sets: 2, reps: 20, unit: 'sec', rest: '30 сек',
+    });
   });
 });
 

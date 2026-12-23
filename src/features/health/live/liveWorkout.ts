@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useRef } from 'react';
 import type { EnergyLevel, Workout, WorkoutTemplateItem } from '../../../db/types';
-import type { LiveSet } from './liveProgram';
+import type { ExercisePatch, LiveSet } from './liveProgram';
 import type { LiveState, LiveView } from './liveState';
 
 // Контексты и хуки живой тренировки — отдельно от провайдера: файл с
@@ -28,6 +28,8 @@ export interface LiveActions {
   check: () => void;
   /** «Вся программа»: поставить или снять отметку. Отдых не трогает. */
   toggleSet: (key: string) => void;
+  /** «Вес и повторы»: правит упражнение идущей тренировки, шаблон не трогает. */
+  editExercise: (ki: number, ei: number, patch: ExercisePatch) => void;
   skipRest: () => void;
   /** +30 секунд к отдыху. */
   addRest: () => void;

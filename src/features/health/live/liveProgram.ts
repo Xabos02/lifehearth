@@ -1,6 +1,7 @@
 import { t, tPlural } from '../../../lib/i18n';
 import type { WorkoutExercise, WorkoutTemplateItem } from '../../../db/types';
-import { kindOfItem } from '../workoutItem';
+import { cleanExercises } from '../exercises';
+import { exerciseRow, kindOfItem } from '../workoutItem';
 import { decimal } from '../workoutText';
 
 // Программа идущей тренировки — чистые функции над видами формы (канва
@@ -91,6 +92,20 @@ export function flattenSets(items: WorkoutTemplateItem[]): LiveSet[] {
     });
   });
   return out;
+}
+
+/** Что взял сегодня: повторы и вес по ходу. */
+export type ExercisePatch = Partial<Pick<WorkoutExercise, 'reps' | 'repsTo' | 'weight'>>;
+
+/** Правка упражнения по ходу — через ту же чистку, что у формы: «8–6» встаёт
+ *  по порядку, пустые вес и верхняя граница из записи убираются. Подходы и
+ *  ключи отметок не меняются. */
+export function patchExercise(items: WorkoutTemplateItem[], ki: number, ei: number, patch: ExercisePatch): WorkoutTemplateItem[] {
+  return items.map((it, k) =>
+    k !== ki
+      ? it
+      : { ...it, exercises: it.exercises?.map((e, i) => (i === ei ? (cleanExercises([exerciseRow({ ...e, ...patch })])[0] ?? e) : e)) },
+  );
 }
 
 /** Первый неотмеченный подход; −1 — отмечено всё. */

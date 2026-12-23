@@ -4,7 +4,7 @@ import { t } from '../../../lib/i18n';
 import { useToast } from '../../../components/ui/toastContext';
 import { ensureAudio, playAlarm } from '../../focus/alarms';
 import { addWorkout, addWorkoutSession, type WorkoutDraft } from '../workoutRepo';
-import { currentIndex, doneItem, flattenSets, keptKinds, kindMinutes, noteSetIndex, restAfter, whereLabel } from './liveProgram';
+import { currentIndex, doneItem, flattenSets, keptKinds, kindMinutes, noteSetIndex, patchExercise, restAfter, whereLabel } from './liveProgram';
 import { LIVE_KEY, loadLive, saveLive, type LiveState } from './liveState';
 import { LiveCtx, LiveNowCtx, type LiveActions } from './liveWorkout';
 
@@ -151,6 +151,14 @@ export function LiveWorkoutProvider({ children }: { children: ReactNode }) {
     [persist],
   );
 
+  const editExercise: LiveActions['editExercise'] = useCallback(
+    (ki, ei, patch) => {
+      const st = sRef.current;
+      if (st) persist({ ...st, items: patchExercise(st.items, ki, ei, patch) });
+    },
+    [persist],
+  );
+
   const skipRest = useCallback(() => {
     ensureAudio();
     const st = sRef.current;
@@ -239,8 +247,8 @@ export function LiveWorkoutProvider({ children }: { children: ReactNode }) {
   }, [persist, toast]);
 
   const actions = useMemo(
-    () => ({ live: s, sets, cur, start, check, toggleSet, skipRest, addRest, addNote, setView, setFinish, save, discard }),
-    [s, sets, cur, start, check, toggleSet, skipRest, addRest, addNote, setView, setFinish, save, discard],
+    () => ({ live: s, sets, cur, start, check, toggleSet, editExercise, skipRest, addRest, addNote, setView, setFinish, save, discard }),
+    [s, sets, cur, start, check, toggleSet, editExercise, skipRest, addRest, addNote, setView, setFinish, save, discard],
   );
 
   return (

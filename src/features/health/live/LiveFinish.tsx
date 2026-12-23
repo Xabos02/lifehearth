@@ -30,6 +30,9 @@ export function LiveFinish() {
   const doneAll = done(() => true);
   const minutes = kindMinutes(live.items, sets, live.done, live.startedAt, live.endedAt ?? live.startedAt);
   const keep = keptKinds(live.items, sets, live.done);
+  // Не отмечено вообще ничего — в запись идёт вся программа (keptKinds), и
+  // строка «только отмеченные» была бы неправдой.
+  const partial = doneAll > 0 && sets.some((x) => keep[x.ki] && live.done[x.key] == null);
   const color = workoutColor(settings.workoutColor);
   const day = live.date === todayKey() ? t('Сегодня') : formatRu(live.date);
   const end = live.endedAt ?? live.startedAt;
@@ -119,6 +122,7 @@ export function LiveFinish() {
               );
             })}
           </div>
+          {partial && <p className="mt-2 px-1 text-xs text-lh-text-secondary">{t('В запись пойдут только отмеченные подходы.')}</p>}
         </div>
 
         <FeelPicker
