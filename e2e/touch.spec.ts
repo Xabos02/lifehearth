@@ -713,6 +713,25 @@ test('шаблоны тренировок: карточка дня, список
 // Список чатов «Семьи»: строки чатов, «Общие задачи», «Новый личный чат» и
 // кнопка шапки. Обход SCREENS видит семью пустой (экран подключения), поэтому
 // список засеивается здесь; «Новый чат» — шторка, её мерим отдельно.
+test('ИИ: список чатов, модель и настройки чата — не меньше 44 и не налезают', async ({ page }) => {
+  const bad: string[] = [];
+  const check = async (where: string, root?: string) => {
+    for (const b of await small(page, root)) bad.push(`${where}: ${b}`);
+    for (const o of await overlapsOn(page, root)) bad.push(`${where}: ${o}`);
+  };
+  await openApp(page, '/more/ai');
+  await seedForAudit(page);
+  await page.goto('/more/ai');
+  for (const [button, title] of [['Список чатов', 'Чаты'], ['Модель', 'Модель'], ['Настройки чата', 'Настройки чата']]) {
+    await page.getByRole('button', { name: button, exact: true }).click();
+    await expect(page.locator(SHEET).getByRole('heading', { name: title })).toBeVisible();
+    await check(`«${title}»`, SHEET);
+    await page.locator(SHEET).getByRole('button', { name: 'Закрыть' }).click();
+    await expect(page.locator(SHEET)).toHaveCount(0);
+  }
+  expect(bad, `мелких зон и перекрытий: ${bad.length}`).toEqual([]);
+});
+
 test('список чатов семьи и «Новый чат»: не меньше 44 и не налезают', async ({ page }) => {
   const bad: string[] = [];
   const check = async (where: string, root?: string) => {
@@ -735,6 +754,24 @@ test('список чатов семьи и «Новый чат»: не мень
   await page.goto('/more/family?g=p-wait');
   await expect(page.getByRole('button', { name: 'Показать QR' })).toBeVisible();
   await check('чат ждёт собеседника');
+  // «Управление группами»: ручка, название, выход — рядом в одной строке.
+  await page.goto('/more/family');
+  await page.getByRole('button', { name: 'Управление группами' }).click();
+  await expect(page.getByRole('button', { name: 'Перетащить' })).toHaveCount(4);
+  await check('«Управление группами»', SHEET);
+  // Лента: цитата в пузыре и кнопка «вниз» — в пустом чате выше их нет.
+  await page.evaluate(async () => {
+    const { db } = await import('/src/db/db.ts');
+    const createdAt = new Date().toISOString();
+    await db.familyMessages.bulkPut(Array.from({ length: 30 }, (_, i) => ({
+      clientMsgId: `q${i}`, familyId: 'f1', seq: 10 + i, senderMemberId: 'mom', text: `Строка ${i}`, createdAt, status: 'acked', deletedAt: null,
+      ...(i === 3 ? { replyTo: { id: 'a1', name: 'Папа', text: 'Кто в субботу едет на дачу?' } } : {}),
+    })) as never[]);
+  });
+  await page.goto('/more/family?g=f1');
+  await page.locator('[class*="overscroll-contain"]').evaluate((el) => (el.scrollTop = 0));
+  await expect(page.getByRole('button', { name: 'К последним сообщениям' })).toBeVisible();
+  await check('лента с цитатой');
   expect(bad, `мелких зон и перекрытий: ${bad.length}`).toEqual([]);
 });
 

@@ -641,6 +641,32 @@ describe('права в комнате: клиент несёт доказате
     }
   });
 
+  it('прочитанное без связи доезжает до сервера, когда связь вернулась', async () => {
+    // Кадр «прочитано» без сокета терялся: отправитель не видел галочек, пока
+    // не придёт следующее сообщение.
+    await makeMember({ owner: true, token: TOKEN });
+    const self = (await getFamilyConfig(FAMILY_ID))!.selfMemberId;
+    vi.stubGlobal('localStorage', { getItem: () => null, setItem: () => {}, removeItem: () => {} });
+    const sent: { type: string; seq?: number }[] = [];
+    vi.spyOn(FakeWS.prototype, 'send').mockImplementation(((d: string) => void sent.push(JSON.parse(d))) as never);
+    const { markSeen } = await import('./familyChat');
+    markSeen(FAMILY_ID, 40);
+    await until(async () => (await getFamilyConfig(FAMILY_ID))?.lastReadSeq === 40);
+    const dev = await openDevice();
+    try {
+      const seenFrames = () => sent.filter((f) => f.type === 'seen').map((f) => f.seq);
+      dev.serve({ type: 'ready', headSeq: 40, online: [], reads: [{ memberId: self, seq: 30 }], lastSeen: {} });
+      await until(async () => seenFrames().length > 0);
+      expect(seenFrames()).toEqual([40]);
+      // Сервер уже знает — второй раз не шлём.
+      dev.serve({ type: 'ready', headSeq: 40, online: [], reads: [{ memberId: self, seq: 40 }], lastSeen: {} });
+      await new Promise((r) => setTimeout(r, 50));
+      expect(seenFrames()).toEqual([40]);
+    } finally {
+      dev.close();
+    }
+  });
+
   it('давно не открывавшееся устройство с первого же подключения получает привязанный тикет', async () => {
     // Группа на сервере есть, а у этого устройства ни пары ключей, ни
     // регистрации: вошло до появления ключей и с тех пор не открывалось.

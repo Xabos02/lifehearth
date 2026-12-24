@@ -68,6 +68,16 @@ export function awaitingPartner(cfg: FamilyConfig, members: FamilyMember[]): boo
   );
 }
 
+/** Пояснение к вопросу «Выйти?» для владельца: секрет владельца уходит вместе
+ *  с группой, и передать его в приложении нельзя. «С этого телефона» — потому
+ *  что на другом своём устройстве группа и секрет остаются. */
+export function ownerLeaveNote(isOwner: boolean, personal: boolean): string | undefined {
+  if (!isOwner) return undefined;
+  return personal
+    ? t('Вы владелец чата. С этого телефона вы больше не сможете удалить его с сервера, а кроме вас этого не может никто.')
+    : t('Вы владелец группы. С этого телефона вы больше не сможете исключать участников и удалить группу, а кроме вас этого не может никто.');
+}
+
 /** Сниппет сообщения: цитата ответа в чате и превью строки в списке. */
 export function snippetOf(m: FamilyMessage): string {
   if (m.text) return m.text.slice(0, 120);

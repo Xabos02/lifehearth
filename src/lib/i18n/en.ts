@@ -142,7 +142,17 @@ export const EN: Record<string, string> = {
   'Не удалось соединиться — сеть не пропускает звонок':
     "Couldn't connect — the network is blocking the call",
   'Соединение потеряно': 'Connection lost',
-  'Нет доступа к микрофону': 'No microphone access',
+  'Нет доступа к микрофону. Разрешите его для LifeHearth в настройках телефона или браузера.':
+    'No microphone access. Allow it for LifeHearth in your phone or browser settings.',
+  'Микрофон не найден. Подключите его и попробуйте ещё раз.': 'No microphone found. Connect one and try again.',
+  'Микрофон занят другим приложением. Закройте его и попробуйте ещё раз.':
+    'Another app is using the microphone. Close it and try again.',
+  'Не удалось включить микрофон. Попробуйте ещё раз.': "Couldn't turn on the microphone. Try again.",
+  'Сообщение удалено': 'Message deleted',
+  'Вы владелец чата. С этого телефона вы больше не сможете удалить его с сервера, а кроме вас этого не может никто.':
+    "You own this chat. You won't be able to delete it from the server from this phone anymore, and no one else can.",
+  'Вы владелец группы. С этого телефона вы больше не сможете исключать участников и удалить группу, а кроме вас этого не может никто.':
+    "You own this group. You won't be able to remove members or delete the group from this phone anymore, and no one else can.",
   'Нет связи с сервером': 'No connection to the server',
   'Не ответили': 'No answer',
   'Ошибка': 'Error',
