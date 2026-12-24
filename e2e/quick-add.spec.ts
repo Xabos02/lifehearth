@@ -48,3 +48,27 @@ test('с «Сегодня» приложение говорит, на какой
   await field(page).press('Enter');
   await expect(page.getByText('Задача добавлена: завтра · в 10:00')).toBeVisible();
 });
+
+test('недописанное в «Задачах» и в «Захвате» переживает уход и перезагрузку, у каждого своё', async ({ page }) => {
+  await openApp(page, '/tasks');
+  await field(page).fill('Недописанная');
+  await page.locator('[data-tab="notes"]').click();
+  await page.locator('[data-tab="tasks"]').click();
+  await expect(field(page)).toHaveValue('Недописанная');
+
+  await page.goto('/share');
+  const capture = page.getByPlaceholder('Что сохранить?');
+  await expect(capture).toHaveValue('');
+  await capture.fill('Мысль на бегу');
+  await page.reload();
+  await expect(capture).toHaveValue('Мысль на бегу');
+  // Присланное из другого приложения важнее старого черновика.
+  await page.goto('/share?text=' + encodeURIComponent('Ссылка'));
+  await expect(capture).toHaveValue('Ссылка');
+  await page.getByRole('button', { name: 'В задачи' }).click();
+  await expect(page).toHaveURL(/\/tasks$/);
+  await page.goto('/share');
+  await expect(capture).toHaveValue('');
+  await page.goto('/tasks');
+  await expect(field(page)).toHaveValue('Недописанная');
+});
