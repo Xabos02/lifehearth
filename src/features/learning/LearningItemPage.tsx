@@ -49,7 +49,10 @@ export function LearningItemPage() {
   );
 
   const goalTitle = useLiveQuery(
-    async () => (item?.goalId ? ((await db.goals.get(item.goalId))?.title ?? '') : ''),
+    async () => {
+      const goal = item?.goalId ? await db.goals.get(item.goalId) : undefined;
+      return goal && !goal.deletedAt ? goal.title : '';
+    },
     [item?.goalId],
     '',
   );

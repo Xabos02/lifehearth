@@ -1,7 +1,7 @@
 import { useRef, useState, type ChangeEvent } from 'react';
 import { GFaCheck } from '../../components/ui/glyphs';
 import { db } from '../../db/db';
-import { alive, create, remove, update } from '../../db/repo';
+import { create, remove, update } from '../../db/repo';
 import type { Goal, GoalProgressMode, GoalStatus } from '../../db/types';
 import { PRESET_COLORS, isLightColor, ON_COLOR_DARK, swatchEdge } from '../../lib/colors';
 import { t } from '../../lib/i18n';
@@ -98,15 +98,9 @@ function GoalEditForm({
   async function handleDelete() {
     if (!goal) return;
     if (!(await confirmAction(t('Удалить цель «{title}»?', { title: goal.title })))) return;
-    const [tasks, items] = await Promise.all([
-      db.tasks.where('goalId').equals(goal.id).toArray(),
-      db.learningItems.where('goalId').equals(goal.id).toArray(),
-    ]);
-    await Promise.all([
-      ...alive(tasks).map((task) => update(db.tasks, task.id, { goalId: null })),
-      ...alive(items).map((li) => update(db.learningItems, li.id, { goalId: null })),
-      remove(db.goals, goal.id),
-    ]);
+    // Связь у задач и материалов не стираем: иначе цель возвращалась из корзины
+    // без них, с нулём прогресса. Удалённую цель экраны всё равно не видят.
+    await remove(db.goals, goal.id);
     onClose();
   }
 

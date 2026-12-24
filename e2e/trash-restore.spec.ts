@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import { test, expect, openApp } from './fixtures';
+import { test, expect, openApp, answerConfirm } from './fixtures';
 
 // Задача удалённого проекта: где она оказывается после возврата.
 //
@@ -98,4 +98,93 @@ test('корзина, возвращая задачу, снимает ссылк
   await expect(
     page.locator('[data-drop-key="p-live"]').getByText('Помыть посуду', { exact: true }),
   ).toBeVisible();
+});
+
+// Удалённая привычка пропадала насовсем: корзина о ней не знала, а плашка
+// «Вернуть» живёт пять секунд. Отметки удаление не трогает — они и
+// возвращаются вместе с ней. Шаблон тренировки терялся так же.
+test('привычка возвращается из корзины с отметками, «навсегда» стирает и их', async ({ page }) => {
+  await openApp(page, '/more/habits');
+  await page.evaluate(async () => {
+    const { db } = await import('/src/db/db.ts');
+    const { addDaysKey, todayKey } = await import('/src/lib/dates.ts');
+    const ts = new Date().toISOString();
+    const base = { createdAt: ts, updatedAt: ts, deletedAt: null };
+    const habit = (id: string, name: string) => ({
+      ...base, id, name, emoji: '💪', color: '#5b7cfa', schedule: { type: 'daily' },
+      target: null, unit: '', goalId: null, archivedAt: null, sortOrder: 1000,
+    });
+    await db.habits.bulkPut([habit('h1', 'Отжимания'), habit('h2', 'Чтение')] as never[]);
+    await db.habitLogs.bulkPut(
+      ['h1', 'h2'].flatMap((habitId) =>
+        [0, -1, -2].map((n) => ({ ...base, id: `${habitId}${n}`, habitId, date: addDaysKey(todayKey(), n), value: null })),
+      ) as never[],
+    );
+    await db.workoutTemplates.put({ ...base, id: 'w1', name: 'Тренировка А', items: [], deletedAt: ts } as never);
+  });
+  const card = (name: string) => page.locator('.card').filter({ hasText: name });
+  for (const name of ['Отжимания', 'Чтение']) {
+    await card(name).click();
+    await page.getByRole('button', { name: 'Удалить', exact: true }).click();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+  }
+
+  await page.goto('/more/trash');
+  await expect(page.getByTestId('trash-w1')).toContainText('Тренировка А');
+  await page.getByTestId('trash-h1').getByRole('button', { name: 'Восстановить', exact: true }).click();
+  await expect(page.getByTestId('trash-h1')).toHaveCount(0);
+  await page.getByTestId('trash-h2').getByRole('button', { name: 'Удалить навсегда', exact: true }).click();
+  await answerConfirm(page, true);
+  await expect(page.getByTestId('trash-h2')).toHaveCount(0);
+  expect(
+    await page.evaluate(async () => {
+      const { db } = await import('/src/db/db.ts');
+      return [await db.habitLogs.where('habitId').equals('h1').count(), await db.habitLogs.where('habitId').equals('h2').count()];
+    }),
+  ).toEqual([3, 0]);
+
+  await page.goto('/more/habits');
+  await expect(card('Отжимания')).toContainText('рекорд 3');
+});
+
+// Удаление цели стирало связь у её задач и материалов, и цель «по задачам»
+// возвращалась из корзины с нулём (TODAY-4). Теперь связь остаётся, а пока
+// цель в корзине, задача и материал живут как без цели.
+test('цель возвращается из корзины со своими задачами и материалами', async ({ page }) => {
+  await openApp(page, '/goals');
+  await page.evaluate(async () => {
+    const { db } = await import('/src/db/db.ts');
+    const ts = new Date().toISOString();
+    const base = (id: string) => ({ id, createdAt: ts, updatedAt: ts, deletedAt: null });
+    await db.goals.put({
+      ...base('g1'), title: 'Ремонт кухни', description: '', color: '#5b7cfa', targetDate: null, status: 'active',
+      progressMode: 'tasks', progressManual: 0, targetValue: null, currentValue: null, unitLabel: '', sortOrder: 1,
+    } as never);
+    const task = (id: string, title: string, completedAt: string | null) => ({
+      ...base(id), title, notes: '', projectId: null, goalId: 'g1', priority: 0, dueDate: null, dueTime: null,
+      duration: null, remindBefore: null, completedAt, checklist: [], recurrence: null, tags: [], sortOrder: 1000,
+    });
+    await db.tasks.bulkPut([task('t1', 'Купить плитку', ts), task('t2', 'Позвать мастера', null)] as never[]);
+    await db.learningItems.put({
+      ...base('l1'), title: 'Книга о ремонте', author: '', kind: 'book', status: 'inProgress', goalId: 'g1',
+      progressUnit: 'pages', progressTarget: 100, progressCurrent: 10, notes: '', startedAt: ts, finishedAt: null,
+    } as never);
+  });
+  await page.goto('/goals/g1');
+  await page.getByRole('button', { name: 'Изменить', exact: true }).click();
+  await page.getByRole('button', { name: 'Удалить', exact: true }).click();
+  await answerConfirm(page, true);
+  await expect(page.getByText('Цель не найдена')).toBeVisible();
+
+  // Имя удалённой цели у материала не висит.
+  await page.goto('/more/learning/l1');
+  await expect(page.getByRole('heading', { name: 'Книга о ремонте' })).toBeVisible();
+  await expect(page.getByText('цель «Ремонт кухни»')).toHaveCount(0);
+
+  await page.goto('/more/trash');
+  await page.getByTestId('trash-g1').getByRole('button', { name: 'Восстановить', exact: true }).click();
+  await expect(page.getByTestId('trash-g1')).toHaveCount(0);
+  await page.goto('/goals/g1');
+  await expect(page.getByText('1 из 2 задач', { exact: true })).toBeVisible();
+  await expect(page.getByText('Книга о ремонте', { exact: true })).toBeVisible();
 });
