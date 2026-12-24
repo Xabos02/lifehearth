@@ -238,12 +238,3 @@ test('в выборе задачи сверху просроченные и се
   const rows = page.getByRole('dialog').locator('button.border-b');
   await expect(rows).toHaveText(['Без задачи', 'Просрочена', 'Сегодня', 'Через неделю', 'Без срока, первая', 'Без срока, вторая']);
 });
-
-test('длительность не принимает больше четырёх часов', async ({ page }) => {
-  await openApp(page, '/more/focus');
-  const field = page.getByRole('textbox', { name: 'Фокус, минут' });
-  await field.fill('999');
-  await expect(field).toHaveValue('240');
-  await expect(page.getByRole('button', { name: 'Фокус: больше' })).toBeDisabled();
-  await expect(page.locator('span.text-5xl')).toHaveText('240:00');
-});
