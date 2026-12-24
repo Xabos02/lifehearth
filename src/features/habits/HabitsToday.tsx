@@ -7,6 +7,7 @@ import { ProgressRing } from '../../components/ui/ProgressRing';
 import { todayKey } from '../../lib/dates';
 import { isActiveOn, isLogDone } from '../../lib/habits';
 import { useNavLayout } from '../../hooks/useNavLayout';
+import { decimal } from '../health/workoutText';
 import { toggleHabitDone } from './habitRepo';
 import { HabitLogSheet } from './HabitLogSheet';
 import type { Habit, HabitLog } from '../../db/types';
@@ -94,7 +95,7 @@ export function HabitsToday({ collapsed = false }: { collapsed?: boolean }) {
                 </p>
                 {counted && (
                   <p className="mt-0.5 text-xs text-lh-text-secondary">
-                    {value}/{target}
+                    {decimal(value, 3)}/{decimal(target, 3)}
                     {h.unit ? ` ${h.unit}` : ''}
                   </p>
                 )}
@@ -114,7 +115,7 @@ export function HabitsToday({ collapsed = false }: { collapsed?: boolean }) {
                     size={40}
                     strokeWidth={4}
                     color={h.color}
-                    label={done ? '✓' : `${value}`}
+                    label={done ? '✓' : decimal(value, 3)}
                   />
                 </button>
               ) : (

@@ -115,9 +115,9 @@ export function habitStats(
   let earliest = today;
   for (const d of done) if (d < earliest) earliest = d;
 
-  // Текущая серия — идём назад от сегодня. streakStart запоминает самый ранний
-  // календарный день, ещё попавший в окно серии (включая пропущенные по
-  // расписанию/заморозке дни между отметками) — по нему считается frozenInCurrent.
+  // Текущая серия — идём назад от сегодня. streakStart — её самая ранняя
+  // отметка: по нему считается frozenInCurrent, и заморозка до начала серии в
+  // неё не попадает.
   let current = 0;
   let cursor = today;
   let streakStart = today;
@@ -125,13 +125,13 @@ export function habitStats(
     if (isActiveOn(habit, cursor)) {
       if (done.has(cursor)) {
         current++;
+        streakStart = cursor;
       } else if (cursor !== today) {
         // Пропущенный активный день в прошлом — серия оборвалась.
         break;
       }
       // cursor === today без отметки — просто пропускаем, серию не рвём.
     }
-    streakStart = cursor;
     cursor = addDaysKey(cursor, -1);
   }
 

@@ -5,6 +5,7 @@ import { ProgressRing } from '../../components/ui/ProgressRing';
 import { Sheet } from '../../components/ui/Sheet';
 import { Haptic } from '../../components/ui/Haptic';
 import { t } from '../../lib/i18n';
+import { decimal } from '../health/workoutText';
 import { setHabitValue } from './habitRepo';
 import type { Habit } from '../../db/types';
 import { useUnsaved } from '../../components/ui/unsaved';
@@ -23,7 +24,9 @@ export function HabitLogSheet({ open, onClose, habit, date, currentValue }: Prop
     <Sheet open={open} onClose={onClose} title={habit?.name ?? ''}>
       {habit && (
         <LogForm
-          key={habit.id + date + currentValue}
+          // Без значения в ключе: отметка с другого устройства пересоздавала
+          // форму и стирала набранное. Закрытая шторка и так размонтирует её.
+          key={habit.id + date}
           habit={habit}
           date={date}
           currentValue={currentValue}
@@ -46,7 +49,7 @@ function LogForm({
   onClose: () => void;
 }) {
   // raw-строка, а не number — иначе контролируемый number-инпут ломает ввод «5.» → «5».
-  const [raw, setRaw] = useState(currentValue ? String(currentValue) : '');
+  const [raw, setRaw] = useState(currentValue ? decimal(currentValue, 3) : '');
   // Синхронное зеркало актуального значения: «Сохранить» читает его напрямую,
   // не дожидаясь ре-рендера (иначе быстрый тап «Сохранить» сразу после ввода
   // сохранил бы прежнее значение из замыкания).
@@ -75,7 +78,7 @@ function LogForm({
           size={104}
           strokeWidth={8}
           color={habit.color}
-          label={`${val}/${target}`}
+          label={`${decimal(val, 3)}/${decimal(target, 3)}`}
         />
       </div>
       <Field
@@ -98,14 +101,14 @@ function LogForm({
           <Button
             key={inc}
             variant="secondary"
-            onClick={() => set(String((Number(rawRef.current.replace(',', '.')) || 0) + inc))}
+            onClick={() => set(decimal((Number(rawRef.current.replace(',', '.')) || 0) + inc, 3))}
           >
             +{inc}
             {/* Шаг щёлкает, как «−/+» в «Фокусе» и обучении (PROTOCOL §6.4). */}
             <Haptic />
           </Button>
         ))}
-        <Button variant="secondary" onClick={() => set(String(target))}>
+        <Button variant="secondary" onClick={() => set(decimal(target, 3))}>
           {t('= цель')}
         </Button>
         <Button variant="secondary" onClick={() => set('')}>
