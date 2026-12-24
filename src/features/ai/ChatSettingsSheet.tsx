@@ -29,8 +29,14 @@ export function ChatSettingsSheet({ open, chat, onClose, onRemoved }: Props) {
   // нет: автоназвание приходит с первым вопросом, снимок оставлял в поле
   // «Новый чат», и «Сохранить» ради инструкции стирало автоназвание. Поэтому
   // null — «имя не меняли»: поле показывает нынешнее, запись его не трогает.
+  // Закрыл шторку — имя тоже «не меняли»: брошенное легло бы поверх названия.
   const [title, setTitle] = useState<string | null>(null);
   const [prompt, setPrompt] = useState(chat.systemPrompt);
+
+  function close() {
+    setTitle(null);
+    onClose();
+  }
 
   async function handleSave() {
     const named = title?.trim();
@@ -38,8 +44,7 @@ export function ChatSettingsSheet({ open, chat, onClose, onRemoved }: Props) {
       ...(named && named !== chatTitle(chat) && { title: named }),
       systemPrompt: prompt.trim(),
     });
-    setTitle(null);
-    onClose();
+    close();
   }
 
   async function handleExport() {
@@ -77,16 +82,11 @@ export function ChatSettingsSheet({ open, chat, onClose, onRemoved }: Props) {
   }
 
   return (
-    <Sheet open={open} onClose={onClose} title={t('Настройки чата')}>
+    <Sheet open={open} onClose={close} title={t('Настройки чата')}>
       <div className="space-y-5">
         <label className="block">
           <span className="mb-1.5 block text-sm text-lh-text-secondary">{t('Название')}</span>
-          {/* Вернул как было — снова «не меняли»: иначе набранное и стёртое до
-              первого вопроса держало бы «Новый чат» поверх автоназвания. */}
-          <Input
-            value={title ?? chatTitle(chat)}
-            onChange={(e) => setTitle(e.target.value === chatTitle(chat) ? null : e.target.value)}
-          />
+          <Input value={title ?? chatTitle(chat)} onChange={(e) => setTitle(e.target.value)} />
         </label>
 
         <label className="block">

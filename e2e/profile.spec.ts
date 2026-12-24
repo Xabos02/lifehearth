@@ -196,20 +196,24 @@ test('пробел на конце имени дожидается фамили�
 
 // Обратная сторона: записанный черновик обязан погаснуть, иначе экран до
 // ухода с него показывал бы своё, а не пришедшее синком.
-test('после автосохранения поля снова показывают базу: вес с другого устройства виден сразу', async ({ page }) => {
-  await openApp(page, '/home', { profile: { name: 'Аня', weightKg: 80 } });
-  await page.locator('a[href="/home/profile"]').click();
-  await expect(page.getByLabel('Вес, кг')).toHaveValue('80');
-  await page.getByLabel('Имя').fill('Аня Ким');
-  await expect(page.getByText('Сохранено')).toBeVisible();
-  await page.evaluate(async () => {
-    const { db } = await import('/src/db/db.ts');
-    const { updateSettings } = await import('/src/hooks/useSettings.ts');
-    await updateSettings({ profile: { ...(await db.settings.get('app'))?.profile, weightKg: 78.4 } });
+// Имя с пробелом на конце — отдельный случай: пробел в поле остаётся (тест
+// выше), а подсказка клавиатуры ставит его сама.
+for (const typed of ['Аня Ким', 'Аня Ким ']) {
+  test(`после автосохранения имени «${typed}» вес с другого устройства виден сразу`, async ({ page }) => {
+    await openApp(page, '/home', { profile: { name: 'Аня', weightKg: 80 } });
+    await page.locator('a[href="/home/profile"]').click();
+    await expect(page.getByLabel('Вес, кг')).toHaveValue('80');
+    await page.getByLabel('Имя').fill(typed);
+    await expect(page.getByText('Сохранено')).toBeVisible();
+    await page.evaluate(async () => {
+      const { db } = await import('/src/db/db.ts');
+      const { updateSettings } = await import('/src/hooks/useSettings.ts');
+      await updateSettings({ profile: { ...(await db.settings.get('app'))?.profile, weightKg: 78.4 } });
+    });
+    await expect(page.getByLabel('Вес, кг')).toHaveValue('78.4');
+    await expect(page.getByLabel('Имя')).toHaveValue(typed);
   });
-  await expect(page.getByLabel('Вес, кг')).toHaveValue('78.4');
-  await expect(page.getByLabel('Имя')).toHaveValue('Аня Ким');
-});
+}
 
 // Миг записи — миллисекунды, пальцем в него не попасть нарочно. Ловим его
 // хуком базы: он зовётся ровно тогда, когда автосохранение пишет профиль.

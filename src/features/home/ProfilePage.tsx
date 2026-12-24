@@ -49,12 +49,12 @@ export function ProfilePage() {
   // Форма редактируется локально и сохраняется по кнопке: посимвольная запись
   // в базу дёргала бы useLiveQuery на каждое нажатие и подменяла бы значение
   // под курсором.
-  const [draft, setDraft] = useState<{
+  const [draft, setDraft] = useState<Partial<{
     name: string;
     birthDate: string;
     heightCm: string;
     weightKg: string;
-  } | null>(null);
+  }> | null>(null);
 
   const p = settings?.profile;
   const age = ageFrom(p?.birthDate);
@@ -68,11 +68,12 @@ export function ProfilePage() {
   ]
     .filter(Boolean)
     .join(' · ');
-  const form = draft ?? {
+  const form = {
     name: p?.name ?? '',
     birthDate: p?.birthDate ?? '',
     heightCm: p?.heightCm != null ? String(p.heightCm) : '',
     weightKg: p?.weightKg != null ? String(p.weightKg) : '',
+    ...draft,
   };
   // САМО СОХРАНЯЕТСЯ, БЕЗ КНОПКИ. Пол на этом же экране сохранялся сразу, а
   // имя с ростом — по кнопке: две разные механики на одном экране, и человек
@@ -91,7 +92,9 @@ export function ProfilePage() {
   // Актуальные значения для сброса при уходе с экрана: эффект размонтирования
   // видит только то, что было при его создании.
   const formRef = useRef(form);
-  formRef.current = form;
+  useEffect(() => {
+    formRef.current = form;
+  });
 
   // Поля, которые человек менял в этом черновике, — в профиль пишутся только
   // они. Вес теперь приходит и синком (sync.ts): черновик, начатый до него,
@@ -103,9 +106,15 @@ export function ProfilePage() {
   // записанным, и только если его с тех пор не правили. Раньше он гас сразу
   // после записи: поле на миг возвращалось к прежнему значению — курсор
   // прыгал в конец, а набранное в этот миг пропадало вместе с соседним полем.
+  //
+  // Имя с пробелом на конце остаётся: в базе оно без пробела, и её ответ съел
+  // бы его под рукой («Аня», пауза, «Ким» → «АняКим»).
   const savedDraft = useRef<typeof draft>(null);
   useEffect(() => {
-    setDraft((d) => (d === savedDraft.current ? null : d));
+    setDraft((d) => {
+      if (!d || d !== savedDraft.current) return d;
+      return d.name !== d.name?.trim() ? { name: d.name } : null;
+    });
   }, [settings]);
 
   const set = (patch: Partial<typeof form>) => {
@@ -135,9 +144,7 @@ export function ProfilePage() {
     if (dirty.has('weightKg') && weightKg != null && weightKg !== before?.weightKg && weightKg >= 20 && weightKg <= 300) {
       await logMeasure('weight', todayKey(), weightKg);
     }
-    // Пробел на конце имени — человек ещё пишет: в базе имя без пробела, и
-    // её ответ съел бы его («Аня», пауза, «Ким» → «АняКим»).
-    if (f.name === f.name.trim()) savedDraft.current = f;
+    savedDraft.current = f;
     setSaved(true);
     clearTimeout(markTimer.current);
     markTimer.current = setTimeout(() => setSaved(false), 1600);

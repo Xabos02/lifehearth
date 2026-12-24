@@ -387,13 +387,12 @@ test('настройки чата: «Сохранить» ради инстру�
   await openApp(page, '/more/ai');
   await seedSyncAccount(page);
 
-  // Заглянул в настройки до первого вопроса, начал править имя и передумал:
-  // «Новый чат» в поле — не набранное, и автоназвание его сменит.
+  // Заглянул в настройки до первого вопроса, начал имя и закрыл без
+  // «Сохранить»: брошенное не должно всплыть и лечь поверх автоназвания.
   await page.getByRole('button', { name: 'Настройки чата' }).click();
   const title = page.getByLabel('Название');
   await expect(title).toHaveValue('Новый чат');
-  await title.fill('Новый чат!');
-  await title.fill('Новый чат');
+  await title.fill('По');
   await page.getByRole('button', { name: 'Закрыть' }).click();
 
   await page.getByPlaceholder('Сообщение…').fill('Куда поехать в январе');
