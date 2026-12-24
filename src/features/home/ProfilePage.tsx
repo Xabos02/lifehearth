@@ -29,6 +29,10 @@ function parseNumber(raw: string): number | null {
   return Number.isFinite(v) && v > 0 ? v : null;
 }
 
+/** Недописанное число («79,»): следующей ждут цифру. Рост сюда не попадает —
+ *  его поле пропускает только цифры. */
+const unfinished = (raw: string) => /[.,]$/.test(raw);
+
 /** Правка профиля поверх СВЕЖЕГО из базы, а не `p` кадра. Сохранение при
  *  уходе с экрана зовётся из первого кадра, где база ещё не ответила и `p`
  *  пуст: аватар стирался, а прежний вес считался новым. Фото так же
@@ -108,12 +112,16 @@ export function ProfilePage() {
   // прыгал в конец, а набранное в этот миг пропадало вместе с соседним полем.
   //
   // Имя с пробелом на конце остаётся: в базе оно без пробела, и её ответ съел
-  // бы его под рукой («Аня», пауза, «Ким» → «АняКим»).
+  // бы его под рукой («Аня», пауза, «Ким» → «АняКим»). Недописанный вес тоже:
+  // в базе его ещё нет.
   const savedDraft = useRef<typeof draft>(null);
   useEffect(() => {
     setDraft((d) => {
       if (!d || d !== savedDraft.current) return d;
-      return d.name !== d.name?.trim() ? { name: d.name } : null;
+      const rest: typeof d = {};
+      if (d.name !== d.name?.trim()) rest.name = d.name;
+      if (d.weightKg && unfinished(d.weightKg)) rest.weightKg = d.weightKg;
+      return Object.keys(rest).length ? rest : null;
     });
   }, [settings]);
 
@@ -122,17 +130,19 @@ export function ProfilePage() {
     const next = { ...form, ...patch };
     setDraft(next);
     clearTimeout(saveTimer.current);
-    // Незаконченное число («79,») не записываем: автосохранение переписывало
-    // поле в «79», следующая цифра давала «796».
-    if (/[.,]$/.test(next.weightKg) || /[.,]$/.test(next.heightCm)) return;
     saveTimer.current = setTimeout(() => void commit(next), 600);
   };
 
-  async function commit(f: typeof form) {
-    saveTimer.current = undefined;
+  async function commit(f: typeof form, leaving = false) {
     const dirty = touched.current;
     touched.current = new Set();
     const weightKg = parseNumber(f.weightKg);
+    // Недописанный вес не записываем: автосохранение переписывало поле в «79»,
+    // следующая цифра давала «796». Ждёт он один, остальные поля пишутся. При
+    // уходе ждать нечего — пишется и он, но одна запятая прежний вес не стирает.
+    const wait = unfinished(f.weightKg) && !(leaving && weightKg != null);
+    if (wait && dirty.delete('weightKg')) touched.current.add('weightKg');
+    if (!dirty.size) return;
     const patch: UserProfile = {};
     if (dirty.has('name')) patch.name = f.name.trim() || undefined;
     if (dirty.has('birthDate')) patch.birthDate = f.birthDate || null;
@@ -154,9 +164,8 @@ export function ProfilePage() {
   useEffect(() => {
     return () => {
       clearTimeout(markTimer.current);
-      if (saveTimer.current === undefined) return;
       clearTimeout(saveTimer.current);
-      void commit(formRef.current);
+      void commit(formRef.current, true);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);

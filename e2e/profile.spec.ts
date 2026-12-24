@@ -272,3 +272,50 @@ for (const { what, atSave, next, expected } of [
     await expect(page.getByLabel('Рост, см')).toHaveValue(String(expected.heightCm));
   });
 }
+
+// Недописанный вес («79,») ждёт своей цифры — и держал с собой весь экран:
+// новое имя не сохранялось ни по паузе, ни при уходе.
+for (const mark of [',', '.']) {
+  test(`недописанный вес «82${mark}» не держит остальные поля, а при уходе пишется и сам`, async ({ page }) => {
+    await openApp(page, '/home', { profile: { name: 'Аня', heightCm: 178, weightKg: 79 } });
+    await page.locator('a[href="/home/profile"]').click();
+    const name = page.getByLabel('Имя');
+    const weight = page.getByLabel('Вес, кг');
+    await expect(weight).toHaveValue('79');
+    const read = () =>
+      page.evaluate(async () => {
+        const { db } = await import('/src/db/db.ts');
+        const p = (await db.settings.get('app'))?.profile;
+        return [p?.name, p?.heightCm, p?.weightKg];
+      });
+
+    await weight.fill(`82${mark}`);
+    // Записывать пока нечего — и «Сохранено» экран не обещает. count(), а не
+    // toHaveCount: тот дождался бы, пока отметка погаснет сама.
+    await page.waitForTimeout(800);
+    expect(await page.getByText('Сохранено').count()).toBe(0);
+    await name.fill('Аня Пак');
+    await page.getByLabel('Рост, см').fill('179');
+    await expect.poll(read).toEqual(['Аня Пак', 179, 79]);
+    // Ответ базы не трогает недописанное: следующая цифра — его продолжение.
+    await page.waitForTimeout(200);
+    await expect(weight).toHaveValue(`82${mark}`);
+    await weight.fill(`82${mark}5`);
+    await expect.poll(read).toEqual(['Аня Пак', 179, 82.5]);
+
+    // Уход: дописывать больше некому — сохраняется и вес, хотя имя уже записано.
+    await weight.fill(`83${mark}`);
+    await name.fill('Аня Ким');
+    await expect.poll(read).toEqual(['Аня Ким', 179, 82.5]);
+    await page.getByRole('link', { name: /^Назад/ }).click();
+    await expect.poll(read).toEqual(['Аня Ким', 179, 83]);
+
+    // Одна запятая — не число и не «стёр»: прежний вес остаётся.
+    await page.locator('a[href="/home/profile"]').click();
+    await expect(weight).toHaveValue('83');
+    await weight.fill(mark);
+    await name.fill('Аня');
+    await page.getByRole('link', { name: /^Назад/ }).click();
+    await expect.poll(read).toEqual(['Аня', 179, 83]);
+  });
+}

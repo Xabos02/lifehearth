@@ -433,6 +433,74 @@ test('настройки чата: набранное имя не затирае
   await expect(page.getByRole('heading', { name: 'Поездка' })).toBeVisible();
 });
 
+// Чат, не выбранный руками, — это «самый свежий». Ответ, дождавшийся в фоне,
+// делал свежим другой чат, и открытая шторка молча переходила на него:
+// инструкция пропадала, «Сохранить» и «Удалить чат» доставались чужому чату.
+test('настройки чата: ответ, пришедший в другой чат, не переводит шторку на него', async ({ page }) => {
+  let release = () => {};
+  const gate = new Promise<void>((done) => (release = done));
+  await page.route('**/ai/chat', async (route) => {
+    await gate;
+    await route.fulfill({ contentType: 'application/json', json: { content: 'ок', model: GEMMA, usage: { in: 1, out: 1 } } });
+  });
+  await openApp(page, '/more/ai');
+  await seedSyncAccount(page);
+  await page.getByPlaceholder('Сообщение…').fill('долгий вопрос');
+  await page.getByRole('button', { name: 'Отправить' }).click();
+  await expect(page.getByText('думает…')).toBeVisible();
+  // Пока модель думает — новый чат, ушёл с экрана и вернулся: выбор забыт,
+  // открыт самый свежий, то есть новый.
+  await page.getByRole('button', { name: 'Новый чат' }).click();
+  await expect(page.getByRole('heading', { name: 'Новый чат' })).toBeVisible();
+  await page.getByRole('link', { name: 'Назад: Ещё' }).click();
+  await page.getByRole('link', { name: /ИИ/ }).first().click();
+  await expect(page.getByRole('heading', { name: 'Новый чат' })).toBeVisible();
+
+  await page.getByRole('button', { name: 'Настройки чата' }).click();
+  const prompt = page.getByLabel('Инструкция для модели');
+  await prompt.fill('отвечай кратко');
+
+  const chats = () =>
+    page.evaluate(async () => {
+      const { listChats } = await import('/src/lib/ai/llmRepo.ts');
+      return (await listChats()).map((c) => [c.title, c.systemPrompt, c.lastMessageText ?? '']);
+    });
+  release();
+  await expect.poll(chats).toEqual([['долгий вопрос', '', 'ок'], ['Новый чат', '', '']]);
+  // Ответ базы доходит до экрана следом — даём ему время подменить шторку.
+  await page.waitForTimeout(300);
+
+  await expect(page.getByLabel('Название')).toHaveValue('Новый чат');
+  await expect(prompt).toHaveValue('отвечай кратко');
+  await page.getByRole('button', { name: 'Сохранить' }).click();
+  await expect(prompt).toHaveCount(0);
+  expect(await chats()).toEqual([['долгий вопрос', '', 'ок'], ['Новый чат', 'отвечай кратко', '']]);
+
+  await page.getByRole('button', { name: 'Настройки чата' }).click();
+  await page.getByRole('button', { name: 'Удалить чат' }).click();
+  await expect(page.getByText('Удалить чат «Новый чат» со всей перепиской?')).toBeVisible();
+  await page.getByRole('button', { name: 'Удалить', exact: true }).click();
+  await expect.poll(chats).toEqual([['долгий вопрос', '', 'ок']]);
+});
+
+test('настройки чата: чат удалён в другой вкладке — шторка закрывается, а не открывает соседний', async ({ page }) => {
+  await openApp(page, '/more/ai');
+  await page.evaluate(async () => {
+    const { createChat, patchChat, listChats } = await import('/src/lib/ai/llmRepo.ts');
+    await patchChat((await listChats())[0]!.id, { title: 'Соседний' });
+    await patchChat((await createChat()).id, { title: 'Открытый' });
+  });
+  await expect(page.getByRole('heading', { name: 'Открытый' })).toBeVisible();
+  await page.getByRole('button', { name: 'Настройки чата' }).click();
+  await expect(page.getByLabel('Название')).toHaveValue('Открытый');
+  await page.evaluate(async () => {
+    const { removeChat, listChats } = await import('/src/lib/ai/llmRepo.ts');
+    await removeChat((await listChats()).find((c) => c.title === 'Открытый')!.id);
+  });
+  await expect(page.getByRole('heading', { name: 'Соседний' })).toBeVisible();
+  await expect(page.getByLabel('Название')).toHaveCount(0);
+});
+
 test('запись: попросил — задача появилась в «Задачах», под ответом карточка, «Отменить» её убирает', async ({ page }) => {
   // Первый круг — модель просит create_task, второй — финальный текст.
   // Запись настоящая: та же функция, что у формы задачи, поверх Dexie.
