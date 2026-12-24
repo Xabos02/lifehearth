@@ -285,6 +285,24 @@ test('правка с другого устройства видна и в то�
   await expect(page.locator('.note-editor')).toContainText('Чужая строка');
 });
 
+test('правка заметки, удалённой на другом устройстве, возвращает её, а не уходит в Корзину (NOTES-2)', async ({ page }) => {
+  await openApp(page, '/notes');
+  const id = await seedNote(page, 'Рецепт<div>мука</div>');
+  await page.goto(`/notes/${id}`);
+  await expect(page.locator('.note-editor')).toContainText('мука');
+  await page.evaluate(async (id) => {
+    const { db } = await import('/src/db/db.ts');
+    const ts = new Date().toISOString();
+    await db.notes.update(id, { deletedAt: ts, updatedAt: ts });
+  }, id);
+  await caretToEnd(page);
+  await page.keyboard.type(' и сахар', { delay: 20 });
+  await page.getByRole('button', { name: 'Готово', exact: true }).tap();
+  await expect(page).toHaveURL(/\/notes$/);
+  await expect(page.getByText('Рецепт')).toBeVisible();
+  expect(await notes(page)).toEqual([{ id, content: 'Рецепт<div>мука и сахар</div>', deletedAt: null }]);
+});
+
 test('обновление дожидается медленной записи, прежде чем перезагрузить (N6)', async ({ page }) => {
   await openApp(page, '/notes/new');
   await page.evaluate(() => navigator.serviceWorker.dispatchEvent(new Event('controllerchange')));

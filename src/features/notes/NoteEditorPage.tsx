@@ -485,6 +485,10 @@ export function NoteEditorPage() {
             title,
             content,
             pinned: pinnedRef.current,
+            // Заметку удалили на другом устройстве, а здесь в неё дописывают:
+            // правка возвращает её, а не уходит следом в Корзину под
+            // «Сохранено». Своё удаление сюда не доходит (deletedRef).
+            deletedAt: null,
           });
           // Свою же запись не должны принять за чужую: запоминаем её штамп.
           knownAtRef.current = (await db.notes.get(savedIdRef.current))?.updatedAt ?? null;

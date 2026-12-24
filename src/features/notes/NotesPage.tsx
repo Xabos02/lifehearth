@@ -41,7 +41,7 @@ import { FolderSheet } from './FolderSheet';
 import { folderIcon } from './folderIcon';
 import { checklistProgress } from './checklist';
 import { recoverUnsaved } from './unsavedNote';
-import { countNotesDeep, flattenTree, folderMoveTargets, reorderWithin } from './folderTree';
+import { countNotesDeep, flattenTree, folderMoveTargets, notesAt, reorderWithin } from './folderTree';
 import { useHoldToReorder } from '../tasks/useHoldToReorder';
 import { buzz } from '../../lib/feedback';
 import { ICON } from '../../components/ui/icons';
@@ -509,16 +509,18 @@ export function NotesPage() {
   // разложены. Иначе заметка видна и в папке, и в общем списке, и человек не
   // понимает, перенеслась она или скопировалась.
   const notes = useMemo(
-    () =>
-      level ? allNotes.filter((n) => n.folderId === level) : allNotes.filter((n) => !n.folderId),
-    [allNotes, level],
+    // До загрузки папок любая разложенная заметка выглядела бы осиротевшей.
+    () => (loaded ? notesAt(allNotes, folders, level) : []),
+    [allNotes, folders, level, loaded],
   );
   const countIn = (id: string) => countNotesDeep(allNotes, folders, id);
+  // Дерево папок шторки: подпапки сразу под родителем, с отступом.
+  const tree = useMemo(() => flattenTree(folders), [folders]);
   // Папки ТЕКУЩЕГО уровня: подпапки открытой папки, в корне — корневые.
   // Вложенность как в Apple Notes: каждый экран показывает один уровень.
   const levelFolders = useMemo(
-    () => folders.filter((f) => (f.parentId ?? null) === level),
-    [folders, level],
+    () => (level ? folders.filter((f) => f.parentId === level) : tree.filter((x) => x.depth === 0).map((x) => x.folder)),
+    [folders, tree, level],
   );
   const parent = current ? (folders.find((f) => f.id === current.parentId) ?? null) : null;
   // Другой уровень — другой экран, и открывается он с начала, как новый маршрут
@@ -571,8 +573,6 @@ export function NotesPage() {
   const pinned = filtered.filter((n) => n.pinned);
   const rest = filtered.filter((n) => !n.pinned);
 
-  // Дерево папок шторки: подпапки сразу под родителем, с отступом.
-  const tree = useMemo(() => flattenTree(folders), [folders]);
   const siblingsOf = (f: NoteFolder) => folders.filter((s) => (s.parentId ?? null) === (f.parentId ?? null));
 
   // Линия «встанет сюда» в шторке: перед соседом с этим индексом, а в конец

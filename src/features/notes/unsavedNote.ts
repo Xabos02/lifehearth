@@ -44,7 +44,7 @@ export async function recoverUnsaved(): Promise<string | null> {
         const cur = await db.notes.get(id);
         // Записалась сама или её позже поправили на другом устройстве — не трогаем.
         if (cur && cur.updatedAt < at) {
-          await update(db.notes, id, { title: note.title, content: note.content, pinned: note.pinned });
+          await update(db.notes, id, { title: note.title, content: note.content, pinned: note.pinned, deletedAt: null });
         }
         return null;
       }
