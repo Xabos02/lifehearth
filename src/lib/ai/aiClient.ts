@@ -192,7 +192,7 @@ export async function requestChat(params: {
   if (type.includes('text/event-stream')) return readStream(res, params.model, params.onDelta, params.signal);
 
   const data = (await res.json()) as Partial<AiReply>;
-  if (typeof data.content !== 'string') throw new AiError('provider', 'пустой ответ');
+  if (typeof data.content !== 'string') throw new AiError('provider', t('модель вернула пустой ответ'));
   return {
     content: data.content,
     model: typeof data.model === 'string' ? data.model : 'unknown',
@@ -210,7 +210,7 @@ async function readStream(
   onDelta: ((text: string) => void) | undefined,
   signal: AbortSignal | undefined,
 ): Promise<AiReply> {
-  if (!res.body) throw new AiError('provider', 'пустой поток');
+  if (!res.body) throw new AiError('provider', t('модель вернула пустой ответ'));
   const st = newStreamState();
   const reader = res.body.getReader();
   // stream:true в декодере обязателен: сетевой чанк может порвать UTF-8
@@ -238,7 +238,7 @@ async function readStream(
   // молчаливое «0→0 · готово» выглядит как сбой без объяснения.
   if (st.error) throw new AiError('provider', st.error);
   if (!st.content && !st.toolCalls.length) {
-    throw new AiError('provider', st.done ? 'модель вернула пустой ответ' : 'пустой ответ');
+    throw new AiError('provider', t('модель вернула пустой ответ'));
   }
   // Слоты без id/name — оборванные дельты вызова: исполнять нечего.
   const calls = st.toolCalls.filter((c) => c.id && c.name);

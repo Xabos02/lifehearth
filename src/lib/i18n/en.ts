@@ -1948,6 +1948,7 @@ export const EN: Record<string, string> = {
   'Ответ остановлен.': 'Reply stopped.',
   'Чат слишком длинный — начните новый.': 'This chat is too long — start a new one.',
   'Провайдер отказал: {msg}': 'Provider refused: {msg}',
+  'модель вернула пустой ответ': 'the model returned an empty answer',
   'Нет связи с сервером.': 'No connection to the server.',
   'Запрос отменён.': 'Request cancelled.',
   'Неизвестная ошибка.': 'Unknown error.',
