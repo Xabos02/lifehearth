@@ -248,6 +248,32 @@ test.describe('редактор', () => {
     await expect(page.locator('.note-editor ul.cl > li[data-done="1"]')).toHaveCount(1);
   });
 
+  test('зона галочки — 44×44, без просветов между пунктами и не на тексте (N15)', async ({ page }) => {
+    await newNote(page);
+    await page.keyboard.type('Дела');
+    await page.keyboard.press('Enter');
+    await page.getByRole('button', { name: 'Список задач' }).click();
+    await page.keyboard.type('Банк');
+    await page.keyboard.press('Enter');
+    await page.keyboard.type('Почта');
+    const items = page.locator('.note-editor ul.cl > li');
+    const [a, b] = [(await items.nth(0).boundingBox())!, (await items.nth(1).boundingBox())!];
+    expect(a.height).toBeGreaterThanOrEqual(44);
+    expect(b.y - (a.y + a.height)).toBeLessThan(1);
+    const text = await items.nth(1).evaluate((li) => {
+      const r = document.createRange();
+      r.selectNodeContents(li);
+      return r.getBoundingClientRect().x;
+    });
+    expect(text - b.x).toBeGreaterThanOrEqual(44);
+    // Края зоны второго пункта: углы сверху слева и снизу справа.
+    await page.touchscreen.tap(b.x + 1, b.y + 1);
+    await expect(items.nth(1)).toHaveAttribute('data-done', '1');
+    await page.touchscreen.tap(b.x + 43, b.y + b.height - 1);
+    await expect(items.nth(1)).not.toHaveAttribute('data-done', '1');
+    await expect(items.nth(0)).not.toHaveAttribute('data-done', '1');
+  });
+
   test('тап по тексту пункта ставит каретку, а не отмечает', async ({ page }) => {
     // Зона галочки узкая намеренно: шире — и она начнёт перехватывать тапы по
     // тексту, когда человек хочет просто поправить слово.
