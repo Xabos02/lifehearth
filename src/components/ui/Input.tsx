@@ -113,7 +113,7 @@ export function Textarea({
  *  250px, и с text-sm самый длинный вариант («Классический», 100.6px) вместе с
  *  подписью строки туда физически не влезает — при text-xs влезает с запасом. */
 const compactBase =
-  'rounded-lh-sm border border-lh-border bg-lh-surface-2 py-1.5 pl-2 text-xs text-lh-text-primary outline-none transition-[border-color] focus:border-lh-accent-border';
+  'min-h-11 rounded-lh-sm border border-lh-border bg-lh-surface-2 py-1.5 pl-2 text-xs text-lh-text-primary outline-none transition-[border-color] focus:border-lh-accent-border';
 
 /** Выпадающий список в едином со всеми полями виде: та же тонкая граница и
  *  фокус-кольцо, что у Input, плюс своя стрелка (нативную убирает

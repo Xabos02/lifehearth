@@ -35,7 +35,7 @@ async function small(page: Page, rootSel = 'body'): Promise<string[]> {
   return page.evaluate((rootSel) => {
     const bad: string[] = [];
     const root = [...document.querySelectorAll(rootSel)].at(-1)!;
-    for (const el of root.querySelectorAll('button, a[href], [role="button"]')) {
+    for (const el of root.querySelectorAll('button, a[href], [role="button"], select')) {
       const cs = getComputedStyle(el);
       if (cs.visibility === 'hidden' || cs.opacity === '0' || cs.pointerEvents === 'none') continue;
       const r = el.getBoundingClientRect();

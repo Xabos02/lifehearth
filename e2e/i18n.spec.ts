@@ -124,3 +124,22 @@ test('английский: одно русское слово в разных �
   await expect(page.getByRole('button', { name: 'Remove', exact: true })).toHaveCount(4);
   await expect(page.getByRole('button', { name: 'Clear', exact: true })).toHaveCount(0);
 });
+
+test('английский: дата синхронизации и плашка переноса раздела — без русских слов', async ({ page }) => {
+  await openApp(page, '/more/settings', { language: 'en' });
+  await page.evaluate(async () => {
+    const { db } = await import('/src/db/db.ts');
+    const { generateKey } = await import('/src/lib/crypto.ts');
+    await db.sync.put({
+      id: 'config', accountId: 'acc', authToken: 'tok', key: await generateKey(), enabled: true,
+      lastPullAt: '', lastPushAt: '', lastSyncedAt: '2026-12-13T08:06:00.000Z',
+    });
+  });
+  await expect(page.getByText(/^Last: /)).toHaveText(/Dec 13/);
+
+  await openApp(page, '/more/settings/sections', { language: 'en' });
+  await page.locator('[data-zone="enabled"]').getByText('Tasks', { exact: true }).hover();
+  await page.mouse.down();
+  await expect(page.locator('.fixed.z-\\[70\\]')).toHaveText('Tasks');
+  await page.mouse.up();
+});

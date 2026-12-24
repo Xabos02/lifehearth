@@ -136,6 +136,71 @@ test.describe('переезд на новый телефон', () => {
     await ctxB.close();
   });
 
+  // Человек восстанавливается и не понимает, что ключ просто обрезан: экран
+  // показывал «Unterminated string in JSON…» и «Failed to execute 'atob'…».
+  test('обрезанный или чужой ключ — понятные слова, а не ошибка браузера', async ({ page }) => {
+    await page.route(WORKER_MATCH, makeServer().handle);
+    await openApp(page, '/more/settings');
+    const key = await page.evaluate(async () => {
+      const { encodePairing } = await import('/src/lib/crypto.ts');
+      return encodePairing({ v: 1, accountId: 'acc-1', authToken: 'tok-1', key: 'A'.repeat(43) });
+    });
+    await page.getByRole('button', { name: 'У меня уже есть данные — подключить по ключу' }).click();
+    await page.getByText('Вставить ключ').click();
+    for (const bad of [key.slice(0, 90), 'мой ключ', `${key}=`.replace('e', '*')]) {
+      await page.getByPlaceholder('Вставьте ключ восстановления или код с другого устройства').fill(bad);
+      await page.getByRole('button', { name: 'Подключить', exact: true }).click();
+      await expect(page.getByText('Это не ключ LifeHearth или он вставлен не целиком', { exact: false })).toBeVisible();
+      await expect(page.getByText(/JSON|atob/)).toHaveCount(0);
+    }
+  });
+
+  // Любой сбой назывался «Проверьте связь» — и человек искал причину не там.
+  test('восстановление из облака называет настоящую причину', async ({ page }) => {
+    const server = makeServer();
+    let ciphertext = '';
+    await page.route(WORKER_MATCH, (route) =>
+      route.request().url().endsWith('/backup/get')
+        ? route.fulfill({ json: { chunks: [{ chunk: 0, ciphertext }], updatedAt: new Date().toISOString() } })
+        : server.handle(route),
+    );
+    await openApp(page, '/more/settings/backup');
+    const sealed = await page.evaluate(async () => {
+      const { db } = await import('/src/db/db.ts');
+      const { encryptJSON, generateKey } = await import('/src/lib/crypto.ts');
+      const { exportBackup } = await import('/src/db/backup.ts');
+      const key = await generateKey();
+      await db.sync.put({
+        id: 'config', accountId: 'acc', authToken: 'tok', key, enabled: true,
+        lastPullAt: '', lastPushAt: '', lastSyncedAt: '',
+      });
+      const file = await exportBackup();
+      return {
+        newer: await encryptJSON(key, JSON.stringify({ ...file, schemaVersion: 9999 })),
+        alien: await encryptJSON(await generateKey(), JSON.stringify(file)),
+        good: await encryptJSON(key, JSON.stringify(file)),
+      };
+    });
+    const restore = page.getByRole('button', { name: 'Восстановить из облака' });
+    ciphertext = sealed.newer;
+    await restore.click();
+    await expect(page.getByText('Резервная копия создана более новой версией приложения')).toBeVisible();
+    ciphertext = sealed.alien;
+    await restore.click();
+    await expect(page.getByText('Копия в облаке зашифрована другим ключом', { exact: false })).toBeVisible();
+    // Запись не прошла: места на телефоне нет.
+    ciphertext = sealed.good;
+    await page.evaluate(async () => {
+      const { db } = await import('/src/db/db.ts');
+      db.settings.hook('creating', () => {
+        throw new DOMException('нет места', 'QuotaExceededError');
+      });
+    });
+    await restore.click();
+    await page.getByRole('button', { name: 'Восстановить', exact: true }).last().click();
+    await expect(page.getByText('Не удалось восстановить данные: на телефоне не хватает места', { exact: false })).toBeVisible();
+  });
+
   test('пока ключ не сохранён, настройки об этом говорят', async ({ browser }) => {
     const server = makeServer();
     const ctx = await browser.newContext();

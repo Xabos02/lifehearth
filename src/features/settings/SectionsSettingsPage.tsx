@@ -491,7 +491,7 @@ export function SectionsSettingsPage() {
           className="pointer-events-none fixed z-[70] max-w-[60vw] -translate-y-1/2 translate-x-3 truncate rounded-xl border border-lh-accent bg-lh-surface-2 px-3 py-2 text-sm font-semibold shadow-lg shadow-black/30"
           style={{ left: pointer.x, top: pointer.y }}
         >
-          {SECTION_BY_ID.get(dragId)?.label}
+          {t(SECTION_BY_ID.get(dragId)?.label ?? '')}
         </div>
       )}
     </Screen>

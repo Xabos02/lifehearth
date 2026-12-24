@@ -6,6 +6,7 @@ import { Sheet } from '../../../components/ui/Sheet';
 import { Button } from '../../../components/ui/Button';
 import { SegmentedControl } from '../../../components/ui/SegmentedControl';
 import { startPairing, awaitPairing, connectSync, runSync } from '../../../lib/sync';
+import { decodeMeet, decodePairing } from '../../../lib/crypto';
 import { extractRecoveryCode } from '../../../lib/recoveryKey';
 import { t } from '../../../lib/i18n';
 import { ICON } from '../../../components/ui/icons';
@@ -50,12 +51,21 @@ export function PairingSheet({ open, mode, onClose, onConnected }: Props) {
   useEffect(() => {
     connectRef.current = (raw: string) => {
       if (busy) return;
-      setBusy(true);
       setError('');
+      const code = extractRecoveryCode(raw);
+      // Разбираем до обмена: обрезанный ключ падал ошибкой браузера — «JSON
+      // Parse error», «atob», — и по ней не понять, что ключ просто не целиком.
+      try {
+        if (!decodeMeet(code)) decodePairing(code);
+      } catch {
+        setError(t('Это не ключ LifeHearth или он вставлен не целиком. Скопируйте его ещё раз, от начала до конца.'));
+        return;
+      }
+      setBusy(true);
       // extractRecoveryCode: человек вставляет то, что у него в руках, — а в
       // руках у него файл ключа целиком, с шапкой и переносами. Раньше поле
       // принимало только голый код и на всё отвечало «проверьте код».
-      void connectSync(extractRecoveryCode(raw))
+      void connectSync(code)
         .then(() => runSync())
         .then(() => {
           onConnected?.();

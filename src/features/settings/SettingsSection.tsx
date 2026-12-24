@@ -89,7 +89,7 @@ export function LinkRow({
       className="flex min-h-13 items-center gap-3 border-t border-lh-border px-4 py-2.5 first:border-t-0 active:bg-lh-surface-2"
     >
       {Icon && <IconTile icon={Icon} />}
-      <span className="min-w-0 flex-1 truncate">{label}</span>
+      <span className="min-w-0 flex-1">{label}</span>
       {value != null && <span className="shrink-0 text-sm text-lh-text-secondary">{value}</span>}
       <GFaChevronRight size={ICON.inline} className="shrink-0 text-lh-text-secondary" />
     </Link>
@@ -118,7 +118,9 @@ export function ButtonRow({
       className="flex min-h-13 w-full items-center gap-3 border-t border-lh-border px-4 py-2.5 text-left first:border-t-0 active:bg-lh-surface-2"
     >
       {Icon && <IconTile icon={Icon} />}
-      <span className="min-w-0 flex-1 truncate">{label}</span>
+      {/* Переносится, как у Row: рядом с «Показать заново» от «Расстановки
+          приоритетов» оставалось одно слово с многоточием. */}
+      <span className="min-w-0 flex-1">{label}</span>
       <span className="shrink-0 text-sm font-semibold text-lh-accent">{action}</span>
     </button>
   );
