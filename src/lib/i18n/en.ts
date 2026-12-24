@@ -1289,6 +1289,7 @@ export const EN: Record<string, string> = {
   'Профиль': 'Profile',
   'Файл больше {mb} МБ': 'File is over {mb} MB',
   'Не удалось сохранить фото. Попробуйте ещё раз': "Couldn't save the photo. Try again",
+  'Не удалось сохранить профиль. Попробуйте ещё раз': "Couldn't save the profile. Try again",
   'Заменить фото': 'Replace photo',
   'Имя': 'Name',
   'Как вас зовут': "What's your name",
