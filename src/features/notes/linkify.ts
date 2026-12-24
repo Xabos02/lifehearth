@@ -115,13 +115,53 @@ export function hasAddress(text: string): boolean {
   return splitByAddress(text).some((p) => p.href);
 }
 
+/** Наша ли это ссылка: адрес взят из её же текста, а не задан отдельно
+ *  («ozon.ru», ведущий на страницу товара, приезжает из браузера и своего
+ *  адреса терять не должен). Запоминаем ДО правки: после неё текст с адресом
+ *  уже разошёлся, и отличить одно от другого нельзя. */
+const own = new WeakMap<Element, boolean>();
+
+function isOwn(a: Element): boolean {
+  let mine = own.get(a);
+  if (mine === undefined) {
+    const [only, ...more] = splitByAddress(a.textContent ?? '');
+    mine = more.length === 0 && only.href === a.getAttribute('href');
+    own.set(a, mine);
+  }
+  return mine;
+}
+
+/** Перед правкой с клавиатуры: запомнить, какие ссылки поставлены по тексту. */
+export function rememberOwnLinks(root: HTMLElement): void {
+  root.querySelectorAll('a[href]').forEach(isOwn);
+}
+
+/** Снять свои ссылки, чей текст поправили внутри или дописали вплотную: адрес
+ *  в них остался прежним. Дальше их распознает общий обход. */
+function dropStaleLinks(root: HTMLElement): boolean {
+  let dropped = false;
+  for (const a of root.querySelectorAll('a[href]')) {
+    if (!isOwn(a) || a.children.length > 0) continue;
+    const text = a.textContent ?? '';
+    const next = a.nextSibling?.nodeType === Node.TEXT_NODE ? (a.nextSibling.textContent ?? '') : '';
+    const [first] = splitByAddress(text + /^\S*/.exec(next)![0]);
+    if (first.text === text && first.href === a.getAttribute('href')) continue;
+    a.replaceWith(...a.childNodes);
+    dropped = true;
+  }
+  // Склеить обрывки: адрес ищется внутри одного текстового узла.
+  if (dropped) root.normalize();
+  return dropped;
+}
+
 /** Превратить адреса в живом DOM редактора в ссылки.
  *
  *  Текст не меняется ни на символ — только оборачивается, поэтому смещение
  *  каретки, снятое до вызова, остаётся верным и после.
  *
- *  Возвращает true, если что-то обернули. */
+ *  Возвращает true, если что-то изменилось. */
 export function linkifyIn(root: HTMLElement): boolean {
+  const dropped = dropStaleLinks(root);
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
   const targets: Text[] = [];
   let n: Node | null;
@@ -146,5 +186,5 @@ export function linkifyIn(root: HTMLElement): boolean {
     }
     t.replaceWith(frag);
   }
-  return targets.length > 0;
+  return dropped || targets.length > 0;
 }

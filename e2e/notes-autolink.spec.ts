@@ -86,6 +86,66 @@ test.describe('набранный адрес', () => {
     await expect(links(page)).toHaveAttribute('href', 'https://vk.com/market', { timeout: 7000 });
   });
 
+  test('исправленный и дописанный адрес ведёт туда, что на экране (N10)', async ({ page }) => {
+    await newNote(page);
+    await page.keyboard.type('Ссылки');
+    await page.keyboard.press('Enter');
+    // Опечатка поправлена после пробела: адрес уже стал ссылкой.
+    await page.keyboard.type('vk.com/kabel ');
+    await expect(links(page)).toHaveAttribute('href', 'https://vk.com/kabel');
+    await page.keyboard.press('Backspace');
+    await page.keyboard.type('i');
+    // Поправили и сразу нажали — проверить.
+    await page.evaluate(() => {
+      const w = window as unknown as { __opened: string[] };
+      w.__opened = [];
+      window.open = ((url: string) => (w.__opened.push(url), null)) as typeof window.open;
+    });
+    await links(page).tap();
+    expect(await page.evaluate(() => (window as unknown as { __opened: string[] }).__opened)).toEqual(['https://vk.com/kabeli']);
+    await page.keyboard.type(' ');
+    await expect(links(page)).toHaveText('vk.com/kabeli');
+    await expect(links(page)).toHaveAttribute('href', 'https://vk.com/kabeli');
+    // Путь дописан к домену и последним словом: ловит уход с заметки.
+    await page.keyboard.press('Enter');
+    await page.keyboard.type('ozon.ru ');
+    await page.keyboard.press('Backspace');
+    await page.keyboard.type('/product/123');
+    await page.locator('.note-editor').evaluate((el: HTMLElement) => el.blur());
+    await expect(links(page).nth(1)).toHaveText('ozon.ru/product/123');
+    await expect(links(page).nth(1)).toHaveAttribute('href', 'https://ozon.ru/product/123');
+    await expect(links(page)).toHaveCount(2);
+  });
+
+  test('буква, стёртая внутри адреса, меняет и саму ссылку (N10)', async ({ page }) => {
+    await newNote(page);
+    await page.keyboard.type('Ссылки');
+    await page.keyboard.press('Enter');
+    await page.keyboard.type('vk.com/kabell дальше');
+    // Каретка внутрь ссылки: тапом не поставить, клавишами — можно.
+    for (let i = 0; i < ' дальше'.length + 1; i++) await page.keyboard.press('ArrowLeft');
+    await page.keyboard.press('Backspace');
+    await page.locator('.note-editor').evaluate((el: HTMLElement) => el.blur());
+    await expect(links(page)).toHaveText('vk.com/kabel');
+    await expect(links(page)).toHaveAttribute('href', 'https://vk.com/kabel');
+  });
+
+  test('ссылка со своим адресом от правки рядом не меняется', async ({ page }) => {
+    // Из браузера приезжает «ozon.ru», ведущий на страницу товара: адрес задан
+    // отдельно от текста, и переписывать его по тексту нельзя.
+    await newNote(page);
+    await page.evaluate(() => {
+      const dt = new DataTransfer();
+      dt.setData('text/html', '<p>Купить на <a href="https://www.ozon.ru/product/77?from=x">ozon.ru</a> сегодня</p>');
+      document
+        .querySelector('.note-editor')!
+        .dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }));
+    });
+    await page.keyboard.type(' или завтра ');
+    await page.locator('.note-editor').evaluate((el: HTMLElement) => el.blur());
+    await expect(links(page)).toHaveAttribute('href', 'https://www.ozon.ru/product/77?from=x');
+  });
+
   test('«Отменить» после распознавания не ломает текст', async ({ page }) => {
     // Ссылку оборачиваем правкой DOM, а она в стек отмены браузера не попадает.
     // Проверяем не «отмена снимает ссылку» (этого и не обещаем), а что заметка

@@ -50,7 +50,7 @@ import {
 import { isRefused, shouldCapitalize, type CapitalizeMemo } from '../../lib/autocapitalize';
 import { closestChecklistItem, DONE_ATTR, hitCheckbox, toggleChecklist, toggleItem } from './checklist';
 import { sanitizeNoteHtml } from './sanitize';
-import { linkifyIn } from './linkify';
+import { linkifyIn, rememberOwnLinks } from './linkify';
 import { clipboardHtmlToNoteHtml, plainTextToNoteHtml } from './pasteHtml';
 import { NoteAttachments } from './NoteAttachments';
 import { NoteHistory } from './noteHistory';
@@ -320,6 +320,7 @@ export function NoteEditorPage() {
       const ev = e as InputEvent;
       if (ev.inputType === 'historyUndo' || ev.inputType === 'historyRedo') return; // см. travel
       history.beforeInput(el, ev);
+      rememberOwnLinks(el);
       // Человек стёр символ — возможно, ровно нашу подстановку. Помечаем и
       // ждём: если следом придёт та же буква в то же место, значит он с нами
       // не согласен и настаивает на строчной.
@@ -1154,7 +1155,17 @@ export function NoteEditorPage() {
           // Chromium шлёт pointerdown неотменяемым (прокрутка по touch-action
           // разрешена), и preventDefault тут ничего не делает; её держит
           // onMouseDown ниже.
-          const a = (e.target as Element | null)?.closest?.('a[href]');
+          let a = (e.target as Element | null)?.closest?.('a[href]');
+          const el = editorRef.current;
+          const at = el && caretOffset(el);
+          // Адрес поправили и сразу нажали — пробела или ухода фокуса ещё не
+          // было, и ссылка вела бы на прежний.
+          if (a && el && linkifyIn(el)) {
+            if (at !== null) setCaretAtOffset(el, at);
+            editsRef.current += 1;
+            dirtyRef.current = true;
+            a = document.elementFromPoint(e.clientX, e.clientY)?.closest('a[href]');
+          }
           if (a instanceof HTMLAnchorElement) {
             linkTapRef.current = { href: a.getAttribute('href')!, x: e.clientX, y: e.clientY };
             return;
@@ -1165,7 +1176,7 @@ export function NoteEditorPage() {
           const li = closestChecklistItem(e.target as Node);
           if (!li || !hitCheckbox(li, e.clientX)) return;
           e.preventDefault();
-          if (editorRef.current) history.mark(editorRef.current);
+          if (el) history.mark(el);
           toggleItem(li);
           // Отметка пункта — только Android (PROTOCOL §6.4): галочка — часть
           // текста редактора, не кнопка, и накладку Haptic сюда не положить.
