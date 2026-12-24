@@ -62,3 +62,12 @@ test('выбор женского пола включает раздел сам 
   await expect(page.locator('[data-zone="enabled"]').getByText('Женские дни', { exact: true })).toBeVisible();
   await expect(page.locator('[data-zone="hidden"]').getByText('Женские дни', { exact: true })).toHaveCount(0);
 });
+
+// Просьба Влада 24.12.2026: на первом экране только вопрос, одна строка и два
+// слова — без «например, „Женские дни“» и без подписей под вариантами.
+test('экран «Ваш пол»: одна строка сверху, у вариантов — только название', async ({ page }) => {
+  await page.goto('/');
+  await expect(page.getByText('От ответа зависит набор разделов.', { exact: true })).toBeVisible();
+  await expect(page.getByRole('radio', { name: 'Женский', exact: true })).toBeVisible();
+  await expect(page.getByRole('radio', { name: 'Мужской', exact: true })).toBeVisible();
+});
