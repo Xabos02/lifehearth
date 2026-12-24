@@ -815,8 +815,8 @@ export const EN: Record<string, string> = {
   'Заметка создана': 'Note created',
   'Что сохранить?': 'What should we save?',
   'Пока нет целей': 'No goals yet',
-  'Создайте цель и привяжите к ней задачи и привычки — прогресс будет считаться сам':
-    'Create a goal and link tasks and habits to it — progress counts itself',
+  'Создайте цель и привяжите к ней задачи — прогресс будет считаться сам':
+    'Create a goal and link tasks to it — progress counts itself',
   'На паузе': 'Paused',
   'Завершённые': 'Finished',
   'Новая цель': 'New goal',

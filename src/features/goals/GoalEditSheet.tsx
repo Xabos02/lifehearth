@@ -9,6 +9,7 @@ import { Button } from '../../components/ui/Button';
 import { AutoGrowTextarea, Field, Input } from '../../components/ui/Input';
 import { SegmentedControl } from '../../components/ui/SegmentedControl';
 import { Sheet } from '../../components/ui/Sheet';
+import { HIT_SLOP_44 } from '../../components/ui/hitSlop';
 import { ICON } from '../../components/ui/icons';
 import { confirmAction } from '../../components/ui/confirmStore';
 import { useUnsaved } from '../../components/ui/unsaved';
@@ -133,7 +134,7 @@ function GoalEditForm({
                 type="button"
                 aria-label={t('Цвет {c}', { c })}
                 onClick={() => setColor(c)}
-                className={`flex size-9 items-center justify-center rounded-full ${swatchEdge(c)}`}
+                className={`flex size-9 items-center justify-center rounded-full ${swatchEdge(c)} ${HIT_SLOP_44}`}
                 style={{ background: c }}
               >
                 {color === c && (

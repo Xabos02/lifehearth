@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import type { Task } from '../db/types';
-import { projectProgress } from './progress';
+import type { Goal, Task } from '../db/types';
+import { goalProgress, projectProgress } from './progress';
 
 const task = (over: Partial<Task> = {}): Task =>
   ({ id: Math.random().toString(36), completedAt: null, recurrence: null, ...over }) as Task;
@@ -39,5 +39,25 @@ describe('projectProgress', () => {
   it('ничего не сделано — 0, всё сделано — 100', () => {
     expect(projectProgress([task()], [])).toBe(0);
     expect(projectProgress([], [done()])).toBe(100);
+  });
+});
+
+describe('goalProgress', () => {
+  const numeric = (currentValue: number, targetValue = 200) =>
+    ({ progressMode: 'numeric', currentValue, targetValue }) as Goal;
+
+  it('100% — только когда цель взята: на них гаснет срок', () => {
+    expect(goalProgress(numeric(199))).toBe(99);
+    expect(goalProgress(numeric(200))).toBe(100);
+    expect(goalProgress(numeric(250))).toBe(100);
+    const tasks = Array.from({ length: 200 }, (_, i) => (i ? done() : task()));
+    expect(goalProgress({ progressMode: 'tasks' } as Goal, tasks)).toBe(99);
+    expect(goalProgress({ progressMode: 'tasks' } as Goal, tasks.slice(1))).toBe(100);
+  });
+
+  it('без сделанного и без цели — 0', () => {
+    expect(goalProgress(numeric(0))).toBe(0);
+    expect(goalProgress(numeric(5, 0))).toBe(0);
+    expect(goalProgress({ progressMode: 'tasks' } as Goal, [])).toBe(0);
   });
 });
