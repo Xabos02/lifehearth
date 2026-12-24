@@ -21,7 +21,7 @@ interface Props {
 
 export function LogSessionSheet({ open, onClose, item }: Props) {
   return (
-    <Sheet open={open} onClose={onClose} title={t('Сколько занимался?')}>
+    <Sheet open={open} onClose={onClose} title={t('Сколько занимались?')}>
       <SessionForm key={item.id} item={item} onClose={onClose} />
     </Sheet>
   );
@@ -88,7 +88,7 @@ function SessionForm({ item, onClose }: { item: LearningItem; onClose: () => voi
         />
       </Field>
 
-      <Field label={t('Над чем работал')}>
+      <Field label={t('Над чем работали')}>
         <Input
           value={note}
           onChange={(e: ChangeEvent<HTMLInputElement>) => setNote(e.target.value)}

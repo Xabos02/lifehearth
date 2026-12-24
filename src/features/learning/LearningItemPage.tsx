@@ -11,7 +11,7 @@ import { addDaysKey, formatRu, fromKey, todayKey, toKey, WEEKDAY_LABELS } from '
 import { formatDuration } from '../../lib/duration';
 import { formatNum } from '../../lib/finance';
 import { t } from '../../lib/i18n';
-import { forecastPerWeek, pace, recentPace, unitLabel, weeksAtPace } from '../../lib/learningPace';
+import { forecastPerWeek, pace, recentPace, unitLabel, weeklyNeed, weeksAtPace } from '../../lib/learningPace';
 import { ICON } from '../../components/ui/icons';
 import { GFaCircleCheckSolid, GFaCircleExclamation, GFaClock, GFaPen } from '../../components/ui/glyphs';
 import { KIND_ICONS, KIND_LABEL } from './kinds';
@@ -199,7 +199,7 @@ function Summary({
       ? Math.round(differenceInCalendarDays(fromKey(finish), fromKey(item.dueDate)) / 7)
       : null;
   const remaining = Math.round(sched.remaining);
-  const perWeek = Math.round(sched.perWeek * 10) / 10;
+  const perWeek = weeklyNeed(item.progressUnit, sched.perWeek);
 
   return (
     <div className="grid grid-cols-2 gap-3">

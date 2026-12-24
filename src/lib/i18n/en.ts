@@ -1156,10 +1156,10 @@ export const EN: Record<string, string> = {
   'просрочено': 'overdue',
   '{n} дн.': '{n} d',
   'стр.': 'pp.',
-  'Сколько занимался?': 'How long did you study?',
+  'Сколько занимались?': 'How long did you study?',
   'Или своё время, часов': 'Or your own time, hours',
   'Например, 2,5': 'e.g. 2.5',
-  'Над чем работал': 'What you worked on',
+  'Над чем работали': 'What you worked on',
   'Необязательно': 'Optional',
   'Записать {time}': 'Log {time}',
   'Записать': 'Log',
@@ -1168,7 +1168,7 @@ export const EN: Record<string, string> = {
   'Например, 40': 'e.g. 40',
   '{a} из {b}\u00A0ч': '{a} of {b}\u00A0h',
   'Успеть до': 'Finish by',
-  'Со сроком приложение считает, сколько нужно в неделю, и предупреждает, когда начинаешь отставать.':
+  'Со сроком приложение считает, сколько нужно в неделю, и предупреждает, когда начинаете отставать.':
     'With a deadline the app works out your weekly pace and warns you when you start falling behind.',
   'Мысли, цитаты, выводы…': 'Thoughts, quotes, takeaways…',
   'Удалить материал?': 'Delete this material?',

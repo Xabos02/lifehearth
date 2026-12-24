@@ -212,3 +212,34 @@ test('«финиш» считает темп в единицах материа�
   // Месяц и год финиша — один абзац плитки, год отбит отступом, не пробелом.
   await expect(page.getByText('окт.2026', { exact: true })).toBeVisible();
 });
+
+test('часть плана, пришедшая с другого устройства, не стирается сохранением открытого окна', async ({ page }) => {
+  await openApp(page, '/more/learning');
+  await seed(page, [material('l-two', 'Книга на двоих')], [
+    part('l-two', 'p1', 'Глава 1', 0),
+    part('l-two', 'p2', 'Глава 2', 1),
+  ]);
+  await page.goto('/more/learning/l-two');
+  await page.getByRole('button', { name: 'Изменить план', exact: true }).click();
+  await page.getByRole('textbox').fill('Глава 1\nГлава 2. Основы');
+  // На другом устройстве тем временем дописали главу 3, а главу 1 закрыли.
+  await seed(page, [], [part('l-two', 'p3', 'Глава 3', 2), part('l-two', 'p1', 'Глава 1', 0, { doneAt: '2026-09-01' })]);
+  await expect(page.getByText('1 из 3', { exact: true })).toBeAttached();
+  await expect(page.getByRole('textbox')).toHaveValue('Глава 1\nГлава 2. Основы');
+  await page.getByRole('button', { name: 'Сохранить план', exact: true }).click();
+  await expect(page.getByRole('textbox')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Глава 2. Основы', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Глава 3', exact: true })).toBeVisible();
+  await expect(page.getByText('1 из 3', { exact: true })).toBeVisible();
+});
+
+test('норма на неделю в страницах — целым числом', async ({ page }) => {
+  await page.clock.setFixedTime(new Date('2026-09-01T10:00:00'));
+  await openApp(page, '/more/learning');
+  // Осталось 300 страниц и 23 дня — 91,3 в неделю.
+  await seed(page, [material('l-week', 'Книга к сроку', { progressCurrent: 40, dueDate: '2026-09-24' })]);
+  await page.goto('/more/learning');
+  await expect(page.getByText('Нужно 92 стр. в неделю')).toBeVisible();
+  await page.goto('/more/learning/l-week');
+  await expect(page.getByText('92стр.', { exact: true })).toBeVisible();
+});

@@ -81,7 +81,7 @@ function EnergyRow({ item, onOpen }: { item: EnergyItem; onOpen: () => void }) {
         <Icon size={ICON.action} aria-hidden />
       </span>
       <span className="min-w-0 flex-1">
-        <span className="block truncate">{item.title}</span>
+        <span className="line-clamp-2 break-words">{item.title}</span>
         {/* Категория — текстом: иконка есть только у предложенных, своя
             категория получает знак раздела, а читалке иконка не видна. */}
         {item.category && (
