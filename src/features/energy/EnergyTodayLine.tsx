@@ -8,48 +8,38 @@ import { useNavLayout } from '../../hooks/useNavLayout';
 import { toggleEnergyLevel } from './energyRepo';
 import type { EnergyLevel } from '../../db/types';
 import { Haptic } from '../../components/ui/Haptic';
+import { ICON } from '../../components/ui/icons';
+import { SECTION_BY_ID } from '../../lib/sections';
 
-/** Шкала 1–5 одной строкой: отметка ставится одним тапом прямо с «Сегодня».
- *  Ежедневный ритуал выживает, только если он в один жест — переход в раздел
- *  ради отметки его бы убил.
+const EnergyIcon = SECTION_BY_ID.get('energy')!.icon;
+
+/** Шкала 1–5 одной тонкой строкой внизу «Сегодня»: отметка ставится одним
+ *  тапом прямо отсюда. Ежедневный ритуал выживает, только если он в один жест —
+ *  переход в раздел ради отметки его бы убил.
  *
- *  Поэтому пока отметки НЕТ, шкала всегда здесь, во всю ширину.
- *
- *  Сворачивается она НЕ в момент тапа, а со следующего открытия экрана. Две
- *  причины, обе про руки: исчезнуть под пальцем сразу после нажатия — значит
- *  дёрнуть ленту в момент, когда человек ещё смотрит на неё; и снять
- *  ошибочную отметку повторным тапом по той же цифре (так это и работает)
- *  стало бы нельзя — пришлось бы сперва разворачивать. Поэтому свёрнутым
- *  экран встречает того, кто УЖЕ отметился раньше, а поставивший отметку
- *  сейчас видит шкалу до ухода с экрана.
- *
- *  `open` — раскрытие по тапу на ячейку полосы: изменить отметку можно в
- *  любой момент и снова одним тапом. */
-export function EnergyTodayLine({ collapsed = false }: { collapsed?: boolean }) {
+ *  Строка стоит здесь всегда, и до отметки, и после: снять или поправить её —
+ *  тот же тап по цифре. Раньше отмеченная сворачивалась в полосу дня наверху;
+ *  Влад 24.12.2026 попросил держать силы «в самом низу» и «минималистично»
+ *  (канва design/today-bottom, А). Что значит цифра, говорит её aria-label, а
+ *  словами — раздел «Энергия». */
+export function EnergyTodayLine() {
   const { hidden } = useNavLayout();
   const today = todayKey();
   const logs = useLiveQuery(() => db.energyLogs.toArray(), []);
   const current = levelByDate(alive(logs ?? [])).get(today) ?? null;
 
-
   // После хуков, не раньше: порядок хуков в React не может зависеть от условия.
   // Скрытый раздел молчит — выключивший «Энергию» не должен видеть ни строку
   // ввода, ни намёков на неё (то же правило, что у привычек в HabitsToday).
   if (hidden.includes('energy')) return null;
-  // Свёрнуто — значит день отметили ДО открытия экрана и значение показывает
-  // полоса; дублировать его здесь нечем. Решение принимает TodayPage по
-  // снимку (useDayOpenSnapshot), чтобы полоса и блок не разошлись.
-  if (collapsed && current != null) return null;
 
   return (
-    <section className="mb-5">
-      <h2 className="mb-2 flex items-center justify-between px-1 lh-section">
-        <span>{t('Энергия')}</span>
-        <span className="text-xs font-normal">
-          {current ? t(ENERGY_LABEL[current]) : t('не отмечено')}
-        </span>
-      </h2>
-      <div className="card flex items-center gap-1 px-2 py-2">
+    <section className="flex items-center gap-3 pl-1" aria-label={t('Энергия')}>
+      <EnergyIcon size={ICON.inline} className="shrink-0 text-lh-text-secondary" aria-hidden />
+      {/* pl-3.5 — как у поля строкой выше: слова стоят в одну колонку.
+          На 320px слову и пяти зонам по 44 вместе тесно — слово уступает. */}
+      <span className="min-w-0 flex-1 pl-3.5 text-base text-lh-text-secondary max-[359px]:invisible">{t('Энергия')}</span>
+      <div className="flex shrink-0">
         {ENERGY_LEVELS.map((n) => {
           const active = current === n;
           return (
@@ -59,13 +49,11 @@ export function EnergyTodayLine({ collapsed = false }: { collapsed?: boolean }) 
               aria-label={`${n} — ${t(ENERGY_LABEL[n])}`}
               aria-pressed={active}
               onClick={() => void toggleEnergyLevel(today, n as EnergyLevel, current)}
-              className="flex h-11 flex-1 items-center justify-center active:opacity-70"
+              className="flex size-11 items-center justify-center active:opacity-70"
             >
               <span
-                className={`flex size-9 items-center justify-center rounded-full text-sm font-semibold transition-colors ${
-                  active
-                    ? 'bg-lh-accent text-lh-bg shadow-[0_2px_10px_-3px_var(--lh-accent-border)]'
-                    : 'bg-lh-surface-2 text-lh-text-secondary'
+                className={`flex size-8 items-center justify-center rounded-full text-sm transition-colors ${
+                  active ? 'bg-lh-accent font-semibold text-lh-bg' : 'text-lh-text-secondary'
                 }`}
               >
                 {n}
@@ -77,14 +65,6 @@ export function EnergyTodayLine({ collapsed = false }: { collapsed?: boolean }) 
           );
         })}
       </div>
-      {/* Якоря показываются, пока отметки нет: шкала должна мерить способность
-          работать, а не настроение, иначе значения плывут от недели к неделе.
-          После отметки подпись уровня уже стоит в заголовке — дубль убираем. */}
-      {!current && (
-        <p className="mt-1.5 px-1 text-2xs text-lh-text-secondary">
-          {t('1 — еле держусь · 3 — рабочий режим · 5 — прёт')}
-        </p>
-      )}
     </section>
   );
 }

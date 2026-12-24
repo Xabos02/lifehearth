@@ -46,37 +46,28 @@ const scale = (page: Page) => page.getByRole('button', { name: /^\d — / });
 test('отметка ставится одним тапом с «Сегодня» и переживает перезагрузку', async ({ page }) => {
   await openApp(page, '/');
 
-  await expect(page.getByText('не отмечено')).toBeVisible();
-  await page.getByRole('button', { name: '4 — Хорошо' }).click();
-  await expect(page.getByText('Хорошо')).toBeVisible();
+  const four = page.getByRole('button', { name: '4 — Хорошо' });
+  await expect(four).toHaveAttribute('aria-pressed', 'false');
+  await four.click();
+  await expect(four).toHaveAttribute('aria-pressed', 'true');
 
-  // После перезагрузки отметка на месте — но шкала свёрнута, а значение
-  // показывает полоса дня: экран встречает свёрнутым того, кто уже отметился.
   await page.reload();
-  const cell = page.getByRole('button', { name: 'Изменить отметку сил' });
-  await expect(cell).toContainText('Хорошо');
-
-  // Разворачиваем — отметка на своей цифре.
-  await cell.click();
-  await expect(page.getByRole('button', { name: '4 — Хорошо' })).toHaveAttribute(
-    'aria-pressed',
-    'true',
-  );
+  await expect(four).toHaveAttribute('aria-pressed', 'true');
 });
 
 test('повторный тап по той же точке снимает отметку, день снова без данных', async ({ page }) => {
   await openApp(page, '/');
 
-  await page.getByRole('button', { name: '2 — Тяжеловато' }).click();
-  await expect(page.getByRole('heading', { name: /Энергия/ })).toContainText('Тяжеловато');
-
-  // Повторный тап по той же цифре — прямо здесь, без разворачиваний.
-  await page.getByRole('button', { name: '2 — Тяжеловато' }).click();
-  await expect(page.getByText('не отмечено')).toBeVisible();
+  const two = page.getByRole('button', { name: '2 — Тяжеловато' });
+  await two.click();
+  await expect(two).toHaveAttribute('aria-pressed', 'true');
+  await two.click();
+  await expect(two).toHaveAttribute('aria-pressed', 'false');
 
   // Именно «нет данных», а не ноль: после перезагрузки состояние прежнее.
   await page.reload();
-  await expect(page.getByText('не отмечено')).toBeVisible();
+  await expect(scale(page)).toHaveCount(5);
+  await expect(page.locator('[data-plate="energy"] [aria-pressed="true"]')).toHaveCount(0);
 });
 
 test('выключенный раздел «Энергия» молчит на «Сегодня»', async ({ page }) => {
@@ -88,7 +79,6 @@ test('выключенный раздел «Энергия» молчит на �
   // первом кадре зелена при любой поломке гейта и ничего не доказывает.
   await expect(page.getByRole('heading', { name: 'Сегодня' })).toBeVisible();
   await expect(scale(page)).toHaveCount(0);
-  await expect(page.getByText('не отмечено')).toHaveCount(0);
 });
 
 test('пропущенный день дозаполняется из раздела', async ({ page }) => {

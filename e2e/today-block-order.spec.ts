@@ -10,7 +10,7 @@ import { test, expect, openApp, collectErrors, OPEN_METEO_MATCH, type Page } fro
 // Палец — через CDP, а не мышью: мышь не видит touch-action (см.
 // home-sections-order.spec.ts).
 
-const START = ['weather', 'tasks', 'energy', 'habits', 'reminders'];
+const START = ['weather', 'tasks', 'sport', 'habits', 'reminders'];
 const block = (page: Page, id: string) => page.locator(`[data-block="${id}"]`);
 
 /** Блоки, которые человек видит, сверху вниз. */
@@ -86,8 +86,15 @@ async function openToday(page: Page, settings: Record<string, unknown> = {}, wea
     await db.habits.put({
       ...base('hb1'), name: 'Отжимания', emoji: '💪', color: '#57c07a', goalId: null, schedule: { type: 'daily', interval: 1 }, sortOrder: 1000, archivedAt: null,
     } as never);
+    // Строка «Спорт» появляется после первой тренировки.
+    await db.workouts.put({
+      ...base('w1'), date: todayKey(), type: 'strength', minutes: 30, distanceKm: null, effort: 2, note: '', source: 'manual', groupId: null, customLabel: null, customColor: null,
+    } as never);
   });
   await expect(page.getByText('Отжимания')).toBeVisible();
+  if (!(settings.todayHidden as string[] | undefined)?.includes('sport')) {
+    await expect(block(page, 'sport').getByRole('heading')).toBeVisible();
+  }
   await expect(page.getByText('Малооблачно')).toHaveCount(weatherOn === 'today' ? 1 : 0);
   await expect(page.getByText('Собрать')).toBeVisible();
 }
@@ -110,7 +117,7 @@ test('перенос пальцем: «Привычки» встают над з
   expect((await block(page, 'tasks').boundingBox())!.y).toBe(tasksTop);
   await touch('touchEnd');
 
-  const next = ['weather', 'habits', 'tasks', 'energy', 'reminders'];
+  const next = ['weather', 'habits', 'tasks', 'sport', 'reminders'];
   await expect.poll(() => order(page)).toEqual(next);
   await expect(page.getByTestId('block-ghost')).toHaveCount(0);
   await expect(page.getByTestId('block-drop-line')).toHaveCount(0);
@@ -133,7 +140,7 @@ test('погода: ниже задач и обратно наверх', async (
   await g.drag(b.y + b.height - 20);
   await expect(page.getByTestId('block-ghost')).toHaveText('Погода');
   await g.touch('touchEnd');
-  await expect.poll(() => order(page)).toEqual(['tasks', 'weather', 'energy', 'habits', 'reminders']);
+  await expect.poll(() => order(page)).toEqual(['tasks', 'weather', 'sport', 'habits', 'reminders']);
 
   b = (await block(page, 'tasks').boundingBox())!;
   g = await grab(page, 'weather');
@@ -146,12 +153,12 @@ test('удержание без движения оставляет меню и 
   await openToday(page);
   const b = (await block(page, 'tasks').boundingBox())!;
 
-  const { touch } = await grab(page, 'energy');
+  const { touch } = await grab(page, 'sport');
   await touch('touchEnd');
   const remove = page.getByRole('button', { name: /Удалить с «Сегодня»/ });
   await expect(remove).toBeVisible();
   // Меню — под плашкой по её краю, а не мимо: замер берётся после сжатия.
-  const plate = (await block(page, 'energy').boundingBox())!;
+  const plate = (await block(page, 'sport').boundingBox())!;
   const menu = (await remove.boundingBox())!;
   expect(Math.abs(menu.x - plate.x)).toBeLessThan(2);
   await page.keyboard.press('Escape');
@@ -168,7 +175,7 @@ test('удержание без движения оставляет меню и 
 
 test('меню после удержания пальцем: «Удалить» — с первого нажатия, долгое нажатие в меню блок не берёт', async ({ page }) => {
   await openToday(page);
-  const { touch } = await grab(page, 'energy');
+  const { touch } = await grab(page, 'sport');
   await touch('touchEnd');
   const remove = page.getByRole('button', { name: /Удалить с «Сегодня»/ });
   await expect(remove).toBeVisible();
@@ -178,13 +185,13 @@ test('меню после удержания пальцем: «Удалить» 
 
   await touch('touchStart', x, y);
   await page.waitForTimeout(600);
-  expect(await block(page, 'energy').evaluate((el) => (el.firstElementChild as HTMLElement).style.touchAction)).toBe('');
+  expect(await block(page, 'sport').evaluate((el) => (el.firstElementChild as HTMLElement).style.touchAction)).toBe('');
   expect((await remove.boundingBox())!.y).toBe(at.y);
   await touch('touchCancel');
 
   await touch('touchStart', x, y);
   await touch('touchEnd');
-  await expect(page.getByRole('button', { name: 'Скрыто: Энергия' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Скрыто: Спорт' })).toBeVisible();
 });
 
 test('долгое нажатие в шторке, открытой из блока, блок под ней не берёт', async ({ page }) => {
@@ -203,7 +210,7 @@ test('долгое нажатие в шторке, открытой из бло�
 });
 
 test('скрытая плашка остаётся скрытой, а возвращается на своё место', async ({ page }) => {
-  await openToday(page, { todayHidden: ['energy'] });
+  await openToday(page, { todayHidden: ['sport'] });
   const b = (await block(page, 'tasks').boundingBox())!;
   const { touch, drag } = await grab(page, 'reminders');
   await drag(b.y + 20);
@@ -215,11 +222,11 @@ test('скрытая плашка остаётся скрытой, а возвр
   await expect.poll(() => saved(page)).not.toBeNull();
   await page.reload();
   await expect(page.getByText('Отжимания')).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Скрыто: Энергия' })).toBeVisible();
-  await page.getByRole('button', { name: 'Скрыто: Энергия' }).click();
-  await page.getByRole('button', { name: 'Показать «Энергия» на «Сегодня»' }).click();
-  // Энергия осталась под задачами: двигали «Напоминания», а не её.
-  await expect.poll(() => order(page)).toEqual(['weather', 'reminders', 'tasks', 'energy', 'habits']);
+  await expect(page.getByRole('button', { name: 'Скрыто: Спорт' })).toBeVisible();
+  await page.getByRole('button', { name: 'Скрыто: Спорт' }).click();
+  await page.getByRole('button', { name: 'Показать «Спорт» на «Сегодня»' }).click();
+  // «Спорт» остался под задачами: двигали «Напоминания», а не его.
+  await expect.poll(() => order(page)).toEqual(['weather', 'reminders', 'tasks', 'sport', 'habits']);
 });
 
 const quickField = (page: Page) => page.getByPlaceholder('Что нужно сделать?');
@@ -274,9 +281,8 @@ test('поле быстрого ввода: удержание убирает е
   await expect(row).toHaveCount(0);
   await expect(field).toHaveValue('Купить хлеб завтра');
   const back = (await field.boundingBox())!;
-  const last = (await page.getByText('Собрать').boundingBox())!;
-  expect(back.y).toBeGreaterThan(last.y);
-  expect(back.y).toBeLessThan((await block(page, 'energy').boundingBox())!.y);
+  const last = (await block(page, 'reminders').boundingBox())!;
+  expect(back.y).toBeGreaterThan(last.y + last.height);
 
   // Добавил — черновика больше нет.
   await field.press('Enter');
@@ -309,7 +315,7 @@ test('поле быстрого ввода: тап ставит курсор, с
   await expect(field).toHaveValue('Купить хлеб');
 });
 
-test('поле быстрого ввода: повёл палец — блок «Задачи» не поднялся, порядок прежний', async ({ page }) => {
+test('поле быстрого ввода: повёл палец — ничего не поднялось, порядок прежний', async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 667 }); // лента длиннее экрана — есть что прокручивать
   await openToday(page);
   await quickField(page).evaluate((el) => el.scrollIntoView({ block: 'center' }));
@@ -327,18 +333,25 @@ test('поле быстрого ввода: повёл палец — блок �
   expect(await saved(page)).toBeNull();
 });
 
-test('блок «Задачи» без поля едет и встаёт, а вернувшееся поле — под задачами', async ({ page }) => {
-  await openToday(page, { todayHidden: ['quick-add'] });
-  await expect(quickField(page)).toHaveCount(0);
-  const energy = (await block(page, 'energy').boundingBox())!;
-  const { touch, drag } = await grab(page, 'tasks');
-  await drag(energy.y + energy.height - 10);
-  await touch('touchEnd');
-  await expect.poll(() => order(page)).toEqual(['weather', 'energy', 'tasks', 'habits', 'reminders']);
-  await page.getByRole('button', { name: 'Скрыто: Быстрое добавление' }).click();
-  await page.getByRole('button', { name: 'Показать «Быстрое добавление» на «Сегодня»' }).click();
-  await expect(block(page, 'tasks').getByPlaceholder('Что нужно сделать?')).toBeVisible();
-  await expect.poll(() => order(page)).toEqual(['weather', 'energy', 'tasks', 'habits', 'reminders']);
+// Владелец, 24.12.2026, про поле новой задачи и «Энергию»: «они слишком
+// засоряют… в самом низу установи их». И у того, кто раньше сам поднял энергию
+// выше: сохранённый порядок остальных блоков при этом цел.
+test('новая задача и «Энергия» — последними на экране при любом сохранённом порядке', async ({ page }) => {
+  await openToday(page, { blockOrder: { today: ['energy', 'habits', 'tasks', 'weather', 'reminders', 'cycle', 'sport'] } });
+  await expect.poll(() => order(page)).toEqual(['habits', 'tasks', 'weather', 'reminders', 'sport']);
+  const energy = page.locator('[data-plate="energy"]');
+  const bottom = async (l: ReturnType<typeof block>) => l.boundingBox().then((b) => b!.y + b!.height);
+  const field = (await quickField(page).boundingBox())!;
+  expect(field.y).toBeGreaterThan(await bottom(block(page, 'sport')));
+  const e = (await energy.boundingBox())!;
+  expect(e.y).toBeGreaterThanOrEqual(field.y + field.height);
+  // Тонкие: вместе с полем — не выше двух строк.
+  expect(e.y + e.height - field.y).toBeLessThanOrEqual(96);
+  // Отметка в одно касание и остаётся на месте после перезапуска.
+  await energy.getByRole('button', { name: '4 — Хорошо' }).click();
+  await expect(energy.getByRole('button', { name: '4 — Хорошо' })).toHaveAttribute('aria-pressed', 'true');
+  await page.reload();
+  await expect(energy.getByRole('button', { name: '4 — Хорошо' })).toHaveAttribute('aria-pressed', 'true');
 });
 
 test('неспешный тап по «Скопировать» на строке задачи копирует, а блок не берёт', async ({ page }) => {
@@ -359,8 +372,8 @@ test('неспешный тап по «Скопировать» на строк�
 
 test('дрожь пальца меню не гасит и блок не двигает', async ({ page }) => {
   await openToday(page);
-  const b = (await block(page, 'energy').boundingBox())!;
-  const { touch } = await grab(page, 'energy');
+  const b = (await block(page, 'sport').boundingBox())!;
+  const { touch } = await grab(page, 'sport');
   const remove = page.getByRole('button', { name: /Удалить с «Сегодня»/ });
   await expect(remove).toBeVisible();
   await touch('touchMove', b.x + 93, b.y + 17); // 5–6 px от места захвата
@@ -373,16 +386,16 @@ test('дрожь пальца меню не гасит и блок не двиг
 
 test('удержали строку задачи и повели — едет блок; галочка и форма задачи не срабатывают', async ({ page }) => {
   await openToday(page);
-  const energy = (await block(page, 'energy').boundingBox())!;
+  const sport = (await block(page, 'sport').boundingBox())!;
   const box = (await page.getByRole('button', { name: /Отметить выполненной|Выполнить/ }).first().boundingBox())!;
   const x = box.x + box.width / 2;
   const y = box.y + box.height / 2;
   const touch = await finger(page);
   await touch('touchStart', x, y);
   await expect(page.getByTestId('block-ghost')).toHaveText('Задачи на сегодня'); // «взял» видно сразу: меню у задач нет
-  for (let i = 1; i <= 8; i++) await touch('touchMove', x, y + ((energy.y + energy.height - 10 - y) * i) / 8);
+  for (let i = 1; i <= 8; i++) await touch('touchMove', x, y + ((sport.y + sport.height - 10 - y) * i) / 8);
   await touch('touchEnd');
-  await expect.poll(() => order(page)).toEqual(['weather', 'energy', 'tasks', 'habits', 'reminders']);
+  await expect.poll(() => order(page)).toEqual(['weather', 'sport', 'tasks', 'habits', 'reminders']);
   await expect(page.getByText('0 из 3 готово')).toBeVisible();
   await expect(page.getByLabel('Название')).toHaveCount(0);
 });
@@ -434,12 +447,12 @@ test('мышью: блок-ссылка «Женские дни» едет, а �
   await expect(page.getByTestId('block-ghost')).toHaveText('Женские дни');
   await page.mouse.move(c.x + 90, t.y + 20, { steps: 10 });
   await page.mouse.up();
-  await expect.poll(() => order(page)).toEqual(['weather', 'cycle', 'tasks', 'energy', 'habits', 'reminders']);
+  await expect.poll(() => order(page)).toEqual(['weather', 'cycle', 'tasks', 'sport', 'habits', 'reminders']);
   await expect(page).toHaveURL(/\/$/); // отпускание — не переход по ссылке
 });
 
 test('порядок едет в резервной копии', async ({ page }) => {
-  const mine = ['tasks', 'weather', 'habits', 'reminders', 'energy'];
+  const mine = ['tasks', 'weather', 'habits', 'reminders', 'sport'];
   await openToday(page, { blockOrder: { today: mine } });
   await expect.poll(() => order(page)).toEqual(mine);
   await page.evaluate(async () => {
@@ -499,7 +512,7 @@ test('на вкладку «Задачи» уезжает только пого�
   await g.toTab('tasks');
   await expect(tab(page, 'tasks')).not.toHaveAttribute('data-drop', '');
   await g.touch('touchEnd');
-  await expect.poll(() => order(page)).toEqual(['weather', 'tasks', 'energy', 'reminders', 'habits']);
+  await expect.poll(() => order(page)).toEqual(['weather', 'tasks', 'sport', 'reminders', 'habits']);
   expect(await page.evaluate(async () => {
     const { db } = await import('/src/db/db.ts');
     return (await db.settings.get('app'))?.blockOrder?.tasks ?? null;
@@ -528,17 +541,13 @@ test('погода: промах мимо «Задач» на соседнюю �
   expect(await order(page)).toEqual(START);
 });
 
-test('полоса дня, взятая за «Силы»: «взял» видно сразу, на вкладку «Задачи» погода с ней не уезжает', async ({ page }) => {
+test('полоса дня, взятая за «Привычки»: «взял» видно сразу, на вкладку «Задачи» погода с ней не уезжает', async ({ page }) => {
   await openToday(page);
-  await page.evaluate(async () => {
-    const { db } = await import('/src/db/db.ts');
-    const { todayKey } = await import('/src/lib/dates.ts');
-    const now = new Date().toISOString();
-    await db.energyLogs.put({ id: 'e1', createdAt: now, updatedAt: now, deletedAt: null, date: todayKey(), level: 4 } as never);
-  });
-  await page.reload(); // отмеченное сворачивается в полосу при следующем открытии
+  await page.getByText('Отжимания').click();
+  await expect(page.getByRole('heading', { name: /Привычки/ })).toContainText('1/1');
+  await page.reload(); // закрытое сворачивается в полосу при следующем открытии
   await expect(forecast(page)).toBeVisible();
-  const cell = (await page.getByRole('button', { name: 'Изменить отметку сил' }).boundingBox())!;
+  const cell = (await page.getByRole('button', { name: 'Показать привычки' }).boundingBox())!;
   const to = (await tab(page, 'tasks').boundingBox())!;
   const x = cell.x + cell.width / 2;
   const y = cell.y + cell.height / 2;
@@ -551,16 +560,8 @@ test('полоса дня, взятая за «Силы»: «взял» видн
   await expect(forecast(page)).toBeVisible();
 });
 
-test('погода в «Задачах»: удалить удержанием и вернуть строкой на «Сегодня»; отметка сил остаётся на «Сегодня»', async ({ page }) => {
+test('погода в «Задачах»: удалить удержанием и вернуть строкой на «Сегодня»', async ({ page }) => {
   await openToday(page, { blockOrder: { tasks: ['weather'] } }, 'tasks');
-  await page.evaluate(async () => {
-    const { db } = await import('/src/db/db.ts');
-    const { todayKey } = await import('/src/lib/dates.ts');
-    const now = new Date().toISOString();
-    await db.energyLogs.put({ id: 'e1', createdAt: now, updatedAt: now, deletedAt: null, date: todayKey(), level: 4 } as never);
-  });
-  await page.reload();
-  await expect(page.getByRole('button', { name: 'Изменить отметку сил' })).toBeVisible();
   await expect(forecast(page)).toHaveCount(0);
 
   await tab(page, 'tasks').click();

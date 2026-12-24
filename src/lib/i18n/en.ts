@@ -812,6 +812,8 @@ export const EN: Record<string, string> = {
   'Не удалось прочитать буфер обмена. Вставьте текст вручную':
     "Couldn't read the clipboard. Paste the text manually",
   'Задача создана': 'Task created',
+  'Задача добавлена на сегодня': 'Task added for today',
+  'Задача добавлена: {when}': 'Task added: {when}',
   'Заметка создана': 'Note created',
   'Что сохранить?': 'What should we save?',
   'Пока нет целей': 'No goals yet',
@@ -1733,12 +1735,9 @@ export const EN: Record<string, string> = {
   'Открыть': 'Open',
   // Энергия
   'Последние две недели': 'Last two weeks',
-  'не отмечено': 'not logged',
   'нет отметки': 'no entry',
   'Когда ничего не хочется — выберите способ под свои силы.':
     "When you don't feel like doing anything, pick an option that matches your energy.",
-  '1 — еле держусь · 3 — рабочий режим · 5 — прёт':
-    '1 — barely holding on · 3 — working mode · 5 — on fire',
   '({n} дн.)': '({n} d)',
   'в среднем за 7 дней · отмечено {n} из 7': '7-day average · {n} of 7 logged',
   '4 недели · отмечено {n} дн.': '4 weeks · {n} days logged',
@@ -1839,8 +1838,6 @@ export const EN: Record<string, string> = {
   'Удалённые плашки не стирают записи — их можно вернуть в любой момент.': 'Removed cards keep your entries — bring them back any time.',
   'Показать «{name}» на «Сегодня»': 'Show “{name}” on Today',
   'Удалить ещё одну — удержите её на экране.': 'To remove another one, press and hold it on the screen.',
-  'Силы': 'Energy',
-  'Изменить отметку сил': 'Change energy mark',
   'Показать привычки': 'Show habits',
   'Ощущается {feels}° · день ↑{max}° ночь ↓{min}°':
     'Feels like {feels}° · day ↑{max}° night ↓{min}°',

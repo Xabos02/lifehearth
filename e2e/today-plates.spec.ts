@@ -46,7 +46,7 @@ test('короткий тап по плашке работает как рань
 
 // Карточка полосы держит свой слой (transform) и обрезает содержимое: меню в ней
 // открывалось размером с карточку, и «Удалить» под ней не было видно.
-test('меню погоды в одной полосе с «Силами» открывается на весь экран и убирает только погоду', async ({ page }) => {
+test('меню погоды в одной полосе с привычками открывается на весь экран и убирает только погоду', async ({ page }) => {
   await page.route(OPEN_METEO_MATCH, (r) =>
     r.fulfill({
       json: {
@@ -56,11 +56,19 @@ test('меню погоды в одной полосе с «Силами» от�
     }),
   );
   await openApp(page, './');
-  await page.getByRole('button', { name: /^4 — / }).click();
-  await expect(page.getByRole('button', { name: '4 — Хорошо' })).toHaveAttribute('aria-pressed', 'true');
+  await page.evaluate(async () => {
+    const { db } = await import('/src/db/db.ts');
+    const now = new Date().toISOString();
+    await db.habits.put({
+      id: 'hb1', createdAt: now, updatedAt: now, deletedAt: null, name: 'Отжимания', emoji: '💪', color: '#57c07a', goalId: null,
+      schedule: { type: 'daily', interval: 1 }, sortOrder: 1000, archivedAt: null,
+    } as never);
+  });
+  await page.getByText('Отжимания').click();
+  await expect(page.getByRole('heading', { name: /Привычки/ })).toContainText('1/1');
   await page.reload();
   const band = page.getByLabel('Сегодня коротко');
-  await expect(band).toContainText('Силы');
+  await expect(band).toContainText('Привычки');
   const weather = (await band.getByText('Малооблачно').boundingBox())!;
 
   await page.mouse.move(weather.x + 20, weather.y + 8);
@@ -71,5 +79,5 @@ test('меню погоды в одной полосе с «Силами» от�
   expect(await page.getByRole('dialog', { name: 'Погода' }).boundingBox()).toEqual({ x: 0, y: 0, width, height });
   await page.getByRole('button', { name: /Удалить с «Сегодня»/ }).click({ timeout: 5000 });
   await expect(band).not.toContainText('Малооблачно');
-  await expect(band).toContainText('Силы');
+  await expect(band).toContainText('Привычки');
 });

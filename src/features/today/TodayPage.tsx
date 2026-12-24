@@ -45,9 +45,10 @@ const TodayIcon = SECTION_BY_ID.get('today')!.icon;
 // ради чего на него заходят.
 // Погода осталась первой намеренно: это одна строка про сегодняшний
 // день, а не служебная просьба, и с неё день и начинают смотреть.
-// Энергия выше привычек намеренно: отметка энергии — одна строка и один
-// тап, а список привычек бывает длинным и утаскивает её под сгиб.
-const BLOCKS = ['weather', 'tasks', 'cycle', 'energy', 'sport', 'habits', 'reminders'] as const;
+// Поля новой задачи и «Энергии» здесь нет: они стоят двумя тонкими строками в
+// самом низу у всех (Влад, 24.12.2026) — и у того, кто раньше поднял энергию
+// выше: незнакомое id из сохранённого порядка orderBlocks отбрасывает.
+const BLOCKS = ['weather', 'tasks', 'cycle', 'sport', 'habits', 'reminders'] as const;
 type BlockId = (typeof BLOCKS)[number];
 
 /** Название блока у пальца при переносе. */
@@ -55,7 +56,6 @@ const BLOCK_LABEL: Record<BlockId, string> = {
   weather: 'Погода',
   tasks: 'Задачи на сегодня',
   cycle: 'Женские дни',
-  energy: 'Энергия',
   sport: 'Спорт',
   habits: 'Привычки',
   reminders: 'Напоминания',
@@ -104,14 +104,12 @@ function TaskList({
 /** Главный экран — погода, напоминания (далее) и задачи на сегодня. */
 export function TodayPage() {
   // Что было сделано на момент открытия экрана — по этому снимку сворачиваются
-  // силы и привычки. Одно решение на полосу и на блоки: иначе они расходятся, и
+  // привычки. Одно решение на полосу и на блоки: иначе они расходятся, и
   // значение показывается дважды.
   const day = useDayOpenSnapshot();
   // Раскрытие свёрнутых блоков по тапу на ячейку полосы дня. Живёт здесь, а не
   // внутри блоков: полоса и блок — разные поддеревья, общего родителя ближе нет.
-  const [energyOpen, setEnergyOpen] = useState(false);
   const [habitsOpen, setHabitsOpen] = useState(false);
-  const energyCollapsed = day.ready && day.energyMarked && !energyOpen;
   const habitsCollapsed = day.ready && day.habitsClosed && !habitsOpen;
   const [sheetOpen, setSheetOpen] = useState(false);
   const [editing, setEditing] = useState<Task | null>(null);
@@ -184,49 +182,25 @@ export function TodayPage() {
   // когда палец пошёл. Меню нет — показываем сразу, как на «Ещё».
   const taken = drag && (drag.moved || !plate) ? drag.id : null;
   const blocks: Record<BlockId, ReactNode> = {
-    // Полоса дня вместо трёх отдельных блоков — но только для того, что уже
-    // сделано: отмеченные силы и закрытые привычки. Несделанное остаётся
-    // развёрнутым, потому что и то, и другое ставится одним тапом прямо
-    // отсюда. Подробности — в DayBand.
-    weather: (
-      <DayBand
-        showEnergy={energyCollapsed}
-        showHabits={habitsCollapsed}
-        onToggleEnergy={() => setEnergyOpen((v) => !v)}
-        onToggleHabits={() => setHabitsOpen((v) => !v)}
-      />
-    ),
-    tasks: (
-      <>
-        {noTasks ? (
-          loaded && <EmptyState icon={TodayIcon} title={t('На сегодня задач нет')} hint={t('Добавьте задачу кнопкой +')} />
-        ) : (
-          // last: поле быстрого ввода под задачами убрано — отступ до соседа тот же.
-          <section className="mb-3 last:mb-4">
-            <div className="mb-2.5 flex items-end justify-between gap-3 px-1">
-              <h2 className="lh-section">{t('Задачи на сегодня')}</h2>
-              <span className="text-xs tabular-nums text-lh-text-secondary">
-                {t('{done} из {total} готово', { done: todayDone.length, total: totalToday })}
-              </span>
-            </div>
-            <TaskList tasks={[...overdue, ...todayOpen, ...todayDone]} projectById={projectById} onEdit={openEdit} />
-          </section>
-        )}
-        {/* Быстрый ввод стоит СРАЗУ ПОД задачами и ездит с ними: он про них, и
-            добавляют чаще всего после того, как посмотрели, что уже есть. */}
-        <TodayPlate id="quick-add">
-          <QuickAddBar plate defaultDueDate={todayKey} />
-        </TodayPlate>
-      </>
+    // Полоса дня: погода и закрытые привычки. Незакрытые остаются списком —
+    // они отмечаются одним тапом прямо отсюда. Подробности — в DayBand.
+    weather: <DayBand showHabits={habitsCollapsed} onToggleHabits={() => setHabitsOpen((v) => !v)} />,
+    tasks: noTasks ? (
+      loaded && <EmptyState icon={TodayIcon} title={t('На сегодня задач нет')} hint={t('Добавьте задачу кнопкой +')} />
+    ) : (
+      <section className="mb-5">
+        <div className="mb-2.5 flex items-end justify-between gap-3 px-1">
+          <h2 className="lh-section">{t('Задачи на сегодня')}</h2>
+          <span className="text-xs tabular-nums text-lh-text-secondary">
+            {t('{done} из {total} готово', { done: todayDone.length, total: totalToday })}
+          </span>
+        </div>
+        <TaskList tasks={[...overdue, ...todayOpen, ...todayDone]} projectById={projectById} onEdit={openEdit} />
+      </section>
     ),
     // Строка раздела «Женские дни». Сама решает, показываться ли: без
     // включённого переключателя и без данных цикла ничего не рисует.
     cycle: <CycleTodayLine />,
-    energy: (
-      <TodayPlate id="energy">
-        <EnergyTodayLine collapsed={energyCollapsed} />
-      </TodayPlate>
-    ),
     // Строка спорта: что сегодня по ритму и отметка одним жестом. Сама
     // решает, показываться ли: до первой тренировки и при скрытом
     // разделе — ничего.
@@ -277,9 +251,19 @@ export function TodayPage() {
           «Сегодня — удаление и возврат плашек», выбран А). */}
       <HiddenPlatesRow />
 
-      {/* Служебная строка — последней: единственный блок экрана, который
+      {/* Служебная строка — под блоками дня: единственный блок экрана, который
           просит что-то у человека, а не показывает его день. */}
       <ProtectDataCard />
+
+      {/* Новая задача и силы — двумя тонкими строками в самом низу, чтобы не
+          занимать место у дня (Влад, 24.12.2026; канва design/today-bottom, А).
+          Их не переносят, но убрать удержанием можно, как любую плашку. */}
+      <TodayPlate id="quick-add">
+        <QuickAddBar plate defaultDueDate={todayKey} />
+      </TodayPlate>
+      <TodayPlate id="energy">
+        <EnergyTodayLine />
+      </TodayPlate>
 
       <Fab
         onClick={() => {
