@@ -45,6 +45,7 @@ import {
   caretLineHasText,
   caretOffset,
   normalizeEditor,
+  rangeAtOffset,
   setCaretAtOffset,
 } from './editorDom';
 import { isRefused, shouldCapitalize, type CapitalizeMemo } from '../../lib/autocapitalize';
@@ -871,21 +872,38 @@ export function NoteEditorPage() {
     };
   }, []);
 
-  // Голосовой ввод: дописываем распознанный текст в конец заметки и
-  // запускаем тот же автосейв, что и обычный набор (touch → flush).
-  const appendVoice = useCallback(
+  // Голосовой ввод: распознанное встаёт туда, где был курсор, и запускает тот
+  // же автосейв, что и обычный набор (touch → flush). Курсора не было —
+  // своей строкой в конец. Фокус не забираем: он поднял бы клавиатуру.
+  const blurCaretRef = useRef<Range | null>(null);
+  const insertVoice = useCallback(
     (text: string) => {
       const el = editorRef.current;
       if (!el) return;
-      const existing = (el.innerText ?? '').trim();
-      el.appendChild(document.createTextNode((existing ? ' ' : '') + text));
-      // Голый текст в конце корня редактор рисует заголовочным кеглем —
-      // продиктованное ложилось в заметку 24-м жирным. normalizeEditor
-      // заворачивает его в обычную строку.
-      normalizeEditor(el);
+      history.mark(el);
+      const focused = document.activeElement === el;
+      const at = focused ? (document.getSelection()?.getRangeAt(0) ?? null) : blurCaretRef.current;
+      // Корень вместо строки — заметку за это время перерисовали (правка с
+      // другого устройства), и прежнего места в ней нет.
+      if (at && at.endContainer !== el && el.contains(at.endContainer)) {
+        at.collapse(false);
+        const { endContainer: node, endOffset: i } = at;
+        const [before, after] = node instanceof Text ? [node.data[i - 1] ?? '', node.data[i] ?? ''] : ['', ''];
+        at.insertNode(
+          document.createTextNode(`${/\S/.test(before) ? ' ' : ''}${text}${/[\p{L}\p{N}]/u.test(after) ? ' ' : ''}`),
+        );
+        at.collapse(false);
+      } else {
+        const existing = (el.innerText ?? '').trim();
+        el.appendChild(document.createTextNode((existing ? ' ' : '') + text));
+        // Голый текст в конце корня редактор рисует заголовочным кеглем —
+        // продиктованное ложилось в заметку 24-м жирным. normalizeEditor
+        // заворачивает его в обычную строку.
+        normalizeEditor(el);
+      }
       touch();
     },
-    [touch],
+    [touch, history],
   );
 
   // Диктовка — пункт меню «⋯», а не кнопка шапки (решение Влада 20.11.2026).
@@ -893,7 +911,7 @@ export function NoteEditorPage() {
   // после согласия, на iPhone — подсказка про микрофон клавиатуры, где нет ни
   // того, ни другого — пункта нет. Своя копия вместо MicButton: запуск здесь
   // из меню, а остановка — с места «⋯» в шапке, пока идёт запись.
-  const voice = useSpeechInput({ onResult: appendVoice });
+  const voice = useSpeechInput({ onResult: insertVoice });
   const canDictate = voice.supported || isIOS();
   const dictate = () => {
     setMenuOpen(false);
@@ -1214,9 +1232,15 @@ export function NoteEditorPage() {
           // Это правка, как любая другая: без отметки она жила только в DOM, и
           // при следующем открытии адрес снова был простым текстом. Через
           // счётчик, а не touch: человек ничего не набирал, дату не двигаем.
-          if (editorRef.current && linkifyIn(editorRef.current)) {
+          const el = editorRef.current;
+          const at = el && caretOffset(el);
+          // Диктовке (пункт «⋯», фокус уже не здесь) — место, где был курсор.
+          blurCaretRef.current = at === null ? null : document.getSelection()!.getRangeAt(0).cloneRange();
+          if (el && linkifyIn(el)) {
             editsRef.current += 1;
             dirtyRef.current = true;
+            // Обёрнутый в ссылку узел заменён — место снимаем заново.
+            if (at !== null) blurCaretRef.current = rangeAtOffset(el, at);
           }
           void flush();
         }}

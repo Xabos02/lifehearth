@@ -112,3 +112,60 @@ test('«Отменить» в только что открытой заметк�
     }),
   ).toBe(stamp);
 });
+
+// Распознаватель подставной: в headless настоящий не работает. Говорит то,
+// что лежит в window.__say, как только его запустили.
+test.describe('диктовка (N16)', () => {
+  test.beforeEach(async ({ page }) => {
+    await page.addInitScript(() => {
+      class FakeSpeech {
+        onresult: ((e: unknown) => void) | null = null;
+        onend: (() => void) | null = null;
+        start() {
+          setTimeout(() => {
+            this.onresult?.({ results: [[{ transcript: (window as unknown as { __say: string }).__say }]] });
+            this.onend?.();
+          }, 50);
+        }
+        stop() {}
+      }
+      Object.assign(window, { SpeechRecognition: FakeSpeech, webkitSpeechRecognition: FakeSpeech });
+      // Поддельный iPhone диктовать не даёт — там подсказка про клавиатуру.
+      Object.defineProperty(navigator, 'userAgent', { get: () => 'Android' });
+      Object.defineProperty(navigator, 'platform', { get: () => 'Linux' });
+    });
+  });
+
+  const dictate = async (page: Page, say: string) => {
+    await page.evaluate((say) => Object.assign(window, { __say: say }), say);
+    await page.getByRole('button', { name: 'Ещё', exact: true }).tap();
+    await page.getByRole('button', { name: 'Диктовать', exact: true }).tap();
+  };
+
+  test('встаёт в курсор, и «Отменить» убирает её', async ({ page }) => {
+    await newNote(page);
+    await page.keyboard.type('Покупки');
+    await page.keyboard.press('Enter');
+    await page.keyboard.type('Купить молоко');
+    // Курсор — перед «молоко».
+    for (let i = 0; i < 'молоко'.length; i++) await page.keyboard.press('ArrowLeft');
+    await dictate(page, 'хлеб');
+    await expect.poll(() => lines(page)).toEqual(['Покупки', 'Купить хлеб молоко']);
+    await page.getByRole('button', { name: 'Отменить', exact: true }).tap();
+    expect(await lines(page)).toEqual(['Покупки', 'Купить молоко']);
+  });
+
+  test('на новой пустой строке остаётся на ней, без курсора — в конец', async ({ page }) => {
+    await newNote(page);
+    await page.keyboard.type('Покупки');
+    await page.keyboard.press('Enter');
+    await dictate(page, 'хлеб');
+    await expect.poll(() => lines(page)).toEqual(['Покупки', 'хлеб']);
+    await page.getByRole('button', { name: 'Готово', exact: true }).tap();
+    await page.getByText('Покупки').tap();
+    await expect(page.locator('.note-editor')).toContainText('хлеб');
+    await dictate(page, 'сыр');
+    await expect(page.locator('.note-editor')).toContainText('сыр');
+    expect((await lines(page)).join(' ')).toBe('Покупки хлеб сыр');
+  });
+});
