@@ -911,6 +911,48 @@ test.describe('карточка списка', () => {
   });
 });
 
+test('поиск: «е» вместо «ё», строка таблицы, место совпадения, папка и возврат к запросу', async ({ page }) => {
+  await openApp(page, '/notes');
+  await page.evaluate(async () => {
+    const { db } = await import('/src/db/db.ts');
+    const ts = new Date().toISOString();
+    const base = { createdAt: ts, updatedAt: ts, deletedAt: null };
+    await db.noteFolders.put({ ...base, id: 'sf', name: 'Дача', emoji: '📁', color: '#5b7cfa', parentId: null, sortOrder: 1 } as never);
+    const note = (id: string, title: string, body: string, folderId: string | null) =>
+      ({ ...base, id, title, content: `${title}<div>${body}</div>`, tags: [], pinned: false, folderId });
+    await db.notes.bulkPut([
+      note('s1', 'Посадки', `${'грядка '.repeat(60)} свёкла в углу`, 'sf'),
+      note('s2', 'Прайс', 'Джаммеры\u00A0\u00A0800', null),
+      note('s3', 'Прочее', 'ничего такого', null),
+    ] as never[]);
+  });
+  await page.goto('/notes');
+  const input = page.getByPlaceholder('Поиск по заметкам');
+  const rows = page.locator('.card > div');
+
+  await input.fill('джаммеры 800');
+  await expect(rows).toHaveCount(1);
+  await expect(rows).toContainText('Прайс');
+
+  await input.fill('свекла');
+  await expect(rows).toHaveCount(1);
+  // Найденное слово видно в строке, а не спрятано в конце длинного текста.
+  await expect(rows.locator('mark')).toHaveText('свёкла');
+  await expect(rows.locator('mark')).toBeInViewport();
+  await expect(rows.getByText('Дача', { exact: true })).toBeVisible();
+
+  // Из найденной заметки возвращаемся к результатам, а не к полному списку…
+  await rows.click();
+  await page.getByRole('button', { name: 'Готово', exact: true }).click();
+  await expect(input).toHaveValue('свекла');
+  await expect(rows).toHaveCount(1);
+  // …а с другого экрана — к списку заметок.
+  const nav = page.getByRole('navigation');
+  await nav.getByRole('link', { name: 'Сегодня', exact: true }).click();
+  await nav.getByRole('link', { name: 'Заметки', exact: true }).click();
+  await expect(input).toHaveValue('');
+});
+
 test('битая заметка не роняет весь список', async ({ page }) => {
   // Запись без content приезжает синком с устройства другой версии или из
   // восстановленной копии. Раньше первая такая заметка валила экран целиком

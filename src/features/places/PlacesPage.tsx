@@ -14,6 +14,7 @@ import { PlaceSheet } from './PlaceSheet';
 import { t } from '../../lib/i18n';
 import { ICON } from '../../components/ui/icons';
 import { APPLE_MAPS_URL } from '../../lib/consent';
+import { searchQuery, searchText } from '../../lib/searchText';
 import {
   GFaArrowUpRightFromSquare,
   GFaBox,
@@ -216,7 +217,7 @@ export function PlacesPage() {
     sc.scrollTop += r.top - cr.top - 12;
   }, [hash, rows]);
 
-  const q = query.trim().toLowerCase();
+  const q = searchQuery(query);
   const items = useMemo(
     () =>
       all
@@ -224,10 +225,7 @@ export function PlacesPage() {
         .filter((i) =>
           !q
             ? true
-            : `${i.title}\n${i.description}\n${i.source}\n${i.location}\n${i.tags.join(' ')}`
-                .toLowerCase()
-                .replace(/ё/g, 'е')
-                .includes(q.replace(/ё/g, 'е')),
+            : searchText(`${i.title}\n${i.description}\n${i.source}\n${i.location}\n${i.tags.join(' ')}`).includes(q),
         )
         .sort((a, b) => b.sortOrder - a.sortOrder),
     [all, kindFilter, q],

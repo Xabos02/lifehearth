@@ -6,6 +6,7 @@ import type { LlmChat } from '../../db/types';
 import { chatTitle, removeChat } from '../../lib/ai/llmRepo';
 import { stopTurn } from '../../lib/ai/turns';
 import { modelLabel } from '../../lib/ai/models';
+import { searchQuery, searchText } from '../../lib/searchText';
 import { t } from '../../lib/i18n';
 import { ICON } from '../../components/ui/icons';
 import { GFaMagnifyingGlass, GFaPenToSquare, GFaTrashCan } from '../../components/ui/glyphs';
@@ -42,12 +43,8 @@ export function ChatListSheet({ open, chats, activeId, onClose, onPick, onNew }:
 
   // Поиск по заголовку и превью последнего сообщения. Полный текст переписки
   // ищет глобальный поиск приложения — здесь нужен быстрый фильтр списка.
-  const q = query.trim().toLowerCase();
-  const shown = q
-    ? chats.filter(
-        (c) => chatTitle(c).toLowerCase().includes(q) || (c.lastMessageText ?? '').toLowerCase().includes(q),
-      )
-    : chats;
+  const q = searchQuery(query);
+  const shown = q ? chats.filter((c) => searchText(`${chatTitle(c)}\n${c.lastMessageText ?? ''}`).includes(q)) : chats;
 
   return (
     <Sheet open={open} onClose={onClose} title={t('Чаты')}>
