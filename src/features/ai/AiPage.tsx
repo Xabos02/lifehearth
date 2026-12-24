@@ -62,7 +62,9 @@ export function AiPage() {
   const [pickedId, setPickedId] = useState<string | null>(null);
   const [draft, setDraft] = useState('');
   const [listOpen, setListOpen] = useState(false);
-  const [settingsOpen, setSettingsOpen] = useState(false);
+  // Чат, чьи настройки открыты, а не просто «открыто»: удалят его в другой
+  // вкладке — шторка закроется, а не перейдёт к соседнему.
+  const [settingsFor, setSettingsFor] = useState<string | null>(null);
   const [modelOpen, setModelOpen] = useState(false);
   // Кнопка «вниз к последнему» — появляется, когда лента прокручена вверх.
   const [awayFromBottom, setAwayFromBottom] = useState(false);
@@ -201,7 +203,17 @@ export function AiPage() {
           // gap-4: у IconButton -mx-1 и зона касания 44 — при gap-1 центры
           // соседей стояли в 32px, и зоны налезали друг на друга на 12px.
           <div className="flex items-center gap-4">
-            <IconButton icon={GFaSliders} size={ICON.action} label={t('Настройки чата')} onClick={() => setSettingsOpen(true)} />
+            <IconButton
+              icon={GFaSliders}
+              size={ICON.action}
+              label={t('Настройки чата')}
+              onClick={() => {
+                // Чат, не выбранный руками, — самый свежий: ответ, пришедший в
+                // другой, уводил туда и экран, и открытую шторку. Закрепляем.
+                setPickedId(chatId);
+                setSettingsFor(chatId);
+              }}
+            />
             <IconButton icon={GFaListUl} size={ICON.action} label={t('Список чатов')} onClick={() => setListOpen(true)} />
             <IconButton icon={GFaPenToSquare} size={ICON.base} label={t('Новый чат')} onClick={() => void handleNewChat()} />
           </div>
@@ -280,11 +292,11 @@ export function AiPage() {
       {chat && (
         <ChatSettingsSheet
           key={chat.id}
-          open={settingsOpen}
+          open={settingsFor === chat.id}
           chat={chat}
-          onClose={() => setSettingsOpen(false)}
+          onClose={() => setSettingsFor(null)}
           onRemoved={() => {
-            setSettingsOpen(false);
+            setSettingsFor(null);
             setPickedId(null);
           }}
         />

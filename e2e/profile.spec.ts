@@ -272,3 +272,123 @@ for (const { what, atSave, next, expected } of [
     await expect(page.getByLabel('Рост, см')).toHaveValue(String(expected.heightCm));
   });
 }
+
+// Недописанный вес («79,») ждёт своей цифры — и держал с собой весь экран:
+// новое имя не сохранялось ни по паузе, ни при уходе.
+for (const mark of [',', '.']) {
+  test(`недописанный вес «82${mark}» не держит остальные поля, а при уходе пишется и сам`, async ({ page }) => {
+    await openApp(page, '/home', { profile: { name: 'Аня', heightCm: 178, weightKg: 79 } });
+    await page.locator('a[href="/home/profile"]').click();
+    const name = page.getByLabel('Имя');
+    const weight = page.getByLabel('Вес, кг');
+    await expect(weight).toHaveValue('79');
+    const read = () =>
+      page.evaluate(async () => {
+        const { db } = await import('/src/db/db.ts');
+        const p = (await db.settings.get('app'))?.profile;
+        const logs = (await db.metricLogs.toArray()).filter((l) => !l.deletedAt).map((l) => l.value);
+        return [p?.name, p?.heightCm, p?.weightKg, logs];
+      });
+
+    await weight.fill(`82${mark}`);
+    // Записывать пока нечего — и «Сохранено» экран не обещает. count(), а не
+    // toHaveCount: тот дождался бы, пока отметка погаснет сама.
+    await page.waitForTimeout(800);
+    expect(await page.getByText('Сохранено').count()).toBe(0);
+    await name.fill('Аня Пак');
+    await page.getByLabel('Рост, см').fill('179');
+    await expect.poll(read).toEqual(['Аня Пак', 179, 79, []]);
+    // Ответ базы не трогает недописанное: следующая цифра — его продолжение.
+    await page.waitForTimeout(200);
+    await expect(weight).toHaveValue(`82${mark}`);
+    await weight.fill(`82${mark}5`);
+    await expect.poll(read).toEqual(['Аня Пак', 179, 82.5, [82.5]]);
+
+    // Уход: дописывать больше некому — сохраняется и вес, хотя имя уже записано.
+    await weight.fill(`83${mark}`);
+    await name.fill('Аня Ким');
+    await expect.poll(read).toEqual(['Аня Ким', 179, 82.5, [82.5]]);
+    await page.getByRole('link', { name: /^Назад/ }).click();
+    await expect.poll(read).toEqual(['Аня Ким', 179, 83, [83]]);
+
+    // Одна запятая — не число и не «стёр»: прежний вес остаётся.
+    await page.locator('a[href="/home/profile"]').click();
+    await expect(weight).toHaveValue('83');
+    await weight.fill(mark);
+    await name.fill('Аня');
+    await page.getByRole('link', { name: /^Назад/ }).click();
+    await expect.poll(read).toEqual(['Аня', 179, 83, [83]]);
+  });
+}
+
+// «79» → «79,» — число то же: человек его не менял, и уход с экрана не вправе
+// вернуть его поверх веса, пришедшего с другого устройства.
+test('запятая после прежнего веса не затирает вес, пришедший синком', async ({ page }) => {
+  await openApp(page, '/home', { profile: { name: 'Аня', weightKg: 79 } });
+  await page.locator('a[href="/home/profile"]').click();
+  const weight = page.getByLabel('Вес, кг');
+  await expect(weight).toHaveValue('79');
+  await weight.fill('79,');
+  await page.waitForTimeout(800);
+  await page.evaluate(async () => {
+    const { db } = await import('/src/db/db.ts');
+    const { todayKey } = await import('/src/lib/dates.ts');
+    const { syncProfileWeight } = await import('/src/features/health/measures.ts');
+    const date = todayKey();
+    const at = new Date().toISOString();
+    await db.metricLogs.put({
+      id: `health:weight:${date}`, metricId: 'health:weight', date, value: 78.4,
+      createdAt: at, updatedAt: at, deletedAt: null,
+    } as never);
+    await syncProfileWeight();
+  });
+  await page.getByRole('link', { name: /^Назад/ }).click();
+  await expect(weight).toHaveCount(0);
+  await page.waitForTimeout(500);
+  expect(
+    await page.evaluate(async () => {
+      const { db } = await import('/src/db/db.ts');
+      const logs = (await db.metricLogs.toArray()).filter((l) => !l.deletedAt).map((l) => l.value);
+      return [(await db.settings.get('app'))?.profile?.weightKg, logs];
+    }),
+  ).toEqual([78.4, [78.4]]);
+});
+
+// Имя пишет таймер, недописанный вес — уход. Совпали — вторая запись ложилась
+// на профиль, прочитанный до первой, и возвращала прежнее имя.
+test('уход в миг автосохранения имени не возвращает прежнее', async ({ page }) => {
+  await openApp(page, '/home', { profile: { name: 'Аня', weightKg: 79 } });
+  await page.locator('a[href="/home/profile"]').click();
+  await expect(page.getByLabel('Вес, кг')).toHaveValue('79');
+  await page.evaluate(async () => {
+    const { db } = await import('/src/db/db.ts');
+    const set = (selector: string, value: string) => {
+      const input = document.querySelector<HTMLInputElement>(`input${selector}`)!;
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, value);
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    };
+    set('[inputmode="decimal"]', '82,');
+    set('[autocomplete="name"]', 'Аня Пак');
+    // Миг между чтением профиля и записью растягиваем: после чтения база
+    // занята ещё десятками запросов. Уходим, как только чтение началось.
+    const get = db.settings.get.bind(db.settings);
+    await new Promise<void>((left) => {
+      db.settings.get = (async (key: string) => {
+        const row = await get(key);
+        document.querySelector<HTMLAnchorElement>('a[aria-label^="Назад"]')?.click();
+        left();
+        for (let i = 0; i < 150; i++) await get(key);
+        return row;
+      }) as never;
+    });
+  });
+  const read = () =>
+    page.evaluate(async () => {
+      const { db } = await import('/src/db/db.ts');
+      const p = (await db.settings.toArray())[0]?.profile;
+      return [p?.name, p?.weightKg];
+    });
+  await expect.poll(async () => (await read())[1]).toBe(82);
+  await page.waitForTimeout(300);
+  expect(await read()).toEqual(['Аня Пак', 82]);
+});
