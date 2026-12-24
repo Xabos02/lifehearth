@@ -895,11 +895,12 @@ export function NotesPage() {
       {current && (
         <button
           onClick={() => setOpenFolder(current.parentId ?? null)}
-          className="mb-3 -ml-1 inline-flex min-h-11 items-center gap-1 text-sm font-medium text-lh-accent active:opacity-60"
+          className="mb-3 -ml-1 inline-flex min-h-11 max-w-full items-center gap-1 text-sm font-medium text-lh-accent active:opacity-60"
         >
           {/* Назад — на уровень выше, а не всегда в корень: внутри вложенной
               папки «Все заметки» перепрыгивал бы родителя. */}
-          <GFaChevronLeft size={ICON.action} /> {parent ? parent.name : t('Все заметки')}
+          <GFaChevronLeft size={ICON.action} className="shrink-0" />
+          <span className="truncate">{parent ? parent.name : t('Все заметки')}</span>
         </button>
       )}
 

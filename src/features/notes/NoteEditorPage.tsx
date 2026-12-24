@@ -667,7 +667,15 @@ export function NoteEditorPage() {
         { name: file.name || t('файл'), mime: file.type, size: file.size },
         dataUrl,
       );
-      for (const chunk of chunks) await create(db.noteFiles, chunk);
+      // Одной транзакцией: место, кончившееся на середине, оставляло в заметке
+      // обрывок файла, который не открыть, — и ни слова об этом.
+      try {
+        await db.transaction('rw', db.noteFiles, async () => {
+          for (const chunk of chunks) await create(db.noteFiles, chunk);
+        });
+      } catch {
+        toast(t('Не удалось сохранить файл: похоже, на устройстве кончилось место.'));
+      }
     },
     [ensureNote, toast],
   );

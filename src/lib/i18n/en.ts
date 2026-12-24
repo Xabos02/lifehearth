@@ -1462,6 +1462,8 @@ export const EN: Record<string, string> = {
   'добавится при сохранении': 'added on save',
   'Файл больше {size} — выберите поменьше': 'File is over {size} — pick a smaller one',
   'Не удалось прочитать файл. Попробуйте другой': "Couldn't read that file. Try another",
+  'Не удалось сохранить файл: похоже, на устройстве кончилось место.':
+    "Couldn't save the file: the device seems to be out of space.",
   'Удалить файл из заметки?': 'Remove this file from the note?',
   'Открепить': 'Unpin',
   'Закрепить': 'Pin',
