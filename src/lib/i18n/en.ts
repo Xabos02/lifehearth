@@ -1490,6 +1490,7 @@ export const EN: Record<string, string> = {
   'Маркированный': 'Bullets',
   'Скрыть клавиатуру': 'Hide keyboard',
   'Диктовать': 'Dictate',
+  'Вернуть отменённое': 'Redo',
   // {when} — «сегодня» / «вчера» / «12 нояб.».
   'Изменено {when} в {time}': 'Edited {when} at {time}',
   // Утечки, найденные сторожем покрытия (i18nCoverage.test.ts). До него они
