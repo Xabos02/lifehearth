@@ -62,8 +62,8 @@ export function AiPage() {
   const [pickedId, setPickedId] = useState<string | null>(null);
   const [draft, setDraft] = useState('');
   const [listOpen, setListOpen] = useState(false);
-  // Чат, чьи настройки открыты, а не просто «открыто»: не выбранный руками чат
-  // — самый свежий, и ответ, пришедший в другой, переводил шторку на него.
+  // Чат, чьи настройки открыты, а не просто «открыто»: удалят его в другой
+  // вкладке — шторка закроется, а не перейдёт к соседнему.
   const [settingsFor, setSettingsFor] = useState<string | null>(null);
   const [modelOpen, setModelOpen] = useState(false);
   // Кнопка «вниз к последнему» — появляется, когда лента прокручена вверх.
@@ -208,6 +208,8 @@ export function AiPage() {
               size={ICON.action}
               label={t('Настройки чата')}
               onClick={() => {
+                // Чат, не выбранный руками, — самый свежий: ответ, пришедший в
+                // другой, уводил туда и экран, и открытую шторку. Закрепляем.
                 setPickedId(chatId);
                 setSettingsFor(chatId);
               }}

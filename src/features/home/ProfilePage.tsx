@@ -37,11 +37,15 @@ const unfinished = (raw: string) => /[.,]$/.test(raw);
  *  уходе с экрана зовётся из первого кадра, где база ещё не ответила и `p`
  *  пуст: аватар стирался, а прежний вес считался новым. Фото так же
  *  ложилось на профиль, снятый до сжатия, — сохранение, успевшее за время
- *  сжатия, откатилось бы. Возвращает профиль до правки. */
-async function patchProfile(patch: UserProfile): Promise<UserProfile | undefined> {
-  const before = (await db.settings.get('app'))?.profile;
-  await updateSettings({ profile: { ...before, ...patch } });
-  return before;
+ *  сжатия, откатилось бы. Возвращает профиль до правки.
+ *  Чтение и запись — одной транзакцией: уход в миг автосохранения запускает
+ *  вторую запись, и она легла бы на профиль, прочитанный до первой. */
+function patchProfile(patch: UserProfile): Promise<UserProfile | undefined> {
+  return db.transaction('rw', db.settings, async () => {
+    const before = (await db.settings.get('app'))?.profile;
+    await updateSettings({ profile: { ...before, ...patch } });
+    return before;
+  });
 }
 
 export function ProfilePage() {
@@ -126,8 +130,13 @@ export function ProfilePage() {
   }, [settings]);
 
   const set = (patch: Partial<typeof form>) => {
-    for (const k of Object.keys(patch)) touched.current.add(k as keyof typeof form);
     const next = { ...form, ...patch };
+    for (const k of Object.keys(patch) as (keyof typeof form)[]) {
+      // «79» → «79,» — число прежнее: записав его при уходе, затёрли бы вес,
+      // пришедший тем временем синком.
+      if (k === 'weightKg' && unfinished(next.weightKg) && parseNumber(next.weightKg) === p?.weightKg) continue;
+      touched.current.add(k);
+    }
     setDraft(next);
     clearTimeout(saveTimer.current);
     saveTimer.current = setTimeout(() => void commit(next), 600);
