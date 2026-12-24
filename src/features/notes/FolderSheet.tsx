@@ -10,6 +10,7 @@ import type { NoteFolder } from '../../db/types';
 import { confirmAction } from '../../components/ui/confirmStore';
 import { ICON } from '../../components/ui/icons';
 import { FOLDER_ICONS, folderIcon } from './folderIcon';
+import { useUnsaved } from '../../components/ui/unsaved';
 
 // Значки, а не эмодзи (облик Abacus, макет 04, решение Влада 20.11.2026): те же
 // двенадцать тем, только рисунком Font Awesome. В базу по-прежнему пишется
@@ -49,6 +50,7 @@ export function FolderSheet({
   const chosen = folderIcon(emoji);
   const [color, setColor] = useState(folder?.color ?? PRESET_COLORS[0]);
   const [busy, setBusy] = useState(false);
+  const dirty = useUnsaved([name, emoji, color]);
 
   async function save() {
     const trimmed = name.trim();
@@ -97,7 +99,7 @@ export function FolderSheet({
   }
 
   return (
-    <Sheet open={open} onClose={onClose} title={folder ? t('Папка') : t('Новая папка')}>
+    <Sheet open={open} dirty={dirty} onClose={onClose} title={folder ? t('Папка') : t('Новая папка')}>
       <div className="flex flex-col gap-4 pb-2">
         <Field label={t('Название')}>
           <Input

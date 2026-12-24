@@ -8,6 +8,7 @@ import { t } from '../../lib/i18n';
 import type { SavingsGoal } from '../../db/types';
 import { HIT_SLOP_44 } from '../../components/ui/hitSlop';
 import { confirmAction } from '../../components/ui/confirmStore';
+import { useUnsaved } from '../../components/ui/unsaved';
 
 const COLORS = ['#7c9cff', '#a78bfa', '#f472b6', '#fb923c', '#facc15', '#4ade80', '#22d3ee', '#f87171'];
 
@@ -32,6 +33,7 @@ function GoalForm({ goal, onClose }: { goal: SavingsGoal | null; onClose: () => 
   const [amountStr, setAmountStr] = useState(goal ? String(goal.targetAmount) : '');
   const [date, setDate] = useState(goal?.targetDate ?? '');
   const [note, setNote] = useState(goal?.note ?? '');
+  useUnsaved([title, emoji, color, amountStr, date, note]);
 
   const targetAmount = Math.max(0, parseFloat(amountStr) || 0);
   const canSave = title.trim().length > 0 && targetAmount > 0;

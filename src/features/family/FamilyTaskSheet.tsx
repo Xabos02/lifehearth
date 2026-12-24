@@ -14,6 +14,7 @@ import { ICON } from '../../components/ui/icons';
 import { HIT_SLOP_44 } from '../../components/ui/hitSlop';
 import { t } from '../../lib/i18n';
 import { confirmAction } from '../../components/ui/confirmStore';
+import { useUnsaved } from '../../components/ui/unsaved';
 
 type PStr = '0' | '1' | '2' | '3';
 // Цвет полосы приоритета — тот же, что и в личных задачах (TaskItem.PRIORITY_BAR):
@@ -60,6 +61,7 @@ function FamilyTaskForm({ familyId, task, members, onClose }: { familyId: string
   const [remindBefore, setRemindBefore] = useState<number | null>(task?.remindBefore ?? null);
   const [color, setColor] = useState<string | null>(task?.color ?? null);
   const [assigneeId, setAssigneeId] = useState<string | null>(task?.assigneeId ?? null);
+  useUnsaved([title, notes, priority, dueDate, remindBefore, color, assigneeId]);
   const alive = members.filter((m) => !m.leftAt);
   const tomorrow = addDaysKey(todayKey(), 1);
 

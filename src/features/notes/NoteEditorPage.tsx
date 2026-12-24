@@ -1359,7 +1359,7 @@ export function NoteEditorPage() {
         </span>
       </div>
 
-      <Sheet open={menuOpen} onClose={() => setMenuOpen(false)}>
+      <Sheet open={menuOpen} onClose={() => setMenuOpen(false)} label={t('Меню')}>
         <div className="card divide-y divide-lh-border">
           {canDictate && (
             <button

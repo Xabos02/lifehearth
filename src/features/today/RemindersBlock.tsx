@@ -12,6 +12,7 @@ import { t } from '../../lib/i18n';
 import { ICON } from '../../components/ui/icons';
 import { HIT_SLOP_44 } from '../../components/ui/hitSlop';
 import { confirmAction } from '../../components/ui/confirmStore';
+import { useUnsaved } from '../../components/ui/unsaved';
 
 /** Закреплённые напоминания на «Сегодня»: разделы по темам (Работа и т.п.),
  *  каждый сворачивается/разворачивается по ситуации. */
@@ -209,6 +210,7 @@ function ItemSheet({
   onClose: () => void;
 }) {
   const [text, setText] = useState(item?.text ?? '');
+  const dirty = useUnsaved(text);
 
   async function save() {
     const trimmedText = text.trim();
@@ -225,7 +227,7 @@ function ItemSheet({
   }
 
   return (
-    <Sheet open onClose={onClose} title={item ? t('Напоминание') : t('Новое напоминание')}>
+    <Sheet open dirty={dirty} onClose={onClose} title={item ? t('Напоминание') : t('Новое напоминание')}>
       <div className="space-y-4 pb-2">
         <Field label={t('Текст напоминания')}>
           <AutoGrowTextarea

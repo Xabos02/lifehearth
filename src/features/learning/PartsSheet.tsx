@@ -8,6 +8,7 @@ import type { LearningItem, LearningPart } from '../../db/types';
 import { t } from '../../lib/i18n';
 import { editedPlan } from '../../lib/learningPace';
 import { parsePlan, planToText } from './plan';
+import { useUnsaved } from '../../components/ui/unsaved';
 
 interface Props {
   open: boolean;
@@ -19,7 +20,7 @@ interface Props {
 export function PartsSheet({ open, onClose, item, parts }: Props) {
   return (
     <Sheet open={open} onClose={onClose} title={t('План материала')}>
-      <PlanForm key={parts.length} item={item} parts={parts} onClose={onClose} />
+      <PlanForm item={item} parts={parts} onClose={onClose} />
     </Sheet>
   );
 }
@@ -34,6 +35,7 @@ function PlanForm({
   onClose: () => void;
 }) {
   const [text, setText] = useState(() => planToText(parts));
+  useUnsaved(text);
   const savingRef = useRef(false);
   const parsed = parsePlan(text);
   const totalEstimate = parsed.reduce((s, p) => s + p.estimate, 0);

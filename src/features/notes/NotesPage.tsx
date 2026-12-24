@@ -1003,7 +1003,7 @@ export function NotesPage() {
           {current ? t('Новая вложенная папка') : t('Новая папка')}
         </button>
       </Sheet>
-      <Sheet open={menuOpen} onClose={() => setMenuOpen(false)}>
+      <Sheet open={menuOpen} onClose={() => setMenuOpen(false)} label={t('Меню')}>
         <div className="card divide-y divide-lh-border">
           {/* «Выбрать» — только когда есть что выбирать и поле поиска пустое. */}
           {filtered.length > 0 && !q && (

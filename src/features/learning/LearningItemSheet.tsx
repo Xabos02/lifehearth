@@ -9,6 +9,7 @@ import { alive, create, now, remove, update } from '../../db/repo';
 import { t } from '../../lib/i18n';
 import type { LearningItem, LearningKind } from '../../db/types';
 import { confirmAction } from '../../components/ui/confirmStore';
+import { useUnsaved } from '../../components/ui/unsaved';
 
 type EditableStatus = 'planned' | 'inProgress' | 'done';
 type ProgressUnit = LearningItem['progressUnit'];
@@ -57,6 +58,7 @@ function ItemForm({ item, onClose }: { item: LearningItem | null; onClose: () =>
   const [due, setDue] = useState(item?.dueDate ?? '');
   const [goalId, setGoalId] = useState(item?.goalId ?? '');
   const [notes, setNotes] = useState(item?.notes ?? '');
+  useUnsaved([title, author, kind, status, unit, targetStr, due, goalId, notes]);
 
   const goalRows = useLiveQuery(
     () => db.goals.where('status').equals('active').toArray(),

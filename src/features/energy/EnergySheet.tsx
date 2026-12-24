@@ -11,6 +11,7 @@ import type { EnergyEffort, EnergyItem } from '../../db/types';
 import { HIT_SLOP_44 } from '../../components/ui/hitSlop';
 import { confirmAction } from '../../components/ui/confirmStore';
 import { Haptic } from '../../components/ui/Haptic';
+import { useUnsaved } from '../../components/ui/unsaved';
 
 const CATEGORY_SUGGESTIONS = [
   'Тело',
@@ -74,6 +75,7 @@ function ItemForm({ item, onClose }: { item: EnergyItem | null; onClose: () => v
   const [category, setCategory] = useState(item?.category ?? '');
   const [effectiveness, setEffectiveness] = useState(item?.effectiveness ?? 3);
   const [effort, setEffort] = useState<EnergyEffort>(item?.effort ?? 'low');
+  useUnsaved([title, description, category, effectiveness, effort]);
 
   const savingRef = useRef(false);
   const handleSave = async () => {

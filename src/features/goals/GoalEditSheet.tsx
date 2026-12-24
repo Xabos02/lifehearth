@@ -11,6 +11,7 @@ import { SegmentedControl } from '../../components/ui/SegmentedControl';
 import { Sheet } from '../../components/ui/Sheet';
 import { ICON } from '../../components/ui/icons';
 import { confirmAction } from '../../components/ui/confirmStore';
+import { useUnsaved } from '../../components/ui/unsaved';
 
 const MODE_OPTIONS: { value: GoalProgressMode; label: string }[] = [
   { value: 'manual', label: 'Вручную' },
@@ -58,6 +59,7 @@ function GoalEditForm({
   );
   const [unitLabel, setUnitLabel] = useState(goal?.unitLabel ?? '');
   const [status, setStatus] = useState<GoalStatus>(goal?.status ?? 'active');
+  const dirty = useUnsaved([title, description, color, targetDate, mode, targetValue, unitLabel, status]);
 
   const savingRef = useRef(false);
   async function handleSave() {
@@ -109,7 +111,7 @@ function GoalEditForm({
   }
 
   return (
-    <Sheet open onClose={onClose} title={goal ? t('Редактировать цель') : t('Новая цель')}>
+    <Sheet open dirty={dirty} onClose={onClose} title={goal ? t('Редактировать цель') : t('Новая цель')}>
       <div className="flex flex-col gap-4 pb-2">
         <Field label={t('Название')}>
           <AutoGrowTextarea

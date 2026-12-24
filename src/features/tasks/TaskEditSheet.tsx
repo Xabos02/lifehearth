@@ -796,7 +796,7 @@ function TaskEditForm({ onClose, onCreated, task, defaults }: TaskEditProps) {
   );
 
   return (
-    <Sheet open onClose={requestClose} header={crumbs} footer={footer}>
+    <Sheet open onClose={requestClose} label={t('Задача')} header={crumbs} footer={footer}>
       <div className="flex flex-col gap-5 pb-4">
         {/* Верх: отметка, название, заметки, теги — без рамок, как в макете. */}
         <div className="flex items-start gap-3">

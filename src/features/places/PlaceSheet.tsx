@@ -11,6 +11,7 @@ import type { PlaceItem, PlaceKind, PlaceStatus } from '../../db/types';
 import { ICON } from '../../components/ui/icons';
 import { HIT_SLOP_44_POSITIONED } from '../../components/ui/hitSlop';
 import { confirmAction } from '../../components/ui/confirmStore';
+import { useUnsaved } from '../../components/ui/unsaved';
 
 // Уменьшает фото до ~1280px и пережимает в JPEG — чтобы dataURL в IndexedDB
 // весил сотни КБ, а не мегабайты с камеры телефона.
@@ -69,6 +70,7 @@ function PlaceForm({ item, onClose }: { item: PlaceItem | null; onClose: () => v
   const [photo, setPhoto] = useState<string | null>(item?.photo ?? null);
   const [tagsStr, setTagsStr] = useState(item?.tags.join(', ') ?? '');
   const [status, setStatus] = useState<PlaceStatus>(item?.status ?? 'idea');
+  useUnsaved([title, kind, description, source, location, link, photo, tagsStr, status]);
 
   const photoInputRef = useRef<HTMLInputElement>(null);
   const handlePhoto = async (e: ChangeEvent<HTMLInputElement>) => {

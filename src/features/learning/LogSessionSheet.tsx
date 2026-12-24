@@ -7,6 +7,7 @@ import type { LearningItem } from '../../db/types';
 import { formatDuration } from '../../lib/duration';
 import { t } from '../../lib/i18n';
 import { logSession } from './session';
+import { useUnsaved } from '../../components/ui/unsaved';
 
 /** Быстрые кнопки. Своё время вводят редко — почти всегда занятие
  *  укладывается в одну из этих четырёх длительностей. */
@@ -30,6 +31,7 @@ function SessionForm({ item, onClose }: { item: LearningItem; onClose: () => voi
   const [minutes, setMinutes] = useState<number | null>(null);
   const [customStr, setCustomStr] = useState('');
   const [note, setNote] = useState('');
+  useUnsaved([customStr, note]);
   const savingRef = useRef(false);
 
   const custom = Math.round(Number(customStr.replace(',', '.')) * 60);

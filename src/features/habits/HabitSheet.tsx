@@ -14,6 +14,7 @@ import type { Habit, HabitSchedule } from '../../db/types';
 import { HIT_SLOP_44 } from '../../components/ui/hitSlop';
 import { useToast } from '../../components/ui/toastContext';
 import { Haptic } from '../../components/ui/Haptic';
+import { useUnsaved } from '../../components/ui/unsaved';
 
 type SchedType = 'daily' | 'weekdays';
 type Mode = 'check' | 'count';
@@ -48,6 +49,7 @@ function HabitForm({ item, onClose }: { item: Habit | null; onClose: () => void 
   const [mode, setMode] = useState<Mode>(item?.target != null ? 'count' : 'check');
   const [targetRaw, setTargetRaw] = useState(item?.target != null ? String(item.target) : '');
   const [unit, setUnit] = useState(item?.unit ?? '');
+  useUnsaved([name, emoji, color, schedType, weekdays, mode, targetRaw, unit]);
 
   const toggleDay = (d: number) =>
     setWeekdays((w) =>

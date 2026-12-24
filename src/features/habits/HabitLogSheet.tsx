@@ -7,6 +7,7 @@ import { Haptic } from '../../components/ui/Haptic';
 import { t } from '../../lib/i18n';
 import { setHabitValue } from './habitRepo';
 import type { Habit } from '../../db/types';
+import { useUnsaved } from '../../components/ui/unsaved';
 
 interface Props {
   open: boolean;
@@ -50,6 +51,7 @@ function LogForm({
   // не дожидаясь ре-рендера (иначе быстрый тап «Сохранить» сразу после ввода
   // сохранил бы прежнее значение из замыкания).
   const rawRef = useRef(raw);
+  useUnsaved(raw);
   const set = (v: string) => {
     rawRef.current = v;
     setRaw(v);

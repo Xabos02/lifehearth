@@ -11,6 +11,7 @@ import type { ExpenseItem, ExpenseKind, ExpenseRecurrence } from '../../db/types
 import { EXPENSE_CATEGORY_SUGGESTIONS } from '../../lib/finance';
 import { t } from '../../lib/i18n';
 import { confirmAction } from '../../components/ui/confirmStore';
+import { useUnsaved } from '../../components/ui/unsaved';
 
 interface Props {
   open: boolean;
@@ -37,6 +38,7 @@ function ExpenseForm({ item, onClose }: { item: ExpenseItem | null; onClose: () 
   const [dayStr, setDayStr] = useState(item?.dayOfMonth != null ? String(item.dayOfMonth) : '');
   const [notes, setNotes] = useState(item?.notes ?? '');
   const [active, setActive] = useState(item?.active ?? true);
+  useUnsaved([title, amountStr, kind, category, recurrence, dayStr, notes, active]);
 
   const amount = Math.max(0, parseFloat(amountStr) || 0);
   const canSave = title.trim().length > 0 && amount > 0;

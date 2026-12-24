@@ -23,6 +23,7 @@ import {
   type MeasureDef,
 } from './measures';
 import { confirmAction } from '../../components/ui/confirmStore';
+import { useUnsaved } from '../../components/ui/unsaved';
 
 /** Вкладка «Здоровье»: четыре замера с трендом за 30 дней. Дневник, не
  *  диагностика: числа и линия, без выводов. Давление — две метрики в одной
@@ -301,6 +302,8 @@ function MeasureForm({ measure, onClose }: { measure: MeasureKey; onClose: () =>
       setRaw2(next.v2);
     }
   }
+  // Подставленное из базы — не набранное: спрашиваем только о своём.
+  useUnsaved([raw !== filled.v1, raw2 !== filled.v2]);
   // Защита от дабл-тапа: второй тап по «Сохранить» до записи создавал второй лог.
   const savingRef = useRef(false);
 

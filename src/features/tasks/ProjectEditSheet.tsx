@@ -12,6 +12,7 @@ import { t } from '../../lib/i18n';
 import { depthOf, parentCandidates } from './projectTree';
 import { newSortOrder } from './taskActions';
 import { confirmAction } from '../../components/ui/confirmStore';
+import { useUnsaved } from '../../components/ui/unsaved';
 
 /** Шит создания/редактирования проекта. project=null → создание.
  *  defaults.parentId — предзаполненный родитель («+ Подпроект» из секции). */
@@ -59,6 +60,7 @@ function ProjectEditForm({
   const [parentId, setParentId] = useState<string | null>(
     project ? (project.parentId ?? null) : (defaults?.parentId ?? null),
   );
+  const dirty = useUnsaved([name, emoji, color, parentId]);
 
   // Кандидаты в родители — по правилам дерева (projectTree.ts): не сам, не
   // собственный потомок (иначе кольцо), и чтобы поддерево влезло в три
@@ -113,7 +115,7 @@ function ProjectEditForm({
   };
 
   return (
-    <Sheet open onClose={onClose} title={project ? t('Проект') : t('Новый проект')}>
+    <Sheet open dirty={dirty} onClose={onClose} title={project ? t('Проект') : t('Новый проект')}>
       <div className="flex flex-col gap-4 pb-2">
         <Field label={t('Название')}>
           <AutoGrowTextarea

@@ -4,13 +4,17 @@ import { GFaXmark } from '../../components/ui/glyphs';
 import { t } from '../../lib/i18n';
 import { useKeyboardInset } from '../../hooks/useKeyboardInset';
 import { isTouch } from '../../lib/platform';
+import { confirmAction } from './confirmStore';
 import { HIT_SLOP_44 } from './hitSlop';
+import { UnsavedContext } from './unsaved';
 import { ICON } from '../../components/ui/icons';
 
 interface Props {
   open: boolean;
   onClose: () => void;
   title?: string;
+  /** Имя окна для скринридера, когда видимого заголовка нет. */
+  label?: string;
   /** Строка под заголовком — откуда форма: «Новая тренировка по шаблону»
    *  (канва design/template-title, А). */
   subtitle?: string;
@@ -24,6 +28,9 @@ interface Props {
    *  (папки «Заметок», решение Влада 07.12.2026): закрывается смахиванием
    *  влево, ручки нет. По умолчанию — снизу. */
   side?: 'bottom' | 'left';
+  /** В форме есть несохранённое — перед закрытием рукой спросить. Формы
+   *  внутри шторки сообщают о нём сами, через useUnsaved (unsaved.ts). */
+  dirty?: boolean;
   children: ReactNode;
 }
 
@@ -50,13 +57,14 @@ let scrollLocks = 0;
 
 /** Bottom sheet — стандартный контейнер быстрых форм создания/редактирования.
  *  Закрывается свайпом вниз по «ручке»/шапке. */
-export function Sheet({ open, onClose, title, subtitle, header, footer, side = 'bottom', children }: Props) {
+export function Sheet({ open, onClose, title, label = title, subtitle, header, footer, side = 'bottom', dirty, children }: Props) {
   const left = side === 'left';
   // Жест считаем по одной оси: «вдоль» — в сторону закрытия (вниз у нижней,
   // влево у боковой), «поперёк» — другая ось, по ней жест отпускается.
   const along = (e: PointerEvent<HTMLDivElement>) => (left ? -e.clientX : e.clientY);
   const across = (e: PointerEvent<HTMLDivElement>) => (left ? e.clientY : e.clientX);
   const panelRef = useRef<HTMLDivElement>(null);
+  const unsaved = useRef(false);
   // Клавиатура накрывала нижнюю часть панели: она прибита к низу
   // layout-вьюпорта, а клавиатура живёт поверх него. Под ней оказывались
   // последние поля и ряд кнопок — «Сохранить» нажать было нельзя, и
@@ -119,6 +127,17 @@ export function Sheet({ open, onClose, title, subtitle, header, footer, side = '
   }, [open]);
 
   if (!open) return null;
+
+  // Крестик, свайп и тап мимо — все три пути закрытия рукой. Набранное в форме
+  // раньше пропадало молча: спрашивали только «Задачи» и тренировки.
+  async function requestClose() {
+    if (
+      (dirty || unsaved.current) &&
+      !(await confirmAction({ title: t('Закрыть без сохранения?'), confirmLabel: t('Закрыть без сохранения') }))
+    )
+      return;
+    onClose();
+  }
 
   function handlePointerDown(e: PointerEvent<HTMLDivElement>) {
     // Жест начинаем только когда контент прокручен к самому верху,
@@ -202,7 +221,7 @@ export function Sheet({ open, onClose, title, subtitle, header, footer, side = '
       // Сброс смещения делаем здесь, а не в эффекте открытия: иначе панель
       // при следующем открытии осталась бы сдвинутой на величину свайпа.
       setDragY(null);
-      onClose();
+      void requestClose();
     } else {
       // Пружинит обратно: transition включается только на отпускании.
       setDragY(null);
@@ -246,11 +265,14 @@ export function Sheet({ open, onClose, title, subtitle, header, footer, side = '
             swallowClick.current = false;
             return;
           }
-          onClose();
+          void requestClose();
         }}
       />
       <div
         ref={panelRef}
+        role="dialog"
+        aria-modal="true"
+        aria-label={label}
         // Боковую шторку смахивают влево с любого места панели — так ведут себя
         // боковые меню везде; узкую шапку палец не ищет. touch-pan-y (ниже):
         // вертикаль браузер отдаёт прокрутке, горизонталь приходит жесту.
@@ -335,7 +357,7 @@ export function Sheet({ open, onClose, title, subtitle, header, footer, side = '
                 ровно так же, как мимо главной. Ограничение hitSlop про 11px
                 между соседями соблюдено: рядом с крестиком ничего нет. */}
             <button
-              onClick={onClose}
+              onClick={() => void requestClose()}
               onPointerDown={(e) => e.stopPropagation()}
               aria-label={t('Закрыть')}
               className={`ml-auto rounded-full bg-lh-surface-2 p-2 text-lh-text-secondary transition-transform active:scale-90 ${HIT_SLOP_44}`}
@@ -344,7 +366,9 @@ export function Sheet({ open, onClose, title, subtitle, header, footer, side = '
             </button>
           </div>
         </div>
-        <div className="px-4 pt-1">{children}</div>
+        <div className="px-4 pt-1">
+          <UnsavedContext.Provider value={unsaved}>{children}</UnsavedContext.Provider>
+        </div>
         {footer && (
           <div className="sticky bottom-0 z-30 border-t border-lh-border bg-lh-surface px-4 pt-3 pb-[calc(env(safe-area-inset-bottom)+16px)]">
             {footer}
