@@ -154,3 +154,100 @@ test('вес с другого устройства, пришедший поср
   expect(await read()).toEqual({ name: 'Аня К', weightKg: 78.4, logs: [`${today}=78.4`] });
 });
 
+// Автосохранение убирало черновик целиком, не глядя, что человек печатает
+// дальше, — и до ответа базы в поле на миг возвращалось прежнее имя. Буква,
+// набранная в этот миг, пропадала, а правка в середине имени продолжалась с
+// конца: подмена значения уводит курсор.
+test('правка в середине имени после автосохранения продолжается с того же места', async ({ page }) => {
+  await openApp(page, '/home', { profile: { name: 'Аня' } });
+  await page.locator('a[href="/home/profile"]').click();
+  const name = page.getByLabel('Имя');
+  await expect(name).toHaveValue('Аня');
+  await name.evaluate((el: HTMLInputElement) => {
+    el.focus();
+    el.setSelectionRange(1, 1);
+  });
+  await page.keyboard.type('р');
+  await expect(page.getByText('Сохранено')).toBeVisible();
+  // Ответ базы приходит следом за отметкой — даём ему дойти до поля.
+  await page.waitForTimeout(200);
+  await page.keyboard.type('и');
+  await expect(name).toHaveValue('Ариня');
+});
+
+// В базу имя ложится без пробела на конце, и ответ базы убирал его из поля:
+// «Аня», пробел, задумался, «Ким» — выходило «АняКим».
+test('пробел на конце имени дожидается фамилии, даже если имя уже сохранилось', async ({ page }) => {
+  await openApp(page, '/home', { profile: { name: 'Аня' } });
+  await page.locator('a[href="/home/profile"]').click();
+  const name = page.getByLabel('Имя');
+  await expect(name).toHaveValue('Аня');
+  // Не клавишей End: на маке она курсор в поле не двигает.
+  await name.evaluate((el: HTMLInputElement) => {
+    el.focus();
+    el.setSelectionRange(3, 3);
+  });
+  await page.keyboard.type(' ');
+  await expect(page.getByText('Сохранено')).toBeVisible();
+  await page.waitForTimeout(200);
+  await page.keyboard.type('Ким');
+  await expect(name).toHaveValue('Аня Ким');
+});
+
+// Миг записи — миллисекунды, пальцем в него не попасть нарочно. Ловим его
+// хуком базы: он зовётся ровно тогда, когда автосохранение пишет профиль.
+for (const { what, atSave, next, expected } of [
+  {
+    what: 'буква того же поля',
+    atSave: ['[autocomplete="name"]', 'и'],
+    next: ['[autocomplete="name"]', 'м'],
+    expected: { name: 'Аня Ким', heightCm: 17, weightKg: 7 },
+  },
+  {
+    what: 'правка соседнего поля',
+    atSave: ['[inputmode="numeric"]', '8'],
+    next: ['[inputmode="decimal"]', '0'],
+    expected: { name: 'Аня К', heightCm: 178, weightKg: 70 },
+  },
+]) {
+  test(`набранное в миг автосохранения не пропадает: ${what}`, async ({ page }) => {
+    // Поля недопечатаны: «Аня », 17, 7 — следующая клавиша их и продолжает.
+    await openApp(page, '/home', { profile: { name: 'Аня ', heightCm: 17, weightKg: 7 } });
+    await page.locator('a[href="/home/profile"]').click();
+    await expect(page.getByLabel('Рост, см')).toHaveValue('17');
+    await page.evaluate(
+      async ({ atSave, next }) => {
+        const { db } = await import('/src/db/db.ts');
+        // Нажатие клавиши: к тому, что в поле СЕЙЧАС, добавляется символ.
+        const press = ([selector, char]: string[]) => {
+          const input = document.querySelector<HTMLInputElement>(`input${selector}`)!;
+          Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, input.value + char);
+          input.dispatchEvent(new Event('input', { bubbles: true }));
+        };
+        await new Promise<void>((done) => {
+          const onSave = (mods: object) => {
+            if (!Object.keys(mods).some((k) => k.startsWith('profile'))) return;
+            db.settings.hook('updating').unsubscribe(onSave);
+            press(atSave);
+            done();
+          };
+          db.settings.hook('updating', onSave);
+          press(['[autocomplete="name"]', 'К']);
+        });
+        // Следующая клавиша — раньше новой паузы в 600 мс: человек печатает.
+        await new Promise((r) => setTimeout(r, 150));
+        press(next);
+      },
+      { atSave, next },
+    );
+    const read = () =>
+      page.evaluate(async () => {
+        const { db } = await import('/src/db/db.ts');
+        const p = (await db.settings.get('app'))?.profile;
+        return { name: p?.name, heightCm: p?.heightCm, weightKg: p?.weightKg };
+      });
+    await expect.poll(read).toEqual(expected);
+    await expect(page.getByLabel('Имя')).toHaveValue(expected.name);
+    await expect(page.getByLabel('Рост, см')).toHaveValue(String(expected.heightCm));
+  });
+}

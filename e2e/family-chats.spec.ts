@@ -419,3 +419,40 @@ test('карточка личного чата говорит «чат», а н�
   await expect(page.getByRole('button', { name: 'Переименовать группу' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Выйти из группы' })).toBeVisible();
 });
+
+// Шторка живёт в карточке с первого кадра, когда база ещё не ответила, и
+// запоминала пустое имя: «Имя в группе» открывалось пустым, хотя имя есть.
+test('«Имя в группе» открывается с нынешним именем — и после смены, и после закрытия без сохранения', async ({ page }) => {
+  await page.goto('/more/family?g=f1&t=members');
+  const me = page.getByRole('button', { name: /· вы/ });
+  const field = page.getByLabel('Имя в группе');
+  await me.click();
+  await expect(field).toHaveValue('Влад');
+
+  await field.fill('Папа Влад');
+  await page.getByRole('button', { name: 'Сохранить', exact: true }).click();
+  await expect(me).toHaveText(/Папа Влад/);
+  await me.click();
+  await expect(field).toHaveValue('Папа Влад');
+
+  // Передумал: в поле не остаётся брошенное.
+  await field.fill('Па');
+  await page.getByRole('button', { name: 'Закрыть' }).click();
+  // А имя тем временем сменили на другом своём телефоне.
+  await page.evaluate(async () => {
+    const { db } = await import('/src/db/db.ts');
+    await db.familyMembers.update('me', { displayName: 'Владислав' });
+  });
+  await expect(me).toHaveText(/Владислав/);
+  await me.click();
+  await expect(field).toHaveValue('Владислав');
+
+  // Набранное держится, даже если имя пришло, пока шторка открыта.
+  await field.fill('Влад Старший');
+  await page.evaluate(async () => {
+    const { db } = await import('/src/db/db.ts');
+    await db.familyMembers.update('me', { displayName: 'Влад' });
+  });
+  await expect(page.getByText('Владислав')).toHaveCount(0);
+  await expect(field).toHaveValue('Влад Старший');
+});

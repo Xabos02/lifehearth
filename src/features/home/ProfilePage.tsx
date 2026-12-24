@@ -99,6 +99,15 @@ export function ProfilePage() {
   // вводил, — и оно ушло бы обратно на все устройства.
   const touched = useRef(new Set<keyof typeof form>());
 
+  // Записанный черновик уступает место базе, только когда она ответила
+  // записанным, и только если его с тех пор не правили. Раньше он гас сразу
+  // после записи: поле на миг возвращалось к прежнему значению — курсор
+  // прыгал в конец, а набранное в этот миг пропадало вместе с соседним полем.
+  const savedDraft = useRef<typeof draft>(null);
+  useEffect(() => {
+    setDraft((d) => (d === savedDraft.current ? null : d));
+  }, [settings]);
+
   const set = (patch: Partial<typeof form>) => {
     for (const k of Object.keys(patch)) touched.current.add(k as keyof typeof form);
     const next = { ...form, ...patch };
@@ -126,7 +135,9 @@ export function ProfilePage() {
     if (dirty.has('weightKg') && weightKg != null && weightKg !== before?.weightKg && weightKg >= 20 && weightKg <= 300) {
       await logMeasure('weight', todayKey(), weightKg);
     }
-    setDraft(null);
+    // Пробел на конце имени — человек ещё пишет: в базе имя без пробела, и
+    // её ответ съел бы его («Аня», пауза, «Ким» → «АняКим»).
+    if (f.name === f.name.trim()) savedDraft.current = f;
     setSaved(true);
     clearTimeout(markTimer.current);
     markTimer.current = setTimeout(() => setSaved(false), 1600);

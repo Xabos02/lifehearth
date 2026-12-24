@@ -24,18 +24,21 @@ interface Props {
  *  удаление. Модель здесь НЕ живёт — она в композере, у места разговора. */
 export function ChatSettingsSheet({ open, chat, onClose, onRemoved }: Props) {
   const toast = useToast();
-  // key-remount от родителя при смене чата — инициализация состоянием
-  // пропсов здесь законна (тот же паттерн, что RenameSheet семьи).
-  // Поле — в языке интерфейса, а хранится служебная строка «Новый чат»
-  // (по ней даётся автоназвание): неизменённое поле её и оставляет.
-  const [title, setTitle] = useState(chatTitle(chat));
+  // key-remount от родителя — только при смене чата: экземпляр живёт, пока чат
+  // открыт. Инструкцию меняют лишь здесь, её снимок на входе законен. Имя —
+  // нет: автоназвание приходит с первым вопросом, снимок оставлял в поле
+  // «Новый чат», и «Сохранить» ради инструкции стирало автоназвание. Поэтому
+  // null — «имя не меняли»: поле показывает нынешнее, запись его не трогает.
+  const [title, setTitle] = useState<string | null>(null);
   const [prompt, setPrompt] = useState(chat.systemPrompt);
 
   async function handleSave() {
+    const named = title?.trim();
     await patchChat(chat.id, {
-      title: title.trim() && title.trim() !== chatTitle(chat) ? title.trim() : chat.title,
+      ...(named && named !== chatTitle(chat) && { title: named }),
       systemPrompt: prompt.trim(),
     });
+    setTitle(null);
     onClose();
   }
 
@@ -78,7 +81,12 @@ export function ChatSettingsSheet({ open, chat, onClose, onRemoved }: Props) {
       <div className="space-y-5">
         <label className="block">
           <span className="mb-1.5 block text-sm text-lh-text-secondary">{t('Название')}</span>
-          <Input value={title} onChange={(e) => setTitle(e.target.value)} />
+          {/* Вернул как было — снова «не меняли»: иначе набранное и стёртое до
+              первого вопроса держало бы «Новый чат» поверх автоназвания. */}
+          <Input
+            value={title ?? chatTitle(chat)}
+            onChange={(e) => setTitle(e.target.value === chatTitle(chat) ? null : e.target.value)}
+          />
         </label>
 
         <label className="block">
