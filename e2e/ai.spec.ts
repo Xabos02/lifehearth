@@ -377,6 +377,62 @@ test('настройки чата: переименование и инстру�
   expect(bodies[0]).toContain('отвечай одним предложением');
 });
 
+// Экземпляр настроек живёт всё время, пока открыт чат, а автоназвание приходит
+// с первым вопросом. Поле держало имя, снятое на входе, — «Новый чат», — и
+// «Сохранить» ради инструкции записывало его поверх автоназвания.
+test('настройки чата: «Сохранить» ради инструкции не стирает автоназвание', async ({ page }) => {
+  await page.route('**/ai/chat', (route) =>
+    route.fulfill({ contentType: 'application/json', json: { content: 'ок', model: GEMMA, usage: { in: 1, out: 1 } } }),
+  );
+  await openApp(page, '/more/ai');
+  await seedSyncAccount(page);
+
+  // Заглянул в настройки до первого вопроса, начал имя и закрыл без
+  // «Сохранить»: брошенное не должно всплыть и лечь поверх автоназвания.
+  await page.getByRole('button', { name: 'Настройки чата' }).click();
+  const title = page.getByLabel('Название');
+  await expect(title).toHaveValue('Новый чат');
+  await title.fill('По');
+  await page.getByRole('button', { name: 'Закрыть' }).click();
+
+  await page.getByPlaceholder('Сообщение…').fill('Куда поехать в январе');
+  await page.getByRole('button', { name: 'Отправить' }).click();
+  await expect(page.getByText('ок', { exact: true })).toBeVisible();
+
+  await page.getByRole('button', { name: 'Настройки чата' }).click();
+  await expect(title).toHaveValue('Куда поехать в январе');
+  await page.getByLabel('Инструкция для модели').fill('отвечай кратко');
+  await page.getByRole('button', { name: 'Сохранить' }).click();
+  await expect(title).toHaveCount(0);
+
+  const saved = () =>
+    page.evaluate(async () => {
+      const { db } = await import('/src/db/db.ts');
+      return (await db.llmChats.toArray()).filter((c) => !c.deletedAt).map((c) => [c.title, c.systemPrompt]);
+    });
+  expect(await saved()).toEqual([['Куда поехать в январе', 'отвечай кратко']]);
+  await expect(page.getByRole('heading', { name: 'Куда поехать в январе' })).toBeVisible();
+});
+
+test('настройки чата: набранное имя не затирается автоназванием, пришедшим следом', async ({ page }) => {
+  await openApp(page, '/more/ai');
+  await page.getByRole('button', { name: 'Настройки чата' }).click();
+  const title = page.getByLabel('Название');
+  await title.fill('Поездка');
+  // Первый вопрос ушёл из другой вкладки — имя в базе сменилось под открытой
+  // шторкой.
+  await page.evaluate(async () => {
+    const { db } = await import('/src/db/db.ts');
+    const { patchChat } = await import('/src/lib/ai/llmRepo.ts');
+    const [chat] = (await db.llmChats.toArray()).filter((c) => !c.deletedAt);
+    await patchChat(chat!.id, { title: 'Куда поехать в январе' });
+  });
+  await expect(page.getByRole('heading', { name: 'Куда поехать в январе' })).toBeVisible();
+  await expect(title).toHaveValue('Поездка');
+  await page.getByRole('button', { name: 'Сохранить' }).click();
+  await expect(page.getByRole('heading', { name: 'Поездка' })).toBeVisible();
+});
+
 test('запись: попросил — задача появилась в «Задачах», под ответом карточка, «Отменить» её убирает', async ({ page }) => {
   // Первый круг — модель просит create_task, второй — финальный текст.
   // Запись настоящая: та же функция, что у формы задачи, поверх Dexie.

@@ -432,7 +432,15 @@ export function MembersTab({
       />
       <FamilyInviteSheet familyId={familyId} pair={waiting} open={invite} onClose={() => setInvite(false)} />
       <CallDiagSheet open={diag} onClose={() => setDiag(false)} />
-      <ProfileNameSheet familyId={familyId} open={editName} currentName={self?.displayName ?? ''} onClose={() => setEditName(false)} />
+      <ProfileNameSheet
+        // Без пересоздания поле помнило имя с первого кадра, когда база ещё не
+        // ответила, — и открывалось пустым.
+        key={editName ? 'pn-open' : 'pn-closed'}
+        familyId={familyId}
+        open={editName}
+        currentName={self?.displayName ?? ''}
+        onClose={() => setEditName(false)}
+      />
       <RenameSheet
         key={renaming ? `rn-${config?.familyName ?? ''}` : 'rn-closed'}
         familyId={familyId}
