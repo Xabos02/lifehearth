@@ -54,6 +54,7 @@ import { linkifyIn } from './linkify';
 import { clipboardHtmlToNoteHtml, plainTextToNoteHtml } from './pasteHtml';
 import { NoteAttachments } from './NoteAttachments';
 import { NoteHistory } from './noteHistory';
+import { dropUnsaved, keepUnsaved, recoverUnsaved } from './unsavedNote';
 import { MAX_FILE_BYTES, formatFileSize, groupNoteAttachments, planNoteFileChunks } from '../../lib/noteFiles';
 import { ImageTooLargeError, MAX_INPUT_BYTES, compressImage } from '../../lib/image';
 import { useToast } from '../../components/ui/toastContext';
@@ -79,6 +80,19 @@ function deriveTitle(text: string): string {
     if (t) return t.slice(0, 300);
   }
   return '';
+}
+
+/** Что сейчас в редакторе — в том виде, в каком заметка ложится в базу. */
+function readEditor(el: HTMLElement) {
+  const text = el.innerText ?? '';
+  // Заметка из одной фотографии: innerText пуст, но содержимое есть —
+  // и сохранить её надо, и в списке ей нужен хоть какой-то заголовок.
+  const hasImage = Boolean(el.querySelector('img'));
+  return {
+    title: deriveTitle(text) || (hasImage ? t('Фото') : ''),
+    content: sanitizeNoteHtml(el.innerHTML),
+    empty: !text.trim() && !hasImage,
+  };
 }
 
 /** Открыть ссылку из заметки.
@@ -361,11 +375,16 @@ export function NoteEditorPage() {
   useEffect(() => {
     if (isNew) {
       editorRef.current?.focus();
+      // Страницу перезагрузили раньше, чем новая заметка записалась: открываем
+      // её, а не пустой лист.
+      void recoverUnsaved().then((id) => {
+        if (id && !dirtyRef.current && stillHere()) navigate(`/notes/${id}`, { replace: true });
+      });
       return;
     }
     if (!routeId || initializedRef.current || savedIdRef.current) return;
     let cancelled = false;
-    void db.notes.get(routeId).then((n) => {
+    void recoverUnsaved().then(() => db.notes.get(routeId)).then((n) => {
       if (cancelled || !n || n.deletedAt || initializedRef.current) return;
       initializedRef.current = true;
       savedIdRef.current = n.id;
@@ -399,7 +418,7 @@ export function NoteEditorPage() {
     return () => {
       cancelled = true;
     };
-  }, [routeId, isNew]);
+  }, [routeId, isNew, navigate]);
 
   const toast = useToast();
 
@@ -457,29 +476,23 @@ export function NoteEditorPage() {
       return savingRef.current;
     }
     queuedRef.current = seq;
-    const html = sanitizeNoteHtml(el.innerHTML);
-    const text = el.innerText ?? '';
-    const plain = text.trim();
-    // Заметка из одной фотографии: innerText пуст, но содержимое есть —
-    // и сохранить её надо, и в списке ей нужен хоть какой-то заголовок.
-    const hasImage = Boolean(el.querySelector('img'));
-    const title = deriveTitle(text) || (hasImage ? t('Фото') : '');
+    const { title, content, empty } = readEditor(el);
     const write = async () => {
       try {
         if (deletedRef.current) return;
         if (savedIdRef.current) {
           await update(db.notes, savedIdRef.current, {
             title,
-            content: html,
+            content,
             pinned: pinnedRef.current,
           });
           // Свою же запись не должны принять за чужую: запоминаем её штамп.
           knownAtRef.current = (await db.notes.get(savedIdRef.current))?.updatedAt ?? null;
-        } else if (plain || hasImage) {
+        } else if (!empty) {
           // Пустую новую заметку не сохраняем (как в iOS).
           const created = await create(db.notes, {
             title,
-            content: html,
+            content,
             tags: [],
             pinned: pinnedRef.current,
             folderId: folderRef.current,
@@ -499,6 +512,7 @@ export function NoteEditorPage() {
         // экране, но в базу не попадал никогда.
         if (editsRef.current === seq) {
           dirtyRef.current = false;
+          dropUnsaved();
           setSaved(true);
         }
       } catch {
@@ -834,6 +848,14 @@ export function NoteEditorPage() {
     const away = (e: Event) => {
       if (e.type === 'visibilitychange' && document.visibilityState !== 'hidden') return;
       clearTimeout(timerRef.current);
+      // Перезагрузка и закрытое окно обрывают запись в базу — сперва копия,
+      // которая пишется синхронно (unsavedNote).
+      const el = editorRef.current;
+      if (el && dirtyRef.current && !deletedRef.current) {
+        const { title, content, empty } = readEditor(el);
+        const id = savedIdRef.current;
+        if (id || !empty) keepUnsaved({ id, title, content, pinned: pinnedRef.current, folderId: folderRef.current });
+      }
       void flushRef.current();
     };
     document.addEventListener('visibilitychange', away);

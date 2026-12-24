@@ -38,6 +38,7 @@ import { HIT_SLOP_44 } from '../../components/ui/hitSlop';
 import { FolderSheet } from './FolderSheet';
 import { folderIcon } from './folderIcon';
 import { checklistProgress } from './checklist';
+import { recoverUnsaved } from './unsavedNote';
 import { countNotesDeep, flattenTree, folderMoveTargets, reorderWithin } from './folderTree';
 import { useHoldToReorder } from '../tasks/useHoldToReorder';
 import { buzz } from '../../lib/feedback';
@@ -455,6 +456,9 @@ export function NotesPage() {
   const [reorderFolder, setReorderFolder] = useState<NoteFolder | null>(null);
   const [folderInsertIndex, setFolderInsertIndex] = useState<number | null>(null);
   const insertRef = useRef<number | null>(null);
+
+  // Окно закрыли сразу после набора — заметка ждёт здесь (unsavedNote).
+  useEffect(() => void recoverUnsaved(), []);
 
   const rows = useLiveQuery(() => db.notes.toArray(), []);
   const folderRows = useLiveQuery(() => db.noteFolders.toArray(), []);
