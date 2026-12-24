@@ -415,7 +415,10 @@ test('вес: ноль после запятой ждёт цифру, а опе�
   await page.waitForTimeout(900);
   await expect(weight).toHaveValue('78,0');
   await weight.pressSequentially('5');
-  await expect.poll(saved).toBe(78.05);
+  // Дневник хранит вес до 0,1 кг, и профиль догоняет его: 78,05 → 78, не 785.
+  await expect.poll(saved).toBe(78);
+  await page.waitForTimeout(800);
+  expect(await saved()).toBe(78);
 
   // Ушли из поля — ввод закончен: «79,0» это 79.
   await weight.fill('79,0');

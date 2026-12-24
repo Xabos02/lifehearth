@@ -425,7 +425,7 @@ test('карточка личного чата говорит «чат», а н�
 test('«Имя в группе» открывается с нынешним именем — и после смены, и после закрытия без сохранения', async ({ page }) => {
   await page.goto('/more/family?g=f1&t=members');
   const me = page.getByRole('button', { name: /· вы/ });
-  const field = page.getByLabel('Имя в группе');
+  const field = page.getByRole('textbox', { name: 'Имя в группе' }); // так же зовётся и сама шторка
   await me.click();
   await expect(field).toHaveValue('Влад');
 
