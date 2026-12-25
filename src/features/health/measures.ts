@@ -80,6 +80,14 @@ export function measureLogId(metricId: string, date: string): string {
   return `${metricId}:${date}`;
 }
 
+/** Набранное в поле → число; NaN — ещё не число. Сон набирают и временем:
+ *  «7:30» — 7 часов 30 минут. С запятой и точкой — десятичная дробь, как у
+ *  остальных замеров. */
+export function parseMeasure(raw: string, key: MeasureKey): number {
+  const time = key === 'sleep' ? /^(\d{1,2}):([0-5]\d)$/.exec(raw) : null;
+  return time ? Number(time[1]) + Number(time[2]) / 60 : Number(raw.replace(',', '.'));
+}
+
 /** Записать замер на день. Второй замер в тот же день заменяет первый —
  *  вес утром и вес вечером в одной клетке дневника только путают. Округление
  *  — по точности замера (decimals), чтобы в базу не уезжал 78,30000000000001. */

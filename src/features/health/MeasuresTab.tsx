@@ -18,6 +18,7 @@ import {
   measureDef,
   measureLogId,
   measureTrend,
+  parseMeasure,
   removeMeasureLog,
   type MeasureKey,
   type MeasureDef,
@@ -275,9 +276,8 @@ function MeasureForm({ measure, onClose }: { measure: MeasureKey; onClose: () =>
   const [day, setDay] = useState(todayKey());
   const [raw, setRaw] = useState('');
   const [raw2, setRaw2] = useState('');
-  const num = (s: string) => Number(s.replace(',', '.'));
-  const v1 = num(raw);
-  const v2 = num(raw2);
+  const v1 = parseMeasure(raw, measure);
+  const v2 = parseMeasure(raw2, 'bpDia');
   const okRange = (v: number, d: MeasureDef) => Number.isFinite(v) && v >= d.min && v <= d.max;
   const canSave =
     raw !== '' && okRange(v1, def) && (!isBp || (raw2 !== '' && okRange(v2, measureDef('bpDia')))) && isDateKey(day) && day <= todayKey();
@@ -337,7 +337,7 @@ function MeasureForm({ measure, onClose }: { measure: MeasureKey; onClose: () =>
             inputMode="decimal"
             autoFocus
             value={raw}
-            onChange={(e: ChangeEvent<HTMLInputElement>) => setRaw(e.target.value.replace(/[^\d.,]/g, ''))}
+            onChange={(e: ChangeEvent<HTMLInputElement>) => setRaw(e.target.value.replace(measure === 'sleep' ? /[^\d.,:]/g : /[^\d.,]/g, ''))}
             onClear={() => setRaw('')}
             placeholder={String(def.placeholder)}
           />

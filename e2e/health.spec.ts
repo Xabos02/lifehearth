@@ -569,3 +569,21 @@ test('масштаб «Месяц» переживает переход на «�
   await page.getByRole('button', { name: 'Спорт' }).click();
   await expect(page.getByTestId('workout-month')).toBeVisible();
 });
+
+test('сон временем: «7:30» — 7 ч 30 мин, «7,5» — то же самое, «7:» сохранить нельзя', async ({ page }) => {
+  await openApp(page, '/more/health');
+  await page.getByRole('button', { name: 'Замеры' }).click();
+  const card = page.getByTestId('measure-sleep');
+  const open = () => card.getByRole('button', { name: '+ замер' }).click();
+  const field = page.getByPlaceholder('7', { exact: true });
+  const save = page.getByRole('button', { name: 'Сохранить', exact: true });
+  await open();
+  await field.fill('7:');
+  await expect(save).toBeDisabled();
+  await field.fill('7:30');
+  await save.click();
+  await expect(field).toHaveCount(0);
+  await expect(card).toContainText('7 ч 30 м');
+  await open();
+  await expect(field).toHaveValue('7,5');
+});
