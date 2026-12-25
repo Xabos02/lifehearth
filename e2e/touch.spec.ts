@@ -937,3 +937,42 @@ test('живая тренировка: экран, отдых, итог, што�
 
   expect(bad, `мелких зон и перекрытий: ${bad.length}`).toEqual([]);
 });
+
+// Кружки цвета 36px и свёрнутые «На паузе · N» «Целей»: форм цели, проекта и
+// привычки обход по адресам не открывает, а засеянная цель была одна, активная.
+test('цели, проект, привычка: формы с кружками цвета и свёрнутые секции — не меньше 44 и не налезают', async ({ page }) => {
+  await openApp(page, '/goals');
+  await page.evaluate(async () => {
+    const { db } = await import('/src/db/db.ts');
+    const now = new Date().toISOString();
+    await db.goals.bulkPut(['active', 'paused', 'completed'].map((status, i) => ({
+      id: `g${i}`, createdAt: now, updatedAt: now, deletedAt: null, title: `Цель ${i}`, description: '', color: '#5b7cfa',
+      targetDate: null, status, progressMode: 'manual', progressManual: 0, targetValue: null, currentValue: null, unitLabel: '', sortOrder: i,
+    })) as never[]);
+  });
+  const bad: string[] = [];
+  const check = async (where: string, root?: string) => {
+    for (const b of await small(page, root)) bad.push(`${where}: ${b}`);
+    for (const o of await overlapsOn(page, root)) bad.push(`${where}: ${o}`);
+  };
+  const color = page.getByRole('button', { name: /^Цвет / }).first();
+
+  await expect(page.getByRole('button', { name: /На паузе/ })).toBeVisible();
+  await check('цели');
+  await page.getByRole('button', { name: 'Новая цель', exact: true }).click();
+  await expect(color).toBeVisible();
+  await check('форма цели', SHEET);
+
+  await page.goto('/more/habits');
+  await page.getByRole('button', { name: 'Добавить', exact: true }).click();
+  await expect(color).toBeVisible();
+  await check('форма привычки', SHEET);
+
+  await page.goto('/tasks');
+  await page.getByRole('button', { name: 'Добавить', exact: true }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Новый проект' }).click();
+  await expect(color).toBeVisible();
+  await check('форма проекта', SHEET);
+
+  expect(bad, `мелких зон и перекрытий: ${bad.length}`).toEqual([]);
+});

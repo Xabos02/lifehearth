@@ -132,7 +132,7 @@ test('в статистике средняя считается по отмет�
 }) => {
   await openApp(page, '/');
   // Семь отметок всего, но в последнюю неделю попали только три пятёрки.
-  // Средняя за 7 дней = 5.0. Если бы пропуск шёл нулём, вышло бы 2.1.
+  // Средняя за 7 дней = 5,0. Если бы пропуск шёл нулём, вышло бы 2,1.
   await seedEnergy(page, [
     [0, 5],
     [-1, 5],
@@ -145,10 +145,10 @@ test('в статистике средняя считается по отмет�
 
   await page.goto('/stats');
   const card = page.locator('section').filter({ has: page.getByRole('heading', { name: 'Энергия' }) });
-  await expect(card).toContainText('5.0');
+  await expect(card).toContainText('5,0');
   await expect(card).toContainText('отмечено 3 из 7');
-  // Прошлая неделя — четыре единицы, значит рост ровно на 4.0.
-  await expect(card).toContainText('+4.0 к прошлой неделе');
+  // Прошлая неделя — четыре единицы, значит рост ровно на 4,0.
+  await expect(card).toContainText('+4,0 к прошлой неделе');
 });
 
 test('столбики по дням недели имеют высоту, а не схлопнуты в ноль', async ({ page }) => {

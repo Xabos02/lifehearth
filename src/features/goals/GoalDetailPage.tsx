@@ -205,7 +205,7 @@ export function GoalDetailPage() {
           <span className="user-tone size-2 rounded-full" style={{ ...toneVars(goal.color), background: 'var(--tone)' }} />
           {t(STATUS_LABEL[goal.status])}
         </span>
-        <h1 className="mt-2 break-words px-4 text-2xl font-light leading-tight tracking-tight">{goal.title}</h1>
+        <h1 className="mt-2 w-full break-words px-4 text-2xl font-light leading-tight tracking-tight">{goal.title}</h1>
         {goal.targetDate && (
           <p className="mt-2 flex items-center gap-1.5 text-sm tabular-nums text-lh-text-secondary">
             <GFaCalendar size={ICON.inline} className="shrink-0" />

@@ -72,9 +72,9 @@ export function wrapRub(amount: number): string {
   return formatRub(amount).replace(/[\u00A0\u202F]/g, ' ');
 }
 
-/** Число с русским разделителем тысяч: 150000 → «150 000» (дробные — через запятую). */
+/** Число по языку интерфейса (PROTOCOL §7.7): «150 000» и «7,5» / «150,000» и «7.5». */
 export function formatNum(n: number): string {
-  return n.toLocaleString('ru-RU');
+  return n.toLocaleString(getLang() === 'ru' ? 'ru-RU' : 'en-US');
 }
 
 export interface UpcomingPayment {

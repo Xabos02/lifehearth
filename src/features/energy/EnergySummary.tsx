@@ -2,21 +2,11 @@ import { GFaArrowDown, GFaArrowRightLong, GFaArrowUp } from '../../components/ui
 import { ICON } from '../../components/ui/icons';
 import type { EnergyLevel } from '../../db/types';
 import { addDaysKey, todayKey } from '../../lib/dates';
-import { hasEnoughMarks, weekTrend, windowDates, type Average } from '../../lib/energy';
-import { getLang, t } from '../../lib/i18n';
+import { formatAvg, hasEnoughMarks, weekTrend, windowDates, type Average } from '../../lib/energy';
+import { t } from '../../lib/i18n';
 import { useEnergySplits } from './useEnergySplits';
 
 const WINDOW_DAYS = 28;
-
-/** Одна цифра после запятой по языку: «3,6» / «3.6» (PROTOCOL §7.7). */
-function one(v: number | null): string {
-  return v === null
-    ? '—'
-    : v.toLocaleString(getLang() === 'ru' ? 'ru-RU' : 'en-US', {
-        minimumFractionDigits: 1,
-        maximumFractionDigits: 1,
-      });
-}
 
 function pct(v: number | null): string {
   return v === null ? '—' : `${Math.round(v * 100)}%`;
@@ -78,7 +68,7 @@ export function EnergySummary({ byDate }: { byDate: Map<string, EnergyLevel> }) 
       <div className="flex items-start justify-between gap-4">
         <div className="min-w-0">
           <p className="text-5xl font-light leading-none tabular-nums">
-            {one(trend.current.avg)}
+            {formatAvg(trend.current.avg)}
             <span className="ml-1 text-lg text-lh-text-secondary">{t('из 5')}</span>
           </p>
           <p className="mt-2 text-xs tabular-nums text-lh-text-secondary">
@@ -94,7 +84,7 @@ export function EnergySummary({ byDate }: { byDate: Map<string, EnergyLevel> }) 
               {delta === 0
                 ? t('без изменений')
                 : t('{delta} к прошлой неделе', {
-                    delta: `${delta > 0 ? '+' : '−'}${one(Math.abs(delta))}`,
+                    delta: `${delta > 0 ? '+' : '−'}${formatAvg(Math.abs(delta))}`,
                   })}
             </p>
           )}
@@ -104,7 +94,7 @@ export function EnergySummary({ byDate }: { byDate: Map<string, EnergyLevel> }) 
             className="shrink-0 text-right"
             role="img"
             aria-label={t('4 недели, от ранней к текущей: {list}', {
-              list: weeks.map((avg) => (avg === null ? t('нет отметок') : one(avg))).join('; '),
+              list: weeks.map((avg) => (avg === null ? t('нет отметок') : formatAvg(avg))).join('; '),
             })}
           >
             <div className="flex h-12 items-end gap-1.5">
@@ -128,7 +118,7 @@ export function EnergySummary({ byDate }: { byDate: Map<string, EnergyLevel> }) 
           <p className="mb-3 text-xs text-lh-text-secondary">{t('В дни 1–2 против дней 4–5')}</p>
           <div className="space-y-2.5">
             <Compare label={t('Привычек выполнено')} low={habitSplit.low} high={habitSplit.high} format={pct} />
-            <Compare label={t('Задач закрыто за день')} low={taskSplit.low} high={taskSplit.high} format={one} />
+            <Compare label={t('Задач закрыто за день')} low={taskSplit.low} high={taskSplit.high} format={formatAvg} />
           </div>
         </div>
       )}

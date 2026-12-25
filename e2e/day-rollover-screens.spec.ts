@@ -233,3 +233,18 @@ test('«Фокус», не свёрнутый за ночь: «Старт» ут
   await page.clock.fastForward('12:00:00'); // 09:00 14.12, без возврата в приложение
   await expectFirstRoundOfDay(page);
 });
+
+test('«Фокус»: круг, кончившийся вчера при закрытом приложении, утром не «сегодня»', async ({ page }) => {
+  await page.clock.install({ time: new Date('2026-12-14T08:00:00') });
+  await openApp(page, '/more/focus');
+  const MIN = 60_000;
+  await page.evaluate(
+    ([k, p]) => localStorage.setItem(k, JSON.stringify(p)),
+    [FOCUS_KEY, { phase: 'work', running: true, endsAt: new Date('2026-12-13T23:25:00').getTime(), remainingMs: 25 * MIN,
+      phaseTotalMs: 25 * MIN, workMin: 25, breakMin: 5, workCount: 2, completedToday: 2, focusMinToday: 50, date: '2026-12-13' }] as const,
+  );
+  await page.goto('/more/focus');
+  const rounds = page.locator('p', { hasText: 'кругов сегодня' }).locator('xpath=preceding-sibling::p');
+  await expect(rounds).toHaveText('0');
+  await expect(page.getByTestId('cycle-dots')).toHaveAttribute('data-done', '0');
+});

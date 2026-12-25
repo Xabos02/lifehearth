@@ -1,3 +1,4 @@
+import { formatNum } from './finance';
 import { t } from './i18n';
 
 /** Длительность в минутах — человеческим текстом.
@@ -14,11 +15,10 @@ export function formatDuration(min: number): string {
   return m === 0 ? t('{h}\u00A0ч', { h }) : t('{h}\u00A0ч {m}\u00A0мин', { h, m });
 }
 
-/** Компактная подпись столбца графика: «45 мин», «2ч», «1.5ч». Пустая строка
+/** Компактная подпись столбца графика: «45 мин», «2ч», «1,5ч». Пустая строка
  *  для нуля: подписывать нулевые столбики нечем, они и так пустые. */
 export function compactDuration(min: number): string {
   if (min === 0) return '';
   if (min < 60) return t('{m}\u00A0мин', { m: min });
-  const h = min / 60;
-  return t('{h}ч', { h: Number.isInteger(h) ? h : h.toFixed(1) });
+  return t('{h}ч', { h: formatNum(Math.round(min / 6) / 10) });
 }

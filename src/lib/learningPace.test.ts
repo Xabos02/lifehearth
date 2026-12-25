@@ -7,6 +7,7 @@ import {
   planProgress,
   recentPace,
   unitLabel,
+  weeklyNeed,
   weeksAtPace,
   type PaceInput,
   type ProgressUnit,
@@ -268,6 +269,21 @@ describe('правка плана', () => {
 
   it('план стёрт — материал не трогается', () => {
     expect(editedPlan(item(340, 40), parts([0, true]), [])).toBeNull();
+  });
+});
+
+describe('норма на неделю', () => {
+  it('страницы и уроки — целыми и вверх: полстраницы читать не просим', () => {
+    expect(weeklyNeed('pages', 104.1)).toBe(105);
+    expect(weeklyNeed('lessons', 1.2)).toBe(2);
+    expect(weeklyNeed('lessons', 6)).toBe(6);
+    // 7 × 0,1 + … копит хвост: норма ровно в 6 не должна стать семью.
+    expect(weeklyNeed('pages', 6.000000000000001)).toBe(6);
+  });
+
+  it('часы и проценты — с десятыми', () => {
+    expect(weeklyNeed('hours', 3.44)).toBe(3.4);
+    expect(weeklyNeed('percent', 8.26)).toBe(8.3);
   });
 });
 

@@ -1,7 +1,7 @@
 import { useRef, useState, type ChangeEvent } from 'react';
 import { GFaCheck } from '../../components/ui/glyphs';
 import { db } from '../../db/db';
-import { alive, create, remove, update } from '../../db/repo';
+import { create, remove, update } from '../../db/repo';
 import type { Goal, GoalProgressMode, GoalStatus } from '../../db/types';
 import { PRESET_COLORS, isLightColor, ON_COLOR_DARK, swatchEdge } from '../../lib/colors';
 import { t } from '../../lib/i18n';
@@ -9,6 +9,7 @@ import { Button } from '../../components/ui/Button';
 import { AutoGrowTextarea, Field, Input } from '../../components/ui/Input';
 import { SegmentedControl } from '../../components/ui/SegmentedControl';
 import { Sheet } from '../../components/ui/Sheet';
+import { HIT_SLOP_44 } from '../../components/ui/hitSlop';
 import { ICON } from '../../components/ui/icons';
 import { confirmAction } from '../../components/ui/confirmStore';
 import { useUnsaved } from '../../components/ui/unsaved';
@@ -98,15 +99,9 @@ function GoalEditForm({
   async function handleDelete() {
     if (!goal) return;
     if (!(await confirmAction(t('Удалить цель «{title}»?', { title: goal.title })))) return;
-    const [tasks, items] = await Promise.all([
-      db.tasks.where('goalId').equals(goal.id).toArray(),
-      db.learningItems.where('goalId').equals(goal.id).toArray(),
-    ]);
-    await Promise.all([
-      ...alive(tasks).map((task) => update(db.tasks, task.id, { goalId: null })),
-      ...alive(items).map((li) => update(db.learningItems, li.id, { goalId: null })),
-      remove(db.goals, goal.id),
-    ]);
+    // Связь у задач и материалов не стираем: иначе цель возвращалась из корзины
+    // без них, с нулём прогресса. Удалённую цель экраны всё равно не видят.
+    await remove(db.goals, goal.id);
     onClose();
   }
 
@@ -139,7 +134,7 @@ function GoalEditForm({
                 type="button"
                 aria-label={t('Цвет {c}', { c })}
                 onClick={() => setColor(c)}
-                className={`flex size-9 items-center justify-center rounded-full ${swatchEdge(c)}`}
+                className={`flex size-9 items-center justify-center rounded-full ${swatchEdge(c)} ${HIT_SLOP_44}`}
                 style={{ background: c }}
               >
                 {color === c && (

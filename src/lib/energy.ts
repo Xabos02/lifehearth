@@ -1,5 +1,6 @@
 import type { EnergyLevel, EnergyLog } from '../db/types';
 import { addDaysKey, isoWeekday, todayKey } from './dates';
+import { getLang } from './i18n';
 
 // Логика дневника энергии — чистые функции над отметками (ключи 'YYYY-MM-DD').
 // Главное правило всего файла: день без отметки — «нет данных», а не ноль.
@@ -163,4 +164,15 @@ export function splitByLevel(
 /** Хватает ли отметок, чтобы показывать аналитику. */
 export function hasEnoughMarks(byDate: Map<string, EnergyLevel>): boolean {
   return byDate.size >= ENOUGH_MARKS;
+}
+
+/** Средняя с одной цифрой после запятой по языку: «3,6» / «3.6», «5,0»
+ *  (PROTOCOL §7.7). Нет данных — тире, а не ноль. */
+export function formatAvg(v: number | null): string {
+  return v === null
+    ? '—'
+    : v.toLocaleString(getLang() === 'ru' ? 'ru-RU' : 'en-US', {
+        minimumFractionDigits: 1,
+        maximumFractionDigits: 1,
+      });
 }

@@ -38,6 +38,8 @@ export function TrashPage() {
   const expenses = useLiveQuery<BaseEntity[]>(() => db.expenseItems.toArray(), []);
   const energy = useLiveQuery<BaseEntity[]>(() => db.energyItems.toArray(), []);
   const places = useLiveQuery<BaseEntity[]>(() => db.placeItems.toArray(), []);
+  const habits = useLiveQuery<BaseEntity[]>(() => db.habits.toArray(), []);
+  const templates = useLiveQuery<BaseEntity[]>(() => db.workoutTemplates.toArray(), []);
 
   const entries = useMemo<TrashEntry[]>(() => {
     const collect = (
@@ -69,8 +71,10 @@ export function TrashPage() {
       ...collect(db.expenseItems, 'expenseItems', SECTION_BY_ID.get('finance')!.icon, expenses, (r) => str(r.title)),
       ...collect(db.energyItems, 'energyItems', SECTION_BY_ID.get('energy')!.icon, energy, (r) => str(r.title)),
       ...collect(db.placeItems, 'placeItems', SECTION_BY_ID.get('places')!.icon, places, (r) => str(r.title)),
+      ...collect(db.habits, 'habits', SECTION_BY_ID.get('habits')!.icon, habits, (r) => str(r.name)),
+      ...collect(db.workoutTemplates, 'workoutTemplates', SECTION_BY_ID.get('health')!.icon, templates, (r) => str(r.name)),
     ].sort((a, b) => b.deletedAt.localeCompare(a.deletedAt));
-  }, [tasks, notes, goals, projects, learning, expenses, energy, places]);
+  }, [tasks, notes, goals, projects, learning, expenses, energy, places, habits, templates]);
 
   // Защита от повторного срабатывания, пока идёт асинхронная операция (двойной тап).
   const busyRef = useRef(false);
@@ -111,6 +115,7 @@ export function TrashPage() {
         await db.learningLogs.where('itemId').equals(entry.id).delete();
         await db.learningParts.where('itemId').equals(entry.id).delete();
       }
+      if (entry.tableName === 'habits') await db.habitLogs.where('habitId').equals(entry.id).delete();
       // Чанки файлов-вложений заметки: пока заметка лежала в корзине, они
       // оставались живыми (иначе восстановление вернуло бы её без файлов).
       if (entry.tableName === 'notes') {

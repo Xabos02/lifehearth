@@ -6,6 +6,7 @@ import { todayKey, WEEKDAY_LABELS } from '../../lib/dates';
 import {
   byWeekday,
   dailyPoints,
+  formatAvg,
   hasEnoughMarks,
   levelByDate,
   weekTrend,
@@ -23,10 +24,6 @@ const WINDOW_DAYS = 28;
 
 /** Высота зоны столбика в блоке дней недели, px. */
 const BAR_ZONE = 48;
-
-function fmt(avg: number | null, digits = 1): string {
-  return avg === null ? '—' : avg.toFixed(digits);
-}
 
 function pct(share: number | null): string {
   return share === null ? '—' : `${Math.round(share * 100)}%`;
@@ -104,7 +101,7 @@ export function EnergyStatsCard() {
       ? null
       : trend.delta === 0
         ? t('без изменений')
-        : t('{delta} к прошлой неделе', { delta: `${trend.delta > 0 ? '+' : '−'}${Math.abs(trend.delta).toFixed(1)}` });
+        : t('{delta} к прошлой неделе', { delta: `${trend.delta > 0 ? '+' : '−'}${formatAvg(Math.abs(trend.delta))}` });
 
   const maxWeekday = Math.max(...weekdays.map((w) => w.avg ?? 0), 1);
 
@@ -113,7 +110,7 @@ export function EnergyStatsCard() {
       <div className="mb-4 flex items-end justify-between gap-3">
         <div className="min-w-0">
           <p className="text-lg font-light leading-tight">
-            {fmt(trend.current.avg)}
+            {formatAvg(trend.current.avg)}
             <span className="text-sm font-normal text-lh-text-secondary">{t(' из 5')}</span>
           </p>
           <p className="text-xs text-lh-text-secondary">
@@ -143,7 +140,7 @@ export function EnergyStatsCard() {
           {weekdays.map((w) => (
             <div key={w.weekday} className="flex min-w-0 flex-1 flex-col items-center gap-1">
               <span className="text-2xs font-semibold text-lh-text-secondary">
-                {w.avg === null ? '' : fmt(w.avg)}
+                {w.avg === null ? '' : formatAvg(w.avg)}
               </span>
               {/* Высота зоны столбика — в пикселях, а не flex-1: проценты внутри
                   flex-контейнера без явной высоты считаются от auto и столбики
@@ -158,7 +155,7 @@ export function EnergyStatsCard() {
                   }}
                 />
               </div>
-              <span className="text-2xs text-lh-text-secondary">{WEEKDAY_LABELS[w.weekday - 1]}</span>
+              <span className="text-2xs text-lh-text-secondary">{t(WEEKDAY_LABELS[w.weekday - 1])}</span>
             </div>
           ))}
         </div>
@@ -178,7 +175,7 @@ export function EnergyStatsCard() {
             label={t('Задач закрыто за день')}
             low={taskSplit.low}
             high={taskSplit.high}
-            format={(v) => fmt(v)}
+            format={formatAvg}
           />
         </div>
       ) : null}
