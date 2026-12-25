@@ -6,7 +6,7 @@ import { GFaMagnifyingGlass } from '../../components/ui/glyphs';
 import { db } from '../../db/db';
 import { alive } from '../../db/repo';
 import type { Project, Task } from '../../db/types';
-import { formatHeaderDate, todayKey } from '../../lib/dates';
+import { formatHeaderDate, toKey, todayKey } from '../../lib/dates';
 import { taskOnDay } from '../../lib/taskDates';
 import { DragBlock } from '../../components/layout/DragBlock';
 import { Fab } from '../../components/layout/Fab';
@@ -146,8 +146,15 @@ export function TodayPage() {
   const todayOpen = tasks
     .filter((t) => !t.completedAt && !t.frozenAt && taskOnDay(t, today))
     .sort(byTimeThenPriority);
+  // Просроченная, закрытая сегодня, остаётся зачёркнутой и идёт в счёт:
+  // иначе «0 из 2» после отметки превращалось в «0 из 1».
   const todayDone = tasks
-    .filter((t) => Boolean(t.completedAt) && taskOnDay(t, today))
+    .filter(
+      (t) =>
+        t.completedAt &&
+        (taskOnDay(t, today) ||
+          (t.dueDate !== null && t.dueDate < today && toKey(new Date(t.completedAt)) === today)),
+    )
     .sort((a, b) => (b.completedAt ?? '').localeCompare(a.completedAt ?? ''));
 
   function openEdit(t: Task) {

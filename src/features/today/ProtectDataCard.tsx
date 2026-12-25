@@ -69,10 +69,9 @@ export function ProtectDataCard() {
     <section className="mb-5">
       <div className="card flex items-center gap-2.5 p-3">
         <GFaShieldHalved size={ICON.base} className="shrink-0 text-lh-accent" />
-        {/* Две строки, а не truncate: на ширине телефона под текст остаётся
-            ~140px, и «Данные только на этом устройстве» обрезалось до
-            «Данные только н…» — строка переставала что-либо сообщать. */}
-        <p className="min-w-0 flex-1 line-clamp-2 text-sm leading-snug">{text}</p>
+        {/* Перенос, а не обрезка: на узком телефоне под текст остаётся ~120px,
+            и «Нет синхронизации и…» переставало что-либо сообщать. */}
+        <p className="min-w-0 flex-1 text-sm leading-snug">{text}</p>
         <Link
           to="/more/settings"
           className="flex min-h-11 shrink-0 items-center gap-0.5 pl-1 text-sm font-semibold text-lh-accent active:opacity-70"

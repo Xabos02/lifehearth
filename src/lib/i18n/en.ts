@@ -1438,6 +1438,8 @@ export const EN: Record<string, string> = {
   'Новая папка': 'New folder',
   'Ничего не найдено': 'Nothing found',
   'Попробуйте другой запрос': 'Try a different search',
+  'Введите ещё букву': 'Type one more letter',
+  'Поиск начинается с двух': 'Search starts at two',
   'В папке пусто': 'This folder is empty',
   'Пока нет заметок': 'No notes yet',
   'Перенесите сюда заметку долгим нажатием на неё в общем списке':

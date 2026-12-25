@@ -289,6 +289,8 @@ export function SearchPage() {
           title={t('Поиск по всему')}
           hint={t('Задачи, заметки, цели, финансы и обучение — всё найдётся здесь')}
         />
+      ) : q.length < 2 ? (
+        <EmptyState icon={GFaMagnifyingGlass} title={t('Введите ещё букву')} hint={t('Поиск начинается с двух')} />
       ) : sections.length === 0 ? (
         <EmptyState icon={GFaMagnifyingGlass} title={t('Ничего не найдено')} hint={t('Попробуйте другой запрос')} />
       ) : (

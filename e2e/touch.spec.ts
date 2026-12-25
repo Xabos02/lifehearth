@@ -209,6 +209,21 @@ test('семейный чат: зоны касания не меньше 44 и �
   expect(await small(page), 'мелкие зоны в семейном чате').toEqual([]);
 });
 
+test('напоминания на «Сегодня»: «+» и карандаш не заходят на соседей', async ({ page }) => {
+  await openApp(page, '/');
+  await page.evaluate(async () => {
+    const { db } = await import('/src/db/db.ts');
+    const now = new Date().toISOString();
+    const base = { createdAt: now, updatedAt: now, deletedAt: null, sortOrder: 1000 };
+    await db.reminderSections.put({ ...base, id: 's1', title: 'Правила', collapsed: false } as never);
+    await db.reminderItems.put({ ...base, id: 'r1', sectionId: 's1', text: 'Пить воду' } as never);
+  });
+  await expect(page.getByRole('button', { name: 'Пить воду' })).toBeVisible();
+
+  expect(await overlapsOn(page)).toEqual([]);
+  expect(await small(page), 'мелкие зоны в напоминаниях').toEqual([]);
+});
+
 /** Пары кнопок, чьи зоны касания налезают друг на друга, на текущем экране.
  *
  *  rootSel — где искать: по умолчанию #root, но шиты рисуются порталом в

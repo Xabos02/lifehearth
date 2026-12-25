@@ -1134,7 +1134,9 @@ export function TasksPage() {
     const parts = [tPlur(open.length, ['активная', 'активных', 'активных'])];
     if (onToday > 0) parts.push(t('{n} на сегодня', { n: onToday }));
     if (late > 0) parts.push(tPlur(late, ['просрочена', 'просрочены', 'просрочено']));
-    return parts.join(' · ');
+    // Перенос — только между частями: «1» на одной строке и «просрочена» на
+    // другой читались как обрывок.
+    return parts.map((p) => p.replace(/ /g, '\u00A0')).join('\u00A0· ');
   }, [allTasks, today]);
   // Уникальные теги из живых задач для фильтра.
   const tagOptions = useMemo(

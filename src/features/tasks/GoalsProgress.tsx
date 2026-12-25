@@ -126,19 +126,18 @@ export function GoalsProgress() {
                     style={{ width: `${pct}%` }}
                   />
                 </div>
-                <p className="mt-2 truncate text-2xs text-lh-text-secondary tabular-nums">
+                <p className="mt-2 text-2xs text-lh-text-secondary tabular-nums">
                   {reached ? (
                     <span className="text-success">{t('Цель достигнута')}</span>
                   ) : (
                     <>
                       {[done, by].filter(Boolean).join(' · ')}
+                      {/* Своей строкой: рядом с «0 из 2 задач» срок не влезал
+                          и обрезался до «Срок пр…». */}
                       {urgent && (
-                        <>
-                          {done ? ' · ' : ''}
-                          <span className={`font-medium ${urgent.tone === 'danger' ? 'text-danger' : 'text-warning'}`}>
-                            {urgent.text}
-                          </span>
-                        </>
+                        <span className={`block font-medium ${urgent.tone === 'danger' ? 'text-danger' : 'text-warning'}`}>
+                          {urgent.text}
+                        </span>
                       )}
                     </>
                   )}

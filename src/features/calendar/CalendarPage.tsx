@@ -92,7 +92,8 @@ export function CalendarPage() {
   const dayStats = useMemo(() => {
     const map = new Map<string, { count: number; overdue: boolean }>();
     for (const t of tasks) {
-      if (t.completedAt || !t.dueDate) continue;
+      // Замороженная не ждёт и не просрочена — как на «Сегодня» и в «Задачах».
+      if (t.completedAt || t.frozenAt || !t.dueDate) continue;
       const overdue = t.dueDate < today;
       // Срок-период занимает каждый день окна, точечный — один. Потолок в
       // год — защита от кривых данных, а не рабочий предел.
@@ -113,7 +114,7 @@ export function CalendarPage() {
   const dayTasks = useMemo(
     () =>
       tasks
-        .filter((t) => taskOnDay(t, selectedDate))
+        .filter((t) => !t.frozenAt && taskOnDay(t, selectedDate))
         .sort(
           (a, b) =>
             Number(Boolean(a.completedAt)) - Number(Boolean(b.completedAt)) ||
@@ -127,13 +128,13 @@ export function CalendarPage() {
   const monthName = format(grid.monthDate, 'LLLL', { locale: dateLocale() });
   const monthTitle = monthName.charAt(0).toUpperCase() + monthName.slice(1);
   const monthPrefix = monthKey.slice(0, 7);
-  const monthCount = tasks.filter((x) => !x.completedAt && x.dueDate?.startsWith(monthPrefix)).length;
+  const monthCount = tasks.filter((x) => !x.completedAt && !x.frozenAt && x.dueDate?.startsWith(monthPrefix)).length;
   // «Дальше на неделе» — что ждёт после выбранного дня, чтобы не листать дни по одному.
   const weekAhead = useMemo(() => {
     const end = addDaysKey(selectedDate, 7);
     return tasks
       // Задача с периодом, идущим через выбранный день, уже есть в списке дня — не дублируем.
-      .filter((x) => !x.completedAt && x.dueDate && x.dueDate > selectedDate && x.dueDate <= end && !taskOnDay(x, selectedDate))
+      .filter((x) => !x.completedAt && !x.frozenAt && x.dueDate && x.dueDate > selectedDate && x.dueDate <= end && !taskOnDay(x, selectedDate))
       .sort((a, b) => a.dueDate!.localeCompare(b.dueDate!) || (a.dueTime ?? '99:99').localeCompare(b.dueTime ?? '99:99'))
       .slice(0, 6);
   }, [tasks, selectedDate]);
