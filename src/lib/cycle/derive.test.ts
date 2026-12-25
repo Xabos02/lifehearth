@@ -122,6 +122,18 @@ describe('deriveCycles', () => {
     expect(deriveCycles({ days: [], today: '2026-07-25', now: NOW })).toEqual([]);
   });
 
+  it('день, которого нет в календаре, пересчёт не роняет и циклы не меняет', () => {
+    // Такой день остался в базе у тех, кто перенёс файл с «30 февраля» до
+    // 1.111.0: пересчёт на нём падал, и новые отметки в циклы не попадали.
+    const days = [...cycle('2026-01-28', 4, 28), ...cycle('2026-02-25', 4, 28), day('2026-03-25', 'M')];
+    const input = { today: '2026-03-27', now: NOW };
+    const clean = deriveCycles({ ...input, days });
+    expect(clean).toHaveLength(3);
+    for (const bad of ['2026-02-30', '2026-13-01', '2026-01-00']) {
+      expect(deriveCycles({ ...input, days: [...days, day(bad, 'H')] }), bad).toEqual(clean);
+    }
+  });
+
   it('строит три цикла подряд и считает длины', () => {
     const days = [
       ...cycle('2026-01-01', 5, 28),

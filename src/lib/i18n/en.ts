@@ -658,6 +658,7 @@ export const EN: Record<string, string> = {
   'Перенесено дней: {n}. Прогноз пересчитан.': 'Days transferred: {n}. Forecast recalculated.',
   'Даты нашлись, а отметок выделений — нет. Проверьте, что в файле есть колонка с ними.':
     "Dates were found, but flow marks weren't. Check that the file has a column for them.",
+  'Переносить нечего: отмеченные дни ещё не наступили.': 'Nothing to import: the marked days are still ahead.',
   'Не нашлась колонка с датой. Проверьте, что выгрузка сохранена в CSV.':
     "Couldn't find a date column. Check that the export was saved as CSV.",
   'Распознано дней:': 'Recognized days:',
@@ -668,6 +669,7 @@ export const EN: Record<string, string> = {
   'Пропущено строк: {n}': 'Skipped rows: {n}',
   ' (без даты: {n})': ' (no date: {n})',
   ' (без отметки: {n})': ' (no flow mark: {n})',
+  ' (ещё не наступили: {n})': ' (still ahead: {n})',
   'Записи за те же дни будут заменены. Отменить перенос нельзя — если история уже есть, сделайте резервную копию заранее.':
     "Entries for the same days will be overwritten. The transfer can't be undone — if you already have history, back it up first.",
   'Переносим…': 'Transferring…',
