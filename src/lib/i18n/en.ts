@@ -383,7 +383,6 @@ export const EN: Record<string, string> = {
   'Перетащить': 'Drag to reorder',
   'Имя в группе': 'Name in the group',
   'всем': 'everyone',
-  'от {name}': 'from {name}',
   'Пока нет общих задач.': 'No shared tasks yet.',
   'Что нужно сделать': 'What needs to be done',
   'Название задачи': 'Task title',
@@ -890,6 +889,7 @@ export const EN: Record<string, string> = {
   'Идея': 'Idea',
   'Хочу': 'Want',
   'Был': 'Been',
+  'Есть': 'Have it',
   'Сохраняйте места, вещи и советы, чтобы не забыть.': 'Save places, things and tips so you don’t forget.',
   'Ничего не найдено. Попробуйте другой запрос или фильтр.':
     'Nothing found. Try a different search or filter.',
@@ -1770,7 +1770,6 @@ export const EN: Record<string, string> = {
   'Всего накоплено': 'Total saved',
   'из': 'of',
   // Места
-  'от': 'from',
   'Открыть ссылку': 'Open link',
   // Семья
   'Вас исключили из этой группы. Переписка на этом устройстве осталась, но новые сообщения приходить не будут.':
