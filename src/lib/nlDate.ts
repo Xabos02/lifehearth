@@ -1,4 +1,4 @@
-import { addDays, addMonths, addWeeks, getISODay, startOfDay, startOfWeek } from 'date-fns';
+import { addDays, addMinutes, addMonths, addWeeks, getISODay, startOfDay, startOfWeek } from 'date-fns';
 import { formatDueDate, toKey, todayKey } from './dates';
 import { formatDueRange } from './taskDates';
 import { getLang, t } from './i18n';
@@ -34,6 +34,22 @@ const WEEKDAYS: Record<string, number> = {
   суббота: 6, субботу: 6, сб: 6,
   воскресенье: 7, вс: 7,
 };
+
+// «К пятнице», «до пятницы»: косвенные формы — только после «к»/«до», иначе
+// «меню пятницы» потеряло бы слово.
+const WEEKDAYS_BY: Record<string, number> = {
+  понедельнику: 1, понедельника: 1,
+  вторнику: 2, вторника: 2,
+  среде: 3, среды: 3,
+  четвергу: 4, четверга: 4,
+  пятнице: 5, пятницы: 5,
+  субботе: 6, субботы: 6,
+  воскресенью: 7, воскресенья: 7,
+};
+
+// Предлог перед датой уходит вместе с ней: иначе в названии остаётся
+// «оплатить до».
+const BEFORE_DATE = '(?:(?:к|до|на|с)\\s)?';
 
 // Месяцы в родительном падеже («15 июня»), индекс 0-11 для new Date().
 const MONTHS: Record<string, number> = {
@@ -124,6 +140,53 @@ function windowFrom(
   return startKey === due ? null : { start: startKey, due };
 }
 
+/** «Через 2 часа» / «in 2 hours» — от текущей минуты, через полночь тоже. */
+function inMinutes(n: number): { date: string; time: string } {
+  const d = addMinutes(new Date(), n);
+  return { date: toKey(d), time: `${pad2(d.getHours())}:${pad2(d.getMinutes())}` };
+}
+
+/** Остаток фразы как название. Заглавную, что стояла на вырезанной дате
+ *  («Завтра позвонить маме»), получает первая буква остатка. */
+function titleFrom(text: string, raw: string): string {
+  const title = text.replace(/\s+/g, ' ').trim();
+  if (!title) return raw.trim();
+  return /^\s*\p{Lu}/u.test(raw) ? title[0].toUpperCase() + title.slice(1) : title;
+}
+
+/** «В 10» перед обычным словом: час или «в 3 подъезде», «в 5 магазинах»?
+ *  Час — если дальше конец фразы, предлог, дата или инфинитив; после даты
+ *  («завтра в 10 маме») и в начале фразы («в 19 тренировка») — если слово не
+ *  похоже на то, что считают или нумеруют. Захват разбирает чужой текст без
+ *  подсказки под полем, поэтому сомнение — не в пользу часа. */
+function isHour(before: string, after: string): boolean {
+  const next = after.trim().split(/\s/)[0].toLowerCase().replace(/[.,;:!?)]+$/, '');
+  if (/^(?:раза?|лет|км|\S*(?:ах|ях))$/.test(next)) return false;
+  if (
+    !/^\p{L}/u.test(next) ||
+    /^(?:и|а|или|с|со|у|на|в|во|к|ко|по|за|для|от|до|из|об?|про|при|под|над|через|без|около|возле|после|перед)$/.test(next) ||
+    /(?:ть|чь|[йдз]ти|[еи]сти)(?:ся|сь)?$/.test(next) ||
+    /^(?:сегодня|завтра|послезавтра|утром|дн[её]м|вечером|ночью)$/.test(next) ||
+    next in WEEKDAYS
+  ) {
+    return true;
+  }
+  const prev = before.trim().split(/\s/).pop()!.toLowerCase();
+  if (/^(?:сегодня|завтра|послезавтра|числа|\d{1,2}\.\d{1,2})$/.test(prev)) return true;
+  if (prev in WEEKDAYS || prev in MONTHS) return true;
+  return !prev && !/[еиу]$/.test(next);
+}
+
+/** «At 9 call mom» — час; «at 3 locations», «at 5 percent» — нет. В начале
+ *  фразы и после даты («tomorrow at 10 sales call») множественное не мешает. */
+function isHourEn(before: string, after: string): boolean {
+  const next = after.trim().split(/\s/)[0].toLowerCase().replace(/[.,;:!?)]+$/, '');
+  if (/^(?:percent|km|mph|degrees|years)$/.test(next)) return false;
+  const prev = before.trim().split(/\s/).pop()!.toLowerCase();
+  if (!prev || /^(?:today|tomorrow|tonight)$/.test(prev) || prev in WEEKDAYS_EN) return true;
+  return !/[^s'’iua]s$/.test(next);
+}
+
 /** Единая точка разбора: грамматика выбирается по языку интерфейса. */
 export function parseQuickTask(raw: string): ParsedTask {
   return getLang() === 'en' ? parseQuickTaskEn(raw) : parseQuickTaskRu(raw);
@@ -160,20 +223,24 @@ function parseQuickTaskRu(raw: string): ParsedTask {
   // Время: «в 18:00», «18:30», иначе «в 9» → 09:00.
   // Разделитель — только двоеточие: точка осталась бы неотличима от
   // десятичных чисел («2.50 кг» → ложно 02:50 и порча заголовка).
-  const timeM = cut(/\s(?:в\s)?(\d{1,2}):(\d{2})(?=\s)/i);
-  if (timeM) {
-    const h = Math.min(23, parseInt(timeM[1], 10));
-    const mm = Math.min(59, parseInt(timeM[2], 10));
-    dueTime = `${pad2(h)}:${pad2(mm)}`;
-  } else {
-    const hourM = cut(/\sв\s(\d{1,2})(?:\s(утра|дня|вечера|ночи))?(?=\s)/i);
-    if (hourM) {
-      let h = parseInt(hourM[1], 10);
-      const suffix = hourM[2]?.toLowerCase();
-      if ((suffix === 'вечера' || suffix === 'дня') && h < 12) h += 12; // «в 7 вечера» → 19:00
-      if (suffix === 'ночи' && h === 12) h = 0; // «в 12 ночи» → 00:00
-      if (h >= 0 && h <= 23) dueTime = `${pad2(h)}:00`;
+  // Невозможное («25:00», «8:70») не время: остаётся в тексте, как в EN-ветке.
+  let clock = cut(/\s(?:(?:в|к|до|на|с)\s)?([01]?\d|2[0-3]):([0-5]\d)(?:\s(утра|дня|вечера|ночи))?(?=\s)/i);
+  if (!clock) {
+    for (const m of text.matchAll(/\sв\s([01]?\d|2[0-3])()(?:\s(час(?:а|ов)?(?:\s(?:утра|дня|вечера|ночи))?|утра|дня|вечера|ночи))?(?=\s)/gi)) {
+      if (m[3] || isHour(text.slice(0, m.index), text.slice(m.index + m[0].length))) {
+        clock = m;
+        text = text.replace(m[0], ' ');
+        break;
+      }
     }
+  }
+  if (clock) {
+    // Половину суток уточняет часть дня: «в 7 вечера», «вечером в 8».
+    let h = +clock[1];
+    const part = (cut(/\s(утром|дн[её]м|вечером|ночью)(?=\s)/i)?.[1] ?? clock[3] ?? '').toLowerCase();
+    if (/дн|веч/.test(part) && h < 12) h += 12;
+    if (/ноч/.test(part) && h >= 9 && h <= 12) h = (h + 12) % 24; // 11 → 23, 12 → 0
+    dueTime = `${pad2(h)}:${clock[2] || '00'}`;
   }
 
   // «Через N …» / «через неделю/месяц» — раньше остальных дат.
@@ -185,6 +252,13 @@ function parseQuickTaskRu(raw: string): ParsedTask {
     if (unit.startsWith('д')) dueDate = toKey(addDays(today(), n));
     else if (unit.startsWith('н')) dueDate = toKey(addWeeks(today(), n));
     else dueDate = toKey(addMonths(today(), n));
+  } else if (!dueTime) {
+    const m = cut(/\sчерез\s(?:(\d+)\s)?(минут[уы]?|час(?:а|ов)?)(?=\s)/i);
+    if (m) {
+      const at = inMinutes((m[1] ? parseInt(m[1], 10) : 1) * (/^ч/i.test(m[2]) ? 60 : 1));
+      dueDate = at.date;
+      dueTime = at.time;
+    }
   }
 
   // Период «с 10 по 25 [августа | .08]»: правая граница может нести месяц —
@@ -218,7 +292,9 @@ function parseQuickTaskRu(raw: string): ParsedTask {
   // Конкретные даты: «15 июня [2027]», «15.06[.2027]». Вырезаем из текста
   // ТОЛЬКО валидную дату — иначе «2.50 кг» потерял бы «2.50» из заголовка.
   if (!dueDate && !periodRejected) {
-    const m = text.match(/\s(\d{1,2})\s(января|февраля|марта|апреля|мая|июня|июля|августа|сентября|октября|ноября|декабря)(?:\s(\d{4}))?(?=\s)/i);
+    const m = text.match(
+      new RegExp(`\\s${BEFORE_DATE}(\\d{1,2})\\s(${Object.keys(MONTHS).join('|')})(?:\\s(\\d{4}))?(?=\\s)`, 'i'),
+    );
     if (m) {
       const d = explicitDate(parseInt(m[1], 10), MONTHS[m[2].toLowerCase()], m[3] ? parseInt(m[3], 10) : null);
       if (d) {
@@ -228,7 +304,7 @@ function parseQuickTaskRu(raw: string): ParsedTask {
     }
   }
   if (!dueDate && !periodRejected) {
-    const m = text.match(/\s(\d{1,2})\.(\d{1,2})(?:\.(\d{4}))?(?=\s)/);
+    const m = text.match(new RegExp(`\\s${BEFORE_DATE}(\\d{1,2})\\.(\\d{1,2})(?:\\.(\\d{4}))?(?=\\s)`, 'i'));
     if (m) {
       const d = explicitDate(parseInt(m[1], 10), parseInt(m[2], 10) - 1, m[3] ? parseInt(m[3], 10) : null);
       if (d) {
@@ -238,19 +314,41 @@ function parseQuickTaskRu(raw: string): ParsedTask {
     }
   }
 
+  if (!dueDate && !periodRejected) {
+    const m = text.match(new RegExp(`\\s${BEFORE_DATE}(\\d{1,2})\\sчисла(?=\\s)`, 'i'));
+    const d = m && nearestFutureDay(parseInt(m[1], 10));
+    if (d) {
+      dueDate = d;
+      text = text.replace(m[0], ' ');
+    }
+  }
+
   // Относительные дни (послезавтра — раньше завтра, иначе «завтра» съест начало)
   if (!dueDate) {
-    if (cut(/\sсегодня(?=\s)/i)) {
+    const every = text.match(new RegExp(`\\sкажд(?:ый|ую|ое)\\s(${Object.keys(WEEKDAYS).join('|')})(?=\\s)`, 'i'));
+    let by: RegExpMatchArray | null;
+    if (cut(new RegExp(`\\s${BEFORE_DATE}сегодня(?=\\s)`, 'i'))) {
       dueDate = todayKey();
-    } else if (cut(/\sпослезавтра(?=\s)/i)) {
+    } else if (cut(new RegExp(`\\s${BEFORE_DATE}послезавтра(?=\\s)`, 'i'))) {
       dueDate = toKey(addDays(today(), 2));
-    } else if (cut(/\sзавтра(?=\s)/i)) {
+    } else if (cut(new RegExp(`\\s${BEFORE_DATE}завтра(?=\\s)`, 'i'))) {
       dueDate = toKey(addDays(today(), 1));
+    } else if (every) {
+      // «Каждый понедельник» остаётся в названии: повтор разбор не ставит,
+      // а «каждый полить цветы» — обрубок. Срок — ближайший такой день.
+      dueDate = nextWeekday(WEEKDAYS[every[1].toLowerCase()]);
+    } else if (
+      (by = cut(
+        new RegExp(`\\s(?:ко?|до)\\s(следующ(?:ему|его|ей)\\s)?(${Object.keys(WEEKDAYS_BY).join('|')})(?=\\s)`, 'i'),
+      ))
+    ) {
+      const iso = WEEKDAYS_BY[by[2].toLowerCase()];
+      dueDate = by[1] ? weekdayNextWeek(iso) : nextWeekday(iso);
     } else {
       // «В следующий понедельник» — до простых дней недели, иначе
       // «понедельник» распознался бы без «следующий» (ближайший, не тот).
       for (const [word, iso] of Object.entries(WEEKDAYS)) {
-        const re = new RegExp(`\\s(?:в\\s|во\\s)?следующ(?:ий|ую|ее)\\s${word}(?=\\s)`, 'i');
+        const re = new RegExp(`\\s(?:(?:в|во|на)\\s)?следующ(?:ий|ую|ее)\\s${word}(?=\\s)`, 'i');
         if (re.test(text)) {
           cut(re);
           dueDate = weekdayNextWeek(iso);
@@ -261,7 +359,7 @@ function parseQuickTaskRu(raw: string): ParsedTask {
     if (!dueDate) {
       // Дни недели (с опциональным предлогом «в»/«во»)
       for (const [word, iso] of Object.entries(WEEKDAYS)) {
-        const re = new RegExp(`\\s(?:в\\s|во\\s)?${word}(?=\\s)`, 'i');
+        const re = new RegExp(`\\s(?:(?:в|во|на)\\s)?${word}(?=\\s)`, 'i');
         if (re.test(text)) {
           cut(re);
           dueDate = nextWeekday(iso);
@@ -288,9 +386,8 @@ function parseQuickTaskRu(raw: string): ParsedTask {
   // Иначе время терялось бы: dueTime обнулялся при пустой дате (см. return).
   if (dueTime && !dueDate) dueDate = todayKey();
 
-  const title = text.replace(/\s+/g, ' ').trim();
   return {
-    title: title || raw.trim(),
+    title: titleFrom(text, raw),
     dueDate,
     startDate,
     dueTime: dueDate ? dueTime : null,
@@ -338,6 +435,9 @@ const WEEKDAY_ALT = Object.keys(WEEKDAYS_EN).sort(byLenDesc).join('|');
 const WEEKDAY_FULL_ALT = Object.keys(WEEKDAYS_EN).filter((w) => w.length >= 6).sort(byLenDesc).join('|');
 const MONTH_ALT = Object.keys(MONTHS_EN).sort(byLenDesc).join('|');
 
+// Как BEFORE_DATE: «pay by June 20» не должно оставить «pay by».
+const BEFORE_DATE_EN = '(?:(?:by|until|till|before|on|for|from)\\s)?';
+
 const DAY_PARTS_EN: Record<string, string> = {
   morning: '09:00',
   afternoon: '14:00',
@@ -383,7 +483,7 @@ function parseQuickTaskEn(raw: string): ParsedTask {
   // опечатка, а не время; кламп придумал бы за человека то, чего он не писал).
   let bareHour = false; // голое «at 9» — утро или вечер? уточнит «tonight»
   {
-    const m = text.match(/\s(?:at\s)?(\d{1,2}):(\d{2})(?:\s?(am|pm))?(?=\s)/i);
+    const m = text.match(/\s(?:(?:at|by|until|till|before|for|from)\s)?(\d{1,2}):(\d{2})(?:\s?(am|pm))?(?=\s)/i);
     if (m) {
       const rawH = parseInt(m[1], 10);
       const mm = parseInt(m[2], 10);
@@ -397,7 +497,7 @@ function parseQuickTaskEn(raw: string): ParsedTask {
     }
   }
   if (!dueTime) {
-    const m = text.match(/\s(?:at\s)?(\d{1,2})\s?(am|pm)(?=\s)/i);
+    const m = text.match(/\s(?:(?:at|by|until|till|before|for|from)\s)?(\d{1,2})\s?(am|pm)(?=\s)/i);
     if (m) {
       const h = from12h(parseInt(m[1], 10), m[2].toLowerCase());
       if (h != null) {
@@ -424,7 +524,7 @@ function parseQuickTaskEn(raw: string): ParsedTask {
     const m = text.match(/\sat\s(\d{1,2})(?=\s)/i);
     if (m) {
       const h = parseInt(m[1], 10);
-      if (h <= 23) {
+      if (h <= 23 && isHourEn(text.slice(0, m.index), text.slice(m.index! + m[0].length))) {
         dueTime = `${pad2(h)}:00`;
         text = text.replace(m[0], ' ');
         bareHour = h >= 1 && h < 12;
@@ -447,6 +547,13 @@ function parseQuickTaskEn(raw: string): ParsedTask {
     if (unit.startsWith('d')) dueDate = toKey(addDays(today(), n));
     else if (unit.startsWith('w')) dueDate = toKey(addWeeks(today(), n));
     else dueDate = toKey(addMonths(today(), n));
+  } else if (!dueTime) {
+    const m = cut(/\sin\s(?:(\d+)|an?)\s(minutes?|hours?)(?=\s)/i);
+    if (m) {
+      const at = inMinutes((m[1] ? parseInt(m[1], 10) : 1) * (/^h/i.test(m[2]) ? 60 : 1));
+      dueDate = at.date;
+      dueTime = at.time;
+    }
   }
 
   // Период «from 10 to 25 June» / «from June 10 to June 25». Правая граница
@@ -483,7 +590,7 @@ function parseQuickTaskEn(raw: string): ParsedTask {
   // («June 15, prep docs») — вырезается вместе с датой, чтобы не сиротела.
   if (!dueDate && !periodRejected) {
     const m = text.match(
-      new RegExp(`\\s(\\d{1,2})(?:st|nd|rd|th)?\\s(${MONTH_ALT})(?:,?\\s(\\d{4}))?,?(?=\\s)`, 'i'),
+      new RegExp(`\\s${BEFORE_DATE_EN}(\\d{1,2})(?:st|nd|rd|th)?\\s(${MONTH_ALT})(?:,?\\s(\\d{4}))?,?(?=\\s)`, 'i'),
     );
     if (m) {
       const d = explicitDate(parseInt(m[1], 10), MONTHS_EN[m[2].toLowerCase()], m[3] ? parseInt(m[3], 10) : null);
@@ -495,7 +602,7 @@ function parseQuickTaskEn(raw: string): ParsedTask {
   }
   if (!dueDate && !periodRejected) {
     const m = text.match(
-      new RegExp(`\\s(${MONTH_ALT})\\s(\\d{1,2})(?:st|nd|rd|th)?(?:,?\\s(\\d{4}))?,?(?=\\s)`, 'i'),
+      new RegExp(`\\s${BEFORE_DATE_EN}(${MONTH_ALT})\\s(\\d{1,2})(?:st|nd|rd|th)?(?:,?\\s(\\d{4}))?,?(?=\\s)`, 'i'),
     );
     if (m) {
       const d = explicitDate(parseInt(m[2], 10), MONTHS_EN[m[1].toLowerCase()], m[3] ? parseInt(m[3], 10) : null);
@@ -506,7 +613,7 @@ function parseQuickTaskEn(raw: string): ParsedTask {
     }
   }
   if (!dueDate) {
-    const m = text.match(/\s(\d{1,2})\/(\d{1,2})(?:\/(\d{4}))?(?=\s)/);
+    const m = text.match(new RegExp(`\\s${BEFORE_DATE_EN}(\\d{1,2})/(\\d{1,2})(?:/(\\d{4}))?(?=\\s)`, 'i'));
     if (m) {
       // «1/2», «3/4», «5/8» — обыкновенные дроби (полдюйма, три четверти
       // и прочие imperial-размеры), а не даты: однозначный числитель меньше
@@ -524,24 +631,39 @@ function parseQuickTaskEn(raw: string): ParsedTask {
     }
   }
 
+  // «By the 25th» — как «до 25 числа»; «on the 2nd floor» — не дата, поэтому
+  // «on the» только в конце фразы.
+  if (!dueDate && !periodRejected) {
+    const m = text.match(/\s(?:(?:by|until|till|before)\sthe\s(\d{1,2})(?:st|nd|rd|th)(?=\s)|on\sthe\s(\d{1,2})(?:st|nd|rd|th)(?=\s*$))/i);
+    const d = m && nearestFutureDay(parseInt(m[1] ?? m[2], 10));
+    if (d) {
+      dueDate = d;
+      text = text.replace(m[0], ' ');
+    }
+  }
+
   // Относительные дни («day after tomorrow» — раньше «tomorrow», иначе
   // «tomorrow» съел бы середину фразы и оставил мусор в заголовке).
   if (!dueDate) {
-    if (cut(/\stoday(?=\s)/i)) {
+    const every = text.match(new RegExp(`\\severy\\s(${WEEKDAY_ALT})(?=\\s)`, 'i'));
+    if (cut(new RegExp(`\\s${BEFORE_DATE_EN}today(?=\\s)`, 'i'))) {
       dueDate = todayKey();
-    } else if (cut(/\s(?:the\s)?day\safter\stomorrow(?=\s)/i)) {
+    } else if (cut(new RegExp(`\\s${BEFORE_DATE_EN}(?:the\\s)?day\\safter\\stomorrow(?=\\s)`, 'i'))) {
       dueDate = toKey(addDays(today(), 2));
-    } else if (cut(/\stomorrow(?=\s)/i)) {
+    } else if (cut(new RegExp(`\\s${BEFORE_DATE_EN}tomorrow(?=\\s)`, 'i'))) {
       dueDate = toKey(addDays(today(), 1));
+    } else if (every) {
+      // «Every monday» остаётся в названии — как «каждый понедельник».
+      dueDate = nextWeekday(WEEKDAYS_EN[every[1].toLowerCase()]);
     } else {
       // «Next monday» — до простых дней недели (ближайший ≠ на следующей неделе).
-      const nextM = cut(new RegExp(`\\s(?:on\\s)?next\\s(${WEEKDAY_ALT})(?=\\s)`, 'i'));
+      const nextM = cut(new RegExp(`\\s${BEFORE_DATE_EN}next\\s(${WEEKDAY_ALT})(?=\\s)`, 'i'));
       if (nextM) {
         dueDate = weekdayNextWeek(WEEKDAYS_EN[nextM[1].toLowerCase()]);
       } else {
         // Сокращения — только после предлога (см. WEEKDAY_FULL_ALT выше).
         const wdM = cut(
-          new RegExp(`\\s(?:(?:on|this)\\s(${WEEKDAY_ALT})|(${WEEKDAY_FULL_ALT}))(?=\\s)`, 'i'),
+          new RegExp(`\\s(?:(?:on|this|by|until|till|before|for)\\s(${WEEKDAY_ALT})|(${WEEKDAY_FULL_ALT}))(?=\\s)`, 'i'),
         );
         if (wdM) dueDate = nextWeekday(WEEKDAYS_EN[(wdM[1] ?? wdM[2]).toLowerCase()]);
       }
@@ -572,9 +694,8 @@ function parseQuickTaskEn(raw: string): ParsedTask {
 
   if (dueTime && !dueDate) dueDate = todayKey();
 
-  const title = text.replace(/\s+/g, ' ').trim();
   return {
-    title: title || raw.trim(),
+    title: titleFrom(text, raw),
     dueDate,
     startDate,
     dueTime: dueDate ? dueTime : null,
@@ -594,7 +715,9 @@ export function describeParsed(p: ParsedTask): string | null {
     const label = p.startDate
       ? formatDueRange(p.startDate, p.dueDate)
       : formatDueDate(p.dueDate);
-    parts.push(label.charAt(0).toLowerCase() + label.slice(1));
+    // Английский месяц — имя собственное: «December 31», но «tomorrow».
+    const month = getLang() === 'en' && /^[A-Z][a-z]+\s\d/.test(label);
+    parts.push(month ? label : label.charAt(0).toLowerCase() + label.slice(1));
     if (p.dueTime) parts.push(t('в {time}', { time: p.dueTime }));
   }
   if (p.priority > 0) parts.push(t(PRIORITY_HINT[p.priority]));
