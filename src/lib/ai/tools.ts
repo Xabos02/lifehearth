@@ -17,6 +17,7 @@ import { alive } from '../../db/repo';
 import { toKey } from '../dates';
 import { monthlyAmount } from '../finance';
 import { goalProgress, goalProgressLabel } from '../progress';
+import { searchQuery, searchText } from '../searchText';
 import { SECTIONS } from '../sections';
 import type { AiAction, Habit, LearningItem, Task, WorkoutTemplateItem } from '../../db/types';
 import { formatExercises } from '../../features/health/exercises';
@@ -287,7 +288,7 @@ async function runListTasks(args: Record<string, unknown>): Promise<ToolResult> 
 }
 
 async function runSearchNotes(args: Record<string, unknown>): Promise<ToolResult> {
-  const query = typeof args.query === 'string' ? args.query.trim().toLowerCase() : '';
+  const query = typeof args.query === 'string' ? searchQuery(args.query) : '';
   if (!query) return { text: JSON.stringify({ error: 'пустой запрос' }), count: 0 };
   const [notes, folders] = await Promise.all([
     alive(await db.notes.toArray()),
@@ -297,8 +298,8 @@ async function runSearchNotes(args: Record<string, unknown>): Promise<ToolResult
   const hits = [];
   for (const n of notes) {
     const text = htmlToText(n.content);
-    const inTitle = n.title.toLowerCase().includes(query);
-    const at = text.toLowerCase().indexOf(query);
+    const inTitle = searchText(n.title).includes(query);
+    const at = searchText(text).indexOf(query);
     if (!inTitle && at < 0) continue;
     const snippet =
       at < 0 ? text.slice(0, SNIPPET_CHARS) : text.slice(Math.max(0, at - 40), at + SNIPPET_CHARS - 40);
@@ -315,12 +316,12 @@ async function runSearchNotes(args: Record<string, unknown>): Promise<ToolResult
 }
 
 async function runReadNote(args: Record<string, unknown>): Promise<ToolResult> {
-  const title = typeof args.title === 'string' ? args.title.trim().toLowerCase() : '';
+  const title = typeof args.title === 'string' ? searchQuery(args.title) : '';
   if (!title) return { text: JSON.stringify({ error: 'нет заголовка' }), count: 0 };
   const notes = alive(await db.notes.toArray());
   const note =
-    notes.find((n) => n.title.toLowerCase() === title) ??
-    notes.find((n) => n.title.toLowerCase().includes(title));
+    notes.find((n) => searchText(n.title) === title) ??
+    notes.find((n) => searchText(n.title).includes(title));
   if (!note) return { text: JSON.stringify({ error: 'заметка не найдена' }), count: 0 };
   const text = htmlToText(note.content);
   return {

@@ -880,6 +880,27 @@ test.describe('вставка в текст', () => {
   });
 });
 
+test('эмодзи, приехавшие картинками, остаются эмодзи, а чужие картинки — нет (NOTES-5)', async ({ page }) => {
+  // Почта и чаты в вебе рисуют эмодзи картинкой с чужого сервера, сам символ —
+  // в alt. Внешние картинки заметка не пускает, и вместе с ними пропадал смысл.
+  await newNote(page);
+  const img = (alt: string) => `<img src="https://fonts.gstatic.com/x.png" alt="${alt}">`;
+  await paste(page, 'x', `<p>Встреча ${img('🎉')} в пять ${img('👨‍👩‍👧')}${img('1️⃣')}</p><p>Итог ${img('логотип')}${img('2026')}</p>`);
+  expect(await lines(page)).toEqual(['Встреча 🎉 в пять 👨‍👩‍👧1️⃣', 'Итог']);
+  await expect(page.locator('.note-editor img')).toHaveCount(0);
+});
+
+test('редкие блочные теги не склеивают строки (N-K)', async ({ page }) => {
+  await newNote(page);
+  await paste(
+    page,
+    'x',
+    '<center>Первая</center><center>Вторая</center><dialog open>Третья</dialog><search>Четвёртая</search>'
+      + '<menu><li>Пятая</li></menu><hgroup>Шестая</hgroup><hgroup>Седьмая</hgroup>',
+  );
+  expect(await lines(page)).toEqual(['Первая', 'Вторая', 'Третья', 'Четвёртая', 'Пятая', 'Шестая', 'Седьмая']);
+});
+
 // ───────────────────────── чек-лист в работе ─────────────────────────
 
 test.describe('чек-лист', () => {

@@ -48,7 +48,7 @@ const PASTE_SANITIZE: Record<string, unknown> = {
     // две секции статьи склеились бы в одну — ровно как ячейки таблицы.
     'hr', 'dl', 'dt', 'dd', 'figure', 'figcaption', 'section', 'article',
     'aside', 'header', 'footer', 'main', 'nav', 'address', 'details', 'summary',
-    'fieldset', 'legend',
+    'fieldset', 'legend', 'center', 'dialog', 'search', 'menu', 'hgroup',
   ],
   // style НЕ попадает в заметку: его читает styleTags() и переводит в теги
   // выделения, а финальный sanitizeNoteHtml его не пропускает. rowspan и
@@ -71,7 +71,7 @@ const BLOCK = new Set([
   'UL', 'OL', 'LI', 'TABLE', 'THEAD', 'TBODY', 'TFOOT', 'TR', 'TD', 'TH', 'CAPTION',
   'DL', 'DT', 'DD', 'FIGURE', 'FIGCAPTION', 'SECTION', 'ARTICLE', 'ASIDE',
   'HEADER', 'FOOTER', 'MAIN', 'NAV', 'ADDRESS', 'DETAILS', 'SUMMARY',
-  'FIELDSET', 'LEGEND',
+  'FIELDSET', 'LEGEND', 'CENTER', 'DIALOG', 'SEARCH', 'MENU', 'HGROUP',
 ]);
 
 /** Тот же список селектором — «есть ли внутри блок». */

@@ -248,6 +248,32 @@ test.describe('редактор', () => {
     await expect(page.locator('.note-editor ul.cl > li[data-done="1"]')).toHaveCount(1);
   });
 
+  test('зона галочки — 44×44, без просветов между пунктами и не на тексте (N15)', async ({ page }) => {
+    await newNote(page);
+    await page.keyboard.type('Дела');
+    await page.keyboard.press('Enter');
+    await page.getByRole('button', { name: 'Список задач' }).click();
+    await page.keyboard.type('Банк');
+    await page.keyboard.press('Enter');
+    await page.keyboard.type('Почта');
+    const items = page.locator('.note-editor ul.cl > li');
+    const [a, b] = [(await items.nth(0).boundingBox())!, (await items.nth(1).boundingBox())!];
+    expect(a.height).toBeGreaterThanOrEqual(44);
+    expect(b.y - (a.y + a.height)).toBeLessThan(1);
+    const text = await items.nth(1).evaluate((li) => {
+      const r = document.createRange();
+      r.selectNodeContents(li);
+      return r.getBoundingClientRect().x;
+    });
+    expect(text - b.x).toBeGreaterThanOrEqual(44);
+    // Края зоны второго пункта: углы сверху слева и снизу справа.
+    await page.touchscreen.tap(b.x + 1, b.y + 1);
+    await expect(items.nth(1)).toHaveAttribute('data-done', '1');
+    await page.touchscreen.tap(b.x + 43, b.y + b.height - 1);
+    await expect(items.nth(1)).not.toHaveAttribute('data-done', '1');
+    await expect(items.nth(0)).not.toHaveAttribute('data-done', '1');
+  });
+
   test('тап по тексту пункта ставит каретку, а не отмечает', async ({ page }) => {
     // Зона галочки узкая намеренно: шире — и она начнёт перехватывать тапы по
     // тексту, когда человек хочет просто поправить слово.
@@ -560,6 +586,26 @@ test.describe('фото и файлы в заметке', () => {
     await page.reload();
     await expect(page.locator('.note-editor img')).toHaveCount(1);
     await expect(page.locator('.note-editor img')).toHaveAttribute('src', /^data:image\//);
+  });
+
+  test('файл, на котором кончилось место, не остаётся обрывком, и об этом сказано (N9)', async ({ page }) => {
+    await newNote(page);
+    await page.keyboard.type('Договор');
+    await expect(page.getByText('Сохранено', { exact: true })).toHaveClass(/opacity-100/);
+    // Первый кусок пишется, на втором место кончается.
+    await page.evaluate(async () => {
+      const { db } = await import('/src/db/db.ts');
+      let n = 0;
+      db.noteFiles.hook('creating', () => {
+        if (++n > 1) throw new DOMException('full', 'QuotaExceededError');
+      });
+    });
+    await page
+      .locator('input[type="file"]:not([accept])')
+      .setInputFiles({ name: 'скан.pdf', mimeType: 'application/pdf', buffer: Buffer.alloc(2_500_000, 1) });
+    await expect(page.getByText(/Не удалось сохранить файл/)).toBeVisible();
+    const left = await page.evaluate(async () => (await import('/src/db/db.ts')).db.noteFiles.count());
+    expect(left).toBe(0);
   });
 
   test('картинка через ту же кнопку уходит в текст, а не вложением', async ({ page }) => {
@@ -909,6 +955,68 @@ test.describe('карточка списка', () => {
     await expect(page.getByRole('button', { name: 'По названию' })).toBeVisible();
     await expect(rows).toHaveText([/^Арбуз/, /^Банк/, /^Без названия/]);
   });
+});
+
+test('поиск: «е» вместо «ё», строка таблицы, место совпадения, папка и возврат к запросу', async ({ page }) => {
+  await openApp(page, '/notes');
+  await page.evaluate(async () => {
+    const { db } = await import('/src/db/db.ts');
+    const ts = new Date().toISOString();
+    const base = { createdAt: ts, updatedAt: ts, deletedAt: null };
+    await db.noteFolders.put({ ...base, id: 'sf', name: 'Дача', emoji: '📁', color: '#5b7cfa', parentId: null, sortOrder: 1 } as never);
+    const note = (id: string, title: string, body: string, folderId: string | null) =>
+      ({ ...base, id, title, content: `${title}<div>${body}</div>`, tags: [], pinned: false, folderId });
+    await db.notes.bulkPut([
+      note('s1', 'Посадки', `${'грядка '.repeat(60)} свёкла в углу`, 'sf'),
+      note('s2', 'Прайс', 'Джаммеры\u00A0\u00A0800', null),
+      note('s3', 'Прочее', 'ничего такого', null),
+    ] as never[]);
+  });
+  await page.goto('/notes');
+  const input = page.getByPlaceholder('Поиск по заметкам');
+  const rows = page.locator('.card > div');
+
+  await input.fill('джаммеры 800');
+  await expect(rows).toHaveCount(1);
+  await expect(rows).toContainText('Прайс');
+
+  await input.fill('свекла');
+  await expect(rows).toHaveCount(1);
+  // Найденное слово видно в строке, а не спрятано в конце длинного текста.
+  await expect(rows.locator('mark')).toHaveText('свёкла');
+  await expect(rows.locator('mark')).toBeInViewport();
+  await expect(rows.getByText('Дача', { exact: true })).toBeVisible();
+
+  // Из найденной заметки возвращаемся к результатам, а не к полному списку…
+  await rows.click();
+  await page.getByRole('button', { name: 'Готово', exact: true }).click();
+  await expect(input).toHaveValue('свекла');
+  await expect(rows).toHaveCount(1);
+  // …а с другого экрана — к списку заметок.
+  const nav = page.getByRole('navigation');
+  await nav.getByRole('link', { name: 'Сегодня', exact: true }).click();
+  await nav.getByRole('link', { name: 'Заметки', exact: true }).click();
+  await expect(input).toHaveValue('');
+});
+
+test('длинное имя папки в кнопке «назад» не раздвигает экран (NOTES-8)', async ({ page }) => {
+  await openApp(page, '/notes');
+  await page.evaluate(async () => {
+    const { db } = await import('/src/db/db.ts');
+    const ts = new Date().toISOString();
+    const base = { createdAt: ts, updatedAt: ts, deletedAt: null, emoji: '📁', color: '#5b7cfa', sortOrder: 1 };
+    await db.noteFolders.bulkPut([
+      { ...base, id: 'lp', name: 'Документы'.repeat(8), parentId: null },
+      { ...base, id: 'lc', name: 'Акты', parentId: 'lp' },
+    ] as never[]);
+  });
+  await page.goto('/notes');
+  await openNoteFolder(page, 'Акты');
+  const back = page.locator('main, #app-scroll').getByRole('button', { name: /^(Документы)+$/ }).first();
+  await expect(back).toBeVisible();
+  const box = (await back.boundingBox())!;
+  expect(box.x + box.width).toBeLessThanOrEqual(page.viewportSize()!.width);
+  expect(box.height).toBeLessThan(50);
 });
 
 test('битая заметка не роняет весь список', async ({ page }) => {

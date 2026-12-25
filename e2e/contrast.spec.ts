@@ -906,6 +906,12 @@ test('редактор заметки: полоса, плашка «Сохран
   const saved = page.getByText('Сохранено', { exact: true });
   await expect(saved).toHaveClass(/opacity-100/);
   await saved.evaluate((el) => el.getAnimations().forEach((a) => a.pause()));
+  // Чужая правка при курсоре в тексте — плашка предупреждения (NOTES-4).
+  await page.evaluate(async () => {
+    const { db } = await import('/src/db/db.ts');
+    await db.notes.update('cn1', { content: 'Конференция<div>С телефона</div>', updatedAt: new Date(Date.now() + 60_000).toISOString() });
+  });
+  await expect(page.getByText(/Заметку изменили на другом устройстве/)).toBeVisible();
   const bad = await scanThemes(page, 'редактор заметки');
 
   for (const theme of ['dark', 'light'] as const) {

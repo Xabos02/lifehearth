@@ -309,7 +309,9 @@
      давать. Канва — design/danger-light. */
   --app-danger: oklch(0.495 0.2 22);
   --app-success: oklch(0.495 0.16 158);
-  --app-warning: oklch(0.533 0.15 70);
+  /* 0.533 → 0.51: мерили без своей подложки /10, а плашки предупреждений
+     стоят на ней — 4.33 на bg. Сейчас 4.79 на bg и 4.52 на surface-2. */
+  --app-warning: oklch(0.51 0.15 70);
   --app-frost: oklch(0.514 0.135 235);
   /* Заливки светлой темы почти не двигаются: там белый глиф и так проходил. */
   --app-accent-2-fill: oklch(0.56 0.18 292);
@@ -759,22 +761,29 @@ select {
   list-style: none;
   padding-left: 0;
 }
+/* Левые 44px пункта — зона галочки (hitCheckbox), 44×44 (PROTOCOL §5.1).
+   Ширину даёт выход на 10px за колонку, высоту — отступы вместо зазора в 12px
+   между пунктами (макет 05): строка с ними ровно 44. Кружок, текст и края
+   списка при этом стоят, где стояли. */
 .note-editor ul.cl > li {
+  --cl-pad: calc((44px - 1.55em) / 2);
   position: relative;
-  padding-left: 34px;
-  min-height: 26px;
+  margin: 0 0 0 -10px;
+  padding: var(--cl-pad) 0 var(--cl-pad) 44px;
+  min-height: 44px; /* браузер округляет строку вниз: без этого 43.97 */
 }
-/* Макет 05: пункты чек-листа — через 12px. */
-.note-editor ul.cl > li + li {
-  margin-top: 12px;
+.note-editor ul.cl > li:first-child {
+  margin-top: calc(-1 * var(--cl-pad));
 }
-/* Кружок 22px (макет 05) по центру первой строки: 0.775em — половина
-   интерлиньяжа 1.55. */
+.note-editor ul.cl > li:last-child {
+  margin-bottom: calc(-1 * var(--cl-pad));
+}
+/* Кружок 22px (макет 05) по центру первой строки: она — середина зоны. */
 .note-editor ul.cl > li::before {
   content: '';
   position: absolute;
-  left: 0;
-  top: calc(0.775em - 11px);
+  left: 10px;
+  top: 11px;
   width: 22px;
   height: 22px;
   /* Кольцо — вторичным серым, а не #4A4945 макета (= --lh-text-tertiary):
@@ -800,8 +809,8 @@ select {
 .note-editor ul.cl > li[data-done='1']::after {
   content: '';
   position: absolute;
-  left: 8.5px;
-  top: calc(0.775em - 5.2px);
+  left: 18.5px;
+  top: 16.8px;
   width: 5px;
   height: 9px;
   border: solid var(--lh-bg);

@@ -26,6 +26,7 @@ import {
   GFaMicrophone,
   GFaPaperclip,
   GFaRotateLeft,
+  GFaRotateRight,
   GFaSquareCheck,
   GFaStrikethrough,
   GFaThumbtack,
@@ -44,14 +45,17 @@ import {
   caretLineHasText,
   caretOffset,
   normalizeEditor,
+  rangeAtOffset,
   setCaretAtOffset,
 } from './editorDom';
 import { isRefused, shouldCapitalize, type CapitalizeMemo } from '../../lib/autocapitalize';
 import { closestChecklistItem, DONE_ATTR, hitCheckbox, toggleChecklist, toggleItem } from './checklist';
 import { sanitizeNoteHtml } from './sanitize';
-import { linkifyIn } from './linkify';
+import { linkifyIn, rememberOwnLinks } from './linkify';
 import { clipboardHtmlToNoteHtml, plainTextToNoteHtml } from './pasteHtml';
 import { NoteAttachments } from './NoteAttachments';
+import { NoteHistory } from './noteHistory';
+import { dropUnsaved, keepUnsaved, recoverUnsaved } from './unsavedNote';
 import { MAX_FILE_BYTES, formatFileSize, groupNoteAttachments, planNoteFileChunks } from '../../lib/noteFiles';
 import { ImageTooLargeError, MAX_INPUT_BYTES, compressImage } from '../../lib/image';
 import { useToast } from '../../components/ui/toastContext';
@@ -77,6 +81,19 @@ function deriveTitle(text: string): string {
     if (t) return t.slice(0, 300);
   }
   return '';
+}
+
+/** Что сейчас в редакторе — в том виде, в каком заметка ложится в базу. */
+function readEditor(el: HTMLElement) {
+  const text = el.innerText ?? '';
+  // Заметка из одной фотографии: innerText пуст, но содержимое есть —
+  // и сохранить её надо, и в списке ей нужен хоть какой-то заголовок.
+  const hasImage = Boolean(el.querySelector('img'));
+  return {
+    title: deriveTitle(text) || (hasImage ? t('Фото') : ''),
+    content: sanitizeNoteHtml(el.innerHTML),
+    empty: !text.trim() && !hasImage,
+  };
 }
 
 /** Открыть ссылку из заметки.
@@ -229,6 +246,7 @@ export function NoteEditorPage() {
   // Меню «⋯» шапки: диктовка и удаление (облик Abacus, макет 05, решение Влада
   // 20.11.2026 — корзина и микрофон ушли из шапки сюда).
   const [menuOpen, setMenuOpen] = useState(false);
+  const [history] = useState(() => new NoteHistory());
 
   // Заголовок, приехавший блоком. Заголовок заметки — её первая строка
   // (deriveTitle), и обычно это «голый» текст до первого блока: стиль ему даёт
@@ -301,6 +319,9 @@ export function NoteEditorPage() {
     if (!el) return;
     const onBeforeInput = (e: Event) => {
       const ev = e as InputEvent;
+      if (ev.inputType === 'historyUndo' || ev.inputType === 'historyRedo') return; // см. travel
+      history.beforeInput(el, ev);
+      rememberOwnLinks(el);
       // Человек стёр символ — возможно, ровно нашу подстановку. Помечаем и
       // ждём: если следом придёт та же буква в то же место, значит он с нами
       // не согласен и настаивает на строчной.
@@ -316,8 +337,7 @@ export function NoteEditorPage() {
       }
       if (!shouldCapitalize(el, document.getSelection(), ev.data)) return;
       ev.preventDefault();
-      // execCommand, а не ручная правка DOM: он сам двигает каретку и, главное,
-      // пишется в стек отмены — иначе «отменить» перепрыгивало бы через букву.
+      // execCommand, а не ручная правка DOM: он сам двигает каретку.
       document.execCommand('insertText', false, ev.data!.toUpperCase());
       capMemo.current = { char: ev.data!, offset: caretOffset(el) ?? -1, undone: false };
     };
@@ -346,7 +366,7 @@ export function NoteEditorPage() {
       el.removeEventListener('beforeinput', onBeforeInput);
       el.removeEventListener('input', onInput);
     };
-  }, []);
+  }, [history]);
 
   useEffect(() => {
     pinnedRef.current = pinned;
@@ -357,11 +377,16 @@ export function NoteEditorPage() {
   useEffect(() => {
     if (isNew) {
       editorRef.current?.focus();
+      // Страницу перезагрузили раньше, чем новая заметка записалась: открываем
+      // её, а не пустой лист.
+      void recoverUnsaved().then((id) => {
+        if (id && !dirtyRef.current && stillHere()) navigate(`/notes/${id}`, { replace: true });
+      });
       return;
     }
     if (!routeId || initializedRef.current || savedIdRef.current) return;
     let cancelled = false;
-    void db.notes.get(routeId).then((n) => {
+    void recoverUnsaved().then(() => db.notes.get(routeId)).then((n) => {
       if (cancelled || !n || n.deletedAt || initializedRef.current) return;
       initializedRef.current = true;
       savedIdRef.current = n.id;
@@ -395,7 +420,7 @@ export function NoteEditorPage() {
     return () => {
       cancelled = true;
     };
-  }, [routeId, isNew]);
+  }, [routeId, isNew, navigate]);
 
   const toast = useToast();
 
@@ -427,11 +452,12 @@ export function NoteEditorPage() {
       return;
     }
     el.innerHTML = sanitizeNoteHtml(liveNote.content || '');
+    history.reset();
     knownAtRef.current = liveNote.updatedAt;
     setEditedAt(liveNote.updatedAt);
     setPinned(liveNote.pinned);
     setRemoteChanged(false);
-  }, [liveNote, isNew]);
+  }, [liveNote, isNew, history]);
 
   // Имя папки в подписи под шапкой («Изменено сегодня в 12:40 · Работа»).
   // Новая заметка ещё не в базе — её папка пока только в адресе (?folder=).
@@ -452,29 +478,27 @@ export function NoteEditorPage() {
       return savingRef.current;
     }
     queuedRef.current = seq;
-    const html = sanitizeNoteHtml(el.innerHTML);
-    const text = el.innerText ?? '';
-    const plain = text.trim();
-    // Заметка из одной фотографии: innerText пуст, но содержимое есть —
-    // и сохранить её надо, и в списке ей нужен хоть какой-то заголовок.
-    const hasImage = Boolean(el.querySelector('img'));
-    const title = deriveTitle(text) || (hasImage ? t('Фото') : '');
+    const { title, content, empty } = readEditor(el);
     const write = async () => {
       try {
         if (deletedRef.current) return;
         if (savedIdRef.current) {
           await update(db.notes, savedIdRef.current, {
             title,
-            content: html,
+            content,
             pinned: pinnedRef.current,
+            // Заметку удалили на другом устройстве, а здесь в неё дописывают:
+            // правка возвращает её, а не уходит следом в Корзину под
+            // «Сохранено». Своё удаление сюда не доходит (deletedRef).
+            deletedAt: null,
           });
           // Свою же запись не должны принять за чужую: запоминаем её штамп.
           knownAtRef.current = (await db.notes.get(savedIdRef.current))?.updatedAt ?? null;
-        } else if (plain || hasImage) {
+        } else if (!empty) {
           // Пустую новую заметку не сохраняем (как в iOS).
           const created = await create(db.notes, {
             title,
-            content: html,
+            content,
             tags: [],
             pinned: pinnedRef.current,
             folderId: folderRef.current,
@@ -494,6 +518,7 @@ export function NoteEditorPage() {
         // экране, но в базу не попадал никогда.
         if (editsRef.current === seq) {
           dirtyRef.current = false;
+          dropUnsaved();
           setSaved(true);
         }
       } catch {
@@ -608,13 +633,13 @@ export function NoteEditorPage() {
         sel?.removeAllRanges();
         sel?.addRange(range);
       }
-      // execCommand, а не ручная правка DOM: вставка попадает в стек отмены.
+      history.mark(el);
       // После картинки — свой абзац: иначе текст, набранный следом, ложился
       // «голым» узлом в корень редактора, а базовый стиль корня — заголовок.
       document.execCommand('insertHTML', false, `<img src="${dataUrl}" alt=""><div><br></div>`);
       touch();
     },
-    [toast, touch],
+    [toast, touch, history],
   );
 
   /** Файл — вложение под текстом, чанками в noteFiles (см. lib/noteFiles). */
@@ -642,7 +667,15 @@ export function NoteEditorPage() {
         { name: file.name || t('файл'), mime: file.type, size: file.size },
         dataUrl,
       );
-      for (const chunk of chunks) await create(db.noteFiles, chunk);
+      // Одной транзакцией: место, кончившееся на середине, оставляло в заметке
+      // обрывок файла, который не открыть, — и ни слова об этом.
+      try {
+        await db.transaction('rw', db.noteFiles, async () => {
+          for (const chunk of chunks) await create(db.noteFiles, chunk);
+        });
+      } catch {
+        toast(t('Не удалось сохранить файл: похоже, на устройстве кончилось место.'));
+      }
     },
     [ensureNote, toast],
   );
@@ -687,10 +720,45 @@ export function NoteEditorPage() {
     });
   }, []);
 
+  /** Отмена и возврат — по своей истории (noteHistory). Нечего отменять —
+   *  заметка не тронута: дату не двигаем и не сохраняем. */
+  const travel = useCallback(
+    (back: boolean) => {
+      const el = editorRef.current;
+      if (!el || !(back ? history.undo(el) : history.redo(el))) return;
+      activeThrottle.current = 0; // мимо тротла — см. exec ниже
+      syncActive();
+      touch();
+      keepCaretVisible();
+    },
+    [history, syncActive, touch, keepCaretVisible],
+  );
+
+  // Отмена мимо кнопки: меню браузера, встряхивание и жест тремя пальцами на
+  // iPhone. Стек браузера про подменённое содержимое не знает — ведём их туда же.
+  useEffect(() => {
+    const el = editorRef.current;
+    if (!el) return;
+    const onHistory = (e: Event) => {
+      const kind = (e as InputEvent).inputType;
+      if (kind !== 'historyUndo' && kind !== 'historyRedo') return;
+      e.preventDefault();
+      travel(kind === 'historyUndo');
+    };
+    el.addEventListener('beforeinput', onHistory);
+    return () => el.removeEventListener('beforeinput', onHistory);
+  }, [travel]);
+
   // Автонумерация как в задачах: Enter после строки «N. текст» начинает новую
   // с «N+1. »; Enter на пустом пункте «N. » убирает маркер (выход из списка).
   // Настоящие <ol>/<ul> (кнопка в тулбаре) браузер продолжает сам — не трогаем.
   const handleEditorKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
+    // По коду клавиши, а не по букве: в русской раскладке на ней «я».
+    if ((e.metaKey || e.ctrlKey) && !e.altKey && (e.code === 'KeyZ' || (e.ctrlKey && e.code === 'KeyY'))) {
+      e.preventDefault();
+      travel(e.code === 'KeyZ' && !e.shiftKey);
+      return;
+    }
     if (e.key !== 'Enter' || e.shiftKey) {
       if (e.key === 'Enter') keepCaretVisible();
       return;
@@ -747,6 +815,7 @@ export function NoteEditorPage() {
       return; // строка не вида «N. …» — обычный перенос
     }
     e.preventDefault();
+    history.mark(el);
     const [, numStr, rest] = m;
     if (rest.trim() === '') {
       // Пустой пункт — стираем маркер и остаёмся на строке.
@@ -793,6 +862,14 @@ export function NoteEditorPage() {
     const away = (e: Event) => {
       if (e.type === 'visibilitychange' && document.visibilityState !== 'hidden') return;
       clearTimeout(timerRef.current);
+      // Перезагрузка и закрытое окно обрывают запись в базу — сперва копия,
+      // которая пишется синхронно (unsavedNote).
+      const el = editorRef.current;
+      if (el && dirtyRef.current && !deletedRef.current) {
+        const { title, content, empty } = readEditor(el);
+        const id = savedIdRef.current;
+        if (id || !empty) keepUnsaved({ id, title, content, pinned: pinnedRef.current, folderId: folderRef.current });
+      }
       void flushRef.current();
     };
     document.addEventListener('visibilitychange', away);
@@ -803,21 +880,38 @@ export function NoteEditorPage() {
     };
   }, []);
 
-  // Голосовой ввод: дописываем распознанный текст в конец заметки и
-  // запускаем тот же автосейв, что и обычный набор (touch → flush).
-  const appendVoice = useCallback(
+  // Голосовой ввод: распознанное встаёт туда, где был курсор, и запускает тот
+  // же автосейв, что и обычный набор (touch → flush). Курсора не было —
+  // своей строкой в конец. Фокус не забираем: он поднял бы клавиатуру.
+  const blurCaretRef = useRef<Range | null>(null);
+  const insertVoice = useCallback(
     (text: string) => {
       const el = editorRef.current;
       if (!el) return;
-      const existing = (el.innerText ?? '').trim();
-      el.appendChild(document.createTextNode((existing ? ' ' : '') + text));
-      // Голый текст в конце корня редактор рисует заголовочным кеглем —
-      // продиктованное ложилось в заметку 24-м жирным. normalizeEditor
-      // заворачивает его в обычную строку.
-      normalizeEditor(el);
+      history.mark(el);
+      const focused = document.activeElement === el;
+      const at = focused ? (document.getSelection()?.getRangeAt(0) ?? null) : blurCaretRef.current;
+      // Корень вместо строки — заметку за это время перерисовали (правка с
+      // другого устройства), и прежнего места в ней нет.
+      if (at && at.endContainer !== el && el.contains(at.endContainer)) {
+        at.collapse(false);
+        const { endContainer: node, endOffset: i } = at;
+        const [before, after] = node instanceof Text ? [node.data[i - 1] ?? '', node.data[i] ?? ''] : ['', ''];
+        at.insertNode(
+          document.createTextNode(`${/\S/.test(before) ? ' ' : ''}${text}${/[\p{L}\p{N}]/u.test(after) ? ' ' : ''}`),
+        );
+        at.collapse(false);
+      } else {
+        const existing = (el.innerText ?? '').trim();
+        el.appendChild(document.createTextNode((existing ? ' ' : '') + text));
+        // Голый текст в конце корня редактор рисует заголовочным кеглем —
+        // продиктованное ложилось в заметку 24-м жирным. normalizeEditor
+        // заворачивает его в обычную строку.
+        normalizeEditor(el);
+      }
       touch();
     },
-    [touch],
+    [touch, history],
   );
 
   // Диктовка — пункт меню «⋯», а не кнопка шапки (решение Влада 20.11.2026).
@@ -825,7 +919,7 @@ export function NoteEditorPage() {
   // после согласия, на iPhone — подсказка про микрофон клавиатуры, где нет ни
   // того, ни другого — пункта нет. Своя копия вместо MicButton: запуск здесь
   // из меню, а остановка — с места «⋯» в шапке, пока идёт запись.
-  const voice = useSpeechInput({ onResult: appendVoice });
+  const voice = useSpeechInput({ onResult: insertVoice });
   const canDictate = voice.supported || isIOS();
   const dictate = () => {
     setMenuOpen(false);
@@ -852,6 +946,7 @@ export function NoteEditorPage() {
       caretLineHasText(el!) &&
       !caretAtLineStart(el!);
     const before = safeToRestore ? caretOffset(el!) : null;
+    if (el) history.mark(el);
     run();
     if (el) {
       el.focus();
@@ -888,6 +983,7 @@ export function NoteEditorPage() {
       caretLineHasText(el!) &&
       !caretAtLineStart(el!);
     const before = safeToRestore ? caretOffset(el!) : null;
+    if (el) history.mark(el);
 
     // тег-based разметка (<b>/<i>), иначе на Gecko execCommand даёт
     // <span style> и наш санитайзер срезал бы форматирование
@@ -1063,6 +1159,7 @@ export function NoteEditorPage() {
             void addPhoto(img);
             return;
           }
+          if (editorRef.current) history.mark(editorRef.current);
           document.execCommand('insertHTML', false, clean);
           // Вставленная разметка приносит свои <div>/<p>, и первая строка
           // оказывается внутри блока — то есть перестаёт быть заголовком.
@@ -1084,7 +1181,17 @@ export function NoteEditorPage() {
           // Chromium шлёт pointerdown неотменяемым (прокрутка по touch-action
           // разрешена), и preventDefault тут ничего не делает; её держит
           // onMouseDown ниже.
-          const a = (e.target as Element | null)?.closest?.('a[href]');
+          let a = (e.target as Element | null)?.closest?.('a[href]');
+          const el = editorRef.current;
+          const at = el && caretOffset(el);
+          // Адрес поправили и сразу нажали — пробела или ухода фокуса ещё не
+          // было, и ссылка вела бы на прежний.
+          if (a && el && linkifyIn(el)) {
+            if (at !== null) setCaretAtOffset(el, at);
+            editsRef.current += 1;
+            dirtyRef.current = true;
+            a = document.elementFromPoint(e.clientX, e.clientY)?.closest('a[href]');
+          }
           if (a instanceof HTMLAnchorElement) {
             linkTapRef.current = { href: a.getAttribute('href')!, x: e.clientX, y: e.clientY };
             return;
@@ -1095,6 +1202,7 @@ export function NoteEditorPage() {
           const li = closestChecklistItem(e.target as Node);
           if (!li || !hitCheckbox(li, e.clientX)) return;
           e.preventDefault();
+          if (el) history.mark(el);
           toggleItem(li);
           // Отметка пункта — только Android (PROTOCOL §6.4): галочка — часть
           // текста редактора, не кнопка, и накладку Haptic сюда не положить.
@@ -1120,6 +1228,7 @@ export function NoteEditorPage() {
         }}
         onKeyDown={handleEditorKeyDown}
         onInput={() => {
+          history.settle();
           touch();
           keepCaretVisible();
         }}
@@ -1131,9 +1240,15 @@ export function NoteEditorPage() {
           // Это правка, как любая другая: без отметки она жила только в DOM, и
           // при следующем открытии адрес снова был простым текстом. Через
           // счётчик, а не touch: человек ничего не набирал, дату не двигаем.
-          if (editorRef.current && linkifyIn(editorRef.current)) {
+          const el = editorRef.current;
+          const at = el && caretOffset(el);
+          // Диктовке (пункт «⋯», фокус уже не здесь) — место, где был курсор.
+          blurCaretRef.current = at === null ? null : document.getSelection()!.getRangeAt(0).cloneRange();
+          if (el && linkifyIn(el)) {
             editsRef.current += 1;
             dirtyRef.current = true;
+            // Обёрнутый в ссылку узел заменён — место снимаем заново.
+            if (at !== null) blurCaretRef.current = rangeAtOffset(el, at);
           }
           void flush();
         }}
@@ -1334,7 +1449,7 @@ export function NoteEditorPage() {
           >
             <GFaPaperclip size={ICON.base} />
           </ToolBtn>
-          <ToolBtn onClick={() => exec('undo')} label={t('Отменить')} bare>
+          <ToolBtn onClick={() => travel(true)} label={t('Отменить')} bare>
             <GFaRotateLeft size={ICON.base} />
           </ToolBtn>
           {/* Снимает фокус с текста — клавиатура уходит, уход фокуса
@@ -1369,6 +1484,20 @@ export function NoteEditorPage() {
             >
               <GFaMicrophone size={ICON.inline} className="shrink-0 text-lh-accent" />
               <span className="min-w-0 flex-1 font-medium">{t('Диктовать')}</span>
+            </button>
+          )}
+          {/* В полосе восьмой кнопке места нет: семь по 44 — уже все 320px. */}
+          {history.canRedo && (
+            <button
+              type="button"
+              onClick={() => {
+                setMenuOpen(false);
+                travel(false);
+              }}
+              className="flex w-full items-center gap-3 px-4 py-3 text-left active:opacity-80"
+            >
+              <GFaRotateRight size={ICON.inline} className="shrink-0 text-lh-accent" />
+              <span className="min-w-0 flex-1 font-medium">{t('Вернуть отменённое')}</span>
             </button>
           )}
           {/* Тот же поток, что у прежней корзины в шапке: сразу в «Корзину»,

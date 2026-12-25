@@ -5,6 +5,7 @@ import {
   countNotesDeep,
   flattenTree,
   folderMoveTargets,
+  notesAt,
   withDescendants,
   reorderWithin,
 } from './folderTree';
@@ -35,6 +36,20 @@ const N = (id: string, folderId: string | null): Note => ({
 
 // Работа › Проекты › RTE; Дом — отдельно в корне.
 const TREE = [F('work', null, 1), F('home', null, 2), F('proj', 'work'), F('rte', 'proj')];
+
+describe('заметки уровня', () => {
+  const notes = [N('loose', null), N('inWork', 'work'), N('orphan', 'gone')];
+
+  it('в папке — только её заметки', () => {
+    expect(notesAt(notes, TREE, 'work').map((n) => n.id)).toEqual(['inWork']);
+  });
+
+  it('в корне — неразложенные и те, чьей папки больше нет', () => {
+    // Папку удалили на другом устройстве, пока на этом в неё клали заметку:
+    // её не было видно нигде, кроме поиска (N8, NOTES-3).
+    expect(notesAt(notes, TREE, null).map((n) => n.id)).toEqual(['loose', 'orphan']);
+  });
+});
 
 describe('дерево папок', () => {
   it('дети раскладываются по уровням и сортируются', () => {
