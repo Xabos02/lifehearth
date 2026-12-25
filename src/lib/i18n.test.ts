@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { getLang, resolveLang, setLang, t, tPlur, tPlural } from './i18n';
+import { codeOf, getLang, labelOf, resolveLang, setLang, t, tPlur, tPlural } from './i18n';
 
 afterEach(() => setLang('ru'));
 
@@ -42,6 +42,19 @@ describe('локализация', () => {
     expect(tPlur(5, ['задача', 'задачи', 'задач'])).toBe('5 tasks');
     // Пары нет в словаре — русский fallback, а не пустота.
     expect(tPlural(3, ['кот', 'кота', 'котов'])).toBe('кота');
+  });
+
+  it('готовая категория: в поле подпись, в записи русский код; своё слово не трогаем', () => {
+    const codes = ['Жильё', 'Прочее'];
+    setLang('en');
+    expect(labelOf('Жильё', codes)).toBe('Housing');
+    expect(codeOf('Housing', codes)).toBe('Жильё');
+    // Своё слово, даже если оно есть в словаре, остаётся как набрано.
+    expect(labelOf('Дача', codes)).toBe('Дача');
+    expect(codeOf('My cat', codes)).toBe('My cat');
+    setLang('ru');
+    expect(labelOf('Жильё', codes)).toBe('Жильё');
+    expect(codeOf('Жильё', codes)).toBe('Жильё');
   });
 
   it('resolveLang: явная настройка сильнее системы, без настройки — система', () => {

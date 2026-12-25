@@ -52,6 +52,18 @@ export function t(key: string, vars?: Record<string, string | number>): string {
   return s;
 }
 
+/** Предложенные варианты (категории трат и способов) хранятся русским кодом
+ *  (PROTOCOL §7.4), а в поле стоят подписью на языке интерфейса. Своё слово
+ *  человека не переводится ни туда, ни обратно. */
+export function labelOf(code: string, codes: readonly string[]): string {
+  return codes.includes(code) ? t(code) : code;
+}
+
+/** Обратно: подпись из поля → код; своё слово — как набрано. */
+export function codeOf(label: string, codes: readonly string[]): string {
+  return codes.find((c) => t(c) === label) ?? label;
+}
+
 /** Английские пары единственное/множественное — по ключу русской формы
  *  «много» (третьей): она в наборе самая узнаваемая («дней», «задач»). */
 const EN_PLURALS: Record<string, [string, string]> = {

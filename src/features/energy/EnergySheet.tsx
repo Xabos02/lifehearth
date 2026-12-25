@@ -6,7 +6,7 @@ import { SegmentedControl } from '../../components/ui/SegmentedControl';
 import { Sheet } from '../../components/ui/Sheet';
 import { db } from '../../db/db';
 import { create, remove, update } from '../../db/repo';
-import { t } from '../../lib/i18n';
+import { codeOf, labelOf, t } from '../../lib/i18n';
 import type { EnergyEffort, EnergyItem } from '../../db/types';
 import { HIT_SLOP_44 } from '../../components/ui/hitSlop';
 import { confirmAction } from '../../components/ui/confirmStore';
@@ -72,7 +72,7 @@ function EffectivenessPicker({
 function ItemForm({ item, onClose }: { item: EnergyItem | null; onClose: () => void }) {
   const [title, setTitle] = useState(item?.title ?? '');
   const [description, setDescription] = useState(item?.description ?? '');
-  const [category, setCategory] = useState(item?.category ?? '');
+  const [category, setCategory] = useState(labelOf(item?.category ?? '', CATEGORY_SUGGESTIONS));
   const [effectiveness, setEffectiveness] = useState(item?.effectiveness ?? 3);
   const [effort, setEffort] = useState<EnergyEffort>(item?.effort ?? 'low');
   useUnsaved([title, description, category, effectiveness, effort]);
@@ -87,7 +87,7 @@ function ItemForm({ item, onClose }: { item: EnergyItem | null; onClose: () => v
       const base = {
         title: trimmed,
         description: description.trim(),
-        category: category.trim(),
+        category: codeOf(category.trim(), CATEGORY_SUGGESTIONS),
         effectiveness,
         effort,
       };
@@ -139,7 +139,7 @@ function ItemForm({ item, onClose }: { item: EnergyItem | null; onClose: () => v
       </Field>
       <ChipRow>
         {CATEGORY_SUGGESTIONS.map((c) => (
-          <Chip key={c} active={category === c} hapticOff={category === c} onClick={() => setCategory(c)}>
+          <Chip key={c} active={category === t(c)} hapticOff={category === t(c)} onClick={() => setCategory(t(c))}>
             {t(c)}
           </Chip>
         ))}
