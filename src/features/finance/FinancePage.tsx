@@ -9,7 +9,7 @@ import { SegmentedControl } from '../../components/ui/SegmentedControl';
 import { db } from '../../db/db';
 import { alive } from '../../db/repo';
 import type { ExpenseItem, ExpenseRecurrence } from '../../db/types';
-import { financeSummary, formatRub, upcomingExpenses, wrapRub } from '../../lib/finance';
+import { financeSummary, formatRub, roundRub, upcomingExpenses, wrapRub } from '../../lib/finance';
 import { formatRu, todayKey } from '../../lib/dates';
 import { ExpenseSheet } from './ExpenseSheet';
 import { SavingsSection } from './SavingsSection';
@@ -63,7 +63,8 @@ function SummaryCard({ items }: { items: ExpenseItem[] }) {
   const [period, setPeriod] = useState<'month' | 'year'>('month');
   const summary = financeSummary(items);
   const mul = period === 'year' ? 12 : 1;
-  const balancePositive = summary.balance >= 0;
+  // Знак и цвет — от той же суммы, что на экране: «0 ₽» не бывает красным.
+  const balance = roundRub(summary.balance * mul);
 
   // Больше четырёх отрезков полоса не различает: хвост сворачивается в один
   // серый отрезок. Легенда — все категории со своими суммами (хвост — цветом
@@ -75,7 +76,7 @@ function SummaryCard({ items }: { items: ExpenseItem[] }) {
   const head =
     cats.length <= MAX_SEGMENTS
       ? cats
-      : cats.filter((c) => t(c.category) !== other).slice(0, MAX_SEGMENTS - 1);
+      : cats.filter((c) => c.category !== other).slice(0, MAX_SEGMENTS - 1);
   const rest = cats.filter((c) => !head.includes(c));
   const segments = [
     ...head.map((c) => ({ key: c.category, amount: c.amount })),
@@ -122,13 +123,14 @@ function SummaryCard({ items }: { items: ExpenseItem[] }) {
             ))}
           </div>
           {/* Легенда в две колонки. min-w-0 + truncate у названия и
-              переносимая сумма: на 320px колонка ~115px, «Развлечения 12 000»
-              туда целиком не встаёт, и раньше хвост срезался краем карточки. */}
-          <ul className="mt-3 grid grid-cols-2 gap-x-4 gap-y-2 text-xs">
+              переносимая сумма: «Развлечения 12 000» в колонку целиком не
+              встаёт, и раньше хвост срезался краем карточки. На 320px колонка
+              ~115px, и сумма с копейками съедала название целиком — там одна. */}
+          <ul className="mt-3 grid gap-x-4 gap-y-2 text-xs min-[360px]:grid-cols-2">
             {legend.map((c, i) => (
               <li key={c.category} className="flex min-w-0 items-center gap-2">
                 <span className={`size-2 shrink-0 rounded-sm ${shade(i)}`} aria-hidden />
-                <span className="min-w-0 flex-1 truncate">{t(c.category)}</span>
+                <span className="min-w-0 flex-1 truncate">{c.category}</span>
                 <span className="text-right tabular-nums text-lh-text-secondary">
                   {wrapRub(c.amount * mul)}
                 </span>
@@ -150,10 +152,10 @@ function SummaryCard({ items }: { items: ExpenseItem[] }) {
           <div className="min-w-0 border-l border-lh-border pl-4">
             <p className="text-xs text-lh-text-secondary">{t('Баланс')}</p>
             <p
-              className={`mt-0.5 text-lg font-light tabular-nums ${balancePositive ? 'text-success' : 'text-danger'}`}
+              className={`mt-0.5 text-lg font-light tabular-nums ${balance >= 0 ? 'text-success' : 'text-danger'}`}
             >
-              {balancePositive && summary.balance > 0 ? '+' : ''}
-              {wrapRub(summary.balance * mul)}
+              {balance > 0 ? '+' : ''}
+              {wrapRub(balance)}
             </p>
           </div>
         </div>

@@ -3,8 +3,11 @@ import type { SavingsDeposit } from '../db/types';
 // Чистая математика накоплений — без React/Dexie, чтобы гонять юнит-тестами.
 // Накоплено по цели = сумма её вкладов (вклад может быть отрицательным — снятие).
 
+/** До копейки: 1000,3 − 500,1 в двоичной дроби — 500,1999…, и снять весь
+ *  остаток в 500,2 было нельзя. */
 export function goalSaved(goalId: string, deposits: SavingsDeposit[]): number {
-  return deposits.reduce((sum, d) => (d.goalId === goalId ? sum + d.amount : sum), 0);
+  const sum = deposits.reduce((s, d) => (d.goalId === goalId ? s + d.amount : s), 0);
+  return Math.round(sum * 100) / 100;
 }
 
 export function totalSaved(deposits: SavingsDeposit[]): number {

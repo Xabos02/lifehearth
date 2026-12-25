@@ -15,8 +15,9 @@
 import { db } from '../../db/db';
 import { alive } from '../../db/repo';
 import { toKey } from '../dates';
-import { monthlyAmount } from '../finance';
+import { monthlyAmount, roundRub } from '../finance';
 import { goalProgress, goalProgressLabel } from '../progress';
+import { goalSaved } from '../savings';
 import { searchQuery, searchText } from '../searchText';
 import { SECTIONS } from '../sections';
 import type { AiAction, Habit, LearningItem, Task, WorkoutTemplateItem } from '../../db/types';
@@ -348,7 +349,7 @@ async function runListFinance(): Promise<ToolResult> {
     kind: i.kind === 'income' ? 'доход' : 'расход',
     amount: i.amount,
     period: i.recurrence,
-    monthly: Math.round(monthlyAmount(i)),
+    monthly: roundRub(monthlyAmount(i)),
     category: i.category || undefined,
     day: i.dayOfMonth ?? undefined,
   }));
@@ -358,22 +359,20 @@ async function runListFinance(): Promise<ToolResult> {
   const monthlyIncome = active
     .filter((i) => i.kind === 'income')
     .reduce((s, i) => s + monthlyAmount(i), 0);
-  const savedByGoal = new Map<string, number>();
-  for (const d of deposits) savedByGoal.set(d.goalId, (savedByGoal.get(d.goalId) ?? 0) + d.amount);
   const savings = goals
     .filter((g) => !g.archivedAt)
     .map((g) => ({
       id: shortId(g.id),
       title: g.title,
       target: g.targetAmount,
-      saved: savedByGoal.get(g.id) ?? 0,
+      saved: goalSaved(g.id, deposits),
       due: g.targetDate ?? undefined,
     }));
   return {
     text: JSON.stringify({
       items: rows,
-      monthlyExpense: Math.round(monthlyExpense),
-      monthlyIncome: Math.round(monthlyIncome),
+      monthlyExpense: roundRub(monthlyExpense),
+      monthlyIncome: roundRub(monthlyIncome),
       savings,
     }),
     // След считает и копилки: «Финансы · 0» при живой копилке врал, что
