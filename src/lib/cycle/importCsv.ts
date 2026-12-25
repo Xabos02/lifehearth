@@ -14,6 +14,7 @@
 // структура не меняется.
 
 import type { BleedingLevel, LocalDate } from '../../db/cycleTypes';
+import { isDateKey, todayKey } from '../dates';
 
 /** Колонка с датой. Порядок важен: сначала точные имена, потом общие. */
 const DATE_KEYS = [
@@ -51,6 +52,8 @@ export interface ImportReport {
   skippedNoDate: number;
   /** Строк с датой, но без распознанной отметки выделений. */
   skippedNoFlow: number;
+  /** Строк с отметкой на день, который ещё не наступил. */
+  skippedFuture: number;
   /** Какие колонки использованы — показываем человеку, чтобы он мог
    *  убедиться, что разобрано именно то, что он думает. */
   dateColumn: string | null;
@@ -98,9 +101,16 @@ function detectSeparator(header: string): string {
  *  как ДЕНЬ/МЕСЯЦ (европейский порядок) — но только когда день > 12 где-то
  *  ещё в файле это подтвердил бы; здесь мы этого не знаем, поэтому такие даты
  *  считаем нераспознанными и говорим об этом честно, вместо того чтобы
- *  сдвинуть человеку половину истории на месяцы. */
+ *  сдвинуть человеку половину истории на месяцы.
+ *
+ *  День сверяется с календарём: «30 февраля» роняло предпросмотр, а в
+ *  Chromium обрывало перенос на середине и пересчёт циклов — насовсем. */
 export function parseDate(raw: string): LocalDate | null {
-  const s = raw.trim();
+  const key = readDate(raw.trim());
+  return key && isDateKey(key) ? key : null;
+}
+
+function readDate(s: string): LocalDate | null {
   // ISO — единственный однозначный формат.
   const iso = /^(\d{4})-(\d{2})-(\d{2})/.exec(s);
   if (iso) return `${iso[1]}-${iso[2]}-${iso[3]}`;
@@ -154,10 +164,10 @@ function findColumn(header: string[], keys: string[]): number {
 
 /** Разобрать выгрузку. Ничего не пишет — только отчёт, который показывается
  *  человеку ДО импорта: он должен видеть, что именно распозналось. */
-export function parseCycleCsv(text: string): ImportReport {
+export function parseCycleCsv(text: string, today: LocalDate = todayKey()): ImportReport {
   const lines = text.split(/\r?\n/).filter((l) => l.trim());
   const empty: ImportReport = {
-    days: [], rows: 0, skippedNoDate: 0, skippedNoFlow: 0,
+    days: [], rows: 0, skippedNoDate: 0, skippedNoFlow: 0, skippedFuture: 0,
     dateColumn: null, flowColumn: null, from: null, to: null,
   };
   if (lines.length < 2) return empty;
@@ -171,6 +181,7 @@ export function parseCycleCsv(text: string): ImportReport {
   const byDate = new Map<LocalDate, BleedingLevel>();
   let skippedNoDate = 0;
   let skippedNoFlow = 0;
+  let skippedFuture = 0;
   for (const line of lines.slice(1)) {
     const cells = parseCsvLine(line, sep);
     const date = parseDate(cells[dateIdx] ?? '');
@@ -188,6 +199,12 @@ export function parseCycleCsv(text: string): ImportReport {
       skippedNoFlow++;
       continue;
     }
+    // Как в календаре раздела: отметка вперёд закрывает текущий цикл и заводит
+    // новый со стартом в будущем, а снять её до этого дня нечем.
+    if (date > today) {
+      skippedFuture++;
+      continue;
+    }
     // Повторы по дате: последняя запись побеждает — выгрузки иногда содержат
     // несколько строк на день (утро/вечер).
     byDate.set(date, flow);
@@ -200,6 +217,7 @@ export function parseCycleCsv(text: string): ImportReport {
     rows: lines.length - 1,
     skippedNoDate,
     skippedNoFlow,
+    skippedFuture,
     dateColumn: header[dateIdx] ?? null,
     flowColumn: flowIdx >= 0 ? (header[flowIdx] ?? null) : null,
     from: days[0]?.date ?? null,

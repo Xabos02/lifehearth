@@ -3,7 +3,7 @@ import { Button } from '../../components/ui/Button';
 import { Input } from '../../components/ui/Input';
 import { verifyPin } from '../../lib/crypto';
 import type { CycleSettings } from '../../db/cycleTypes';
-import { unlockCycleSection } from './lockState';
+import { loadPinTries, savePinTries, unlockCycleSection } from './lockState';
 import { t } from '../../lib/i18n';
 import { ICON } from '../../components/ui/icons';
 import { GFaLock } from '../../components/ui/glyphs';
@@ -27,11 +27,12 @@ import { GFaLock } from '../../components/ui/glyphs';
  *  ключом синхронизации, а на устройстве, куда её восстановили, раздел закрыт
  *  тем же кодом — настройки с отпечатком кода едут в копии. */
 
+const MAX_DELAY = 30_000;
 /** Задержка после неверной попытки. Растёт, чтобы подбор четырёхзначного кода
  *  перестал быть делом одной минуты, но не наказывал за одну опечатку. */
 function delayFor(attempts: number): number {
   if (attempts < 3) return 0;
-  return Math.min(30, 2 ** (attempts - 2)) * 1000;
+  return Math.min(MAX_DELAY, 2 ** (attempts - 2) * 1000);
 }
 
 export function CycleLock({
@@ -48,7 +49,7 @@ export function CycleLock({
       </span>
       <div>
         <p className="text-lg font-light">{t('Раздел закрыт')}</p>
-        <p className="mt-1 text-sm text-lh-text-secondary">{t('Введи код, чтобы открыть.')}</p>
+        <p className="mt-1 text-sm text-lh-text-secondary">{t('Введите код, чтобы открыть.')}</p>
       </div>
       <PinForm settings={settings} onUnlock={onUnlock} submitLabel={t('Открыть')} />
     </div>
@@ -72,8 +73,7 @@ export function PinForm({
 }) {
   const [pin, setPin] = useState('');
   const [error, setError] = useState<string | null>(null);
-  const [attempts, setAttempts] = useState(0);
-  const [waitUntil, setWaitUntil] = useState(0);
+  const [{ count, waitUntil }, setTries] = useState(() => loadPinTries(MAX_DELAY));
   const [now, setNow] = useState(() => Date.now());
   const inputRef = useRef<HTMLInputElement>(null);
 
@@ -99,11 +99,10 @@ export function PinForm({
       onUnlock();
       return;
     }
-    const next = attempts + 1;
-    setAttempts(next);
+    const next = { count: count + 1, waitUntil: Date.now() + delayFor(count + 1) };
+    setTries(next);
+    savePinTries(next);
     setPin('');
-    const delay = delayFor(next);
-    if (delay > 0) setWaitUntil(Date.now() + delay);
     setNow(Date.now());
     setError(t('Неверный код. Попробуйте ещё раз'));
   }

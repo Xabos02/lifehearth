@@ -15,7 +15,7 @@ import type {
   LocalDate,
 } from '../../db/cycleTypes';
 import { MENSTRUAL_LEVELS } from '../../db/cycleTypes';
-import { addDaysKey } from '../dates';
+import { addDaysKey, isDateKey } from '../dates';
 
 /** Разрыв, который ещё считается одной менструацией.
  *
@@ -162,7 +162,12 @@ export function deriveCycles(input: DeriveInput): Cycle[] {
   const { today, now } = input;
   const episodes = input.episodes ?? [];
   const overrides = new Map((input.overrides ?? []).map((o) => [o.startDate, o]));
-  const days = [...input.days].sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
+  // «30 февраля» из файла осталось в базе у тех, кто переносил историю до
+  // 1.111.0. Запись не трогаем, но считать по ней нечего: на таком дне пересчёт
+  // падал, и каждая новая отметка ложилась мимо циклов.
+  const days = input.days
+    .filter((d) => isDateKey(d.date))
+    .sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
 
   const runs = findPeriodRuns(days);
   if (runs.length === 0) return [];

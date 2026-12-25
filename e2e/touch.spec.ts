@@ -477,6 +477,12 @@ test('шиты и экраны с содержимым: зоны не меньш
   await expect(page.getByRole('button', { name: 'Удалить фото' })).toBeVisible();
   await check('шит места', SHEET);
 
+  // Ряды цветов: выбранный кружок увеличивался вместе со своей зоной.
+  await page.goto('/more/finance');
+  await page.getByRole('button', { name: /^(Цель накопления|Новая цель)$/ }).click();
+  await expect(page.getByRole('button', { name: /^Цвет / }).first()).toBeVisible();
+  await check('шит цели накопления', SHEET);
+
   await page.goto('/notes/an1');
   await expect(page.getByRole('button', { name: 'Готово' })).toBeVisible();
   await check('редактор заметки');

@@ -5,7 +5,7 @@ import { useMemo } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { db } from '../../db/db';
 import type { Cycle, CycleDayLog, CycleSettings } from '../../db/cycleTypes';
-import { todayKey } from '../../lib/dates';
+import { isDateKey, todayKey } from '../../lib/dates';
 import { DEFAULT_CYCLE_SETTINGS } from '../../lib/cycle/cycleRepo';
 import { cycleDayFor } from '../../lib/cycle/derive';
 import { detectAnomalies, type Anomaly } from '../../lib/cycle/anomalies';
@@ -65,8 +65,10 @@ export function useCycleData(): CycleData {
       ...DEFAULT_CYCLE_SETTINGS,
       updatedAt: '1970-01-01T00:00:00.000Z',
     };
-    const dayList = days ?? [];
-    const cycleList = cycles ?? [];
+    // «30 февраля» из переноса до 1.111.0 лежит в базе, но показать его нечем:
+    // формат даты на нём падает (отчёт для врача).
+    const dayList = (days ?? []).filter((d) => isDateKey(d.date));
+    const cycleList = (cycles ?? []).filter((c) => isDateKey(c.startDate));
     const episodeList = episodes ?? [];
 
     const prediction = predictNextPeriod({ cycles: cycleList, episodes: episodeList, today });

@@ -91,10 +91,8 @@ function PlaceForm({ item, onClose }: { item: PlaceItem | null; onClose: () => v
     if (savingRef.current) return; // защита от дабл-тапа
     savingRef.current = true;
     try {
-      const tags = tagsStr
-        .split(',')
-        .map((s) => s.trim())
-        .filter(Boolean);
+      // Set — повтор: «кофе, завтраки, кофе» вставал на карточку дважды.
+      const tags = [...new Set(tagsStr.split(',').map((s) => s.trim()).filter(Boolean))];
       const base = {
         title: trimmed,
         kind,
@@ -222,7 +220,7 @@ function PlaceForm({ item, onClose }: { item: PlaceItem | null; onClose: () => v
           options={[
             { value: 'idea', label: t('Идея') },
             { value: 'want', label: t('Хочу') },
-            { value: 'done', label: t('Был') },
+            { value: 'done', label: kind === 'thing' ? t('Есть') : t('Был') },
           ]}
           value={status}
           onChange={setStatus}

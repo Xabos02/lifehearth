@@ -143,3 +143,34 @@ test('английский: дата синхронизации и плашка 
   await expect(page.locator('.fixed.z-\\[70\\]')).toHaveText('Tasks');
   await page.mouse.up();
 });
+
+// Чип клал в поле русский код: рядом с «Housing» в поле стояло «Жильё». А
+// набранное руками «Housing» жило отдельной строкой сводки от того же чипа.
+test('английский: категория траты и способа — в поле по-английски, в записи прежний код', async ({ page }) => {
+  await openApp(page, '/more/finance', { language: 'en' });
+  const add = page.getByRole('button', { name: 'Add', exact: true });
+  const field = page.getByPlaceholder('Category', { exact: true });
+  const expense = async (name: string, sum: string, category: () => Promise<void>) => {
+    await add.click();
+    await page.getByLabel('Name', { exact: true }).fill(name);
+    await page.getByLabel('Amount, ₽').fill(sum);
+    await category();
+    await expect(field).toHaveValue('Housing');
+    await expect(page.getByRole('button', { name: 'Housing', exact: true })).toHaveAttribute('aria-pressed', 'true');
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(field).toHaveCount(0);
+  };
+  await expense('Rent', '1000.5', () => page.getByRole('button', { name: 'Housing', exact: true }).click());
+  await expense('Repair', '200', () => field.fill('Housing'));
+  await expect(page.getByRole('listitem').filter({ hasText: 'Housing' })).toContainText('1,\u200B200.50\u00A0₽');
+  const saved = await page.evaluate(async () => (await (await import('/src/db/db.ts')).db.expenseItems.toArray()).map((e) => e.category));
+  expect(saved).toEqual(['Жильё', 'Жильё']);
+  // Открытая на правку запись — тоже по-английски.
+  await page.getByText('Rent', { exact: true }).click();
+  await expect(field).toHaveValue('Housing');
+
+  await openApp(page, '/more/energy', { language: 'en' });
+  await add.click();
+  await page.getByRole('button', { name: 'Rest', exact: true }).click();
+  await expect(page.getByLabel('Category', { exact: true })).toHaveValue('Rest');
+});

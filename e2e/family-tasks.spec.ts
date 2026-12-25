@@ -106,6 +106,13 @@ async function finger(page: Page, x: number) {
 
 const START = ['Купить хлеб:3000', 'Позвонить бабушке:2000', 'Забрать колёса:1000'];
 
+test('кто кому поручил — без «от Аня»: имя автора, стрелка, исполнитель', async ({ page }) => {
+  await openApp(page, '/more/family');
+  await seed(page);
+  await expect(row(page, 'Забрать колёса')).toContainText('Влад→ всем');
+  await expect(row(page, 'Забрать колёса')).not.toContainText('от Влад');
+});
+
 test('высокий приоритет поднимает семейную задачу наверх списка', async ({ page }) => {
   await openApp(page, '/more/family');
   await seed(page);

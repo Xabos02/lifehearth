@@ -9,7 +9,7 @@ import { db } from '../../db/db';
 import { create, remove, update } from '../../db/repo';
 import type { ExpenseItem, ExpenseKind, ExpenseRecurrence } from '../../db/types';
 import { EXPENSE_CATEGORY_SUGGESTIONS } from '../../lib/finance';
-import { t } from '../../lib/i18n';
+import { codeOf, labelOf, t } from '../../lib/i18n';
 import { confirmAction } from '../../components/ui/confirmStore';
 import { useUnsaved } from '../../components/ui/unsaved';
 
@@ -33,7 +33,7 @@ function ExpenseForm({ item, onClose }: { item: ExpenseItem | null; onClose: () 
   const [title, setTitle] = useState(item?.title ?? '');
   const [amountStr, setAmountStr] = useState(item ? String(item.amount) : '');
   const [kind, setKind] = useState<ExpenseKind>(item?.kind ?? 'expense');
-  const [category, setCategory] = useState(item?.category ?? '');
+  const [category, setCategory] = useState(labelOf(item?.category ?? '', EXPENSE_CATEGORY_SUGGESTIONS));
   const [recurrence, setRecurrence] = useState<ExpenseRecurrence>(item?.recurrence ?? 'monthly');
   const [dayStr, setDayStr] = useState(item?.dayOfMonth != null ? String(item.dayOfMonth) : '');
   const [notes, setNotes] = useState(item?.notes ?? '');
@@ -58,7 +58,7 @@ function ExpenseForm({ item, onClose }: { item: ExpenseItem | null; onClose: () 
         title: title.trim(),
         amount,
         kind,
-        category: category.trim(),
+        category: codeOf(category.trim(), EXPENSE_CATEGORY_SUGGESTIONS),
         recurrence,
         dayOfMonth,
         notes: notes.trim(),
@@ -118,7 +118,7 @@ function ExpenseForm({ item, onClose }: { item: ExpenseItem | null; onClose: () 
           <div className="mb-2">
             <ChipRow>
               {EXPENSE_CATEGORY_SUGGESTIONS.map((c) => (
-                <Chip key={c} active={category === c} hapticOff={category === c} onClick={() => setCategory(c)}>
+                <Chip key={c} active={category === t(c)} hapticOff={category === t(c)} onClick={() => setCategory(t(c))}>
                   {t(c)}
                 </Chip>
               ))}

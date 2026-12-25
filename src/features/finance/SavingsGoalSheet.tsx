@@ -103,15 +103,17 @@ function GoalForm({ goal, onClose }: { goal: SavingsGoal | null; onClose: () => 
       </div>
       <div>
         <span className="mb-1.5 block text-sm font-medium text-lh-text-secondary">{t('Цвет')}</span>
-        <div className="flex flex-wrap gap-2.5">
+        {/* gap-3: кружки по 32px, зона касания у каждого 44 — шаг сетки ровно
+            44. Выбранный — кольцом без увеличения: оно растило и его зону. */}
+        <div className="flex flex-wrap gap-3">
           {COLORS.map((c) => (
             <button
               key={c}
               type="button"
               onClick={() => setColor(c)}
               aria-label={t('Цвет {c}', { c })}
-              className={`size-8 rounded-full transition-transform ${HIT_SLOP_44} ${
-                color === c ? 'scale-110 ring-2 ring-lh-text-primary' : ''
+              className={`size-8 rounded-full ${HIT_SLOP_44} ${
+                color === c ? 'ring-2 ring-lh-text-primary' : ''
               }`}
               style={{ background: c }}
             />

@@ -383,7 +383,6 @@ export const EN: Record<string, string> = {
   'Перетащить': 'Drag to reorder',
   'Имя в группе': 'Name in the group',
   'всем': 'everyone',
-  'от {name}': 'from {name}',
   'Пока нет общих задач.': 'No shared tasks yet.',
   'Что нужно сделать': 'What needs to be done',
   'Название задачи': 'Task title',
@@ -587,7 +586,7 @@ export const EN: Record<string, string> = {
   'Неверный код. Подождите {s} с': 'Wrong code. Wait {s} s',
   'Неверный код. Попробуйте ещё раз': 'Wrong code. Try again',
   'Раздел закрыт': 'Section locked',
-  'Введи код, чтобы открыть.': 'Enter the code to open.',
+  'Введите код, чтобы открыть.': 'Enter the code to open.',
   'Код доступа': 'Passcode',
   'Привычки по циклу': 'Habits across the cycle',
   'Дни менструации': 'Period days',
@@ -626,7 +625,7 @@ export const EN: Record<string, string> = {
   'Примерно в четырёх случаях из пяти — между {range}.': 'About four times out of five — between {range}.',
   'Прошло на {n} больше ожидаемого. У циклов бывает разброс — это само по себе ни о чём не говорит.':
     "{n} more than expected. Cycles naturally vary — this alone doesn't mean anything.",
-  'Это наблюдения по вашим отметкам, а не диагноз. Приложение ничего не измеряет — только считает то, что ты отметила.':
+  'Это наблюдения по вашим отметкам, а не диагноз. Приложение ничего не измеряет — только считает то, что вы отметили.':
     "These are observations based on your entries, not a diagnosis. The app doesn't measure anything — it only counts what you've logged.",
   'Циклов учтено': 'Cycles counted',
   'Обычная длина': 'Typical length',
@@ -658,6 +657,7 @@ export const EN: Record<string, string> = {
   'Перенесено дней: {n}. Прогноз пересчитан.': 'Days transferred: {n}. Forecast recalculated.',
   'Даты нашлись, а отметок выделений — нет. Проверьте, что в файле есть колонка с ними.':
     "Dates were found, but flow marks weren't. Check that the file has a column for them.",
+  'Переносить нечего: отмеченные дни ещё не наступили.': 'Nothing to import: the marked days are still ahead.',
   'Не нашлась колонка с датой. Проверьте, что выгрузка сохранена в CSV.':
     "Couldn't find a date column. Check that the export was saved as CSV.",
   'Распознано дней:': 'Recognized days:',
@@ -668,6 +668,7 @@ export const EN: Record<string, string> = {
   'Пропущено строк: {n}': 'Skipped rows: {n}',
   ' (без даты: {n})': ' (no date: {n})',
   ' (без отметки: {n})': ' (no flow mark: {n})',
+  ' (ещё не наступили: {n})': ' (still ahead: {n})',
   'Записи за те же дни будут заменены. Отменить перенос нельзя — если история уже есть, сделайте резервную копию заранее.':
     "Entries for the same days will be overwritten. The transfer can't be undone — if you already have history, back it up first.",
   'Переносим…': 'Transferring…',
@@ -888,6 +889,7 @@ export const EN: Record<string, string> = {
   'Идея': 'Idea',
   'Хочу': 'Want',
   'Был': 'Been',
+  'Есть': 'Have it',
   'Сохраняйте места, вещи и советы, чтобы не забыть.': 'Save places, things and tips so you don’t forget.',
   'Ничего не найдено. Попробуйте другой запрос или фильтр.':
     'Nothing found. Try a different search or filter.',
@@ -1770,7 +1772,6 @@ export const EN: Record<string, string> = {
   'Всего накоплено': 'Total saved',
   'из': 'of',
   // Места
-  'от': 'from',
   'Открыть ссылку': 'Open link',
   // Семья
   'Вас исключили из этой группы. Переписка на этом устройстве осталась, но новые сообщения приходить не будут.':
