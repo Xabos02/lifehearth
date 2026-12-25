@@ -1,5 +1,5 @@
 import { db } from '../../db/db';
-import { create, remove } from '../../db/repo';
+import { alive, create, remove } from '../../db/repo';
 import type { ExerciseDef } from '../../db/types';
 import { nextCustomColor } from './workouts';
 
@@ -28,4 +28,18 @@ export async function addExerciseDef(label: string, hasDistance = false, default
 
 export async function removeExerciseDef(id: string): Promise<void> {
   await remove(db.exerciseDefs, id);
+}
+
+/** Форму закрыли без сохранения: заведённые в ней виды уходят вместе с
+ *  набранным, иначе опечатка оставалась чипом навсегда. Попавший в запись или
+ *  шаблон (форму сохранили шаблоном) остаётся — как откат у ИИ. */
+export async function dropUnusedDefs(ids: string[]): Promise<void> {
+  if (!ids.length) return;
+  const used = new Set([
+    ...alive(await db.workouts.toArray()).map((w) => w.customLabel),
+    ...alive(await db.workoutTemplates.toArray()).flatMap((tpl) => tpl.items.map((i) => i.customLabel)),
+  ]);
+  for (const def of alive(await db.exerciseDefs.toArray())) {
+    if (ids.includes(def.id) && !used.has(def.label)) await remove(db.exerciseDefs, def.id);
+  }
 }

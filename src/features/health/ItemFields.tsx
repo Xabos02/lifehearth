@@ -54,6 +54,7 @@ export function ItemFields({
   checkNames,
   onRemove,
   onChange,
+  onNewKind,
 }: {
   item: Item;
   removable: boolean;
@@ -61,6 +62,8 @@ export function ItemFields({
   checkNames: boolean;
   onRemove: () => void;
   onChange: (patch: Partial<Item>) => void;
+  /** Завели свой вид: закрытая без сохранения форма его уберёт. */
+  onNewKind: (id: string) => void;
 }) {
   const defs = useLiveQuery(() => db.exerciseDefs.toArray(), []) ?? [];
   const aliveDefs = defs.filter((d) => !d.deletedAt);
@@ -116,6 +119,7 @@ export function ItemFields({
       return;
     }
     const def = await addExerciseDef(name);
+    if (!aliveDefs.some((d) => d.id === def.id)) onNewKind(def.id);
     pickType('custom', def.label, def.color);
     onChange({ newKind: null });
   }

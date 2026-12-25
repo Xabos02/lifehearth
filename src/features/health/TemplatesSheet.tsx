@@ -30,6 +30,7 @@ import { formatDuration } from '../../lib/duration';
 import { templateSummary } from './workoutText';
 import { unlockTick } from './tick';
 import { useNameCheck } from './useNameCheck';
+import { dropUnusedDefs } from './exerciseDefRepo';
 import { confirmAction } from '../../components/ui/confirmStore';
 import { useToast } from '../../components/ui/toastContext';
 
@@ -49,6 +50,8 @@ export function TemplatesSheet({ open, onClose, onPick }: Props) {
   // null — список; 'new' — новый шаблон; иначе — шаблон на правке.
   const [editing, setEditing] = useState<WorkoutTemplate | 'new' | null>(null);
   const dirty = useRef(false);
+  // Свои виды, заведённые в этом редакторе.
+  const newKinds = useRef<string[]>([]);
   const list = useTemplates();
   // Список ↔ редактор — другой экран в той же шторке: начинается сверху.
   // Иначе перо у нижнего шаблона открывал редактор с середины, а
@@ -60,13 +63,18 @@ export function TemplatesSheet({ open, onClose, onPick }: Props) {
 
   const back = () => {
     dirty.current = false;
+    newKinds.current = [];
     setEditing(null);
   };
   // Шаблон на тридцать упражнений набирают долго: случайный свайп вниз или
   // «‹ Шаблоны» не должны стирать набранное молча (PROTOCOL §5.5). Вопрос —
   // тот же, что у задачи (TaskEditSheet).
-  const mayLeave = async () =>
-    !editing || !dirty.current || confirmAction({ title: t('Закрыть без сохранения?'), confirmLabel: t('Закрыть без сохранения') });
+  const mayLeave = async () => {
+    if (editing && dirty.current && !(await confirmAction({ title: t('Закрыть без сохранения?'), confirmLabel: t('Закрыть без сохранения') })))
+      return false;
+    void dropUnusedDefs(newKinds.current);
+    return true;
+  };
   const close = async () => {
     if (!(await mayLeave())) return;
     back();
@@ -100,6 +108,7 @@ export function TemplatesSheet({ open, onClose, onPick }: Props) {
           onDirty={(d) => {
             dirty.current = d;
           }}
+          onNewKind={(id) => newKinds.current.push(id)}
         />
       )}
     </Sheet>
@@ -366,10 +375,12 @@ function TemplateEditor({
   template,
   onDone,
   onDirty,
+  onNewKind,
 }: {
   template: WorkoutTemplate | null;
   onDone: () => void;
   onDirty: (dirty: boolean) => void;
+  onNewKind: (id: string) => void;
 }) {
   const [name, setName] = useState(template?.name ?? '');
   const [note, setNote] = useState(template?.note ?? '');
@@ -458,6 +469,7 @@ function TemplateEditor({
             checkNames={checkNames}
             onRemove={() => setItems((prev) => prev.filter((x) => x.key !== it.key))}
             onChange={(patch) => setItems((prev) => prev.map((x) => (x.key === it.key ? { ...x, ...patch } : x)))}
+            onNewKind={onNewKind}
           />
         ))}
         {/* Второй вид приходит раскрытым: выбрать вид — первое, что с ним делают. */}
