@@ -78,6 +78,30 @@ describe('повторяющаяся задача: отметить и снят�
     expect(alive.find((t) => t.id === done.spawnedId)?.title).toBe('Планёрка (правка)');
   });
 
+  it('повтор, которому перестановка соседей сменила только место, при снятии отметки уходит', async () => {
+    const task = await create(db.tasks, {
+      title: 'Зарядка',
+      notes: '',
+      projectId: null,
+      goalId: null,
+      priority: 0,
+      dueDate: todayKey(),
+      dueTime: '08:00',
+      duration: null,
+      remindBefore: null,
+      completedAt: null,
+      checklist: [{ id: 'a', text: 'Планка', done: true }],
+      recurrence: { type: 'daily', interval: 1 },
+      tags: ['утро'],
+      sortOrder: 1000,
+    });
+    await toggleTask(task);
+    const done = (await db.tasks.get(task.id))!;
+    await db.tasks.update(done.spawnedId!, { sortOrder: 3000, updatedAt: '2099-01-01T10:00:00.000Z' });
+    await toggleTask(done);
+    expect((await db.tasks.toArray()).filter((t) => !t.deletedAt).map((t) => t.id)).toEqual([task.id]);
+  });
+
   it('повтор, который уже тронули (выполнили), при снятии отметки не трогается', async () => {
     const task = await create(db.tasks, {
       title: 'Отчёт',

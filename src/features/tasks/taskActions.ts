@@ -63,9 +63,8 @@ export async function toggleTask(task: Task): Promise<string | null> {
     // оставались две задачи: исходная и «следующая» через неделю.
     if (task.spawnedId) {
       const spawned = await db.tasks.get(task.spawnedId);
-      // Только нетронутый: правленный повтор (updatedAt ушёл от createdAt) — уже
-      // чья-то работа, её не стираем.
-      if (spawned && !spawned.deletedAt && !spawned.completedAt && spawned.recurrence && spawned.updatedAt === spawned.createdAt) {
+      // Только нетронутый: правленный повтор — уже чья-то работа, её не стираем.
+      if (spawned && !spawned.deletedAt && !spawned.completedAt && spawned.recurrence && (await untouched(spawned, task))) {
         void cancelReminder(spawned.id, spawned.remindBefore != null);
         await remove(db.tasks, spawned.id);
       }
@@ -81,6 +80,26 @@ export async function toggleTask(task: Task): Promise<string | null> {
   if (task.recurrence && task.recurrence.type !== 'manual') return scheduleNext(task, task.recurrence);
 
   return null;
+}
+
+/** Повтор всё ещё такой, каким его завели из task. Одной метки updatedAt мало:
+ *  перенос соседей перенумеровывает весь список, и копия с новым местом
+ *  выглядела правленной — после снятой отметки оставались две задачи. */
+async function untouched(spawned: Task, task: Task): Promise<boolean> {
+  if (spawned.updatedAt === spawned.createdAt) return true;
+  const rec = task.recurrence;
+  if (!rec || rec.type === 'manual') return false;
+  const content = (t: Task) =>
+    JSON.stringify([
+      t.title, t.notes, t.projectId, t.priority, t.dueTime ?? null, t.duration ?? null, t.remindBefore ?? null,
+      t.recurrence, t.tags, t.checklist.map((i) => i.text),
+    ]);
+  return (
+    content(spawned) === content(task) &&
+    spawned.dueDate === nextOccurrence(rec, task.dueDate) &&
+    !spawned.goalId && !spawned.frozenAt && !spawned.photos?.length && !spawned.checklist.some((i) => i.done) &&
+    (await db.taskFiles.where('taskId').equals(spawned.id).count()) === 0
+  );
 }
 
 /** Следующий круг по расписанию для отмеченной задачи: копия со сроком, у

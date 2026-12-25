@@ -63,6 +63,7 @@ import { usePomodoroActions } from '../focus/pomodoro';
 import { ICON } from '../../components/ui/icons';
 import { isSleeping, newSortOrder, newTaskSortOrder, scheduleNext, toggleTask } from './taskActions';
 import { confirmAction } from '../../components/ui/confirmStore';
+import { useUnsaved } from '../../components/ui/unsaved';
 import { Haptic } from '../../components/ui/Haptic';
 
 type RecType = 'none' | 'daily' | 'weekly' | 'monthly' | 'yearly' | 'manual';
@@ -450,9 +451,17 @@ function TaskEditForm({ onClose, onCreated, task, defaults }: TaskEditProps) {
     // версии, поле photos убирать нельзя: применяя такую задачу, оно затёрло
     // бы ею свои фотографии. Строку эта запись не трогает.
     void syncTaskPhotos(savedId, photos);
-    for (const f of pendingFiles) {
-      const chunks = planTaskFileChunks(savedId, uid(), { name: f.name, mime: f.mime, size: f.size }, f.dataUrl);
-      for (const chunk of chunks) await create(db.taskFiles, chunk);
+    // Каждый файл — одной транзакцией: место, кончившееся на середине,
+    // оставляло в задаче обрывок, который не открыть (как было в «Заметках»).
+    try {
+      for (const f of pendingFiles) {
+        const chunks = planTaskFileChunks(savedId, uid(), { name: f.name, mime: f.mime, size: f.size }, f.dataUrl);
+        await db.transaction('rw', db.taskFiles, async () => {
+          for (const chunk of chunks) await create(db.taskFiles, chunk);
+        });
+      }
+    } catch {
+      toast(t('Не удалось сохранить файл: похоже, на устройстве кончилось место.'));
     }
     // Поставить/обновить пуш-напоминание (внутри само снимет, если срок/время убраны).
     if (withReminder)
@@ -688,22 +697,13 @@ function TaskEditForm({ onClose, onCreated, task, defaults }: TaskEditProps) {
 
   // Закрыть свайпом или тапом мимо можно было молча — набранное название,
   // заметки и вложения пропадали. Теперь, если в форме есть несохранённое,
-  // закрытие спрашивает. Считаем только то, что человек набирал руками:
-  // название, заметки, чеклист, новые фото и файлы.
-  const dirty =
-    title.trim() !== (task?.title ?? '').trim() ||
-    notes.trim() !== (task?.notes ?? '').trim() ||
-    checklist.length !== (task?.checklist.length ?? 0) ||
-    newItem.trim() !== '' ||
-    photos.length !== (task?.photos?.length ?? 0) ||
-    pendingFiles.length > 0 ||
-    (task ? dueDate !== (task.dueDate ?? null) : dueDate !== (defaults?.dueDate ?? null)) ||
-    (task ? dueTime !== (task.dueTime ?? null) : dueTime !== null) ||
-    (task ? priority !== task.priority : priority !== 0) ||
-    (task ? projectId !== (task.projectId ?? null) : projectId !== (defaults?.projectId ?? null)) ||
-    (task ? remindBefore !== (task.remindBefore ?? null) : remindBefore !== null) ||
-    tags.join(', ') !== (task?.tags ?? []).join(', ') ||
-    (tagDraft ?? '').trim() !== '';
+  // закрытие спрашивает. Поля — все: отметка пункта, повтор и «Временная»
+  // сюда не входили и пропадали молча. Фото — длинами: снимок весит до мегабайта.
+  const dirty = useUnsaved([
+    title.trim(), notes.trim(), checklist, newItem.trim(), photos.map((p) => p.length), pendingFiles.length,
+    projectId, goalId, priority, temporary, startDate, dueDate, dueTime, duration, remindBefore,
+    recType, recInterval, recWeekdays, recDayOfMonth, tags, (tagDraft ?? '').trim(),
+  ]);
   const requestClose = async () => {
     if (dirty && !(await confirmAction({ title: t('Закрыть без сохранения?'), confirmLabel: t('Закрыть без сохранения') }))) return;
     onClose();

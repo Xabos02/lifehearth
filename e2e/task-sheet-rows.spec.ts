@@ -88,3 +88,32 @@ test('отметка в форме — как галочка в списке: п
       { title: 'Запросить КП у трёх поставщиков', done: false },
     ]);
 });
+
+test('отмеченный пункт, повтор и «Временная» — тоже набранное: крестик спрашивает', async ({ page }) => {
+  await openApp(page, '/tasks', { seenHints: ['tasks-quick-add', 'tasks-gestures'] });
+  await seed(page, { dueDate: null, checklist: [{ id: 'a', text: 'Позвонить в «Ромашку»', done: false }] });
+  const ask = page.getByText('Закрыть без сохранения?');
+  const open = () => page.getByText('Запросить КП', { exact: true }).first().click();
+  const close = () => sheet(page).getByRole('button', { name: 'Закрыть', exact: true }).click();
+
+  await open();
+  await close(); // ничего не трогали — вопроса нет
+  await expect(sheet(page)).toHaveCount(0);
+  await expect(ask).toHaveCount(0);
+
+  await open();
+  await sheet(page).getByRole('button', { name: /^Отметить пункт/ }).click();
+  await close();
+  await expect(ask).toBeVisible();
+});
+
+test('повтор через год назван с годом: «14 дек.» без него читалось как завтра', async ({ page }) => {
+  await openApp(page, '/tasks', { seenHints: ['tasks-quick-add', 'tasks-gestures'] });
+  const [due, year] = await page.evaluate(async () => {
+    const d = await import('/src/lib/dates.ts');
+    const key = d.addDaysKey(d.todayKey(), 1);
+    return [key, Number(key.slice(0, 4)) + 1];
+  });
+  await seed(page, { dueDate: due, recurrence: { type: 'yearly', interval: 1 } });
+  await expect(page.getByText(new RegExp(`Повторится .* ${year}`))).toBeVisible();
+});
