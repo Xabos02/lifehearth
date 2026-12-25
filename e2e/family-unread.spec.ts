@@ -87,3 +87,31 @@ test('метка не исчезает от того, что чат отмети
   await page.waitForTimeout(2000);
   await expect(page.getByText('Непрочитанные', { exact: true })).toBeVisible();
 });
+
+test('новое сообщение не считается прочитанным, пока лента пролистана вверх', async ({ page }) => {
+  await openApp(page, '/more/family');
+  await seedChat(page, 40, 39);
+  const read = () =>
+    page.evaluate(async () => {
+      const { db } = await import('/src/db/db.ts');
+      return (await db.family.get('f1'))?.lastReadSeq;
+    });
+  await expect.poll(read).toBe(40); // открыл — прочитал
+
+  await page.locator('[class*="overscroll-contain"]').evaluate((el) => (el.scrollTop = 0));
+  const down = page.getByRole('button', { name: 'К последним сообщениям' });
+  await expect(down).toBeVisible();
+  await page.evaluate(async () => {
+    const { db } = await import('/src/db/db.ts');
+    await db.familyMessages.put({
+      clientMsgId: 'm41', familyId: 'f1', seq: 41, senderMemberId: 'p1', text: 'Свежее',
+      createdAt: new Date().toISOString(), deletedAt: null,
+    } as never);
+  });
+  await expect(page.getByText('Свежее', { exact: true })).toBeAttached();
+  await page.waitForTimeout(500);
+  expect(await read(), 'отмечено прочитанным, хотя сообщения не видно').toBe(40);
+
+  await down.click();
+  await expect.poll(read).toBe(41);
+});

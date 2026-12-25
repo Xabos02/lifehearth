@@ -74,11 +74,11 @@ function StorageStatus() {
       <div className="min-w-0 flex-1">
         {ok ? (
           <>
-            <p className="text-base font-semibold">{t('Данные в безопасности')}</p>
+            {/* Ровно то, что значит отметка браузера. «Данные в безопасности»
+                горело и тогда, когда копии не было ни одной. */}
+            <p className="text-base font-semibold">{t('Данные не сотрутся сами')}</p>
             <p className="mt-0.5 text-sm leading-snug text-lh-text-secondary">
-              {t('Данные защищены от автоочистки браузером{suffix}.', {
-                suffix: used ? t(', занято {used}', { used }) : '',
-              })}
+              {t('Но от потери или поломки телефона защищает только копия.')}
             </p>
           </>
         ) : (
@@ -240,7 +240,18 @@ export function BackupPage() {
       },
     );
     if (!(await confirmAction({ title: msg, confirmLabel: t('Восстановить') }))) return;
-    await importBackup(backup);
+    try {
+      await importBackup(backup);
+    } catch (e) {
+      // Запись одной транзакцией: не прошла — на телефоне всё как было.
+      const { name, inner } = e as { name?: string; inner?: { name?: string } };
+      toast(
+        [name, inner?.name].includes('QuotaExceededError')
+          ? t('Не удалось восстановить данные: на телефоне не хватает места. Записи здесь не изменились — освободите место и попробуйте ещё раз')
+          : t('Не удалось восстановить данные. Записи на телефоне не изменились — попробуйте ещё раз'),
+      );
+      return;
+    }
     toast(t('Данные восстановлены'));
   }
 
@@ -310,8 +321,18 @@ export function BackupPage() {
         return;
       }
       await confirmAndImport(backup);
-    } catch {
-      toast(t('Не удалось получить копию из облака. Проверьте связь и попробуйте ещё раз.'));
+    } catch (e) {
+      // Связь — лишь одна из причин. Чужой ключ — отказ расшифровки браузером;
+      // свои слова у копии новее приложения и у битой (validateBackup), они же
+      // простые Error. «backup get 500» — тоже Error, но это про сервер.
+      const { name, message } = e as Error;
+      toast(
+        name === 'OperationError'
+          ? t('Копия в облаке зашифрована другим ключом. Подключите это устройство по ключу, с которым её сохраняли.')
+          : name === 'Error' && !message.startsWith('backup ')
+            ? message
+            : t('Не удалось получить копию из облака. Проверьте связь и попробуйте ещё раз.'),
+      );
     } finally {
       cloudRef.current = false;
     }

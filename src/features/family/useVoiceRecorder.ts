@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { micError } from '../../lib/family/micError';
 
 const MAX_SEC = 120; // максимум 2 минуты на голосовое
 
@@ -52,8 +53,9 @@ export function useVoiceRecorder(onComplete: (dataUrl: string, durationSec: numb
     setElapsed(0);
   }
 
-  async function start(): Promise<boolean> {
-    if (!supported || recording) return false;
+  /** Причина, если запись не началась (ключ словаря), иначе null. */
+  async function start(): Promise<string | null> {
+    if (!supported || recording) return null;
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       streamRef.current = stream;
@@ -87,10 +89,10 @@ export function useVoiceRecorder(onComplete: (dataUrl: string, durationSec: numb
         setElapsed(s);
         if (s >= MAX_SEC) stop(); // авто-стоп на пределе
       }, 250);
-      return true;
-    } catch {
+      return null;
+    } catch (e) {
       cleanup();
-      return false;
+      return micError(e);
     }
   }
 

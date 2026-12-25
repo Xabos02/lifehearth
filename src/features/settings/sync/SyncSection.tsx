@@ -7,7 +7,7 @@ import { getSyncConfig } from '../../../lib/syncState';
 import { createSyncAccount, disableSync, requestFullResync, runSync } from '../../../lib/sync';
 import { PairingSheet } from './PairingSheet';
 import { RecoveryKeySheet } from './RecoveryKeySheet';
-import { t } from '../../../lib/i18n';
+import { getLang, t } from '../../../lib/i18n';
 import { askConsent, useConsent } from '../../../lib/consent';
 import { ICON } from '../../../components/ui/icons';
 import {
@@ -23,11 +23,12 @@ import { Haptic } from '../../../components/ui/Haptic';
 
 function formatSyncedAt(iso: string): string {
   if (!iso) return t('ещё не синхронизировано');
-  return new Date(iso).toLocaleString('ru-RU', {
+  return new Date(iso).toLocaleString(getLang() === 'ru' ? 'ru-RU' : 'en-US', {
     day: 'numeric',
     month: 'short',
     hour: '2-digit',
     minute: '2-digit',
+    hourCycle: 'h23',
   });
 }
 

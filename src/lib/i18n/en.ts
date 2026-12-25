@@ -142,7 +142,17 @@ export const EN: Record<string, string> = {
   'Не удалось соединиться — сеть не пропускает звонок':
     "Couldn't connect — the network is blocking the call",
   'Соединение потеряно': 'Connection lost',
-  'Нет доступа к микрофону': 'No microphone access',
+  'Нет доступа к микрофону. Разрешите его для LifeHearth в настройках телефона или браузера.':
+    'No microphone access. Allow it for LifeHearth in your phone or browser settings.',
+  'Микрофон не найден. Подключите его и попробуйте ещё раз.': 'No microphone found. Connect one and try again.',
+  'Микрофон занят другим приложением. Закройте его и попробуйте ещё раз.':
+    'Another app is using the microphone. Close it and try again.',
+  'Не удалось включить микрофон. Попробуйте ещё раз.': "Couldn't turn on the microphone. Try again.",
+  'Сообщение удалено': 'Message deleted',
+  'Вы владелец чата. С этого телефона вы больше не сможете удалить его с сервера, а кроме вас этого не может никто.':
+    "You own this chat. You won't be able to delete it from the server from this phone anymore, and no one else can.",
+  'Вы владелец группы. С этого телефона вы больше не сможете исключать участников и удалить группу, а кроме вас этого не может никто.':
+    "You own this group. You won't be able to remove members or delete the group from this phone anymore, and no one else can.",
   'Нет связи с сервером': 'No connection to the server',
   'Не ответили': 'No answer',
   'Ошибка': 'Error',
@@ -780,6 +790,8 @@ export const EN: Record<string, string> = {
 
   // === Коды приглашений и сопряжения (crypto) ===
   'Некорректный код сопряжения': 'Invalid pairing code',
+  'Это не ключ LifeHearth или он вставлен не целиком. Скопируйте его ещё раз, от начала до конца.':
+    "This isn't a LifeHearth key, or it's incomplete. Copy it again, from start to finish.",
   'Некорректный код приглашения в семью': 'Invalid family invitation code',
   'Срок действия приглашения истёк': 'The invitation has expired',
   'Код приглашения неполный или повреждён': 'The invitation code is incomplete or damaged',
@@ -924,8 +936,8 @@ export const EN: Record<string, string> = {
     'Open it in Safari to install or reinstall the app, or share the link. It always lives in Settings too.',
   'Установка на экран «Домой»': 'Adding to the Home Screen',
   'Приложение установлено ✓': 'App installed ✓',
-  'Данные Safari и установленного приложения хранятся раздельно. Сначала установите приложение, и только потом вводите данные — иначе они останутся во вкладке Safari. Перенести уже введённые данные можно через «Экспорт/Импорт резервной копии» ниже.':
-    'Safari and the installed app store data separately. Install the app first and only then enter your data — otherwise it stays in the Safari tab. Data you already entered can be moved with Export/Import backup below.',
+  'Данные Safari и установленного приложения хранятся раздельно. Сначала установите приложение, и только потом вводите данные — иначе они останутся во вкладке Safari. Уже введённое переносит копия: «Сохранить в файл» в Safari, «Восстановить из файла» в приложении — шаги ниже.':
+    'Safari and the installed app store data separately. Install the app first and only then enter your data — otherwise it stays in the Safari tab. Move what you already entered with a backup: “Save to file” in Safari, “Restore from file” in the app — steps below.',
   'Данные: сохранить и вернуть': 'Data: saving and restoring',
   'Перед удалением или переустановкой сохраните копию.': 'Back up before deleting or reinstalling.',
   'Приложение хранит задачи, заметки, цели и финансы на самом устройстве. Если удалить значок, iOS может стереть эти данные. Сохранённая копия возвращает всё обратно — ровно с той же точки.':
@@ -985,9 +997,6 @@ export const EN: Record<string, string> = {
   '{h}ч': '{h}h',
   'За неделю': 'This week',
   'активных': 'active',
-  'Данные защищены от автоочистки браузером{suffix}.':
-    'Data is protected from browser auto-cleanup{suffix}.',
-  ', занято {used}': ', {used} used',
   'Браузер не гарантирует сохранность данных.':
     'The browser does not guarantee your data will be kept.',
   'Если открывать приложение как обычную вкладку, Safari стирает данные сайта после недели без визитов. Установите приложение на экран «Домой» и держите копию{suffix}.':
@@ -1024,6 +1033,12 @@ export const EN: Record<string, string> = {
   'В облаке пока нет резервной копии.': "There's no backup in the cloud yet.",
   'Не удалось получить копию из облака. Проверьте связь и попробуйте ещё раз.':
     "Couldn't get the backup from the cloud. Check your connection and try again.",
+  'Копия в облаке зашифрована другим ключом. Подключите это устройство по ключу, с которым её сохраняли.':
+    'The cloud backup is encrypted with a different key. Connect this device with the key it was saved with.',
+  'Не удалось восстановить данные: на телефоне не хватает места. Записи здесь не изменились — освободите место и попробуйте ещё раз':
+    "Couldn't restore the data: the phone is out of space. Nothing here has changed — free up some space and try again",
+  'Не удалось восстановить данные. Записи на телефоне не изменились — попробуйте ещё раз':
+    "Couldn't restore the data. Nothing on the phone has changed — try again",
   'Включены': 'Enabled',
   'напоминания о задачах придут даже при закрытом приложении':
     'reminders arrive even when the app is closed',
@@ -1291,6 +1306,7 @@ export const EN: Record<string, string> = {
   'Профиль': 'Profile',
   'Файл больше {mb} МБ': 'File is over {mb} MB',
   'Не удалось сохранить фото. Попробуйте ещё раз': "Couldn't save the photo. Try again",
+  'Не удалось сохранить профиль. Попробуйте ещё раз': "Couldn't save the profile. Try again",
   'Заменить фото': 'Replace photo',
   'Имя': 'Name',
   'Как вас зовут': "What's your name",
@@ -1944,6 +1960,7 @@ export const EN: Record<string, string> = {
   'Ответ остановлен.': 'Reply stopped.',
   'Чат слишком длинный — начните новый.': 'This chat is too long — start a new one.',
   'Провайдер отказал: {msg}': 'Provider refused: {msg}',
+  'модель вернула пустой ответ': 'the model returned an empty answer',
   'Нет связи с сервером.': 'No connection to the server.',
   'Запрос отменён.': 'Request cancelled.',
   'Неизвестная ошибка.': 'Unknown error.',
@@ -1996,11 +2013,11 @@ export const EN: Record<string, string> = {
   // Инструкции: маршруты приведены к настоящим подписям экранов
   '«Настройки → Копии и восстановление → Копия файлом → Сохранить в файл». Файл сохранится в «Файлы» (или iCloud Drive) и переживёт удаление приложения.': '“Settings → Backups → File backup → Save to file”. The file lands in Files (or iCloud Drive) and survives deleting the app.',
   '«Настройки → Синхронизация → Включить синхронизацию». Зашифрованная копия ложится в облако под вашим ключом. Сразу после включения приложение попросит сохранить ключ восстановления — сохраните: без него облако не вернуть ничем.': '“Settings → Sync → Turn on sync”. An encrypted copy goes to the cloud under your key. Right after you turn it on the app asks you to save the recovery key — do save it: without it nothing brings the cloud back.',
-  'Откройте приложение → «Настройки → Копии и восстановление → Копия файлом → Восстановить» → выберите сохранённый файл.': 'Open the app → “Settings → Backups → File backup → Restore” → pick the saved file.',
+  'Откройте приложение → «Настройки → Копии и восстановление → Копия файлом → Восстановить из файла» → выберите сохранённый файл.': 'Open the app → “Settings → Backups → File backup → Restore from file” → pick the saved file.',
   '«Настройки → Синхронизация → У меня уже есть данные — подключить по ключу» → вставьте сохранённый ключ или отсканируйте QR со второго устройства.': '“Settings → Sync → I already have data — connect with a key” → paste the saved key or scan the QR from the second device.',
   'Надёжнее всего — выгрузить файл: «Настройки → Копии и восстановление → Копия файлом → Сохранить в файл» (ляжет в «Файлы»). Синхронизация тоже держит копию в облаке, но': 'The safest way is a file: “Settings → Backups → File backup → Save to file” (it lands in Files). Sync also keeps a cloud copy, but',
   '«Настройки → Копии и восстановление → Копия файлом → Сохранить в файл». Файл ляжет в «Файлы» и переживёт удаление приложения.': '“Settings → Backups → File backup → Save to file”. The file lands in Files and survives deleting the app.',
-  'Откройте приложение → «Настройки → Копии и восстановление → Копия файлом → Восстановить» и выберите сохранённый файл. Всё продолжится с той же точки.': 'Open the app → “Settings → Backups → File backup → Restore” and pick the saved file. Everything continues from the same point.',
+  'Откройте приложение → «Настройки → Копии и восстановление → Копия файлом → Восстановить из файла» и выберите сохранённый файл. Всё продолжится с той же точки.': 'Open the app → “Settings → Backups → File backup → Restore from file” and pick the saved file. Everything continues from the same point.',
   'Отсканируйте этот QR на втором устройстве: Настройки → Синхронизация → «У меня уже есть данные — подключить по ключу».': 'Scan this QR on the second device: Settings → Sync → “I already have data — connect with a key”.',
   'У меня уже были данные — восстановить': 'I already had data — restore it',
 
@@ -2413,7 +2430,8 @@ export const EN: Record<string, string> = {
   'О вас': 'About you',
   'Не указана': 'Not set',
   'Считается сам по росту и весу': 'Calculated from height and weight',
-  'Данные в безопасности': 'Your data is safe',
+  'Данные не сотрутся сами': "Your data won't be auto-deleted",
+  'Но от потери или поломки телефона защищает только копия.': 'But only a backup protects you if the phone is lost or broken.',
   'доступно ~ {free}': '~ {free} available',
   'актуальна': 'up to date',
   'устарела': 'out of date',

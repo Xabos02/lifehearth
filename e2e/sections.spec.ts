@@ -142,3 +142,37 @@ test.describe('удержание и перенос', () => {
     await expect(page.locator('main').getByText('Семья', { exact: true }).first()).toBeVisible();
   });
 });
+
+// Тот же переход «скрыт ⇄ показан», только из «Расстановки приоритетов»: она
+// писала раскладку мимо заморозки. Скрыл — серии горели каждый день; вернул —
+// привычки оставались «Заморожена с …» и пропадали с «Сегодня».
+test('«Расстановка приоритетов»: скрытые «Привычки» замораживаются, возвращённые — оттаивают; экран помнит правки из «Разделов»', async ({ page }) => {
+  await openApp(page, '/more/settings');
+  await seedHabit(page);
+  const read = () =>
+    page.evaluate(async () => {
+      const { db } = await import('/src/db/db.ts');
+      const open = ((await db.habits.get('h1'))?.frozenRanges ?? []).filter((r) => !r.to);
+      return [(await db.settings.get('app'))?.navConfig?.hidden, open.map((r) => r.origin)];
+    });
+  const again = page.getByRole('button', { name: /Расстановка приоритетов/ });
+  const done = page.getByRole('button', { name: 'Готово', exact: true });
+
+  await again.click();
+  await page.getByRole('button', { name: 'Скрыть раздел Привычки' }).click();
+  await done.click();
+  await expect.poll(read).toEqual([['habits'], ['section']]);
+
+  // Второй показ за тот же запуск: раскладка — нынешняя, а не с первого раза.
+  await page.evaluate(async () => {
+    const { db } = await import('/src/db/db.ts');
+    const { updateSettings } = await import('/src/hooks/useSettings.ts');
+    const nav = (await db.settings.get('app'))!.navConfig!;
+    await updateSettings({ navConfig: { ...nav, more: nav.more!.filter((id) => id !== 'finance'), hidden: ['habits', 'finance'] } });
+  });
+  await again.click();
+  await expect(page.getByRole('button', { name: 'Показать раздел Финансы' })).toBeVisible();
+  await page.getByRole('button', { name: 'Показать раздел Привычки' }).click();
+  await done.click();
+  await expect.poll(read).toEqual([['finance'], []]);
+});

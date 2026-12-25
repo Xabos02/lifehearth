@@ -24,6 +24,17 @@ export function yearsLabel(age: number): string {
   return t('{n} лет', { n: age });
 }
 
+/** Инициалы для круга без фото: «Владислав Ковалёв» → «ВК». По кодовой точке,
+ *  а не w[0]: у «🌸 Аня» w[0] — половина эмодзи, и в круге стоял битый знак. */
+export function initials(name: string, max = 2): string {
+  return name
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, max)
+    .map((w) => Array.from(w)[0]!.toUpperCase())
+    .join('');
+}
+
 export interface Bmi {
   value: number;
   /** Категория ВОЗ — ключ перевода, а не готовая строка. */

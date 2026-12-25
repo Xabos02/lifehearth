@@ -17,7 +17,7 @@ import { alive } from '../../db/repo';
 import { useNavLayout } from '../../hooks/useNavLayout';
 import { updateSettings } from '../../hooks/useSettings';
 import { formatRu, toKey } from '../../lib/dates';
-import { ageFrom, yearsLabel } from '../../lib/profile';
+import { ageFrom, initials, yearsLabel } from '../../lib/profile';
 import { ANCHOR_ID, HOME_VISIBLE_STEP, SECTION_BY_ID, type SectionId } from '../../lib/sections';
 import { moveAmongShown } from '../../lib/navLayout';
 import { getLang, t } from '../../lib/i18n';
@@ -129,16 +129,6 @@ function MenuCard({
   );
 }
 
-/** Инициалы для аватара без фото: «Владислав Ковалёв» → «ВК». */
-function initials(name: string): string {
-  return name
-    .split(/\s+/)
-    .filter(Boolean)
-    .slice(0, 2)
-    .map((w) => w[0]!.toUpperCase())
-    .join('');
-}
-
 /** Карточка профиля. Ведёт на экран редактирования; пока ничего не заполнено —
  *  зовёт заполнить, а не показывает пустые поля. */
 function ProfileCard() {
@@ -174,7 +164,7 @@ function ProfileCard() {
         />
       ) : p?.name?.trim() ? (
         <div className="flex size-14 shrink-0 items-center justify-center rounded-full border border-lh-accent/40 bg-lh-accent-dim text-lg font-light text-lh-accent">
-          {initials(p.name.trim())}
+          {initials(p.name)}
         </div>
       ) : (
         <div className="flex size-14 shrink-0 items-center justify-center rounded-full bg-lh-surface-2 text-lh-text-secondary">

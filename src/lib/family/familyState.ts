@@ -3,6 +3,7 @@
 // (изолирована от личного sync). НЕ синкается, НЕ в бэкап.
 
 import { db } from '../../db/db';
+import { clearDraft } from './draft';
 import type { FamilyConfig } from '../../db/types';
 
 export async function getFamilyConfig(familyId: string): Promise<FamilyConfig | undefined> {
@@ -49,6 +50,7 @@ export async function clearFamily(familyId: string): Promise<void> {
     await db.familyTasks.where('familyId').equals(familyId).delete();
     await db.familyMessages.where('familyId').equals(familyId).delete();
   });
+  clearDraft(familyId);
 }
 
 /** Есть ли хотя бы одна включённая группа. */

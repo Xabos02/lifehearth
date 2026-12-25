@@ -17,7 +17,7 @@ import {
   MAX_INPUT_BYTES,
 } from '../../lib/image';
 import { ICON } from '../../components/ui/icons';
-import { ageFrom, bmiFrom, yearsLabel } from '../../lib/profile';
+import { ageFrom, bmiFrom, initials, yearsLabel } from '../../lib/profile';
 
 /** Числовое поле профиля: пустая строка означает «не указано», а не ноль.
  *  Ноль здесь — не значение: рост 0 см не бывает, а сохранённый ноль потом
@@ -29,9 +29,11 @@ function parseNumber(raw: string): number | null {
   return Number.isFinite(v) && v > 0 ? v : null;
 }
 
-/** Недописанное число («79,»): следующей ждут цифру. Рост сюда не попадает —
- *  его поле пропускает только цифры. */
-const unfinished = (raw: string) => /[.,]$/.test(raw);
+/** Недописанное число: «79,» и «78,0» ждут цифру — записанное вернулось бы в
+ *  поле как «78», и следующая дала бы «785». Не число вовсе («8,2,5», «0») —
+ *  тоже не запись: иначе опечатка стирала сохранённый вес. Рост сюда не
+ *  попадает — его поле пропускает только цифры. */
+const unfinished = (raw: string) => raw !== '' && (parseNumber(raw) == null || /[.,](\d*0)?$/.test(raw));
 
 /** Правка профиля поверх СВЕЖЕГО из базы, а не `p` кадра. Сохранение при
  *  уходе с экрана зовётся из первого кадра, где база ещё не ответила и `p`
@@ -134,7 +136,7 @@ export function ProfilePage() {
     for (const k of Object.keys(patch) as (keyof typeof form)[]) {
       // «79» → «79,» — число прежнее: записав его при уходе, затёрли бы вес,
       // пришедший тем временем синком.
-      if (k === 'weightKg' && unfinished(next.weightKg) && parseNumber(next.weightKg) === p?.weightKg) continue;
+      if (k === 'weightKg' && parseNumber(next.weightKg) === p?.weightKg) continue;
       touched.current.add(k);
     }
     setDraft(next);
@@ -142,13 +144,21 @@ export function ProfilePage() {
     saveTimer.current = setTimeout(() => void commit(next), 600);
   };
 
+  /** Поле веса потеряло фокус — ввод закончен, ждать цифру больше незачем:
+   *  «82,» становится числом, а не число («8,2,5») уступает сохранённому. */
+  function endWeight() {
+    if (!unfinished(form.weightKg)) return;
+    const typed = touched.current.delete('weightKg') ? parseNumber(form.weightKg) : null;
+    set({ weightKg: String(typed ?? p?.weightKg ?? '') });
+  }
+
   async function commit(f: typeof form, leaving = false) {
     const dirty = touched.current;
     touched.current = new Set();
     const weightKg = parseNumber(f.weightKg);
     // Недописанный вес не записываем: автосохранение переписывало поле в «79»,
     // следующая цифра давала «796». Ждёт он один, остальные поля пишутся. При
-    // уходе ждать нечего — пишется и он, но одна запятая прежний вес не стирает.
+    // уходе ждать нечего — пишется и он, но не число прежний вес не стирает.
     const wait = unfinished(f.weightKg) && !(leaving && weightKg != null);
     if (wait && dirty.delete('weightKg')) touched.current.add('weightKg');
     if (!dirty.size) return;
@@ -157,11 +167,18 @@ export function ProfilePage() {
     if (dirty.has('birthDate')) patch.birthDate = f.birthDate || null;
     if (dirty.has('heightCm')) patch.heightCm = parseNumber(f.heightCm);
     if (dirty.has('weightKg')) patch.weightKg = weightKg;
-    const before = await patchProfile(patch);
-    // Вес из профиля — в дневник замеров («Здоровье»), чтобы источник был
-    // один: раньше «Главная» показывала профильное число, а раздел — своё.
-    if (dirty.has('weightKg') && weightKg != null && weightKg !== before?.weightKg && weightKg >= 20 && weightKg <= 300) {
-      await logMeasure('weight', todayKey(), weightKg);
+    try {
+      const before = await patchProfile(patch);
+      // Вес из профиля — в дневник замеров («Здоровье»), чтобы источник был
+      // один: раньше «Главная» показывала профильное число, а раздел — своё.
+      if (dirty.has('weightKg') && weightKg != null && weightKg !== before?.weightKg && weightKg >= 20 && weightKg <= 300) {
+        await logMeasure('weight', todayKey(), weightKg);
+      }
+    } catch {
+      // Поле остаётся «несохранённым» — уйдёт со следующей правкой или уходом.
+      for (const k of dirty) touched.current.add(k);
+      toast(t('Не удалось сохранить профиль. Попробуйте ещё раз'));
+      return;
     }
     savedDraft.current = f;
     setSaved(true);
@@ -169,12 +186,21 @@ export function ProfilePage() {
     markTimer.current = setTimeout(() => setSaved(false), 1600);
   }
 
-  // Уход с экрана раньше паузы не должен терять последние нажатия.
+  // Уход с экрана раньше паузы не должен терять последние нажатия. Уход
+  // приложения в фон — тоже: оттуда iPhone выгружает его без единого события.
   useEffect(() => {
-    return () => {
-      clearTimeout(markTimer.current);
+    const flush = () => {
       clearTimeout(saveTimer.current);
       void commit(formRef.current, true);
+    };
+    const onVis = () => {
+      if (document.visibilityState === 'hidden') flush();
+    };
+    document.addEventListener('visibilitychange', onVis);
+    return () => {
+      document.removeEventListener('visibilitychange', onVis);
+      clearTimeout(markTimer.current);
+      flush();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -199,14 +225,6 @@ export function ProfilePage() {
     }
   }
 
-  const initials = form.name
-    .trim()
-    .split(/\s+/)
-    .filter(Boolean)
-    .slice(0, 2)
-    // По кодовой точке, а не w[0]: у «🌸 Аня» w[0] — половина суррогатной пары.
-    .map((w) => Array.from(w)[0]!.toUpperCase())
-    .join('');
   const birthAge = ageFrom(form.birthDate);
   const formBmi = bmiFrom(parseNumber(form.heightCm), parseNumber(form.weightKg)) ?? (draft ? null : bmi);
   const decimal = (v: number) => v.toFixed(1).replace('.', getLang() === 'en' ? '.' : ',');
@@ -229,7 +247,7 @@ export function ProfilePage() {
               <img src={p.avatar} alt="" className="size-24 rounded-full object-cover" width={96} height={96} />
             ) : (
               <span className="flex size-24 items-center justify-center rounded-full border border-lh-border bg-lh-surface-2 text-[32px] font-light text-lh-accent">
-                {initials || <GFaUserSolid size={ICON.display} />}
+                {initials(form.name) || <GFaUserSolid size={ICON.display} />}
               </span>
             )}
             <span className="absolute -right-0.5 -bottom-0.5 flex size-11 items-center justify-center rounded-full border-[3px] border-lh-bg bg-lh-surface text-lh-accent">
@@ -335,6 +353,7 @@ export function ProfilePage() {
                 inputMode="decimal"
                 value={form.weightKg}
                 onChange={(e) => set({ weightKg: e.target.value.replace(/[^\d.,]/g, '') })}
+                onBlur={endWeight}
                 placeholder={t('—')}
                 className="mt-1 block w-full bg-transparent text-2xl! font-light tabular-nums outline-none placeholder:text-lh-text-secondary"
               />
@@ -380,7 +399,7 @@ export function ProfilePage() {
         {/* Отметку рендерим ТОЛЬКО когда есть что сказать, а не прячем
             прозрачностью: элемент с opacity:0 остаётся в дереве — скринридер в
             aria-live читает его, а браузерные тесты считают видимым. */}
-        <div className="-my-3 min-h-5 px-1" aria-live="polite">
+        <div className="-mt-3 mb-3 min-h-5 px-1" aria-live="polite">
           {saved && <p className="animate-fade-in text-sm text-success">{t('Сохранено')}</p>}
         </div>
 

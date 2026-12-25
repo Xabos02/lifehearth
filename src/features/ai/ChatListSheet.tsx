@@ -6,18 +6,20 @@ import type { LlmChat } from '../../db/types';
 import { chatTitle, removeChat } from '../../lib/ai/llmRepo';
 import { stopTurn } from '../../lib/ai/turns';
 import { modelLabel } from '../../lib/ai/models';
-import { t } from '../../lib/i18n';
+import { getLang, t } from '../../lib/i18n';
 import { ICON } from '../../components/ui/icons';
+import { HIT_SLOP_44 } from '../../components/ui/hitSlop';
 import { GFaMagnifyingGlass, GFaPenToSquare, GFaTrashCan } from '../../components/ui/glyphs';
 import { confirmAction } from '../../components/ui/confirmStore';
 
 /** «26 июл, 18:40» — ISO-метка сообщения, а не дата-ключ (formatRu тут не подходит). */
 function formatWhen(iso: string): string {
-  return new Date(iso).toLocaleString('ru-RU', {
+  return new Date(iso).toLocaleString(getLang() === 'ru' ? 'ru-RU' : 'en-US', {
     day: 'numeric',
     month: 'short',
     hour: '2-digit',
     minute: '2-digit',
+    hourCycle: 'h23',
   });
 }
 
@@ -90,7 +92,7 @@ export function ChatListSheet({ open, chats, activeId, onClose, onPick, onNew }:
             </button>
             <button
               aria-label={t('Удалить чат')}
-              className="p-2 text-lh-text-secondary active:opacity-60"
+              className={`p-2 text-lh-text-secondary active:opacity-60 ${HIT_SLOP_44}`}
               onClick={() => void handleRemove(c)}
             >
               <GFaTrashCan size={ICON.base} />

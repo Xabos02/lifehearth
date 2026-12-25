@@ -40,7 +40,7 @@ import { t, tPlur } from '../../lib/i18n';
 import { ICON } from '../../components/ui/icons';
 import { HIT_SLOP_44 } from '../../components/ui/hitSlop';
 import { GroupAvatar, MemberAvatar } from './MemberAvatar';
-import { chatPath, isAlive, pendingPartners } from './chats';
+import { chatPath, isAlive, ownerLeaveNote, pendingPartners } from './chats';
 import { confirmAction } from '../../components/ui/confirmStore';
 import { SECTION_BY_ID } from '../../lib/sections';
 
@@ -121,6 +121,7 @@ export function MembersTab({
     ) ?? 0;
   const config = useLiveQuery(() => getFamilyConfig(familyId), [familyId]);
   const selfId = config?.selfMemberId;
+  const gone = Boolean(config?.removedAt || config?.groupDeletedAt); // звонить уже некуда
   // Личный чат (есть собеседник или ждём его) — не «группа»: в шапке и списке
   // он под именем собеседника, название пары нигде не видно.
   const personal = Boolean(partner) || waiting;
@@ -184,7 +185,7 @@ export function MembersTab({
     const title = personal
       ? t('Выйти из чата? Переписка и задачи удалятся с этого телефона. Собеседник об этом не узнает, и его сообщения сюда больше не дойдут.')
       : t('Выйти из группы? Переписка и задачи удалятся с этого телефона. Остальные об этом не узнают, и их сообщения сюда больше не дойдут.');
-    if (!(await confirmAction({ title, confirmLabel: t('Выйти') }))) return;
+    if (!(await confirmAction({ title, message: ownerLeaveNote(isOwner, personal), confirmLabel: t('Выйти') }))) return;
     await leaveFamily(familyId);
     onLeft();
   }
@@ -236,9 +237,9 @@ export function MembersTab({
         <p className="mt-1 text-xs text-lh-text-secondary">{summary}</p>
         {/* Быстрые действия плитками (макет «Карточка группы»): чат, звонок
             собеседнику и задачи — три главные причины открыть карточку. */}
-        <div className={`mt-5 grid w-full gap-2 ${partner ? 'grid-cols-3' : 'grid-cols-2'}`}>
+        <div className={`mt-5 grid w-full gap-2 ${partner && !gone ? 'grid-cols-3' : 'grid-cols-2'}`}>
           <QuickTile icon={GFaComments} label={t('Чат')} onClick={() => navigate(chatPath(familyId))} />
-          {partner && (
+          {partner && !gone && (
             <QuickTile
               icon={Phone}
               label={t('Позвонить')}
@@ -333,13 +334,15 @@ export function MembersTab({
                         <GFaUserMinus size={ICON.action} />
                       </button>
                     )}
-                    <button
-                      onClick={() => void callManager.startCall(familyId, m.id)}
-                      aria-label={t('Позвонить {name}', { name: m.displayName })}
-                      className={`flex size-10 shrink-0 items-center justify-center rounded-full text-lh-accent active:scale-95 ${HIT_SLOP_44}`}
-                    >
-                      <Phone size={ICON.action} />
-                    </button>
+                    {!gone && (
+                      <button
+                        onClick={() => void callManager.startCall(familyId, m.id)}
+                        aria-label={t('Позвонить {name}', { name: m.displayName })}
+                        className={`flex size-10 shrink-0 items-center justify-center rounded-full text-lh-accent active:scale-95 ${HIT_SLOP_44}`}
+                      >
+                        <Phone size={ICON.action} />
+                      </button>
+                    )}
                   </>
                 )}
               </div>
@@ -442,7 +445,7 @@ export function MembersTab({
         onClose={() => setEditName(false)}
       />
       <RenameSheet
-        key={renaming ? `rn-${config?.familyName ?? ''}` : 'rn-closed'}
+        key={renaming ? 'rn-open' : 'rn-closed'}
         familyId={familyId}
         open={renaming}
         current={config?.familyName ?? ''}
@@ -539,7 +542,9 @@ function RemoveMemberSheet({
 }
 
 function RenameSheet({ familyId, open, current, onClose }: { familyId: string; open: boolean; current: string; onClose: () => void }) {
-  const [name, setName] = useState(current);
+  // null — ещё не правили: тогда поле показывает и название, пришедшее позже.
+  const [draft, setDraft] = useState<string | null>(null);
+  const name = draft ?? current;
 
   async function save() {
     if (!name.trim()) return;
@@ -551,7 +556,7 @@ function RenameSheet({ familyId, open, current, onClose }: { familyId: string; o
     <Sheet open={open} onClose={onClose} title={t('Название группы')}>
       <div className="space-y-4">
         <Field label={t('Название группы')}>
-          <Input value={name} onChange={(e) => setName(e.target.value)} placeholder={t('Например, «Наша семья»')} autoFocus />
+          <Input value={name} onChange={(e) => setDraft(e.target.value)} placeholder={t('Например, «Наша семья»')} autoFocus />
         </Field>
         <Button className="w-full" disabled={!name.trim()} onClick={() => void save()}>
           {t('Сохранить')}

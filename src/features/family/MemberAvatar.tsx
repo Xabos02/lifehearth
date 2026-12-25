@@ -1,6 +1,7 @@
 import { GFaUsers } from '../../components/ui/glyphs';
 import { ICON } from '../../components/ui/icons';
 import { isLightColor } from '../../lib/colors';
+import { initials } from '../../lib/profile';
 import type { FamilyMember } from '../../db/types';
 
 /** Круг участника: его цвет и первая буква — тот же цвет, что у имени над его
@@ -17,7 +18,7 @@ export function MemberAvatar({ member, className = 'size-11 text-lg' }: { member
       } ${white ? 'ring-1 ring-lh-text-secondary' : ''} ${className}`}
       style={{ background: member.color }}
     >
-      {member.displayName.slice(0, 1).toUpperCase()}
+      {initials(member.displayName, 1)}
     </span>
   );
 }
