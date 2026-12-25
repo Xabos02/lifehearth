@@ -587,7 +587,7 @@ export const EN: Record<string, string> = {
   'Неверный код. Подождите {s} с': 'Wrong code. Wait {s} s',
   'Неверный код. Попробуйте ещё раз': 'Wrong code. Try again',
   'Раздел закрыт': 'Section locked',
-  'Введи код, чтобы открыть.': 'Enter the code to open.',
+  'Введите код, чтобы открыть.': 'Enter the code to open.',
   'Код доступа': 'Passcode',
   'Привычки по циклу': 'Habits across the cycle',
   'Дни менструации': 'Period days',
@@ -626,7 +626,7 @@ export const EN: Record<string, string> = {
   'Примерно в четырёх случаях из пяти — между {range}.': 'About four times out of five — between {range}.',
   'Прошло на {n} больше ожидаемого. У циклов бывает разброс — это само по себе ни о чём не говорит.':
     "{n} more than expected. Cycles naturally vary — this alone doesn't mean anything.",
-  'Это наблюдения по вашим отметкам, а не диагноз. Приложение ничего не измеряет — только считает то, что ты отметила.':
+  'Это наблюдения по вашим отметкам, а не диагноз. Приложение ничего не измеряет — только считает то, что вы отметили.':
     "These are observations based on your entries, not a diagnosis. The app doesn't measure anything — it only counts what you've logged.",
   'Циклов учтено': 'Cycles counted',
   'Обычная длина': 'Typical length',
