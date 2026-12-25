@@ -122,6 +122,21 @@ describe('reloadWhenIdle', () => {
     expect(reload).toHaveBeenCalledTimes(1);
   });
 
+  it('открытая шторка держит перезагрузку без потолка и в фоне; закрыли — после паузы на запись', async () => {
+    const { reloadWhenIdle, holdForSheet, MAX_DEFER_MS, AFTER_FOCUS_MS } = await load();
+    const closed = holdForSheet();
+    reloadWhenIdle();
+    doc.visibilityState = 'hidden';
+    doc.dispatchEvent(new Event('visibilitychange'));
+    await vi.advanceTimersByTimeAsync(MAX_DEFER_MS + 1000);
+    expect(reload).not.toHaveBeenCalled();
+    closed();
+    await vi.advanceTimersByTimeAsync(AFTER_FOCUS_MS - 100);
+    expect(reload).not.toHaveBeenCalled(); // «Сохранить» закрывает шторку раньше, чем запись легла
+    await vi.advanceTimersByTimeAsync(100);
+    expect(reload).toHaveBeenCalledTimes(1);
+  });
+
   it('звонок по-прежнему откладывает перезагрузку до конца', async () => {
     const { reloadWhenIdle } = await load();
     call.status = 'active';

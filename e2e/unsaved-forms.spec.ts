@@ -90,3 +90,24 @@ for (const f of FORMS) {
     await expect(page.getByRole('dialog')).toHaveCount(0);
   });
 }
+
+// Тихое обновление ставится само через секунды после открытия — ровно когда
+// заводят задачу. Перезагрузка ждала только курсора в поле: тап по ряду «Срок»
+// или «Готово» на клавиатуре — и форма пропадала вместе с набранным.
+test('новая версия не перезагружает приложение, пока открыта форма задачи', async ({ page }) => {
+  await openApp(page, '/tasks');
+  await page.getByRole('button', { name: 'Добавить', exact: true }).click();
+  await page.getByRole('button', { name: 'Новая задача', exact: true }).click();
+  await page.getByLabel('Название').fill('Купить подарок маме');
+  await page.evaluate(async () => {
+    (window as unknown as { old: boolean }).old = true;
+    (document.activeElement as HTMLElement).blur();
+    (await import('/src/lib/updateReload.ts' as string)).reloadWhenIdle();
+  });
+  await page.waitForTimeout(2500);
+  await expect(page.getByLabel('Название')).toHaveValue('Купить подарок маме');
+  await page.getByRole('button', { name: 'Сохранить', exact: true }).click();
+  // Форма закрылась — новая версия открывается, задача на месте.
+  await page.waitForFunction(() => !(window as unknown as { old?: boolean }).old);
+  await expect(page.getByText('Купить подарок маме')).toBeVisible();
+});

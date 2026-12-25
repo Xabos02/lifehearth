@@ -21,16 +21,20 @@ import { callManager } from './family/familyCall';
 //    перезагрузка посреди него теряла ответ молча: в чате оставался вопрос без
 //    ответа и без «Повторить» (живой тест 20.11.2026 — выкатка 1.87.0 пришла
 //    через 15 с после вопроса). В фоне держим тоже: человек часто сворачивает
-//    приложение, пока модель думает.
+//    приложение, пока модель думает;
+//  · закрытия шторки (holdForSheet). Тап по ряду «Срок» или «Готово» на
+//    клавиатуре снимали курсор с поля, и форма пропадала вместе с набранным.
+//    Потолка здесь нет: сохранить форму за человека нельзя.
 //
-// Вечно ждать набор нельзя: новый service worker уже управляет страницей и
+// Вечно ждать набор на экране нельзя: новый service worker уже управляет страницей и
 // чистит кэш старой версии, и её ленивые куски могут перестать грузиться.
 // Поэтому у отсрочки потолок, а сохранение перед перезагрузкой — в любом случае.
 
 export const MAX_DEFER_MS = 3 * 60_000;
-// Пауза после ухода фокуса. Мышью фокус уходит уже на нажатии кнопки
-// «Сохранить» в шторке, раньше её click, — без паузы перезагрузка обгоняла
-// сохранение формы, которая своё «сохрани сейчас» не регистрирует.
+// Пауза после ухода фокуса. Мышью фокус уходит уже на нажатии кнопки,
+// раньше её click, — без паузы перезагрузка обгоняла сохранение.
+// Столько же ждём после закрытия шторки: «Сохранить» закрывает её, не
+// дожидаясь записи.
 export const AFTER_FOCUS_MS = 1500;
 const SAVE_WAIT_MS = 2000;
 const TEXT_INPUTS = new Set(['text', 'search', 'email', 'url', 'tel', 'password', 'number']);
@@ -62,6 +66,19 @@ export function holdReload(): () => void {
   };
 }
 
+let sheets = 0;
+
+/** Открыта шторка: перезагрузка ждёт, пока её закроют. Возвращает «закрыли». */
+export function holdForSheet(): () => void {
+  sheets += 1;
+  return () => {
+    setTimeout(() => {
+      sheets -= 1;
+      for (const listener of holdListeners) listener();
+    }, AFTER_FOCUS_MS);
+  };
+}
+
 /** Фокус в поле, куда печатают. Без instanceof: так проверка работает и в тесте без DOM. */
 function typing(): boolean {
   const el = document.activeElement as HTMLElement | null;
@@ -84,7 +101,7 @@ export function reloadWhenIdle(): void {
   let going = false;
   const stops: (() => void)[] = [];
   const check = () => {
-    if (going || inCall()) return;
+    if (going || inCall() || sheets) return;
     const early = Date.now() - since < MAX_DEFER_MS;
     if (holds.size && early) return;
     const away = document.visibilityState === 'hidden';

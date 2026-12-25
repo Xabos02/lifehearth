@@ -4,6 +4,7 @@ import { GFaXmark } from '../../components/ui/glyphs';
 import { t } from '../../lib/i18n';
 import { useKeyboardInset } from '../../hooks/useKeyboardInset';
 import { isTouch } from '../../lib/platform';
+import { holdForSheet } from '../../lib/updateReload';
 import { confirmAction } from './confirmStore';
 import { HIT_SLOP_44 } from './hitSlop';
 import { UnsavedContext } from './unsaved';
@@ -105,6 +106,10 @@ export function Sheet({ open, onClose, title, label = title, subtitle, header, f
       panelRef.current?.scrollTo({ top: 0 });
     }
   }, [open]);
+
+  // Новая версия приложения ждёт, пока форму закроют: перезагрузка стёрла бы
+  // набранное. Держит любая шторка — своё «есть что терять» у форм разное.
+  useEffect(() => (open ? holdForSheet() : undefined), [open]);
 
   // Пока форма открыта, страница под ней не прокручивается вовсе.
   //
