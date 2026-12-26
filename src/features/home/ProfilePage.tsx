@@ -7,6 +7,7 @@ import { useToast } from '../../components/ui/toastContext';
 import { db } from '../../db/db';
 import type { UserProfile } from '../../db/types';
 import { logMeasure } from '../health/measures';
+import { decimal } from '../health/workoutText';
 import { updateSettings } from '../../hooks/useSettings';
 import { getLang, t } from '../../lib/i18n';
 import { formatRu, todayKey } from '../../lib/dates';
@@ -74,7 +75,7 @@ export function ProfilePage() {
   const summary = [
     age != null ? yearsLabel(age) : null,
     p?.heightCm ? t('{n} см', { n: p.heightCm }) : null,
-    p?.weightKg ? t('{n} кг', { n: p.weightKg }) : null,
+    p?.weightKg ? t('{n} кг', { n: decimal(p.weightKg, 3) }) : null,
   ]
     .filter(Boolean)
     .join(' · ');
@@ -82,7 +83,7 @@ export function ProfilePage() {
     name: p?.name ?? '',
     birthDate: p?.birthDate ?? '',
     heightCm: p?.heightCm != null ? String(p.heightCm) : '',
-    weightKg: p?.weightKg != null ? String(p.weightKg) : '',
+    weightKg: p?.weightKg != null ? decimal(p.weightKg, 3) : '',
     ...draft,
   };
   // САМО СОХРАНЯЕТСЯ, БЕЗ КНОПКИ. Пол на этом же экране сохранялся сразу, а
@@ -149,7 +150,8 @@ export function ProfilePage() {
   function endWeight() {
     if (!unfinished(form.weightKg)) return;
     const typed = touched.current.delete('weightKg') ? parseNumber(form.weightKg) : null;
-    set({ weightKg: String(typed ?? p?.weightKg ?? '') });
+    const kg = typed ?? p?.weightKg;
+    set({ weightKg: kg != null ? decimal(kg, 3) : '' });
   }
 
   async function commit(f: typeof form, leaving = false) {
@@ -227,7 +229,7 @@ export function ProfilePage() {
 
   const birthAge = ageFrom(form.birthDate);
   const formBmi = bmiFrom(parseNumber(form.heightCm), parseNumber(form.weightKg)) ?? (draft ? null : bmi);
-  const decimal = (v: number) => v.toFixed(1).replace('.', getLang() === 'en' ? '.' : ',');
+  const tenths = (v: number) => v.toFixed(1).replace('.', getLang() === 'en' ? '.' : ',');
 
   return (
     <Screen title={t('Профиль')} backTo="/home">
@@ -369,7 +371,7 @@ export function ProfilePage() {
                 <span className={`text-sm ${formBmi.tone === 'success' ? 'text-success' : 'text-warning'}`}>
                   {t(formBmi.label)}
                 </span>
-                <span className="text-[26px] font-light tabular-nums">{decimal(formBmi.value)}</span>
+                <span className="text-[26px] font-light tabular-nums">{tenths(formBmi.value)}</span>
               </div>
               <BmiScale value={formBmi.value} />
               <p className="mt-2 text-xs text-lh-text-secondary">{t('Считается сам по росту и весу')}</p>

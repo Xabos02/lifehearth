@@ -88,15 +88,17 @@ export function Input({
   if (!onClear && !isEmptyDate) return input;
   return (
     <div className="group relative min-w-0 w-full">
-      {showClear && onClear && (
-        <ClearFieldButton onClick={onClear} className="top-1/2 -translate-y-1/2" />
-      )}
       {isEmptyDate && (
         <span className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-lh-text-secondary group-focus-within:hidden">
           {props.placeholder || t('Не задан')}
         </span>
       )}
       {input}
+      {/* После поля: подпись (label) достаётся первому элементу внутри, и с
+          крестиком впереди заполненное поле оставалось без имени для чтеца. */}
+      {showClear && onClear && (
+        <ClearFieldButton onClick={onClear} className="top-1/2 -translate-y-1/2" />
+      )}
     </div>
   );
 }
@@ -187,8 +189,8 @@ export function AutoGrowTextarea({
   if (!onClear) return ta;
   return (
     <div className="relative w-full min-w-0">
-      {showClear && <ClearFieldButton onClick={onClear} className="top-3" />}
       {ta}
+      {showClear && <ClearFieldButton onClick={onClear} className="top-3" />}
     </div>
   );
 }

@@ -176,6 +176,7 @@ function MeasureCard({
     <button
       type="button"
       onClick={onAdd}
+      aria-label={`${t('+ замер')}: ${t(def.title)}`}
       className={`inline-flex h-11 shrink-0 items-center justify-center rounded-xl bg-lh-surface-2 px-3.5 text-sm text-lh-accent active:opacity-60 ${compact ? 'mt-3 w-full' : ''}`}
     >
       {t('+ замер')}

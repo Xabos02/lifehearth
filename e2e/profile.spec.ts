@@ -210,7 +210,9 @@ for (const typed of ['Аня Ким', 'Аня Ким ']) {
       const { updateSettings } = await import('/src/hooks/useSettings.ts');
       await updateSettings({ profile: { ...(await db.settings.get('app'))?.profile, weightKg: 78.4 } });
     });
-    await expect(page.getByLabel('Вес, кг')).toHaveValue('78.4');
+    // Дробь — с запятой, как во всём приложении: и в поле, и в шапке.
+    await expect(page.getByLabel('Вес, кг')).toHaveValue('78,4');
+    await expect(page.getByText('78,4 кг')).toBeVisible();
     await expect(page.getByLabel('Имя')).toHaveValue(typed);
   });
 }
