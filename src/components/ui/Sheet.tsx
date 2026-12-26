@@ -131,9 +131,24 @@ export function Sheet({ open, onClose, title, label = title, subtitle, header, f
     };
   }, [open]);
 
+  // Escape — как крестик: на маке приложение живёт в окне браузера. Берёт его
+  // только верхнее окно; preventDefault говорит остальным, что он уже занят.
+  // Без списка зависимостей: requestClose должен видеть свежие dirty и onClose.
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || e.defaultPrevented || e.isComposing) return;
+      if ([...document.querySelectorAll('[role="dialog"]')].at(-1) !== panelRef.current) return;
+      e.preventDefault();
+      void requestClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  });
+
   if (!open) return null;
 
-  // Крестик, свайп и тап мимо — все три пути закрытия рукой. Набранное в форме
+  // Крестик, свайп, Escape и тап мимо — все пути закрытия рукой. Набранное в форме
   // раньше пропадало молча: спрашивали только «Задачи» и тренировки.
   async function requestClose() {
     if (

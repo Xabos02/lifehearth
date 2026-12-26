@@ -146,7 +146,10 @@ export function ManageGroupsSheet({
                   onBlur={(e) => commitRename(id, e.target.value)}
                   onKeyDown={(e) => {
                     if (e.key === 'Enter') e.currentTarget.blur();
-                    if (e.key === 'Escape') setEditingId(null);
+                    if (e.key === 'Escape') {
+                      e.preventDefault(); // иначе вместе с правкой закроется и окно
+                      setEditingId(null);
+                    }
                   }}
                   className="min-h-11 min-w-0 flex-1 rounded-lg border border-lh-accent bg-lh-surface-2 px-2.5 py-2 outline-none"
                 />

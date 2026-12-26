@@ -38,7 +38,10 @@ export function PhotoViewer({
   // браузера, и тянуться мышью к картинке ради закрытия неудобно.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
+      if (e.key === 'Escape' && !e.defaultPrevented) {
+        e.preventDefault(); // шторка под снимком этот Escape уже не берёт
+        onClose();
+      }
       if (e.key === 'ArrowRight') setI((v) => Math.min(photos.length - 1, v + 1));
       if (e.key === 'ArrowLeft') setI((v) => Math.max(0, v - 1));
     };
