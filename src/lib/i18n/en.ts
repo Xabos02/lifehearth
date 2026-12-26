@@ -1034,8 +1034,8 @@ export const EN: Record<string, string> = {
     "There's a copy in the cloud{when} with MORE data than on this device:\n\n{lines}\n\nReplace it with the copy from this device? The difference can't be recovered.",
   'В облаке лежит копия{when}, но прочитать её не удалось — сколько в ней записей, неизвестно. Если связь плохая, попробуйте позже.\n\nЗаменить её копией с этого устройства? Прежнюю вернуть будет неоткуда.':
     "There's a copy in the cloud{when}, but it couldn't be read, so we don't know how much is in it. If your connection is weak, try again later.\n\nReplace it with the copy from this device? The old one can't be recovered.",
-  'Не удалось проверить, есть ли в облаке копия. Там ничего не изменилось — проверьте связь и попробуйте ещё раз':
-    "Couldn't check whether there's a copy in the cloud. Nothing there has changed — check your connection and try again",
+  'Не удалось проверить копию в облаке. Там ничего не изменилось — проверьте связь и попробуйте ещё раз':
+    "Couldn't check the cloud copy. Nothing there has changed — check your connection and try again",
   'Не удалось сохранить копию в облако. Проверьте связь и попробуйте ещё раз.':
     "Couldn't save the backup to the cloud. Check your connection and try again.",
   'В облаке пока нет резервной копии.': "There's no backup in the cloud yet.",

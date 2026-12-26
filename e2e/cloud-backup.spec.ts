@@ -64,7 +64,7 @@ test('кнопка: облако не ответило — копию не тр�
   await phone(page, c);
   c.meta = { status: 503, body: {} };
   await save(page);
-  await expect(page.getByText('Не удалось проверить, есть ли в облаке копия. Там ничего не изменилось', { exact: false })).toBeVisible();
+  await expect(page.getByText('Не удалось проверить копию в облаке. Там ничего не изменилось', { exact: false })).toBeVisible();
   expect(c.puts).toBe(0);
   expect((await settingsOf(page)).last).toBeNull();
 

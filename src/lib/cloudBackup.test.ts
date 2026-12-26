@@ -150,7 +150,8 @@ describe('перезапись облачной копии', () => {
     const answer = (body: string, status: number) => () => Promise.resolve(new Response(body, { status }));
     it.each<[string, () => Promise<Response>]>([
       ['обрыв сети', () => Promise.reject(new TypeError('Failed to fetch'))],
-      ['503', answer('{"error":"unavailable"}', 503)],
+      // Тело нарочно похоже на «копии нет»: решать должен код ответа.
+      ['503', answer('{"updatedAt":null,"total":0,"manifest":null}', 503)],
       ['401', answer('{"error":"unauthorized"}', 401)],
       ['страница входа в Wi-Fi вместо ответа', answer('<html>Войдите в сеть</html>', 200)],
       ['ответ без числа кусков', answer('{}', 200)],
@@ -272,15 +273,24 @@ describe('защита копии не зависит от её размера',
     expect(putCalls).toBe(1);
   });
 
-  it('связь пропала перед скачиванием — это «облако не ответило», а не «копию не прочитать»', async () => {
+  // Сорванное скачивание само по себе не говорит, что случилось: сервер, не
+  // осиливший большую копию, браузеру виден так же, как пропавшая сеть.
+  // Различает повторный вопрос о копии: облако отвечает — дело в ней.
+  it.each([
+    ['связь пропала — «облако не ответило»', false, 'BackupCheckFailedError'],
+    ['облако на связи, копию не отдаёт — «не прочитать», иначе тупик', true, 'BackupWouldLoseDataError'],
+  ])('скачивание сорвалось: %s', async (_name, online, error) => {
     await seedSync();
     remote.chunks = [{ chunk: 0, ciphertext: 'неважно' }];
     const prev = globalThis.fetch;
-    globalThis.fetch = ((input: RequestInfo | URL, init?: RequestInit) =>
-      String(input).endsWith('/backup/get')
+    let torn = false;
+    globalThis.fetch = ((input: RequestInfo | URL, init?: RequestInit) => {
+      if (String(input).endsWith('/backup/get')) torn = true;
+      return torn && !(online && String(input).endsWith('/backup/meta'))
         ? Promise.reject(new TypeError('Failed to fetch'))
-        : prev(input as RequestInfo, init)) as typeof fetch;
-    await expect(pushAccountSnapshot()).rejects.toThrow(BackupCheckFailedError);
+        : prev(input as RequestInfo, init);
+    }) as typeof fetch;
+    await expect(pushAccountSnapshot()).rejects.toMatchObject({ name: error });
     expect(putCalls).toBe(0);
   });
 });

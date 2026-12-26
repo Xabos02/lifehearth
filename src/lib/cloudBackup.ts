@@ -127,8 +127,10 @@ export async function pushAccountSnapshot(force = false): Promise<number> {
       : null;
     // Годного манифеста нет, но копия есть: старый путь — скачать и сверить.
     if (!was && meta.total) {
-      const remote = await fetchRemote(c).catch((e: unknown) => {
-        if (e instanceof BackupCheckFailedError) throw e;
+      const remote = await fetchRemote(c).catch(async () => {
+        // Связь пропала или копию не прочитать? По сбою не понять: сервер, не
+        // осиливший большую копию, виден как обрыв. Переспрашиваем.
+        await fetchMeta(c).catch(checkFailed);
         return null;
       });
       was = remote?.file ? counts(remote.file) : null;
@@ -179,9 +181,7 @@ async function fetchMeta(
  *  устройство: локальная отметка о копии не синхронизируется и на втором
  *  телефоне всегда пуста. */
 async function fetchRemote(c: SyncConfig): Promise<{ file: BackupFile | null; updatedAt: string | null }> {
-  // Ответа нет вовсе — это связь. Ответ пришёл, но с ошибкой или оборвался, —
-  // так же выглядит и слишком большая копия, поэтому это «не прочитать».
-  const res = await fetch(`${WORKER_URL}/backup/get`, { headers: authHeaders(c) }).catch(checkFailed);
+  const res = await fetch(`${WORKER_URL}/backup/get`, { headers: authHeaders(c) });
   if (!res.ok) throw new Error(`backup get ${res.status}`);
   const data = (await res.json()) as {
     chunks: { chunk: number; ciphertext: string }[];
