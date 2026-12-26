@@ -13,12 +13,12 @@
 // Вернуть неоткуда.
 
 import 'fake-indexeddb/auto';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const { db } = await import('../db/db');
 const { generateKey } = await import('./crypto');
 const { encryptJSON, decryptJSON } = await import('./crypto');
-const { pushAccountSnapshot, BackupWouldLoseDataError } = await import('./cloudBackup');
+const { pushAccountSnapshot, BackupWouldLoseDataError, BackupCheckFailedError } = await import('./cloudBackup');
 
 const realFetch = globalThis.fetch;
 
@@ -143,19 +143,36 @@ describe('перезапись облачной копии', () => {
     expect(putCalls).toBe(1);
   });
 
-  it('облако не отвечает — копию всё равно делаем', async () => {
-    // Остаться совсем без копии опаснее, чем заменить ту, которую не удалось
-    // прочитать. Иначе одна повреждённая копия заблокировала бы резервное
-    // копирование навсегда.
-    await seedSync();
-    const prev = globalThis.fetch;
-    globalThis.fetch = ((input: RequestInfo | URL, init?: RequestInit) => {
-      const url = typeof input === 'string' ? input : String(input);
-      if (url.endsWith('/backup/get')) return Promise.reject(new TypeError('Failed to fetch'));
-      return prev(input as RequestInfo, init);
-    }) as typeof fetch;
-    await expect(pushAccountSnapshot()).resolves.toBeGreaterThan(0);
-    expect(putCalls).toBe(1);
+  // DATA-1. Раньше любой сбой сверки читался как «копии нет»: один сорванный
+  // запрос — и почти пустой телефон записывал себя поверх полной копии. «Не
+  // знаю» и «пусто» — разные ответы: пишем только после второго.
+  describe('облако не сказало, что в нём лежит, — не пишем', () => {
+    const answer = (body: string, status: number) => () => Promise.resolve(new Response(body, { status }));
+    it.each<[string, () => Promise<Response>]>([
+      ['обрыв сети', () => Promise.reject(new TypeError('Failed to fetch'))],
+      // Тело нарочно похоже на «копии нет»: решать должен код ответа.
+      ['503', answer('{"updatedAt":null,"total":0,"manifest":null}', 503)],
+      ['401', answer('{"error":"unauthorized"}', 401)],
+      ['страница входа в Wi-Fi вместо ответа', answer('<html>Войдите в сеть</html>', 200)],
+      ['ответ без числа кусков', answer('{}', 200)],
+    ])('%s', async (_name, metaAnswer) => {
+      const key = await seedSync();
+      await putRemote(key, 214);
+      const prev = globalThis.fetch;
+      let broken = true;
+      globalThis.fetch = ((input: RequestInfo | URL, init?: RequestInit) =>
+        broken && String(input).endsWith('/backup/meta')
+          ? metaAnswer()
+          : prev(input as RequestInfo, init)) as typeof fetch;
+
+      await expect(pushAccountSnapshot()).rejects.toThrow(BackupCheckFailedError);
+      expect(putCalls, 'запись не должна была уйти').toBe(0);
+
+      // Связь вернулась — защита на месте, копия по-прежнему цела.
+      broken = false;
+      await expect(pushAccountSnapshot()).rejects.toThrow(BackupWouldLoseDataError);
+      expect(putCalls).toBe(0);
+    });
   });
 
   it('синхронизация выключена — копии нет и запроса нет', async () => {
@@ -183,8 +200,12 @@ describe('защита копии не зависит от её размера',
         );
       }
       // Скачивание копии ПАДАЕТ — ровно то, что случается, когда копия
-      // большая: не хватило памяти или вышел таймаут.
-      if (url.endsWith('/backup/get')) return Promise.reject(new Error('слишком большая копия'));
+      // большая: не хватило памяти или вышел таймаут. Ответ начался, но до
+      // конца не дошёл — не то же самое, что нет связи.
+      if (url.endsWith('/backup/get')) {
+        const torn = new ReadableStream({ start: (c) => c.error(new TypeError('network error')) });
+        return Promise.resolve(new Response(torn, { status: 200 }));
+      }
       if (url.endsWith('/backup/put')) {
         putCalls++;
         return Promise.resolve(new Response('{"ok":true}', { status: 200 }));
@@ -230,14 +251,92 @@ describe('защита копии не зависит от её размера',
     expect(putCalls).toBe(1);
   });
 
-  it('копия прежней версии без манифеста не блокирует запись навсегда', async () => {
-    // Скачать её не удалось, манифеста нет — остаться совсем без копии
-    // опаснее, чем заменить непонятную.
+  // Копия есть, а что в ней — узнать не вышло. Молча не пишем, но и навсегда
+  // не запираем: ошибка та же, что у более полной копии, и экран по ней
+  // спрашивает «Заменить» — дальше пишет force.
+  it.each<[string, () => Promise<string | null>]>([
+    ['манифест зашифрован другим ключом', async () => encryptJSON(await generateKey(), { cycleDays: 214 })],
+    ['манифест побит', async () => 'не шифротекст'],
+    ['манифеста нет (копия прежней версии)', async () => null],
+  ])('%s, и скачать копию не удалось — без спроса не пишем, force пишет', async (_name, manifest) => {
     await seedSync();
     remote.chunks = [{ chunk: 0, ciphertext: 'неважно' }];
-    remoteManifest = null;
+    remote.updatedAt = '2026-07-01T00:00:00.000Z';
+    remoteManifest = await manifest();
 
-    await pushAccountSnapshot();
+    const err = await pushAccountSnapshot().catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(BackupWouldLoseDataError);
+    expect(err).toMatchObject({ losing: [], remoteDate: '2026-07-01T00:00:00.000Z' });
+    expect(putCalls, 'запись не должна была уйти').toBe(0);
+
+    await expect(pushAccountSnapshot(true)).resolves.toBeGreaterThan(0);
+    expect(putCalls).toBe(1);
+  });
+
+  // Сорванное скачивание само по себе не говорит, что случилось: сервер, не
+  // осиливший большую копию, браузеру виден так же, как пропавшая сеть.
+  // Различает повторный вопрос о копии: облако отвечает — дело в ней.
+  it.each([
+    ['связь пропала — «облако не ответило»', false, 'BackupCheckFailedError'],
+    ['облако на связи, копию не отдаёт — «не прочитать», иначе тупик', true, 'BackupWouldLoseDataError'],
+  ])('скачивание сорвалось: %s', async (_name, online, error) => {
+    await seedSync();
+    remote.chunks = [{ chunk: 0, ciphertext: 'неважно' }];
+    const prev = globalThis.fetch;
+    let torn = false;
+    globalThis.fetch = ((input: RequestInfo | URL, init?: RequestInit) => {
+      if (String(input).endsWith('/backup/get')) torn = true;
+      return torn && !(online && String(input).endsWith('/backup/meta'))
+        ? Promise.reject(new TypeError('Failed to fetch'))
+        : prev(input as RequestInfo, init);
+    }) as typeof fetch;
+    await expect(pushAccountSnapshot()).rejects.toMatchObject({ name: error });
+    expect(putCalls).toBe(0);
+  });
+});
+
+describe('копия без годного манифеста сверяется целиком', () => {
+  afterEach(() => db.cycleDays.clear());
+  beforeEach(async () => {
+    putCalls = 0;
+    remoteManifest = null;
+    await Promise.all([db.sync.clear(), db.cycleDays.clear(), db.cycleSettings.clear()]);
+    globalThis.fetch = ((input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.endsWith('/backup/put')) putCalls++;
+      const meta = { updatedAt: remote.updatedAt, total: remote.chunks.length, manifest: remoteManifest };
+      return Promise.resolve(new Response(JSON.stringify(url.endsWith('/backup/meta') ? meta : remote), { status: 200 }));
+    }) as typeof fetch;
+  });
+
+  it('копия скачалась, но не читается (другой ключ) — не пишем', async () => {
+    await seedSync();
+    await putRemote(await generateKey(), 214);
+    await expect(pushAccountSnapshot()).rejects.toMatchObject({ name: 'BackupWouldLoseDataError', losing: [] });
+    expect(putCalls).toBe(0);
+  });
+
+  it('сведения говорят «копия есть», а кусков не пришло — не пишем', async () => {
+    await seedSync();
+    remote = { chunks: [], updatedAt: null };
+    const prev = globalThis.fetch;
+    globalThis.fetch = ((input: RequestInfo | URL, init?: RequestInit) =>
+      String(input).endsWith('/backup/meta')
+        ? Promise.resolve(new Response('{"updatedAt":"2026-07-01T00:00:00.000Z","total":2,"manifest":null}', { status: 200 }))
+        : prev(input as RequestInfo, init)) as typeof fetch;
+    await expect(pushAccountSnapshot()).rejects.toMatchObject({ name: 'BackupWouldLoseDataError', losing: [] });
+    expect(putCalls).toBe(0);
+  });
+
+  it('побит только манифест, а сама копия читается — сверяем по ней: беднее — отказ с числами, не беднее — пишем', async () => {
+    const key = await seedSync();
+    remoteManifest = 'не шифротекст';
+    await putRemote(key, 2);
+    await expect(pushAccountSnapshot()).rejects.toMatchObject({ losing: [{ table: 'cycleDays', had: 2, now: 0 }] });
+    expect(putCalls).toBe(0);
+
+    await db.cycleDays.bulkPut([{ date: '2026-01-01' }, { date: '2026-01-02' }] as never[]);
+    await expect(pushAccountSnapshot()).resolves.toBeGreaterThan(0);
     expect(putCalls).toBe(1);
   });
 });
