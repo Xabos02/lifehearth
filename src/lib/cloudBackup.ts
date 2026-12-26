@@ -55,7 +55,8 @@ const UNSYNCED_TABLES = [
   'familyMembers',
 ] as const;
 
-/** Копия в облаке содержит то, чего нет на этом устройстве. */
+/** Копия в облаке содержит то, чего нет на этом устройстве. Пустой losing —
+ *  копия есть, но прочитать её не вышло: чего лишимся, неизвестно. */
 export class BackupWouldLoseDataError extends Error {
   readonly losing: { table: string; had: number; now: number }[];
   readonly remoteDate: string | null;
@@ -66,6 +67,15 @@ export class BackupWouldLoseDataError extends Error {
     this.remoteDate = remoteDate;
   }
 }
+
+/** Облако не сказало, есть ли в нём копия: нет связи, сервер отказал. Это «не
+ *  знаю», а не «копии нет», — и запись не начинается. */
+export class BackupCheckFailedError extends Error {
+  readonly name = 'BackupCheckFailedError';
+}
+const checkFailed = (cause: unknown): never => {
+  throw new BackupCheckFailedError('backup check failed', { cause });
+};
 
 function counts(f: BackupFile): Record<string, number> {
   const out: Record<string, number> = {};
@@ -107,32 +117,33 @@ export async function pushAccountSnapshot(force = false): Promise<number> {
     //
     // Копия, снятая прежней версией, манифеста не имеет — для неё остаётся
     // старый путь со скачиванием.
-    const meta = await fetchMeta(c).catch(() => null);
-    const remoteCounts = meta?.manifest
+    //
+    // Не ответили про копию — не пишем: «не знаю» — это не «копии нет». Раньше
+    // сбой любого из трёх чтений ниже значил «пиши так», и один сорванный
+    // запрос давал почти пустому телефону затереть полную копию.
+    const meta = await fetchMeta(c).catch(checkFailed);
+    let was = meta.manifest
       ? await decryptJSON<Record<string, number>>(c.key, meta.manifest).catch(() => null)
       : null;
-
-    if (remoteCounts) {
-      const losing = UNSYNCED_TABLES.filter((t) => (remoteCounts[t] ?? 0) > nowCounts[t]).map((t) => ({
-        table: t,
-        had: remoteCounts[t] ?? 0,
-        now: nowCounts[t],
-      }));
-      if (losing.length) throw new BackupWouldLoseDataError(losing, meta?.updatedAt ?? null);
-    } else if (meta?.total) {
-      // Манифеста нет, но копия есть: старый путь — скачать и сверить.
-      const got = await fetchRemote(c).catch(() => null);
-      const remote = got?.file ?? null;
-      if (remote) {
-        const was = counts(remote);
-        const losing = UNSYNCED_TABLES.filter((t) => was[t] > nowCounts[t]).map((t) => ({
-          table: t,
-          had: was[t],
-          now: nowCounts[t],
-        }));
-        if (losing.length) throw new BackupWouldLoseDataError(losing, got?.updatedAt ?? null);
-      }
+    // Годного манифеста нет, но копия есть: старый путь — скачать и сверить.
+    if (!was && meta.total) {
+      const remote = await fetchRemote(c).catch(async () => {
+        // Связь пропала или копию не прочитать? По сбою не понять: сервер, не
+        // осиливший большую копию, виден как обрыв. Переспрашиваем.
+        await fetchMeta(c).catch(checkFailed);
+        return null;
+      });
+      was = remote?.file ? counts(remote.file) : null;
+      // Не прочли и так — решает человек (force), иначе битая копия или чужой
+      // ключ заперли бы копирование навсегда.
+      if (!was) throw new BackupWouldLoseDataError([], meta.updatedAt);
     }
+    const losing = UNSYNCED_TABLES.filter((t) => (was?.[t] ?? 0) > nowCounts[t]).map((t) => ({
+      table: t,
+      had: was?.[t] ?? 0,
+      now: nowCounts[t],
+    }));
+    if (losing.length) throw new BackupWouldLoseDataError(losing, meta.updatedAt);
   }
 
   const parts = chunkByBytes(JSON.stringify(snapshot), CHUNK_BYTES);
@@ -160,7 +171,10 @@ async function fetchMeta(
 ): Promise<{ updatedAt: string | null; total: number; manifest: string | null }> {
   const res = await fetch(`${WORKER_URL}/backup/meta`, { headers: authHeaders(c) });
   if (!res.ok) throw new Error(`backup meta ${res.status}`);
-  return (await res.json()) as { updatedAt: string | null; total: number; manifest: string | null };
+  const meta = (await res.json()) as { updatedAt: string | null; total: number; manifest: string | null };
+  // «Копии нет» — только явный ноль. Ответ без числа — не ответ.
+  if (!Number.isInteger(meta?.total)) throw new Error('backup meta: нет числа кусков');
+  return meta;
 }
 
 /** Скачать, склеить и расшифровать копию. Дата — та, что помнит сервер, а не
