@@ -409,7 +409,7 @@ test.describe('редактор', () => {
 
   test('автозаглавную можно отменить — «iPhone» пишется как надо', async ({ page }) => {
     // Без отмены строку НЕЛЬЗЯ начать со строчной вообще: «iPhone» → «IPhone»,
-    // почта → «Vladislaveeet@gmail.com», «sso-mil.ru» → «Sso-mil.ru». Стереть и
+    // почта → «Vasya@example.com», «sso-mil.ru» → «Sso-mil.ru». Стереть и
     // набрать заново не помогало — поднимало снова. iOS так не делает: она
     // запоминает отказ.
     await newNote(page);
@@ -428,8 +428,8 @@ test.describe('редактор', () => {
     await page.keyboard.press('Enter');
     await page.keyboard.type('v');
     await page.keyboard.press('Backspace');
-    await page.keyboard.type('vladislaveeet@gmail.com');
-    await expect(page.locator('.note-editor')).toContainText('vladislaveeet@gmail.com');
+    await page.keyboard.type('vasya@example.com');
+    await expect(page.locator('.note-editor')).toContainText('vasya@example.com');
   });
 
   test('кнопка «Список задач» тоже не уносит каретку', async ({ page }) => {
