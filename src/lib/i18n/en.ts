@@ -655,6 +655,8 @@ export const EN: Record<string, string> = {
     'Export your history from your previous tracker as a CSV file and pick it here. You need columns with the date and a flow mark — the app will figure out their names on its own.',
   'Выбрать файл': 'Choose file',
   'Перенесено дней: {n}. Прогноз пересчитан.': 'Days transferred: {n}. Forecast recalculated.',
+  'Даты в файле не прочитались. Нужен вид «2026-12-25» или «25.12.2026».':
+    'Couldn’t read the dates in this file. They should look like “2026-12-25” or “25.12.2026”.',
   'Даты нашлись, а отметок выделений — нет. Проверьте, что в файле есть колонка с ними.':
     "Dates were found, but flow marks weren't. Check that the file has a column for them.",
   'Переносить нечего: отмеченные дни ещё не наступили.': 'Nothing to import: the marked days are still ahead.',

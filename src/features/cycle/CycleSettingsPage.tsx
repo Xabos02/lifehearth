@@ -224,6 +224,8 @@ function ImportSection() {
               <p className="text-danger">
                 {!report.dateColumn
                   ? t('Не нашлась колонка с датой. Проверьте, что выгрузка сохранена в CSV.')
+                  : report.skippedNoDate === report.rows
+                    ? t('Даты в файле не прочитались. Нужен вид «2026-12-25» или «25.12.2026».')
                   : report.skippedFuture > 0
                     ? t('Переносить нечего: отмеченные дни ещё не наступили.')
                     : t(

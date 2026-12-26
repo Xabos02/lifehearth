@@ -36,3 +36,11 @@ test('перенос из файла: «30 февраля» и будущие д
   await page.goto('/more/cycle');
   await expect(page.getByText('День цикла', { exact: true }).locator('..')).toContainText('29');
 });
+
+test('перенос из файла: ни одной даты не прочиталось — так и сказано', async ({ page }) => {
+  await openApp(page, '/more/cycle/settings');
+  await page.locator('input[type="file"]').setInputFiles({
+    name: 'cycle.csv', mimeType: 'text/csv', buffer: Buffer.from('date,flow\nв марте,Medium\nпотом,Light'),
+  });
+  await expect(page.getByText('Даты в файле не прочитались. Нужен вид «2026-12-25» или «25.12.2026».')).toBeVisible();
+});
