@@ -114,16 +114,20 @@ export function CalendarPage() {
   const dayTasks = useMemo(
     () =>
       tasks
-        .filter((t) => !t.frozenAt && taskOnDay(t, selectedDate))
+        // Замороженная видна в своём дне (снежинка в строке), но в счёт не идёт.
+        .filter((t) => taskOnDay(t, selectedDate))
         .sort(
           (a, b) =>
             Number(Boolean(a.completedAt)) - Number(Boolean(b.completedAt)) ||
+            Number(Boolean(a.frozenAt)) - Number(Boolean(b.frozenAt)) ||
             (a.dueTime ?? '99:99').localeCompare(b.dueTime ?? '99:99') ||
             b.priority - a.priority ||
             a.sortOrder - b.sortOrder,
         ),
     [tasks, selectedDate],
   );
+
+  const dayCount = dayTasks.filter((t) => !t.frozenAt).length;
 
   const monthName = format(grid.monthDate, 'LLLL', { locale: dateLocale() });
   const monthTitle = monthName.charAt(0).toUpperCase() + monthName.slice(1);
@@ -285,7 +289,7 @@ export function CalendarPage() {
           <h2 className="lh-section">{t('Задачи на {date}', { date: formatRu(selectedDate) })}</h2>
           <span className="shrink-0 text-xs text-lh-text-secondary tabular-nums">
             {selectedWeekday}
-            {dayTasks.length > 0 && ` · ${dayTasks.length}`}
+            {dayCount > 0 && ` · ${dayCount}`}
           </span>
         </div>
         {dayTasks.length > 0 ? (

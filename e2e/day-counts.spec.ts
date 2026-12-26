@@ -39,7 +39,7 @@ test('просроченная, закрытая сегодня, остаётс�
   await expect(page.getByText('Оплатить свет')).toHaveCount(0);
 });
 
-test('замороженная задача в календаре не считается и не краснеет', async ({ page }) => {
+test('замороженная задача в календаре видна в своём дне, но не считается и не краснеет', async ({ page }) => {
   await page.clock.setFixedTime(new Date('2026-09-15T12:00:00'));
   await openApp(page, '/calendar');
   await seed(page, [
@@ -50,5 +50,7 @@ test('замороженная задача в календаре не счит�
   const day = page.getByRole('button', { name: /^10 сентября 2026/ });
   await expect(day).not.toHaveAccessibleName(/просрочен|задач/);
   await day.click();
-  await expect(page.getByText('Отложенный ремонт')).toHaveCount(0);
+  // Но из списка дня не пропадает: иначе её будто удалили.
+  await expect(page.getByText('Отложенный ремонт')).toBeVisible();
+  await expect(page.getByText('четверг', { exact: true })).toBeVisible(); // без «· 1»
 });
