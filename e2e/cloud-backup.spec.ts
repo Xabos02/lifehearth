@@ -80,7 +80,11 @@ test('кнопка: копия в облаке полнее — «Не сейч�
   const manifest = await phone(page, c);
   c.meta = { status: 200, body: { updatedAt: AT, total: 1, manifest } };
   await save(page);
-  expect(await answerConfirm(page, false)).toContain('214 → 0');
+  const asked = await answerConfirm(page, false);
+  expect(asked).toContain('214 → 0');
+  // Новый телефон: «Заменить» здесь стёрла бы единственную копию — вопрос
+  // называет и другую дверь.
+  expect(asked).toContain('Если это новый телефон, выберите «Не сейчас», потом «Восстановить»');
   expect(c.puts).toBe(0);
 
   await save(page);
@@ -124,9 +128,15 @@ test('автокопия: сбой сверки — не пишет и не сч
   await page.evaluate(async () => {
     const { db } = await import('/src/db/db.ts');
     await db.settings.update('app', { cloudBackupFailedAt: new Date(Date.now() - 61 * 60_000).toISOString() });
-    window.dispatchEvent(new Event('focus'));
   });
-  await expect.poll(async () => (await settingsOf(page)).last).not.toBeNull();
+  // Возврат в приложение — на каждом круге: отметка о неудаче видна в базе чуть
+  // раньше, чем отпускает замок прошлой попытки, и одиночный focus мог в него попасть.
+  await expect
+    .poll(async () => {
+      await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+      return (await settingsOf(page)).last;
+    })
+    .not.toBeNull();
   expect(c.puts).toBe(1);
   expect((await settingsOf(page)).failed).toBe(false);
 });

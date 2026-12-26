@@ -1030,8 +1030,8 @@ export const EN: Record<string, string> = {
   'Копия сохранена в облако': 'Backup saved to the cloud',
   '{table}: {had} → {now}': '{table}: {had} → {now}',
   ' от {date}': ' from {date}',
-  'В облаке лежит копия{when}, и в ней БОЛЬШЕ данных, чем на этом устройстве:\n\n{lines}\n\nЗаменить её копией с этого устройства? Разницу вернуть будет неоткуда.':
-    "There's a copy in the cloud{when} with MORE data than on this device:\n\n{lines}\n\nReplace it with the copy from this device? The difference can't be recovered.",
+  'В облаке лежит копия{when}, и в ней БОЛЬШЕ данных, чем на этом устройстве:\n\n{lines}\n\nЕсли это новый телефон, выберите «Не сейчас», потом «Восстановить» — данные вернутся сюда.\n\nЗаменить её копией с этого устройства? Разницу вернуть будет неоткуда.':
+    "There's a copy in the cloud{when} with MORE data than on this device:\n\n{lines}\n\nIf this is a new phone, choose “Not now”, then “Restore” to bring the data here.\n\nReplace it with the copy from this device? The difference can't be recovered.",
   'В облаке лежит копия{when}, но прочитать её не удалось — сколько в ней записей, неизвестно. Если связь плохая, попробуйте позже.\n\nЗаменить её копией с этого устройства? Прежнюю вернуть будет неоткуда.':
     "There's a copy in the cloud{when}, but it couldn't be read, so we don't know how much is in it. If your connection is weak, try again later.\n\nReplace it with the copy from this device? The old one can't be recovered.",
   'Не удалось проверить копию в облаке. Там ничего не изменилось — проверьте связь и попробуйте ещё раз':
