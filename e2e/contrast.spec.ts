@@ -1103,6 +1103,7 @@ async function weakMarks(page: Page, marks: Array<[string, Locator, MarkProp]>):
 }
 
 test('метки и пустые отметки видны: графика от 3:1 в обеих темах', async ({ page }) => {
+  test.setTimeout(60_000); // десяток экранов по две темы
   await openApp(page);
   await page.evaluate(async () => {
     const { db } = await import('/src/db/db.ts');
