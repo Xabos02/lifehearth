@@ -57,7 +57,7 @@ export function TaskCheck({ checked, onChange, color, size = 22 }: Props) {
         borderColor: 'var(--tone)', // рамка цвета проекта и у пустого квадрата — видно цвет
         background: checked ? body : 'transparent',
         // Классический цвет — сам собой, а видимость держит кромка (toneFill).
-        ...(body === color && { borderWidth: 1, boxShadow: `inset 0 0 0 1.5px ${body}` }),
+        ...(body === color && { borderWidth: 1, boxShadow: `inset 0 0 0 1px ${body}` }),
       }}
     >
       {checked && <GFaCheck size={size - 10} style={{ color: checkColor }} />}
