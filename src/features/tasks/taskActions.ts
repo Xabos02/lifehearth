@@ -82,6 +82,11 @@ export async function toggleTask(task: Task): Promise<string | null> {
   return null;
 }
 
+/** Начало периода следующего круга; у задачи без периода его нет. */
+function windowStart(task: Task, nextDue: string): string | null {
+  return task.startDate && task.dueDate ? nextWindowStart(task.startDate, task.dueDate, nextDue) : null;
+}
+
 /** Повтор всё ещё такой, каким его завели из task. Одной метки updatedAt мало:
  *  перенос соседей перенумеровывает весь список, и копия с новым местом
  *  выглядела правленной — после снятой отметки оставались две задачи. */
@@ -94,9 +99,12 @@ async function untouched(spawned: Task, task: Task): Promise<boolean> {
       t.title, t.notes, t.projectId, t.priority, t.dueTime ?? null, t.duration ?? null, t.remindBefore ?? null,
       t.recurrence, t.tags, t.checklist.map((i) => i.text),
     ]);
+  const due = nextOccurrence(rec, task.dueDate);
   return (
     content(spawned) === content(task) &&
-    spawned.dueDate === nextOccurrence(rec, task.dueDate) &&
+    spawned.dueDate === due &&
+    (spawned.startDate ?? null) === windowStart(task, due) &&
+    !spawned.temporary && // повтор по расписанию заводится без этой пометки
     !spawned.goalId && !spawned.frozenAt && !spawned.photos?.length && !spawned.checklist.some((i) => i.done) &&
     (await db.taskFiles.where('taskId').equals(spawned.id).count()) === 0
   );
@@ -127,8 +135,7 @@ async function spawnNext(task: Task, dueDate: string | null): Promise<Task> {
     dueDate,
     // Окно повторяется вместе с дедлайном той же длины: «каждый месяц с 10
     // по 25» остаётся «с 10 по 25», а не превращается в точку.
-    startDate:
-      dueDate && task.startDate && task.dueDate ? nextWindowStart(task.startDate, task.dueDate, dueDate) : null,
+    startDate: dueDate ? windowStart(task, dueDate) : null,
     // Время и напоминание без срока не значат ничего — как в форме задачи.
     dueTime: dueDate ? (task.dueTime ?? null) : null,
     duration: dueDate ? (task.duration ?? null) : null,
@@ -193,10 +200,7 @@ export async function skipTask(task: Task): Promise<void> {
   const nextDue = rec ? nextOccurrence(rec, task.dueDate) : todayKey();
   // Повторяющаяся уносит окно с собой; разовая переносится на сегодня точкой —
   // её окно уже прожито.
-  const nextStart =
-    rec && task.startDate && task.dueDate
-      ? nextWindowStart(task.startDate, task.dueDate, nextDue)
-      : null;
+  const nextStart = rec ? windowStart(task, nextDue) : null;
   await update(db.tasks, task.id, { dueDate: nextDue, startDate: nextStart, skippedCount });
   void scheduleReminder({ ...task, dueDate: nextDue });
 }

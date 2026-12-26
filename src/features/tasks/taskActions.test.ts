@@ -102,6 +102,35 @@ describe('повторяющаяся задача: отметить и снят�
     expect((await db.tasks.toArray()).filter((t) => !t.deletedAt).map((t) => t.id)).toEqual([task.id]);
   });
 
+  it.each([
+    ['сменили начало периода — остаётся', { startDate: '2026-10-05' }, null],
+    ['сделали «Временной» — остаётся', { temporary: true }, null],
+    ['сменилось только место — уходит', { sortOrder: 3000 }, expect.any(String)],
+  ])('повтор с периодом при снятии отметки: %s', async (_, edit, deletedAt) => {
+    const task = await create(db.tasks, {
+      title: 'Показания счётчиков',
+      notes: '',
+      projectId: null,
+      goalId: null,
+      priority: 0,
+      startDate: '2026-09-10',
+      dueDate: '2026-09-25',
+      dueTime: null,
+      duration: null,
+      remindBefore: null,
+      completedAt: null,
+      checklist: [],
+      recurrence: { type: 'monthly', interval: 1, dayOfMonth: 25 },
+      tags: [],
+      sortOrder: 1000,
+    });
+    await toggleTask(task);
+    const done = (await db.tasks.get(task.id))!;
+    await db.tasks.update(done.spawnedId!, { ...edit, updatedAt: '2099-01-01T10:00:00.000Z' });
+    await toggleTask(done);
+    expect((await db.tasks.get(done.spawnedId!))?.deletedAt).toEqual(deletedAt);
+  });
+
   it('повтор, который уже тронули (выполнили), при снятии отметки не трогается', async () => {
     const task = await create(db.tasks, {
       title: 'Отчёт',
