@@ -1127,10 +1127,11 @@ export function ChatTab({ familyId }: { familyId: string }) {
     inputRef.current?.focus();
   }
 
-  /** Правка кончилась — в поле снова недописанное, которое в нём было. */
+  /** Правка кончилась — в поле снова недописанное, которое в нём было, с цитатой. */
   function endEdit(): string {
     const draft = loadDraft(familyId)?.text ?? '';
     setEditingId(null);
+    setReplyPick(null); // цитата — тоже из черновика
     setText(draft);
     return draft;
   }

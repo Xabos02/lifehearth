@@ -152,3 +152,17 @@ test('«Редактировать» и «Ответить» ставят кур
   await page.getByRole('button', { name: 'Ответить' }).click();
   await expect(input(page)).toBeFocused();
 });
+
+test('после правки сообщения возвращается и цитата ответа', async ({ page }) => {
+  await openApp(page, '/more/family');
+  await seedMine(page);
+  await page.getByText('Заберёшь колёса в субботу?').click();
+  await page.getByRole('button', { name: 'Ответить' }).click();
+  await input(page).fill('Да, в семь');
+  await openEdit(page);
+  await expect(page.getByRole('button', { name: 'Отменить ответ' })).toHaveCount(0);
+  await input(page).fill('Заберу вечером');
+  await page.getByRole('button', { name: 'Отправить' }).click();
+  await expect(input(page)).toHaveValue('Да, в семь');
+  await expect(page.getByRole('button', { name: 'Отменить ответ' })).toBeVisible();
+});
