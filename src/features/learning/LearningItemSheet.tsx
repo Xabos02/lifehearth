@@ -6,7 +6,7 @@ import { SegmentedControl } from '../../components/ui/SegmentedControl';
 import { Sheet } from '../../components/ui/Sheet';
 import { db } from '../../db/db';
 import { alive, create, now, remove, update } from '../../db/repo';
-import { parseDecimal } from '../../lib/decimal';
+import { decimalChars, parseDecimal } from '../../lib/decimal';
 import { t } from '../../lib/i18n';
 import type { LearningItem, LearningKind } from '../../db/types';
 import { confirmAction } from '../../components/ui/confirmStore';
@@ -81,7 +81,9 @@ function ItemForm({ item, onClose }: { item: LearningItem | null; onClose: () =>
     if (savingRef.current) return; // защита от дабл-тапа
     savingRef.current = true;
     try {
-      const progressTarget = unit === 'percent' ? 100 : Math.max(1, parseDecimal(targetStr) || 1);
+      // Поле стёрли — остаётся прежняя цель: единица срезала бы и прогресс.
+      const kept = item?.progressUnit === unit ? item.progressTarget : 1;
+      const progressTarget = unit === 'percent' ? 100 : Math.max(1, parseDecimal(targetStr) || kept);
       const base = {
         title: trimmed,
         author: author.trim(),
@@ -187,9 +189,9 @@ function ItemForm({ item, onClose }: { item: LearningItem | null; onClose: () =>
         {unit !== 'percent' && (
           <Field label={t(TARGET_LABEL[unit])}>
             <Input
-              inputMode="numeric"
+              inputMode={unit === 'hours' ? 'decimal' : 'numeric'}
               value={targetStr}
-              onChange={(e: ChangeEvent<HTMLInputElement>) => setTargetStr(e.target.value)}
+              onChange={(e: ChangeEvent<HTMLInputElement>) => setTargetStr(decimalChars(e.target.value))}
               placeholder={t(TARGET_HINT[unit])}
             />
           </Field>

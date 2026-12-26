@@ -8,7 +8,7 @@ import { Sheet } from '../../components/ui/Sheet';
 import { db } from '../../db/db';
 import { create, remove, update } from '../../db/repo';
 import type { ExpenseItem, ExpenseKind, ExpenseRecurrence } from '../../db/types';
-import { parseDecimal } from '../../lib/decimal';
+import { decimalChars, parseDecimal } from '../../lib/decimal';
 import { EXPENSE_CATEGORY_SUGGESTIONS } from '../../lib/finance';
 import { codeOf, labelOf, t } from '../../lib/i18n';
 import { confirmAction } from '../../components/ui/confirmStore';
@@ -98,7 +98,7 @@ function ExpenseForm({ item, onClose }: { item: ExpenseItem | null; onClose: () 
         <Input
           inputMode="decimal"
           value={amountStr}
-          onChange={(e: ChangeEvent<HTMLInputElement>) => setAmountStr(e.target.value)}
+          onChange={(e: ChangeEvent<HTMLInputElement>) => setAmountStr(decimalChars(e.target.value))}
           placeholder="0"
         />
       </Field>

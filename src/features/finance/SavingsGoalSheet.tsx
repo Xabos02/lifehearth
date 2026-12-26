@@ -4,7 +4,7 @@ import { AutoGrowTextarea, Field, Input } from '../../components/ui/Input';
 import { Sheet } from '../../components/ui/Sheet';
 import { db } from '../../db/db';
 import { create, remove, update } from '../../db/repo';
-import { parseDecimal } from '../../lib/decimal';
+import { decimalChars, parseDecimal } from '../../lib/decimal';
 import { decimal } from '../health/workoutText';
 import { t } from '../../lib/i18n';
 import type { SavingsGoal } from '../../db/types';
@@ -95,7 +95,7 @@ function GoalForm({ goal, onClose }: { goal: SavingsGoal | null; onClose: () => 
             <Input
               inputMode="decimal"
               value={amountStr}
-              onChange={(e: ChangeEvent<HTMLInputElement>) => setAmountStr(e.target.value)}
+              onChange={(e: ChangeEvent<HTMLInputElement>) => setAmountStr(decimalChars(e.target.value))}
               placeholder="0"
             />
           </Field>

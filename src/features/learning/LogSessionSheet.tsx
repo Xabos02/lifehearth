@@ -5,7 +5,7 @@ import { Haptic } from '../../components/ui/Haptic';
 import { Sheet } from '../../components/ui/Sheet';
 import type { LearningItem } from '../../db/types';
 import { formatDuration } from '../../lib/duration';
-import { parseDecimal } from '../../lib/decimal';
+import { decimalChars, parseDecimal } from '../../lib/decimal';
 import { t } from '../../lib/i18n';
 import { logSession } from './session';
 import { useUnsaved } from '../../components/ui/unsaved';
@@ -81,7 +81,7 @@ function SessionForm({ item, onClose }: { item: LearningItem; onClose: () => voi
         <Input
           inputMode="decimal"
           value={customStr}
-          onChange={(e: ChangeEvent<HTMLInputElement>) => setCustomStr(e.target.value)}
+          onChange={(e: ChangeEvent<HTMLInputElement>) => setCustomStr(decimalChars(e.target.value))}
           placeholder={t('Например, 2,5')}
         />
       </Field>

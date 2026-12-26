@@ -82,3 +82,32 @@ test('занятие «1,5» часа — это полтора часа', async
   await typeIn(page.getByLabel('Или своё время, часов'), '1,5');
   await expect(page.getByRole('button', { name: /^Записать 1\s*ч\s*30/ })).toBeVisible();
 });
+
+test('«340 стр» в цели книги — 340 страниц, стёртое поле прогресс не срезает', async ({ page }) => {
+  await openApp(page, '/more/learning');
+  await page.evaluate(async () => {
+    const { create } = await import('/src/db/repo.ts');
+    const { db } = await import('/src/db/db.ts');
+    await create(db.learningItems, {
+      title: 'Детство', author: '', kind: 'book', status: 'inProgress', goalId: null, progressUnit: 'pages',
+      progressTarget: 300, progressCurrent: 120, notes: '', dueDate: null, startedAt: null, finishedAt: null,
+    } as never);
+  });
+  const saved = () =>
+    page.evaluate(async () => {
+      const { db } = await import('/src/db/db.ts');
+      const i = (await db.learningItems.toArray())[0];
+      return [i.progressTarget, i.progressCurrent];
+    });
+  await page.getByText('Детство').click();
+  const edit = async (value: string) => {
+    await page.getByRole('button', { name: /Изменить|Редактировать/ }).first().click();
+    await typeIn(page.getByLabel('Всего страниц'), value);
+    await page.getByRole('button', { name: 'Сохранить' }).click();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+  };
+  await edit('340 стр');
+  expect(await saved()).toEqual([340, 120]);
+  await edit('');
+  expect(await saved()).toEqual([340, 120]);
+});

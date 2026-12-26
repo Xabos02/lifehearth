@@ -4,7 +4,7 @@ import { db } from '../../db/db';
 import { create, remove, update } from '../../db/repo';
 import type { Goal, GoalProgressMode, GoalStatus } from '../../db/types';
 import { PRESET_COLORS, isLightColor, ON_COLOR_DARK, swatchEdge } from '../../lib/colors';
-import { parseDecimal } from '../../lib/decimal';
+import { decimalChars, parseDecimal } from '../../lib/decimal';
 import { t } from '../../lib/i18n';
 import { Button } from '../../components/ui/Button';
 import { AutoGrowTextarea, Field, Input } from '../../components/ui/Input';
@@ -170,7 +170,7 @@ function GoalEditForm({
                 <Input
                   inputMode="decimal"
                   value={targetValue}
-                  onChange={(e: ChangeEvent<HTMLInputElement>) => setTargetValue(e.target.value)}
+                  onChange={(e: ChangeEvent<HTMLInputElement>) => setTargetValue(decimalChars(e.target.value))}
                   placeholder="20"
                 />
               </Field>
