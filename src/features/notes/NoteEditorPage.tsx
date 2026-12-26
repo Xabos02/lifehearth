@@ -66,6 +66,7 @@ import { HIT_SLOP_44 } from '../../components/ui/hitSlop';
 import { confirmAction } from '../../components/ui/confirmStore';
 import { buzz } from '../../lib/feedback';
 import { saveBeforeReload } from '../../lib/updateReload';
+import { noteSearch } from './noteSearch';
 
 const AUTOSAVE_MS = 600;
 
@@ -226,6 +227,13 @@ export function NoteEditorPage() {
   // создаётся заметка на адресе удалённой или ненайденной.
   const routeRef = useRef(routeId);
   const stillHere = () => !leavingRef.current && window.location.pathname.endsWith(`/notes/${routeRef.current}`);
+  // Ушли не в «Заметки» (тап по уведомлению) — прошлый поиск там больше не ждёт.
+  useEffect(
+    () => () => {
+      if (!/\/notes(\/|$)/.test(window.location.pathname)) noteSearch.query = '';
+    },
+    [],
+  );
   const flushRef = useRef<() => Promise<void>>(() => Promise.resolve());
   // Последняя автозаглавная — чтобы человек мог её отменить (см. autocapitalize.ts).
   const capMemo = useRef<CapitalizeMemo | null>(null);

@@ -47,6 +47,7 @@ import { buzz } from '../../lib/feedback';
 import { ICON } from '../../components/ui/icons';
 import { useToast } from '../../components/ui/toastContext';
 import { SECTION_BY_ID } from '../../lib/sections';
+import { noteSearch } from './noteSearch';
 
 // Знак раздела «Заметки» — из реестра (PROTOCOL §20): тот же значок, что у вкладки.
 const NotesIcon = SECTION_BY_ID.get('notes')!.icon;
@@ -430,17 +431,13 @@ function NoteRow({
 // лишняя сущность: адрес заметки важен (шарится, восстанавливается), адрес
 // папки — нет.
 let lastOpenFolder: string | null = null;
-// Запрос, с которым ушли в найденную заметку: возврат из неё — к тем же
-// результатам. Живёт один возврат: заход в «Заметки» с другого экрана
-// показывает список, а не вчерашний поиск.
-let queryBeforeNote = '';
 
 export function NotesPage() {
   const navigate = useNavigate();
   const toast = useToast();
-  const [query, setQuery] = useState(queryBeforeNote);
+  const [query, setQuery] = useState(noteSearch.query);
   useEffect(() => {
-    queryBeforeNote = '';
+    noteSearch.query = '';
   }, []);
   // Открытая папка. null — корень, «Все заметки».
   const [openFolder, setOpenFolderState] = useState<string | null>(lastOpenFolder);
@@ -656,7 +653,7 @@ export function NotesPage() {
           q={q}
           folder={q ? folders.find((f) => f.id === n.folderId)?.name : undefined}
           onOpen={() => {
-            queryBeforeNote = query;
+            noteSearch.query = query;
             navigate(`/notes/${n.id}`);
           }}
           onDelete={() => del(n)}
