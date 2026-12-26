@@ -34,9 +34,17 @@ export function dropUnsaved(): void {
 
 /** Дописать спасённое в базу. Возвращает id, если это была новая заметка. */
 export async function recoverUnsaved(): Promise<string | null> {
-  const raw = localStorage.getItem(KEY);
-  if (!raw) return null;
-  const { id, at, ...note } = JSON.parse(raw) as UnsavedNote & { at: string };
+  let kept: (UnsavedNote & { at: string }) | null;
+  try {
+    kept = JSON.parse(localStorage.getItem(KEY) ?? 'null');
+  } catch {
+    // Битую копию не прочитать и в следующий раз, а открытие любой заметки
+    // ждёт этой функции — без стирания все открывались бы пустыми.
+    dropUnsaved();
+    return null;
+  }
+  if (!kept) return null;
+  const { id, at, ...note } = kept;
   // Транзакция — чтобы два захода подряд не создали заметку дважды.
   try {
     const created = await db.transaction('rw', db.notes, async () => {

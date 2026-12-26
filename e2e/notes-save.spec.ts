@@ -168,6 +168,17 @@ test.describe('перезагрузка сразу после набора', () 
     expect(await notes(page)).toHaveLength(1);
   });
 
+  // Битая копия роняла чтение до открытия заметки: любая открывалась пустой,
+  // и так каждый раз — копию никто не стирал.
+  test('битая копия не мешает открыть заметку', async ({ page }) => {
+    await openApp(page, '/notes');
+    const id = await seedNote(page, 'Старое');
+    await page.evaluate(() => localStorage.setItem('life-hub-unsaved-note', '{"id":'));
+    await page.goto(`/notes/${id}`);
+    await expect(page.locator('.note-editor')).toContainText('Старое');
+    expect(await page.evaluate(() => localStorage.getItem('life-hub-unsaved-note'))).toBeNull();
+  });
+
   test('правка новее с другого устройства не затирается спасённым', async ({ page }) => {
     await openApp(page, '/notes');
     const id = await seedNote(page, 'Старое');
