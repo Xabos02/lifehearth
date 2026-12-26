@@ -188,7 +188,8 @@ function counts(n: number, before: string, after: string): boolean {
 function countsEn(after: string): boolean {
   const [a, b = ''] = nextWords(after);
   if (/^(?:different|separate|other|nearby|local)$/.test(a)) return /(?:s|people|children|women|men)$/.test(b);
-  return COUNTED_EN.test(a) || (COUNTED_EN.test(`${a}s`) && /^(?:an?|per)$/.test(b)); // «1 page a day»
+  // «1 page a day», но не «at 10 place an order».
+  return COUNTED_EN.test(a) || (COUNTED_EN.test(`${a}s`) && /^\s*\S+\s(?:an?|per)\s(?:minute|hour|day|night|week|month|year)\b/i.test(after));
 }
 
 /** Единая точка разбора: грамматика выбирается по языку интерфейса. */
@@ -239,17 +240,18 @@ function parseQuickTaskRu(raw: string): ParsedTask {
   // частью дня нет дела («завтра вечером, в 8 ужин») или его нет у самого часа
   // («ужин вечером, в 8», «встреча вечером, в 7 у метро»).
   const PART = '(утром|дн[её]м|вечером|ночью|утра|дня|вечера|ночи)';
+  const WORD = '(утром|дн[её]м|вечером|ночью)'; // перед часом — только так: «через 3 дня в 10»
   text = text.replace(
     new RegExp(`^(\\s(?:(?:(?:во?|на|ко?|до)\\s)?(?:(?:следующ|эт|ближайш)\\S+\\s)?(?:\\d{1,2}\\s)?${DATE_WORD},?\\s)?${PART}),(?=\\s)`, 'i'),
     '$1',
   );
   let hourAt = -1; // где стоял вырезанный час — по нему выбирается день недели
   let clock = cut(
-    new RegExp(`\\s(?:${PART}\\s)?(?:(?:в|к|до|на|с)\\s)?([01]?\\d|2[0-3]):([0-5]\\d)(?:\\s${PART})?,?(?=\\s)`, 'i'),
+    new RegExp(`\\s(?:${WORD}\\s)?(?:(?:в|к|до|на|с)\\s)?([01]?\\d|2[0-3]):([0-5]\\d)(?:\\s${PART})?,?(?=\\s)`, 'i'),
   );
   if (!clock) {
     const bare = new RegExp(
-      `\\s(?:${PART}\\s)?в\\s([01]?\\d|2[0-3])()(?:\\s(?:час(?:а|ов)?(?:\\s${PART})?|${PART}))?,?(?=\\s)`,
+      `\\s(?:${WORD}\\s)?в\\s([01]?\\d|2[0-3])()(?:\\s(?:час(?:а|ов)?(?:\\s${PART})?|${PART}))?,?(?=\\s)`,
       'gi',
     );
     for (const m of text.matchAll(bare)) {
@@ -272,10 +274,11 @@ function parseQuickTaskRu(raw: string): ParsedTask {
       const at = clock.index!; // час уже вырезан: с этого места — то, что стояло за ним
       const tail = clock[0].endsWith(',') ? '' : text.slice(at).split(',')[0];
       let from = text.lastIndexOf(',', at) + 1;
-      if (from && !text.slice(from, at).trim() && /^\s*$|^\s(?:у|со?|во?|на|около|возле)\s/i.test(tail)) {
+      // «Вечером гости, в 10 на рынок» — уже утро другого дела: с девяти место не в счёт.
+      const ownless = h < 9 ? /^\s*$|^\s(?:у|со?|во?|на|около|возле)\s/i : /^\s*$/;
+      if (from && !text.slice(from, at).trim() && ownless.test(tail)) {
         from = text.lastIndexOf(',', from - 2) + 1;
       }
-      const WORD = '(утром|дн[её]м|вечером|ночью)';
       const left = text.slice(from, at).match(new RegExp(`(\\S*)\\s${WORD}(?=[\\s,]|$)(?!\\sрожд)`, 'i'));
       const far =
         left ??
@@ -362,8 +365,8 @@ function parseQuickTaskRu(raw: string): ParsedTask {
   if (!dueDate && !periodRejected) {
     // «iOS 18.2», «обновить Safari до 18.2», «12.5 тысяч» — не даты. Считают после
     // дроби в родительном: «5.9 литра», а «5.9 литр молока купить» — дата.
-    const VERSION = /\s(?:верси\S*|v|ios|ipados|macos|android|windows|рейтинг|оценка|вес)$/i;
-    const UPDATE = /\sобнов\S*\s(?:.*\s)?\S*[a-z]\S*$/i;
+    const VERSION = /\s(?:верси\S*|v|ios|ipados|macos|android|windows)$/i;
+    const UPDATE = /\sобнов\S*\s\S*[a-z]\S*$/i; // «обновить цены на ozon до 5.9» — срок
     const UNIT = /^\s(?:тыс(?:яч[аи]?)?|млн|млрд|миллион(?:а|ов)|руб(?:л(?:я|ей))?|₽|%|процент(?:а|ов)|кг|г|км|м|л|мл|литр(?:а|ов)|метр(?:а|ов)|час(?:а|ов))(?=[\s,.])/i;
     let seen = 0;
     for (const m of text.matchAll(/\s(?:(к|до|на|с)\s)?(\d{1,2})\.(\d{1,2})(?:\.(\d{4}))?(,?)(?=\s)/gi)) {
@@ -372,13 +375,14 @@ function parseQuickTaskRu(raw: string): ParsedTask {
       const day = ` ${m[2]}.${m[3]}`;
       seen = whole.indexOf(day, seen) + day.length;
       const next = whole.slice(seen);
-      if (VERSION.test(before) || (/^до$/i.test(m[1]) && m[3].length === 1 && UPDATE.test(before))) continue;
+      if (VERSION.test(before)) continue;
+      if (m[3].length === 1 && ((+m[2] < 6 && /\sрейтинг$/i.test(before)) || (/^до$/i.test(m[1]) && UPDATE.test(before)))) continue;
       // «15.09» так пишут только дату; «м Сокол», «г. Тверь» — не метры и граммы.
       if (UNIT.test(next) && !/^ \d\d\.0/.test(day) && !/^\s[мг]\.?\s\p{Lu}/u.test(next)) continue;
       // Перед запятой месяц — двумя цифрами: «Safari 18.2, проверить» — не
       // февраль. Но предлог, начало фразы и час следом («5.9, в 18:00») — дата.
       const loose = m[5] && m[3].length === 1 && !m[4] && !m[1] && before.trim();
-      if (loose && !/^,\s(?:в\s\d|\d{1,2}:)/.test(next)) continue;
+      if (loose && (/\s(?:оценка|вес)$/i.test(before) || !/^,\s(?:в\s\d|\d{1,2}:)/.test(next))) continue;
       const d = explicitDate(parseInt(m[2], 10), parseInt(m[3], 10) - 1, m[4] ? parseInt(m[4], 10) : null);
       if (d) {
         dueDate = d;
