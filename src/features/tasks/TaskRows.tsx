@@ -16,7 +16,7 @@ import { TaskItem } from './TaskItem';
 import { ICON } from '../../components/ui/icons';
 import { HIT_SLOP_44 } from '../../components/ui/hitSlop';
 import { useToast } from '../../components/ui/toastContext';
-import { toneVars } from '../../lib/colors';
+import { toneFill } from '../../lib/colors';
 import { formatDueDate, formatRu, toKey } from '../../lib/dates';
 import { unfreezeAll, unfreezeTask } from './taskActions';
 
@@ -33,7 +33,7 @@ import { unfreezeAll, unfreezeTask } from './taskActions';
  *  (облик Abacus, макет 02, решение Влада 20.11.2026). Эмодзи проекта в базе
  *  остаётся: это выбор человека, просто список его больше не рисует. */
 export function ProjectDot({ color }: { color: string }) {
-  return <span aria-hidden className="user-tone size-2.5 shrink-0 rounded-full" style={{ ...toneVars(color), background: 'var(--tone)' }} />;
+  return <span aria-hidden className="user-tone size-2.5 shrink-0 rounded-full" style={toneFill(color)} />;
 }
 
 /** Строки задач — без своей карточки: карточкой служит секция проекта, где
@@ -135,7 +135,7 @@ export function CompletedSubsection({
         {/* Полоска выполнения — в этой же строке, а не своей: экран не растёт
             ни на пиксель (вариант Б канвы design/project-progress, выбор
             владельца 16.11.2026). Цифра несёт значение, полоска — образ:
-            заливка цветом проекта, в светлой теме он темнее (user-tone).
+            заливка цветом проекта, в светлой теме он темнее (toneFill).
             Дорожка — border-strong: surface-2 в светлой давал 1.06 к фону,
             пустой части полоски на экране не было. */}
         {progress !== null && (
@@ -143,7 +143,7 @@ export function CompletedSubsection({
             <span className="h-1 min-w-0 flex-1 overflow-hidden rounded-full bg-lh-border-strong" aria-hidden>
               <span
                 className="user-tone block h-1 rounded-full transition-[width] duration-300 motion-reduce:transition-none"
-                style={{ ...toneVars(color || 'var(--lh-accent)'), width: `${progress}%`, background: 'var(--tone)' }}
+                style={{ ...toneFill(color || 'var(--lh-accent)'), width: `${progress}%` }}
               />
             </span>
             {/* Диктору — со смыслом, а не «Выполненные 7 70%» двумя числами подряд. */}

@@ -7,7 +7,7 @@ import { ICON } from '../../../components/ui/icons';
 import { confirmAction } from '../../../components/ui/confirmStore';
 import { useToast } from '../../../components/ui/toastContext';
 import { useSettings } from '../../../hooks/useSettings';
-import { toneVars } from '../../../lib/colors';
+import { toneFill } from '../../../lib/colors';
 import { t, tPlural } from '../../../lib/i18n';
 import { formatRu, todayKey } from '../../../lib/dates';
 import { ENERGY_LABEL } from '../../../lib/energy';
@@ -160,7 +160,7 @@ export function LiveFinish() {
                   <span className={`flex min-w-0 items-center gap-3 ${hasKm ? 'flex-auto' : 'flex-1'}`}>
                     <span
                       className={`user-tone size-2.5 shrink-0 rounded-full ${keep[k] ? '' : 'ring-1 ring-inset ring-lh-text-secondary'}`}
-                      style={keep[k] ? { ...toneVars(color), background: 'var(--tone)' } : undefined}
+                      style={keep[k] ? toneFill(color) : undefined}
                       aria-hidden
                     />
                     <span className={`min-w-0 flex-1 ${keep[k] ? '' : 'py-1'}`}>

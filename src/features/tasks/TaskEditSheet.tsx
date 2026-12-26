@@ -49,7 +49,7 @@ import { ColorSwatches } from '../../components/ui/ColorSwatches';
 import { MicButton } from '../../components/ui/MicButton';
 import { addDaysKey, formatDueDate, formatRu, todayKey, WEEKDAY_LABELS } from '../../lib/dates';
 import { describeRecurrence } from '../../lib/recurrence';
-import { PRESET_COLORS, toneVars } from '../../lib/colors';
+import { PRESET_COLORS, toneFill } from '../../lib/colors';
 import { ALLDAY_REMIND_TIME, cancelReminder, scheduleReminder } from '../../lib/push';
 import { compressImage } from '../../lib/image';
 import { syncTaskPhotos } from '../../lib/taskPhotos';
@@ -764,7 +764,7 @@ function TaskEditForm({ onClose, onCreated, task, defaults }: TaskEditProps) {
           <span className="sr-only">{`${t('Задача')}: `}</span>
           {project ? (
             <>
-              <span aria-hidden="true" className="user-tone size-2 shrink-0 rounded-full" style={{ ...toneVars(project.color), background: 'var(--tone)' }} />
+              <span aria-hidden="true" className="user-tone size-2 shrink-0 rounded-full" style={toneFill(project.color)} />
               {projectPath.map((p, i) => (
                 <Fragment key={p.id}>
                   {i > 0 && <GFaChevronRight size={ICON.inline} className="shrink-0" />}

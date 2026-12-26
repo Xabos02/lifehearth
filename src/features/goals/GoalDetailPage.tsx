@@ -23,7 +23,7 @@ import { db } from '../../db/db';
 import { alive, update } from '../../db/repo';
 import { decimalChars, parseDecimal } from '../../lib/decimal';
 import { decimal } from '../health/workoutText';
-import { toneVars } from '../../lib/colors';
+import { toneFill, toneVars } from '../../lib/colors';
 import type { Goal, LearningItem, LearningKind, Task } from '../../db/types';
 import { formatRu, fromKey, todayKey } from '../../lib/dates';
 import { formatNum } from '../../lib/finance';
@@ -204,7 +204,7 @@ export function GoalDetailPage() {
           </div>
         </div>
         <span className="mt-5 inline-flex items-center gap-2 text-xs text-lh-text-secondary">
-          <span className="user-tone size-2 rounded-full" style={{ ...toneVars(goal.color), background: 'var(--tone)' }} />
+          <span className="user-tone size-2 rounded-full" style={toneFill(goal.color)} />
           {t(STATUS_LABEL[goal.status])}
         </span>
         <h1 className="mt-2 w-full break-words px-4 text-2xl font-light leading-tight tracking-tight">{goal.title}</h1>
@@ -249,6 +249,8 @@ export function GoalDetailPage() {
               update(db.goals, goal.id, { progressManual: Number(e.target.value) })
             }
             className="user-tone w-full"
+            // Здесь и классический цвет темнее (не toneBody): под светлый
+            // accent-color Chrome сам красит дорожку почти чёрным.
             style={{ ...toneVars(goal.color), accentColor: 'var(--tone)' }}
           />
         </div>

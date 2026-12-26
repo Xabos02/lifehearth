@@ -1,3 +1,5 @@
+import type { CSSProperties } from 'react';
+
 /** Прежний набор. Список закреплён: по нему считается цвет участника семьи
  *  (familyRepo — хеш по длине), и вставка сменила бы цвет людям, а первый —
  *  цвет по умолчанию. Новые цвета — в SWATCHES. */
@@ -54,7 +56,7 @@ export const CLASSIC: Swatch[] = [
   { value: '#4fc3ff', name: 'Голубой' },
   { value: '#2563ff', name: 'Синий' },
   { value: '#a42bf2', name: 'Фиолетовый' },
-  { value: '#ff99cc', name: 'Розовый' },
+  { value: '#ff5cad', name: 'Розовый' },
   { value: '#a85f24', name: 'Коричневый' },
   { value: '#000000', name: 'Чёрный' },
   { value: '#808080', name: 'Серый' },
@@ -96,7 +98,7 @@ export const SWATCHES: Swatch[] = [
   { value: '#8e5ffa', name: 'Сине-фиолетовый' },
   { value: '#c084fc', name: 'Сиреневый' },
   { value: '#e879f9', name: 'Фуксия' },
-  { value: '#f472b6', name: 'Тёмно-розовый' },
+  { value: '#f472b6', name: 'Светло-розовый' },
   { value: '#ec4899', name: 'Маджента' },
   { value: '#78716c', name: 'Каменный' },
 ];
@@ -157,10 +159,10 @@ export function isLightColor(hex: string): boolean {
  *  выбор владельца 23.12.2026). Каналы умножаются на одно число в линейном
  *  свете — оттенок остаётся, меняется яркость. Меряем по худшей светлой
  *  поверхности (--lh-surface-2 = #eff0f4), цель 3.1 — запас на округление. */
-export function toneOnLight(color: string): string {
+export function toneOnLight(color: string, ratio = 3.1): string {
   const h = hex6(color);
   if (!/^[\da-f]{6}$/i.test(h)) return color; // токен темы уже подобран под неё
-  const k = ((luminance('eff0f4') + 0.05) / 3.1 - 0.05) / luminance(h);
+  const k = ((luminance('eff0f4') + 0.05) / ratio - 0.05) / luminance(h);
   if (!(k < 1)) return color;
   return toHex(linear(h).map((c) => c * k));
 }
@@ -181,8 +183,23 @@ export function toneOnDark(color: string, ratio = 3.1): string {
 
 /** Пользовательский цвет метки. Ставится вместе с классом user-tone (index.css):
  *  он выбирает нужную из двух переменных по теме, а красит элемент var(--tone). */
-export function toneVars(color: string): Record<`--tone-${'dark' | 'light'}`, string> {
-  return { '--tone-dark': toneOnDark(color), '--tone-light': toneOnLight(color) };
+export function toneVars(color: string, ratio?: number): Record<`--tone-${'dark' | 'light'}`, string> {
+  return { '--tone-dark': toneOnDark(color, ratio), '--tone-light': toneOnLight(color, ratio) };
+}
+
+/** Чем залить метку: классический цвет остаётся собой в обеих темах (Влад,
+ *  26.12.2026: «классические цвета должны быть классическими» — жёлтый,
+ *  затемнённый до 3:1, читался горчичным), остальные — прежним var(--tone). */
+export function toneBody(color: string): string {
+  return CLASSIC.some((c) => c.value === color) ? color : 'var(--tone)';
+}
+
+/** Метка целиком — точка или полоса. Видимость классическому держит кромка в
+ *  пиксель тем же цветом, доведённым до 3:1: внутри метки, размер прежний.
+ *  ratio — запас для цветной подложки: у выбранного дня в барабане 3.6. */
+export function toneFill(color: string, ratio?: number): CSSProperties {
+  const background = toneBody(color);
+  return { ...toneVars(color, ratio), background, boxShadow: background === color ? 'inset 0 0 0 1px var(--tone)' : undefined };
 }
 
 /** Кружок выбора цвета показывает сам цвет, поэтому белому на белой шторке и

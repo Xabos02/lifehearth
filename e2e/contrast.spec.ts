@@ -720,8 +720,42 @@ test('задачи: у проекта любого цвета видны и ци
   await expect(page.getByText('Каменный', { exact: true })).toBeAttached();
   const bad = await scanThemes(page, 'проекты');
   const dot = (name: string) => page.locator('section', { has: page.getByText(name, { exact: true }) }).locator('.user-tone').first();
-  bad.push(...(await weakMarks(page, names.map((n) => [`точка «${n}»`, dot(n), 'backgroundColor'] as [string, Locator, MarkProp]))));
+  // Классические (первые 12) залиты чистым цветом, 3:1 у них держит кромка.
+  bad.push(...(await weakMarks(page, names.map((n, i) => [`точка «${n}»`, dot(n), i < 12 ? 'boxShadow' : 'backgroundColor'] as [string, Locator, MarkProp]))));
+  // После замера стоит светлая тема: жёлтый в ней жёлтый, а не горчичный.
+  await expect(dot('Жёлтый')).toHaveCSS('background-color', 'rgb(255, 230, 0)');
   expect(bad, `пар ниже порога: ${bad.length}`).toEqual([]);
+});
+
+// Выбранный день барабана стоит на золотой подложке — поверхность светлее (в
+// тёмной теме) той, к которой подобран тон меток: чёрный давал там 2.66.
+test('барабан тренировок: точка любого классического цвета видна и на выбранном дне', async ({ page }) => {
+  await openApp(page);
+  await page.evaluate(async () => {
+    const { db } = await import('/src/db/db.ts');
+    const { todayKey } = await import('/src/lib/dates.ts');
+    const now = new Date().toISOString();
+    await db.workouts.put({
+      id: 'cw', createdAt: now, updatedAt: now, deletedAt: null, date: todayKey(), type: 'run', minutes: 30,
+      distanceKm: null, effort: null, note: '', source: 'manual',
+    } as never);
+  });
+  await page.goto('/more/health');
+  // Подложка — соседний слой под лентой, а weakMarks берёт фон у предков.
+  await page.addStyleTag({ content: '[data-testid=workout-week] [aria-pressed=true] { background: var(--lh-accent-dim) }' });
+  const dot = page.getByTestId('workout-week').locator('[aria-pressed=true] .user-tone');
+  const bad: string[] = [];
+  for (const color of ['#000000', '#a42bf2', '#ff8000']) {
+    await page.evaluate(async (workoutColor) => {
+      const { db } = await import('/src/db/db.ts');
+      await db.settings.update('app', { workoutColor });
+    }, color);
+    await expect.poll(() => dot.evaluate((e) => getComputedStyle(e).backgroundColor)).toBe(
+      { '#000000': 'rgb(0, 0, 0)', '#a42bf2': 'rgb(164, 43, 242)', '#ff8000': 'rgb(255, 128, 0)' }[color],
+    );
+    bad.push(...(await weakMarks(page, [[`точка ${color}`, dot, 'boxShadow']])));
+  }
+  expect(bad).toEqual([]);
 });
 
 // Кнопки, перекрашенные через className, проигрывали классу варианта Button:
@@ -1179,7 +1213,7 @@ test('метки и пустые отметки видны: графика от 
 
   await check('/tasks', [
     ['галочка задачи', page.getByRole('button', { name: 'Выполнить' }), 'borderTopColor'],
-    ['точка проекта', at('span[aria-hidden].size-2\\.5.rounded-full'), 'backgroundColor'],
+    ['точка проекта', at('span[aria-hidden].size-2\\.5.rounded-full'), 'boxShadow'],
     ['полоса низкого приоритета', at('[data-task-id="mt1"] span[aria-hidden].w-1'), 'backgroundColor'],
   ]);
   // Отметка о фото — золотой капсулой, а не серым среди серого; у сделанной
@@ -1190,15 +1224,15 @@ test('метки и пустые отметки видны: графика от 
   await expect(photo.nth(1)).toBeVisible();
   await expect(photo.nth(1)).not.toHaveClass(/bg-lh-accent-dim/);
   bad.push(...(await scanThemes(page, 'задачи с фото и «Выполненные»')));
-  bad.push(...(await weakMarks(page, [['отмеченная галочка', page.getByRole('button', { name: 'Снять отметку' }), 'backgroundColor']])));
+  bad.push(...(await weakMarks(page, [['отмеченная галочка', page.getByRole('button', { name: 'Снять отметку' }), 'borderTopColor']])));
   await page.getByText('Задача с фото').click();
   const grip = at('.w-9.h-1');
   await expect(grip).toBeVisible();
-  bad.push(...(await weakMarks(page, [['ручка шторки', grip, 'backgroundColor'], ['точка проекта в шапке', at('h2 span[aria-hidden].size-2'), 'backgroundColor']])));
+  bad.push(...(await weakMarks(page, [['ручка шторки', grip, 'backgroundColor'], ['точка проекта в шапке', at('h2 span[aria-hidden].size-2'), 'boxShadow']])));
 
   await check('/calendar', [['точка задач на выбранном дне', at('button[aria-label*="выбрано"] span.size-1\\.5'), 'backgroundColor']]);
   await check('/goals', [['кольцо цели', at('svg circle:nth-child(2)'), 'stroke']]);
-  await check('/goals/mg', [['точка цели', at('span.size-2.rounded-full'), 'backgroundColor']]);
+  await check('/goals/mg', [['точка цели', at('span.size-2.rounded-full'), 'boxShadow']]);
   await check('/more/habits', [['галочка привычки', page.getByRole('button', { name: 'Выполнить' }), 'borderTopColor']]);
   await expect(page.getByText(/Заморожена с/)).toBeVisible();
   bad.push(...(await scanThemes(page, 'замороженная привычка')));

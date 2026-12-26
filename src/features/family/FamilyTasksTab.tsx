@@ -11,7 +11,7 @@ import type { FamilyTask } from '../../db/types';
 import { TaskCheck } from '../../components/ui/Checkbox';
 import { Button } from '../../components/ui/Button';
 import { SegmentedControl } from '../../components/ui/SegmentedControl';
-import { toneVars } from '../../lib/colors';
+import { toneFill } from '../../lib/colors';
 import { formatDueDate, todayKey } from '../../lib/dates';
 import { toggleFamilyTask, reorderFamilyTasks } from '../../lib/family/familyRepo';
 import { FamilyTaskSheet } from './FamilyTaskSheet';
@@ -269,7 +269,7 @@ export function FamilyTasksTab({ familyId }: { familyId: string }) {
           <span
             aria-hidden
             className={`absolute top-3 bottom-3 left-0 w-1 rounded-r-sm ${task.color ? 'user-tone' : PRIORITY_BAR[task.priority]}`}
-            style={task.color ? { ...toneVars(task.color), background: 'var(--tone)' } : undefined}
+            style={task.color ? toneFill(task.color) : undefined}
           />
         )}
         <TaskCheck

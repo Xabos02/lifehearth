@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { EN } from './i18n/en';
-import { CLASSIC, ON_COLOR_DARK, PRESET_COLORS, SWATCHES, isLightColor, sameColor, toneOnDark, toneOnLight } from './colors';
+import { CLASSIC, ON_COLOR_DARK, PRESET_COLORS, SWATCHES, isLightColor, sameColor, toneFill, toneOnDark, toneOnLight } from './colors';
 
 const COLORS = SWATCHES.map((s) => s.value);
 
@@ -44,6 +44,7 @@ describe('SWATCHES', () => {
     expect(of('Зелёный')).toBe(120); // «зелёные» прежнего набора — 142 и 160
     expect(of('Синий')).toBeGreaterThanOrEqual(220);
     expect(of('Синий')).toBeLessThanOrEqual(240);
+    expect(of('Розовый')).toBe(330);
   });
 
   it('ни один прежний цвет не пропал, повторов нет', () => {
@@ -103,7 +104,7 @@ describe('toneOnLight', () => {
   it('цвет, который и так виден, не меняется', () => {
     const same = COLORS.filter((c) => ratio(c, WORST) >= 3.1);
     expect(same.length).toBeGreaterThan(0);
-    expect(same.map(toneOnLight)).toEqual(same);
+    expect(same.map((c) => toneOnLight(c))).toEqual(same);
   });
 
   it('короткий hex разворачивается, токен темы проходит как есть', () => {
@@ -130,5 +131,25 @@ describe('toneOnDark', () => {
 
   it('токен темы проходит как есть', () => {
     expect(toneOnDark('var(--lh-accent)')).toBe('var(--lh-accent)');
+  });
+});
+
+// Влад, 26.12.2026: «классические цвета должны быть классическими» — жёлтый,
+// затемнённый до 3:1, в списке на светлой теме читался горчичным.
+describe('toneFill', () => {
+  it('классический цвет залит собой, видимость держит кромка', () => {
+    for (const { value } of CLASSIC) {
+      const s = toneFill(value) as Record<string, string>;
+      expect(s.background).toBe(value);
+      expect(s.boxShadow).toBe('inset 0 0 0 1px var(--tone)');
+      expect(ratio(s['--tone-light'], '#eff0f4')).toBeGreaterThanOrEqual(3);
+      expect(ratio(s['--tone-dark'], '#22222d')).toBeGreaterThanOrEqual(3);
+    }
+  });
+
+  it('остальные 36 цветов и токены темы — как были, без кромки', () => {
+    for (const c of [...COLORS.slice(CLASSIC.length), 'var(--lh-accent)']) {
+      expect(toneFill(c)).toMatchObject({ background: 'var(--tone)', boxShadow: undefined });
+    }
   });
 });
