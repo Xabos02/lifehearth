@@ -158,11 +158,15 @@ function titleFrom(text: string, raw: string): string {
 // Именительный, с которого начинают дело («в 10 приём», «в 9 урок», «в 18
 // зал»), сюда не входит.
 const COUNTED =
-  /^(?:раза?|лет|год[ауы]?|веке?|месяц(?:а|ев)|недел[иью]|км|процент(?:а|ов)|сло(?:я|[её]в)|этап(?:а|е|ов)|ряд(?:а|у|ов)|подход(?:а|ов)|при[её]м(?:а|ов)|круг(?:а|ов)|смен[ыу]|част[иь]|рук[иу]?|подъезде?|кабинете?|кв\.?|квартир[уе]|этаже?|классе?|корпусе?|комнат[уе]|палат[уе]|аудитори[юи]|школ[уе]|больниц[уе]|поликлиник[уе]|групп[уе]|вагоне?|купе|отдел(?:е|ени[ея])|офисе|магазин(?:а|е|ов)|мест(?:а|е)?|доме|зале|терминале?|секци[юи]|глав[уе]|томе?|пункте?|варианте?|строк[уе]|разделе?|модул[ье]|уроке|номере?|гараже?|блоке?|сери[юи]|сезоне?|участ(?:ок|ке)|здани[ие]|районе?|микрорайоне?|касс[уе]|окн[ое]|\S*(?:ах|ях))$/;
+  /^(?:раза?|лет|год[ауы]?|веке?|месяц(?:а|ев)|недел[иью]|км|процент(?:а|ов)|сло(?:я|[её]в)|этап(?:а|е|ов)|ряд(?:а|у|ов)|подход(?:а|ов)|при[её]м(?:а|ов)|круг(?:а|ов)|смен[ыу]|част[иь]|рук[иу]?|подъезде?|кабинете?|кв\.?|квартир[уе]|этаже?|классе?|корпусе?|комнат[уе]|палат[уе]|аудитори[юи]|школ[уе]|больниц[уе]|поликлиник[уе]|групп[уе]|вагоне?|купе|отдел(?:е|ени[ея])|офисе|магазин(?:а|е|ов)|мест(?:а|е)?|доме|зале|терминале?|секци[юи]|глав[уе]|томе?|пункте?|варианте?|строк[уе]|разделе?|модул[ье]|уроке|номере?|гараже?|блоке?|сери[юи]|сезоне?|участ(?:ок|ке)|здани[ие]|районе?|микрорайоне?|касс[уе]|окн[ое]|квартал(?:а|е|ов)?|минут[ыу]?|секунд[ыу]?|дн(?:я|ей)|человека?|тысяч[иу]?|миллион(?:а|ов)?|рубл(?:я|ей)|экземпляр(?:а|е|ов)?|отдел|ряд|банк[иу]|банок|штук[иу]?|литр(?:а|ов)?|метр(?:а|ов)?|кг|килограмм(?:а|ов)?|пач(?:к[иу]|ек)|короб(?:к[иу]|ок)|пакет(?:а|ов)|ящик(?:а|ов)|порци[ийю]|страниц[ыуе]?|балл(?:а|ов)?|уровн[ея]|цвет(?:а|ов)|город(?:а|е|ов)|язык(?:а|ов)|стран[ыуе]?|поток(?:а|е|ов)?|попыт(?:ки|ок)|заход(?:а|ов)|\S*(?:ах|ях))$/;
 const COUNTED_EN =
-  /^(?:percent|km|mph|degrees|years?|times|locations?|places|points|stores?|shops?|flats?|houses?|homes|apartments?|rooms?|sites?|offices?|branches|schools?|hotels?|restaurants?|cafes?|banks?|stations?|addresses|tables?|desks?)$/;
+  /^(?:percent|km|mph|degrees|years?|times|locations?|places|points|stores?|shops?|flats?|houses?|homes|apartments?|rooms?|sites?|offices?|branches|schools?|hotels?|restaurants?|cafes?|banks?|stations?|addresses|tables?|desks?|minutes|hours|days|weeks|months|people|items|pages?|dollars?|euros?|pounds?|bucks|cents|kg|miles?|met(?:er|re)s|units?|pieces|levels?|options|models|products|laptops|phones|cars|different|separate|other|nearby|local)$/;
 
-const nextWord = (after: string) => after.trim().split(/\s/)[0].toLowerCase().replace(/[.,;:!?)]+$/, '');
+/** Слово за числом — счёт или номер; «в 3 разных магазинах» — через прилагательное. */
+function counts(re: RegExp, after: string): boolean {
+  const [a, b = ''] = after.trim().toLowerCase().split(/\s/).map((w) => w.replace(/[.,;:!?)]+$/, ''));
+  return re.test(a) || (/(?:[ыи][хе]|[оеу][мйю])$/.test(a) && re.test(b));
+}
 
 /** Единая точка разбора: грамматика выбирается по языку интерфейса. */
 export function parseQuickTask(raw: string): ParsedTask {
@@ -201,22 +205,24 @@ function parseQuickTaskRu(raw: string): ParsedTask {
   // Разделитель — только двоеточие: точка осталась бы неотличима от
   // десятичных чисел («2.50 кг» → ложно 02:50 и порча заголовка).
   // Невозможное («25:00», «8:70») не время: остаётся в тексте, как в EN-ветке.
-  // Половину суток уточняет часть дня, но только рядом с часом («вечером в 8»,
-  // «в 7 вечера»): в «завтра в 10:00 врач, вечером кино» она про другое.
+  // Половину суток уточняет часть дня: рядом с часом («вечером в 8», «в 7
+  // вечера») или поодаль, но до запятой («вечером встреча в 7»): в «завтра в
+  // 10:00 врач, вечером кино» она про другое.
   const PART = '(утром|дн[её]м|вечером|ночью|утра|дня|вечера|ночи)';
+  const whole = text;
   let clock = cut(
-    new RegExp(`\\s(?:${PART}\\s)?(?:(?:в|к|до|на|с)\\s)?([01]?\\d|2[0-3]):([0-5]\\d)(?:\\s${PART})?,?(?=\\s)`, 'i'),
+    new RegExp(`\\s(?:${PART},?\\s)?(?:(?:в|к|до|на|с)\\s)?([01]?\\d|2[0-3]):([0-5]\\d)(?:\\s${PART})?,?(?=\\s)`, 'i'),
   );
   if (!clock) {
     const bare = new RegExp(
-      `\\s(?:${PART}\\s)?в\\s([01]?\\d|2[0-3])()(?:\\s(?:час(?:а|ов)?(?:\\s${PART})?|${PART}))?,?(?=\\s)`,
+      `\\s(?:${PART},?\\s)?в\\s([01]?\\d|2[0-3])()(?:\\s(?:час(?:а|ов)?(?:\\s${PART})?|${PART}))?,?(?=\\s)`,
       'gi',
     );
     for (const m of text.matchAll(bare)) {
       const named = / час|(?:утр|дн|веч|ноч)\S*$/i.test(m[0]);
-      const next = nextWord(text.slice(m.index + m[0].length));
+      const after = text.slice(m.index + m[0].length);
       // «В 9, 10 и 11 классах» — перечень, а не час.
-      if (named || !(COUNTED.test(next) || (m[0].endsWith(',') && /^\d/.test(next)))) {
+      if (named || !(counts(COUNTED, after) || (m[0].endsWith(',') && /^\s*\d/.test(after)))) {
         clock = m;
         text = text.replace(m[0], ' ');
         break;
@@ -225,7 +231,19 @@ function parseQuickTaskRu(raw: string): ParsedTask {
   }
   if (clock) {
     let h = +clock[2];
-    const part = (clock[1] ?? clock[4] ?? clock[5] ?? '').toLowerCase();
+    let part = (clock[1] ?? clock[4] ?? clock[5] ?? '').toLowerCase();
+    if (!part) {
+      const left = whole.slice(0, clock.index).split(',').pop()!;
+      const right = clock[0].endsWith(',') ? '' : whole.slice(clock.index! + clock[0].length).split(',')[0];
+      const WORD = '(\\S*)\\s(утром|дн[её]м|вечером|ночью)';
+      const far =
+        left.match(new RegExp(`${WORD}(?=\\s|$)(?!\\sрожд)`, 'i')) ?? right.match(new RegExp(`${WORD}\\s*$`, 'i'));
+      // «С днём знаний» — праздник, а не время.
+      if (far && far[1].toLowerCase() !== 'с') {
+        part = far[2].toLowerCase();
+        text = text.replace(new RegExp(`\\s${part}(?=\\s)`, 'i'), ' ');
+      }
+    }
     if (/^дн/.test(part) && h >= 1 && h <= 6) h += 12; // «в 11 дня» — это 11:00
     if (/^веч/.test(part) && h >= 1 && h < 12) h += 12;
     if (/^ноч/.test(part) && h >= 9 && h <= 12) h = (h + 12) % 24; // 11 → 23, 12 → 0
@@ -281,6 +299,7 @@ function parseQuickTaskRu(raw: string): ParsedTask {
 
   // Конкретные даты: «15 июня [2027]», «15.06[.2027]». Вырезаем из текста
   // ТОЛЬКО валидную дату — иначе «2.50 кг» потерял бы «2.50» из заголовка.
+  // Перед запятой месяц — двумя цифрами: «iOS 18.2, проверить» — не февраль.
   if (!dueDate && !periodRejected) {
     const m = text.match(
       new RegExp(`\\s${BEFORE_DATE}(\\d{1,2})\\s(${Object.keys(MONTHS).join('|')})(?:\\s(\\d{4}))?,?(?=\\s)`, 'i'),
@@ -294,7 +313,7 @@ function parseQuickTaskRu(raw: string): ParsedTask {
     }
   }
   if (!dueDate && !periodRejected) {
-    const m = text.match(new RegExp(`\\s${BEFORE_DATE}(\\d{1,2})\\.(\\d{1,2})(?:\\.(\\d{4}))?,?(?=\\s)`, 'i'));
+    const m = text.match(new RegExp(`\\s${BEFORE_DATE}(\\d{1,2})\\.(\\d{1,2}(?!,)|\\d{2})(?:\\.(\\d{4}))?,?(?=\\s)`, 'i'));
     if (m) {
       const d = explicitDate(parseInt(m[1], 10), parseInt(m[2], 10) - 1, m[3] ? parseInt(m[3], 10) : null);
       if (d) {
@@ -321,7 +340,17 @@ function parseQuickTaskRu(raw: string): ParsedTask {
 
   // Относительные дни (послезавтра — раньше завтра, иначе «завтра» съест начало)
   if (!dueDate) {
-    const every = text.match(new RegExp(`\\sкажд(?:ый|ую|ое)\\s(${Object.keys(WEEKDAYS).join('|')})(?=\\s)`, 'i'));
+    // Один день или перечень: «понедельник и среду», «вт, чт», «в среду или в пятницу».
+    const WD = `(?:${Object.keys(WEEKDAYS).join('|')})`;
+    const DAYS = `(${WD}(?:(?:,\\s?|\\s(?:(?:и|или)\\s)?)(?:(?:во?|кажд(?:ый|ую|ое))\\s)?${WD})*)`;
+    const nearest = (days: string) =>
+      days
+        .toLowerCase()
+        .split(/[\s,]+/)
+        .filter((w) => w in WEEKDAYS)
+        .map((w) => nextWeekday(WEEKDAYS[w]))
+        .sort()[0];
+    const every = text.match(new RegExp(`\\sкажд(?:ый|ую|ое)\\s${DAYS}(?=[\\s,])`, 'i'));
     let by: RegExpMatchArray | null;
     if (cut(new RegExp(`\\s${BEFORE_DATE}сегодня,?(?=\\s)`, 'i'))) {
       dueDate = todayKey();
@@ -332,7 +361,7 @@ function parseQuickTaskRu(raw: string): ParsedTask {
     } else if (every) {
       // «Каждый понедельник» остаётся в названии: повтор разбор не ставит,
       // а «каждый полить цветы» — обрубок. Срок — ближайший такой день.
-      dueDate = nextWeekday(WEEKDAYS[every[1].toLowerCase()]);
+      dueDate = nearest(every[1]);
     } else if (
       (by = cut(
         new RegExp(`\\s(?:ко?|до)\\s(следующ(?:ему|его|ей)\\s)?(${Object.keys(WEEKDAYS_BY).join('|')}),?(?=\\s)`, 'i'),
@@ -352,20 +381,14 @@ function parseQuickTaskRu(raw: string): ParsedTask {
         }
       }
     }
-    // «В понедельник и среду», «вт, чт» — вырезать один день значит оставить
-    // обрубок: название цело, срок — ближайший из дней.
-    const days = text.toLowerCase().split(/[\s,]+/).filter((w) => w in WEEKDAYS);
-    if (!dueDate && days.length > 1) {
-      dueDate = days.map((w) => nextWeekday(WEEKDAYS[w])).sort()[0];
-    } else if (!dueDate) {
-      // День недели (с опциональным предлогом «в»/«во»)
-      for (const [word, iso] of Object.entries(WEEKDAYS)) {
-        const re = new RegExp(`\\s(?:(?:в|во|на)\\s)?${word},?(?=\\s)`, 'i');
-        if (re.test(text)) {
-          cut(re);
-          dueDate = nextWeekday(iso);
-          break;
-        }
+    if (!dueDate) {
+      // День с «в» главнее: «билеты на пятницу купить в понедельник».
+      const day = (prep: string) => text.match(new RegExp(`\\s${prep}${DAYS},?(?=\\s)`, 'i'));
+      const m = day('во?\\s') ?? day('(?:на\\s)?');
+      if (m) {
+        dueDate = nearest(m[1]);
+        // Из перечня вырезать нечего без обрубка: название цело, срок — ближайший.
+        if (!/[\s,]/.test(m[1])) text = text.replace(m[0], ' ');
       }
     }
   }
@@ -526,7 +549,7 @@ function parseQuickTaskEn(raw: string): ParsedTask {
     const m = text.match(/\sat\s(\d{1,2}),?(?=\s)/i);
     if (m) {
       const h = parseInt(m[1], 10);
-      if (h <= 23 && !COUNTED_EN.test(nextWord(text.slice(m.index! + m[0].length)))) {
+      if (h <= 23 && !counts(COUNTED_EN, text.slice(m.index! + m[0].length))) {
         dueTime = `${pad2(h)}:00`;
         text = text.replace(m[0], ' ');
         bareHour = h >= 1 && h < 12;
