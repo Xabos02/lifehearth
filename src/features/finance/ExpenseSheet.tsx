@@ -8,10 +8,12 @@ import { Sheet } from '../../components/ui/Sheet';
 import { db } from '../../db/db';
 import { create, remove, update } from '../../db/repo';
 import type { ExpenseItem, ExpenseKind, ExpenseRecurrence } from '../../db/types';
+import { parseDecimal } from '../../lib/decimal';
 import { EXPENSE_CATEGORY_SUGGESTIONS } from '../../lib/finance';
 import { codeOf, labelOf, t } from '../../lib/i18n';
 import { confirmAction } from '../../components/ui/confirmStore';
 import { useUnsaved } from '../../components/ui/unsaved';
+import { decimal } from '../health/workoutText';
 
 interface Props {
   open: boolean;
@@ -31,7 +33,7 @@ export function ExpenseSheet({ open, onClose, item }: Props) {
 
 function ExpenseForm({ item, onClose }: { item: ExpenseItem | null; onClose: () => void }) {
   const [title, setTitle] = useState(item?.title ?? '');
-  const [amountStr, setAmountStr] = useState(item ? String(item.amount) : '');
+  const [amountStr, setAmountStr] = useState(item ? decimal(item.amount, 3) : '');
   const [kind, setKind] = useState<ExpenseKind>(item?.kind ?? 'expense');
   const [category, setCategory] = useState(labelOf(item?.category ?? '', EXPENSE_CATEGORY_SUGGESTIONS));
   const [recurrence, setRecurrence] = useState<ExpenseRecurrence>(item?.recurrence ?? 'monthly');
@@ -40,7 +42,7 @@ function ExpenseForm({ item, onClose }: { item: ExpenseItem | null; onClose: () 
   const [active, setActive] = useState(item?.active ?? true);
   useUnsaved([title, amountStr, kind, category, recurrence, dayStr, notes, active]);
 
-  const amount = Math.max(0, parseFloat(amountStr) || 0);
+  const amount = Math.max(0, parseDecimal(amountStr) || 0);
   const canSave = title.trim().length > 0 && amount > 0;
 
   const savingRef = useRef(false);
@@ -94,9 +96,7 @@ function ExpenseForm({ item, onClose }: { item: ExpenseItem | null; onClose: () 
       </Field>
       <Field label={t('Сумма, ₽')}>
         <Input
-          type="number"
           inputMode="decimal"
-          min={0}
           value={amountStr}
           onChange={(e: ChangeEvent<HTMLInputElement>) => setAmountStr(e.target.value)}
           placeholder="0"

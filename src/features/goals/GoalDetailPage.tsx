@@ -21,6 +21,8 @@ import {
 } from '../../components/ui/glyphs';
 import { db } from '../../db/db';
 import { alive, update } from '../../db/repo';
+import { parseDecimal } from '../../lib/decimal';
+import { decimal } from '../health/workoutText';
 import { toneVars } from '../../lib/colors';
 import type { Goal, LearningItem, LearningKind, Task } from '../../db/types';
 import { formatRu, fromKey, todayKey } from '../../lib/dates';
@@ -276,15 +278,13 @@ export function GoalDetailPage() {
               <Haptic off={current <= 0} />
             </button>
             <Input
-              type="number"
               inputMode="decimal"
-              min={0}
-              value={valueDraft ?? String(current)}
+              value={valueDraft ?? decimal(current, 3)}
               onChange={(e: ChangeEvent<HTMLInputElement>) => setValueDraft(e.target.value)}
               onBlur={() => {
                 if (valueDraft === null) return;
-                const n = Number(valueDraft);
-                if (valueDraft.trim() !== '' && Number.isFinite(n)) void setCurrentValue(n);
+                const n = parseDecimal(valueDraft);
+                if (Number.isFinite(n)) void setCurrentValue(n);
                 setValueDraft(null);
               }}
               className="text-center"

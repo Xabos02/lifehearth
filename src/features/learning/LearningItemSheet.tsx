@@ -6,10 +6,12 @@ import { SegmentedControl } from '../../components/ui/SegmentedControl';
 import { Sheet } from '../../components/ui/Sheet';
 import { db } from '../../db/db';
 import { alive, create, now, remove, update } from '../../db/repo';
+import { parseDecimal } from '../../lib/decimal';
 import { t } from '../../lib/i18n';
 import type { LearningItem, LearningKind } from '../../db/types';
 import { confirmAction } from '../../components/ui/confirmStore';
 import { useUnsaved } from '../../components/ui/unsaved';
+import { decimal } from '../health/workoutText';
 
 type EditableStatus = 'planned' | 'inProgress' | 'done';
 type ProgressUnit = LearningItem['progressUnit'];
@@ -53,7 +55,7 @@ function ItemForm({ item, onClose }: { item: LearningItem | null; onClose: () =>
   );
   const [unit, setUnit] = useState<ProgressUnit>(item?.progressUnit ?? 'percent');
   const [targetStr, setTargetStr] = useState(
-    item && item.progressUnit !== 'percent' ? String(item.progressTarget) : '',
+    item && item.progressUnit !== 'percent' ? decimal(item.progressTarget, 3) : '',
   );
   const [due, setDue] = useState(item?.dueDate ?? '');
   const [goalId, setGoalId] = useState(item?.goalId ?? '');
@@ -79,7 +81,7 @@ function ItemForm({ item, onClose }: { item: LearningItem | null; onClose: () =>
     if (savingRef.current) return; // защита от дабл-тапа
     savingRef.current = true;
     try {
-      const progressTarget = unit === 'percent' ? 100 : Math.max(1, Number(targetStr) || 1);
+      const progressTarget = unit === 'percent' ? 100 : Math.max(1, parseDecimal(targetStr) || 1);
       const base = {
         title: trimmed,
         author: author.trim(),
@@ -185,9 +187,7 @@ function ItemForm({ item, onClose }: { item: LearningItem | null; onClose: () =>
         {unit !== 'percent' && (
           <Field label={t(TARGET_LABEL[unit])}>
             <Input
-              type="number"
               inputMode="numeric"
-              min={1}
               value={targetStr}
               onChange={(e: ChangeEvent<HTMLInputElement>) => setTargetStr(e.target.value)}
               placeholder={t(TARGET_HINT[unit])}

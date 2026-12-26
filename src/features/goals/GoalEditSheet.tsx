@@ -4,6 +4,7 @@ import { db } from '../../db/db';
 import { create, remove, update } from '../../db/repo';
 import type { Goal, GoalProgressMode, GoalStatus } from '../../db/types';
 import { PRESET_COLORS, isLightColor, ON_COLOR_DARK, swatchEdge } from '../../lib/colors';
+import { parseDecimal } from '../../lib/decimal';
 import { t } from '../../lib/i18n';
 import { Button } from '../../components/ui/Button';
 import { AutoGrowTextarea, Field, Input } from '../../components/ui/Input';
@@ -13,6 +14,7 @@ import { HIT_SLOP_44 } from '../../components/ui/hitSlop';
 import { ICON } from '../../components/ui/icons';
 import { confirmAction } from '../../components/ui/confirmStore';
 import { useUnsaved } from '../../components/ui/unsaved';
+import { decimal } from '../health/workoutText';
 
 const MODE_OPTIONS: { value: GoalProgressMode; label: string }[] = [
   { value: 'manual', label: 'Вручную' },
@@ -56,7 +58,7 @@ function GoalEditForm({
   const [targetDate, setTargetDate] = useState(goal?.targetDate ?? '');
   const [mode, setMode] = useState<GoalProgressMode>(goal?.progressMode ?? 'manual');
   const [targetValue, setTargetValue] = useState(
-    goal?.targetValue != null ? String(goal.targetValue) : '',
+    goal?.targetValue != null ? decimal(goal.targetValue, 3) : '',
   );
   const [unitLabel, setUnitLabel] = useState(goal?.unitLabel ?? '');
   const [status, setStatus] = useState<GoalStatus>(goal?.status ?? 'active');
@@ -69,7 +71,7 @@ function GoalEditForm({
     if (savingRef.current) return; // защита от дабл-тапа
     savingRef.current = true;
     try {
-      const tvRaw = targetValue.trim() === '' ? NaN : Number(targetValue);
+      const tvRaw = parseDecimal(targetValue);
       const data = {
         title: trimmedTitle,
         description: description.trim(),
@@ -166,9 +168,7 @@ function GoalEditForm({
             <div className="flex-1">
               <Field label={t('Целевое значение')}>
                 <Input
-                  type="number"
                   inputMode="decimal"
-                  min={0}
                   value={targetValue}
                   onChange={(e: ChangeEvent<HTMLInputElement>) => setTargetValue(e.target.value)}
                   placeholder="20"
@@ -200,7 +200,7 @@ function GoalEditForm({
         <div className="mt-1 flex flex-col gap-2">
           <Button
             onClick={handleSave}
-            disabled={!title.trim() || (mode === 'numeric' && !(Number(targetValue) > 0))}
+            disabled={!title.trim() || (mode === 'numeric' && !(parseDecimal(targetValue) > 0))}
           >
             {t('Сохранить')}
           </Button>

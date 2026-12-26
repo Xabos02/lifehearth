@@ -11,6 +11,7 @@ import type { SavingsGoal } from '../../db/types';
 import { formatRub } from '../../lib/finance';
 import { goalSaved } from '../../lib/savings';
 import { formatRu, todayKey } from '../../lib/dates';
+import { parseDecimal } from '../../lib/decimal';
 import { t } from '../../lib/i18n';
 import { ICON } from '../../components/ui/icons';
 import { HIT_SLOP_44 } from '../../components/ui/hitSlop';
@@ -47,7 +48,7 @@ function DepositForm({ goal }: { goal: SavingsGoal }) {
   );
   const saved = goalSaved(goal.id, deposits);
 
-  const amount = Math.max(0, parseFloat(amountStr.replace(',', '.')) || 0);
+  const amount = Math.max(0, parseDecimal(amountStr) || 0);
   // Снять больше накопленного нельзя: копилка уходила в минус, «осталось»
   // становилось больше самой цели.
   const canSave = amount > 0 && (mode === 'in' || amount <= saved);
@@ -98,9 +99,7 @@ function DepositForm({ goal }: { goal: SavingsGoal }) {
       </Field>
       <Field label={t('Сумма, ₽')}>
         <Input
-          type="number"
           inputMode="decimal"
-          min={0}
           value={amountStr}
           onChange={(e: ChangeEvent<HTMLInputElement>) => setAmountStr(e.target.value)}
           placeholder="0"
