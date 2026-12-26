@@ -418,11 +418,11 @@ export function StatsPage() {
             </div>
           )}
 
-          <ul className="mt-4 grid grid-cols-2 max-[374px]:grid-cols-1 gap-x-4 gap-y-2.5 text-sm">
+          <ul className="mt-4 grid grid-cols-2 max-[389px]:grid-cols-1 gap-x-4 gap-y-2.5 text-sm">
             {segments.map((x) => (
               <li key={x.key} className="flex min-w-0 items-center gap-2">
                 <i className={`h-2 w-2 shrink-0 rounded-[2px] ${x.className}`} aria-hidden="true" />
-                <span className="min-w-0 flex-1 truncate">{x.label}</span>
+                <span className="min-w-0 flex-1">{x.label}</span>
                 <span className="tabular-nums">{x.value}</span>
               </li>
             ))}
