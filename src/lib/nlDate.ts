@@ -150,7 +150,7 @@ function inMinutes(n: number): { date: string; time: string } {
 function titleFrom(text: string, raw: string): string {
   const title = text.replace(/\s+/g, ' ').replace(/^[\s,]+|[\s,]+$/g, '');
   if (!title) return raw.trim();
-  return /^\s*\p{Lu}/u.test(raw) ? title[0].toUpperCase() + title.slice(1) : title;
+  return /^\s*\p{Lu}/u.test(raw) && !/^\p{Ll}\p{Lu}/u.test(title) ? title[0].toUpperCase() + title.slice(1) : title; // «iPhone»
 }
 
 // После «в N» — то, что считают («в 3 раза», «в 2 слоя») или нумеруют («в 3
@@ -174,21 +174,35 @@ const COUNTED_EN =
 const nextWords = (after: string) =>
   after.trim().toLowerCase().split(/\s/).map((w) => w.replace(/[.,;:!?)]+$/, ''));
 
+// «В 5 кабинете» — место; «в 3 пакета», «в 10 тысяч» — счёт: слово согласовано
+// с числом. Иначе («в 10 банки сдать», «в 14 квартиру смотреть») это само дело.
+const LOCATIVE = /(?:[^и]е|ии|[ая]х|году|ряду)$/;
+const FEW = /(?:[аяыи]|к[мг])$/;
+const MANY = /(?:[оеё]в|ей|к[мг]|раз|лет|недель|смен|мест|человек|тысяч|банок|пачек|коробок|попыток|штук|порций|страниц|минут|секунд|стран)$/;
+const LABEL = /^(?:№?\d.*|[a-z])$/; // «кабинет 215», «терминал D»: номер уже назван
+
 /** Слово за числом — счёт или номер; «в 3 разных магазинах» — через прилагательное. */
-function counts(n: number, before: string, after: string): boolean {
+function counts(n: number, part: boolean, before: string, after: string): boolean {
   const [a, b = ''] = nextWords(after);
   const noun = (w: string) => COUNTED.test(w) || NUMBERED.test(w);
-  if (COUNTED.test(a) || (/[ыи][хе]$/.test(a) && noun(b))) return true;
+  const few = n % 10 > 1 && n % 10 < 5 && (n < 12 || n > 14);
+  if (noun(b) && (/[ыи]х$/.test(a) || (few && /[ыи]е$/.test(a)))) return true;
+  if (COUNTED.test(a)) {
+    if (LOCATIVE.test(a) || (few ? FEW : MANY).test(a)) return true;
+    return !LABEL.test(b) && !((part || n > 5) && b && HOUR_PLACE.test(before));
+  }
+  if (LABEL.test(b)) return false;
   const one = /[оеу][мйю]$/.test(a) ? b : ''; // «детскую поликлинику»
-  if (n === 1 && (SINGLE.test(a) || NUMBERED.test(a))) return true;
-  if (n < 8 && (PLACE.test(a) || PLACE.test(one))) return true;
+  if (n === 1 && !part && (SINGLE.test(a) || NUMBERED.test(a))) return true;
+  if (n < 8 && !part && (PLACE.test(a) || PLACE.test(one))) return true;
   return !HOUR_PLACE.test(before) && (NUMBERED.test(a) || noun(one));
 }
 
-function countsEn(after: string): boolean {
+function countsEn(n: number, after: string): boolean {
   const [a, b = ''] = nextWords(after);
   if (/^(?:different|separate|other|nearby|local)$/.test(a)) return /(?:s|people|children|women|men)$/.test(b);
-  // «1 page a day», но не «at 10 place an order».
+  // «At 10 room 204», «at 10 place an order» — час: считают во множественном.
+  if (n !== 1 && !/(?:s|people|percent|km|mph|kg)$/.test(a)) return false;
   return COUNTED_EN.test(a) || (COUNTED_EN.test(`${a}s`) && /^\s*\S+\s(?:an?|per)\s(?:minute|hour|day|night|week|month|year)\b/i.test(after));
 }
 
@@ -241,17 +255,18 @@ function parseQuickTaskRu(raw: string): ParsedTask {
   // («ужин вечером, в 8», «встреча вечером, в 7 у метро»).
   const PART = '(утром|дн[её]м|вечером|ночью|утра|дня|вечера|ночи)';
   const WORD = '(утром|дн[её]м|вечером|ночью)'; // перед часом — только так: «через 3 дня в 10»
+  const ONCE = `(?!\\sи\\s${WORD.replace('(', '(?:')})`; // «в 9 утром и вечером» — два раза, а не час
   text = text.replace(
     new RegExp(`^(\\s(?:(?:(?:во?|на|ко?|до)\\s)?(?:(?:следующ|эт|ближайш)\\S+\\s)?(?:\\d{1,2}\\s)?${DATE_WORD},?\\s)?${PART}),(?=\\s)`, 'i'),
     '$1',
   );
   let hourAt = -1; // где стоял вырезанный час — по нему выбирается день недели
   let clock = cut(
-    new RegExp(`\\s(?:${WORD}\\s)?(?:(?:в|к|до|на|с)\\s)?([01]?\\d|2[0-3]):([0-5]\\d)(?:\\s${PART})?,?(?=\\s)`, 'i'),
+    new RegExp(`\\s(?:${WORD}\\s)?(?:(?:в|к|до|на|с)\\s)?([01]?\\d|2[0-3]):([0-5]\\d)(?:\\s${PART}${ONCE})?,?(?=\\s)`, 'i'),
   );
   if (!clock) {
     const bare = new RegExp(
-      `\\s(?:${WORD}\\s)?в\\s([01]?\\d|2[0-3])()(?:\\s(?:час(?:а|ов)?(?:\\s${PART})?|${PART}))?,?(?=\\s)`,
+      `\\s(?:${WORD}\\s)?в\\s([01]?\\d|2[0-3])()(?:\\s(?:час(?:а|ов)?(?:\\s${PART}${ONCE})?|${PART}${ONCE}))?,?(?=\\s)`,
       'gi',
     );
     for (const m of text.matchAll(bare)) {
@@ -259,7 +274,7 @@ function parseQuickTaskRu(raw: string): ParsedTask {
       const before = text.slice(0, m.index);
       const after = text.slice(m.index + m[0].length);
       // «В 9, 10 и 11 классах» — перечень, а не час.
-      if (named || !(counts(m[1] ? 24 : +m[2], before, after) || (m[0].endsWith(',') && /^\s*\d/.test(after)))) {
+      if (named || !(counts(+m[2], !!m[1], before, after) || (m[0].endsWith(',') && /^\s*\d/.test(after)))) {
         clock = m;
         drop(m);
         break;
@@ -272,20 +287,27 @@ function parseQuickTaskRu(raw: string): ParsedTask {
     let part = (clock[1] ?? clock[4] ?? clock[5] ?? '').toLowerCase();
     if (!part) {
       const at = clock.index!; // час уже вырезан: с этого места — то, что стояло за ним
-      const tail = clock[0].endsWith(',') ? '' : text.slice(at).split(',')[0];
+      // «В 9 врач, потом кино вечером»: диктовка запятых не ставит, а «и» до девяти
+      // чаще соединяет людей — «в 7 встреча с Олей и Петей вечером».
+      const next = h < 9 ? /,|\s(?:а|потом|затем)\s/ : /,|\s(?:а|и|потом|затем)\s(?!вечером|утром|дн[её]м|ночью)/;
+      const tail = clock[0].endsWith(',') ? '' : text.slice(at).split(next)[0];
       let from = text.lastIndexOf(',', at) + 1;
       // «Вечером гости, в 10 на рынок» — уже утро другого дела: с девяти место не в счёт.
       const ownless = h < 9 ? /^\s*$|^\s(?:у|со?|во?|на|около|возле)\s/i : /^\s*$/;
       if (from && !text.slice(from, at).trim() && ownless.test(tail)) {
         from = text.lastIndexOf(',', from - 2) + 1;
       }
-      const left = text.slice(from, at).match(new RegExp(`(\\S*)\\s${WORD}(?=[\\s,]|$)(?!\\sрожд)`, 'i'));
+      // «Таблетки утром и в 20», «вечером заказать такси на завтра на 7:00» — час другого дела.
+      from += text.slice(from, at).match(/^.*\s(?:а|потом|затем)(?=\s|$)/)?.[0].length ?? 0;
+      const head = text.slice(from, at);
+      const left = !new RegExp(`\\s(?:и|или|на\\s${DATE_WORD})$`, 'i').test(head) &&
+        head.match(new RegExp(`(\\S*)\\s${WORD}${ONCE}(?=[\\s,]|$)(?!\\sрожд)`, 'i'));
       const far =
-        left ??
+        (left || null) ??
         tail.match(new RegExp(`^(\\s${DATE_WORD})\\s${WORD}(?=\\s)`, 'i')) ??
         tail.match(new RegExp(`(\\S*)\\s${WORD}\\s*$`, 'i'));
-      // «С днём знаний» — праздник, а не время.
-      if (far && far[1].toLowerCase() !== 'с') {
+      // «С днём знаний» — праздник, а не время; «в 9 и вечером» — второй раз.
+      if (far && !/^(?:с|и|или)$/i.test(far[1])) {
         part = far[2].toLowerCase();
         const i = (left ? from : at) + far.index! + far[1].length;
         const till = i + 1 + part.length;
@@ -304,7 +326,7 @@ function parseQuickTaskRu(raw: string): ParsedTask {
   // «Через N …» / «через неделю/месяц» — раньше остальных дат. «Через час
   // после еды» отсчитывают не от сейчас — остаётся в названии.
   const today = () => startOfDay(new Date());
-  const relM = cut(/\sчерез\s(\d+)?\s?(день|дня|дней|неделю|недели|недель|месяц|месяца|месяцев),?(?=\s)(?!\sпосле\s)/i);
+  const relM = cut(/\sчерез\s(\d+)?\s?(день|дня|дней|неделю|недели|недель|месяц|месяца|месяцев),?(?=\s)(?!\sпосле\s(?!обеда|работы|школы|ужина|завтрака))/i);
   if (relM) {
     const n = relM[1] ? parseInt(relM[1], 10) : 1;
     const unit = relM[2].toLowerCase();
@@ -348,6 +370,23 @@ function parseQuickTaskRu(raw: string): ParsedTask {
     }
   }
 
+  // «День рождения 20 августа, купить подарок завтра» — срок у дела, а не у события.
+  // «20 августа, в четверг» — уточнение: день недели тот же.
+  const laterDay = (m: RegExpMatchArray, date: string) => {
+    const DAY = `\\s(?:сегодня|завтра|послезавтра|во?\\s(${Object.keys(WEEKDAYS).join('|')}))(?=[\\s,])`;
+    const day = m[0].endsWith(',') && text.slice(m.index! + m[0].length).match(new RegExp(DAY, 'i'));
+    return day && !(day[1] && WEEKDAYS[day[1].toLowerCase()] === getISODay(new Date(`${date}T00:00`)));
+  };
+  // «Завтра оплатить кредит до 20 числа», «в четверг торт к субботе» — день дела
+  // главнее срока внутри него, но до запятой: «в пятницу корпоратив, к четвергу забрать
+  // платье». Рядом с числом («в пятницу 14 числа») — уточнение.
+  const deedDay = (m: RegExpMatchArray) => {
+    const DAY = `\\s(?:сегодня|завтра|послезавтра|во?\\s(?:${Object.keys(WEEKDAYS).join('|')}))`;
+    const after = m[0].endsWith(',') ? '' : text.slice(m.index! + m[0].length).split(',')[0];
+    const rest = ` ${text.slice(0, m.index).split(',').at(-1)}|${after} `;
+    return new RegExp(`${DAY}(?=[\\s,])`, 'i').test(rest.replace(new RegExp(`${DAY},?\\||\\|${DAY}(?=[\\s,])`, 'i'), ' '));
+  };
+
   // Конкретные даты: «15 июня [2027]», «15.06[.2027]». Вырезаем из текста
   // ТОЛЬКО валидную дату — иначе «2.50 кг» потерял бы «2.50» из заголовка.
   if (!dueDate && !periodRejected) {
@@ -356,7 +395,7 @@ function parseQuickTaskRu(raw: string): ParsedTask {
     );
     if (m) {
       const d = explicitDate(parseInt(m[1], 10), MONTHS[m[2].toLowerCase()], m[3] ? parseInt(m[3], 10) : null);
-      if (d) {
+      if (d && !laterDay(m, d)) {
         dueDate = d;
         drop(m);
       }
@@ -375,7 +414,8 @@ function parseQuickTaskRu(raw: string): ParsedTask {
       const day = ` ${m[2]}.${m[3]}`;
       seen = whole.indexOf(day, seen) + day.length;
       const next = whole.slice(seen);
-      if (VERSION.test(before)) continue;
+      // «Сдать новую версию до 15.09» — срок.
+      if (VERSION.test(before) && !/^ \d\d\.0/.test(day) && !(m[1] && /верси\S*$/i.test(before))) continue;
       if (m[3].length === 1 && ((+m[2] < 6 && /\sрейтинг$/i.test(before)) || (/^до$/i.test(m[1]) && UPDATE.test(before)))) continue;
       // «15.09» так пишут только дату; «м Сокол», «г. Тверь» — не метры и граммы.
       if (UNIT.test(next) && !/^ \d\d\.0/.test(day) && !/^\s[мг]\.?\s\p{Lu}/u.test(next)) continue;
@@ -384,7 +424,7 @@ function parseQuickTaskRu(raw: string): ParsedTask {
       const loose = m[5] && m[3].length === 1 && !m[4] && !m[1] && before.trim();
       if (loose && (/\s(?:оценка|вес)$/i.test(before) || !/^,\s(?:в\s\d|\d{1,2}:)/.test(next))) continue;
       const d = explicitDate(parseInt(m[2], 10), parseInt(m[3], 10) - 1, m[4] ? parseInt(m[4], 10) : null);
-      if (d) {
+      if (d && !laterDay(m, d)) {
         dueDate = d;
         drop(m);
         break;
@@ -399,8 +439,10 @@ function parseQuickTaskRu(raw: string): ParsedTask {
     const every = text.match(
       new RegExp(`\\s(?:${EVERY}\\s${BEFORE_DATE}(\\d{1,2})\\sчисл[ао]|(\\d{1,2})\\sчисла\\s${EVERY})(?=\\s)`, 'i'),
     );
-    const m = every ?? text.match(new RegExp(`\\s${BEFORE_DATE}(\\d{1,2})\\sчисла,?(?=\\s)`, 'i'));
-    const d = m && nearestFutureDay(parseInt(m[1] ?? m[2], 10));
+    const m = every ?? text.match(new RegExp(`\\s${BEFORE_DATE}(\\d{1,2})\\sчисла,?(?=\\s)(?!\\sследующ)`, 'i'));
+    // «После 20 числа», «счёт от 10 числа» — не срок.
+    const other = !every && m && (/\s(?:после|от)$/i.test(text.slice(0, m.index)) || deedDay(m));
+    const d = m && !other && nearestFutureDay(parseInt(m[1] ?? m[2], 10));
     if (d) {
       dueDate = d;
       if (!every) drop(m);
@@ -428,7 +470,11 @@ function parseQuickTaskRu(raw: string): ParsedTask {
       return nearest(hours && cutAt > 0 && cutAt < m[0].length ? m[0].slice(0, cutAt) : m[0]);
     };
     const every = text.match(new RegExp(`\\sкажд(?:ый|ую|ое)\\s${DAYS}(?=[\\s,])`, 'i'));
-    let by: RegExpMatchArray | null;
+    let by = text.match(
+      new RegExp(`\\s(?:ко?|до)\\s(следующ(?:ему|его|ей)\\s)?(${Object.keys(WEEKDAYS_BY).join('|')}),?(?=\\s)`, 'i'),
+    );
+    // «В четверг торт к субботе», «вечером дз к пятнице», «за 2 дня до субботы».
+    if (by && (deedDay(by) || /^\s(?:утром|дн[её]м|вечером|ночью)\s|\sза\s(?:\d+\s)?(?:день|дня|дней|сутки|час(?:а|ов)?|недел\S+|месяц\S*)$/i.test(text.slice(0, by.index)))) by = null;
     if (cut(new RegExp(`\\s${BEFORE_DATE}сегодня,?(?=\\s)`, 'i'))) {
       dueDate = todayKey();
     } else if (cut(new RegExp(`\\s${BEFORE_DATE}послезавтра,?(?=\\s)`, 'i'))) {
@@ -439,11 +485,8 @@ function parseQuickTaskRu(raw: string): ParsedTask {
       // «Каждый понедельник» остаётся в названии: повтор разбор не ставит,
       // а «каждый полить цветы» — обрубок. Срок — ближайший такой день.
       dueDate = ofList(every);
-    } else if (
-      (by = cut(
-        new RegExp(`\\s(?:ко?|до)\\s(следующ(?:ему|его|ей)\\s)?(${Object.keys(WEEKDAYS_BY).join('|')}),?(?=\\s)`, 'i'),
-      ))
-    ) {
+    } else if (by) {
+      drop(by);
       const iso = WEEKDAYS_BY[by[2].toLowerCase()];
       dueDate = by[1] ? weekdayNextWeek(iso) : nextWeekday(iso);
     } else {
@@ -459,7 +502,10 @@ function parseQuickTaskRu(raw: string): ParsedTask {
       }
     }
     if (!dueDate) {
-      const days = [...text.matchAll(new RegExp(`\\s(?:на\\s${list('')}|(?:(во?)\\s)?${DAYS})(?=[\\s,])`, 'gi'))];
+      const find = (s: string) => [...s.matchAll(new RegExp(`\\s(?:на\\s${list('')}|(?:(во?)\\s)?${DAYS})(?=[\\s,])`, 'gi'))];
+      // «Отчёт за пятницу в понедельник» — срок понедельник.
+      const noPast = find(text.replace(new RegExp(`\\sза\\s${WD}(?=[\\s,])`, 'gi'), (w) => ` ${'_'.repeat(w.length - 1)}`));
+      const days = noPast.length ? noPast : find(text);
       // Час и день — из одной части фразы: «отчёт в понедельник, в четверг созвон в
       // 15». День с «на» — не дела: «билеты на пятницу в 19, купить в четверг».
       const end = clock?.[0].endsWith(',') ? hourAt : text.indexOf(',', hourAt);
@@ -645,7 +691,7 @@ function parseQuickTaskEn(raw: string): ParsedTask {
     const m = text.match(/\sat\s(\d{1,2}),?(?=\s)/i);
     if (m) {
       const h = parseInt(m[1], 10);
-      if (h <= 23 && !countsEn(text.slice(m.index! + m[0].length))) {
+      if (h <= 23 && !countsEn(h, text.slice(m.index! + m[0].length))) {
         dueTime = `${pad2(h)}:00`;
         text = text.replace(m[0], ' ');
         bareHour = h >= 1 && h < 12;
@@ -762,7 +808,9 @@ function parseQuickTaskEn(raw: string): ParsedTask {
     const m =
       every ??
       text.match(/\s(?:(?:by|until|till|before)\sthe\s(\d{1,2})(?:st|nd|rd|th)(?=\s)(?!\sof\s)|on\sthe\s(\d{1,2})(?:st|nd|rd|th)(?=\s*$))/i);
-    const d = m && nearestFutureDay(parseInt(m[1] ?? m[2], 10));
+    // «Tomorrow pay rent by the 15th» — день дела главнее срока внутри него.
+    const deed = !every && /\s(?:today|tomorrow|tonight)(?=[\s,])/i.test(text);
+    const d = m && !deed && nearestFutureDay(parseInt(m[1] ?? m[2], 10));
     if (d) {
       dueDate = d;
       if (!every) text = text.replace(m[0], ' ');
