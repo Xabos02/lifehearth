@@ -243,6 +243,23 @@ test.describe('свёрнутое приложение говорит серве
     await expect.poll(() => s.frames).toEqual(['away', 'back']);
   });
 
+  test('микрофон запрещён: звонок говорит, что делать, и не пишет «пропущенный»', async ({ page }) => {
+    await page.addInitScript(() => {
+      navigator.mediaDevices.getUserMedia = async () => {
+        throw new DOMException('denied', 'NotAllowedError');
+      };
+    });
+    const s = await serverAndVisibility(page);
+    await openApp(page, '/more/family');
+    await seedFamily(page, ['Отец']);
+    await expect.poll(s.isReady).toBe(true);
+    await page.getByRole('button', { name: 'Позвонить: Отец' }).click();
+    const reason = page.getByText(/^Нет доступа к микрофону\. Разрешите/);
+    await expect(reason).toBeVisible();
+    await expect(reason).toBeHidden();
+    await expect(page.getByText('Пропущенный аудиозвонок', { exact: false })).toHaveCount(0);
+  });
+
   test('свернули во время вызова — «в фоне» не шлём; вызов кончился в фоне — шлём', async ({ page }) => {
     // Микрофон с настоящей дорожкой: без неё приглашение не собрать, и вызов
     // кончился бы раньше, чем его успели свернуть.

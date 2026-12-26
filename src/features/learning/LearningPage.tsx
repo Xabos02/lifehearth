@@ -14,7 +14,7 @@ import { LearningItemSheet } from './LearningItemSheet';
 import { LogSessionSheet } from './LogSessionSheet';
 import { repairPercentScale } from './plan';
 import { KIND_ICONS, KIND_LABEL } from './kinds';
-import { pace, unitLabel } from '../../lib/learningPace';
+import { pace, unitLabel, weeklyNeed } from '../../lib/learningPace';
 import { formatRu, toKey } from '../../lib/dates';
 import { formatMinutes } from '../health/workoutStats';
 import { startOfWeek } from 'date-fns';
@@ -74,7 +74,7 @@ function LearningCard({
     item.progressTarget > 0 ? (100 * item.progressCurrent) / item.progressTarget : 0;
   const sched = schedule(item);
   const debt = sched ? Math.round(sched.debt) : 0;
-  const perWeek = sched ? Math.round(sched.perWeek * 10) / 10 : 0;
+  const perWeek = sched ? weeklyNeed(item.progressUnit, sched.perWeek) : 0;
   const finished = item.status === 'done' || item.status === 'dropped';
   // Где человек должен быть по плану — засечка на полосе. Без срока её нет.
   const planPct = sched ? Math.min(100, (100 * sched.planned) / item.progressTarget) : null;

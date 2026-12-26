@@ -118,7 +118,12 @@ function DayLogForm({ date, onClose }: { date: string; onClose: () => void }) {
   }
 
   return (
-    <Sheet open onClose={onClose} title={formatRu(date, 'd MMMM')}>
+    <Sheet
+      open
+      dirty={bleeding !== undefined || symptoms !== null || note !== null}
+      onClose={onClose}
+      title={formatRu(date, 'd MMMM')}
+    >
       <div className="flex flex-col gap-5 pb-2">
         <Group label={t('Кровотечение')}>
           {/* Число колонок растёт с шириной. На 320px даже три колонки режут

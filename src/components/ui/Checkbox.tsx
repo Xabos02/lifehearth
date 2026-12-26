@@ -1,5 +1,5 @@
 import { GFaCheck } from '../../components/ui/glyphs';
-import { isLightColor, ON_COLOR_DARK, toneVars } from '../../lib/colors';
+import { isLightColor, ON_COLOR_DARK, toneBody, toneVars } from '../../lib/colors';
 import { t } from '../../lib/i18n';
 
 interface Props {
@@ -36,10 +36,11 @@ import { Haptic } from './Haptic';
  *  и галочка. Лаконичнее прежнего крупного цветного кольца. */
 export function TaskCheck({ checked, onChange, color, size = 22 }: Props) {
   // На цвете проекта — белая или тёмная галочка, какая контрастнее
-  // (isLightColor): белая держит 4.5 лишь на двух цветах палитры из 27.
+  // (isLightColor): белая держит 4.5 лишь на самых тёмных.
   // Золото по умолчанию — глиф --lh-bg, как у золотых кнопок: в
   // тёмной теме он тёмный (8.74), в светлой светлый (5.74). Всегда тёмная
   // галочка на светлом золоте давала 3.09.
+  const body = toneBody(color ?? '');
   const checkColor = !color ? 'var(--lh-bg)' : isLightColor(color) ? ON_COLOR_DARK : '#fff';
   return (
     <button
@@ -54,7 +55,9 @@ export function TaskCheck({ checked, onChange, color, size = 22 }: Props) {
         width: size,
         height: size,
         borderColor: 'var(--tone)', // рамка цвета проекта и у пустого квадрата — видно цвет
-        background: checked ? 'var(--tone)' : 'transparent',
+        background: checked ? body : 'transparent',
+        // Классический цвет — сам собой, а видимость держит кромка (toneFill).
+        ...(body === color && { borderWidth: 1, boxShadow: `inset 0 0 0 1px ${body}` }),
       }}
     >
       {checked && <GFaCheck size={size - 10} style={{ color: checkColor }} />}

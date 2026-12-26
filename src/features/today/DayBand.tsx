@@ -1,9 +1,4 @@
 import { useEffect, useState } from 'react';
-import { useLiveQuery } from 'dexie-react-hooks';
-import { db } from '../../db/db';
-import { alive } from '../../db/repo';
-import { todayKey } from '../../lib/dates';
-import { ENERGY_LABEL, levelByDate } from '../../lib/energy';
 import { useTodayHabits } from '../habits/useTodayHabits';
 import { useWeatherOn } from '../../hooks/useBlockOrder';
 import { useNavLayout } from '../../hooks/useNavLayout';
@@ -27,9 +22,7 @@ import { SECTION_BY_ID } from '../../lib/sections';
 import { useSettings } from '../../hooks/useSettings';
 import { TodayPlate } from './TodayPlate';
 
-// Те же знаки, что у разделов «Энергия» и «Привычки» в списке разделов:
-// ячейка полосы ведёт именно туда, и знак должен совпадать.
-const EnergyIcon = SECTION_BY_ID.get('energy')!.icon;
+// Тот же знак, что у раздела «Привычки» в списке разделов.
 const HabitsIcon = SECTION_BY_ID.get('habits')!.icon;
 
 // Готовый элемент, а не тип компонента: динамический <Icon/> в рендере ловит
@@ -56,7 +49,6 @@ function Cell({
   value,
   extra,
   wide = false,
-  tight = false,
   onClick,
   ariaLabel,
 }: {
@@ -64,11 +56,8 @@ function Cell({
   label: string;
   value: string;
   /** Ячейка погоды: ей нужно чуть больше места — три строки и самая длинная
-   *  подпись («Малооблачно» против «Силы»). */
+   *  подпись. */
   wide?: boolean;
-  /** Три ячейки в ряд: подпись идёт ступенью мельче, иначе «Малооблачно» и
-   *  «Привычки» упираются в край и обрезаются многоточием. */
-  tight?: boolean;
   /** Третья строка — только у погоды: прогноз на день, ради которого на неё и
    *  смотрят утром. Без неё полоса теряла бы то, что прежняя карточка давала. */
   extra?: string;
@@ -77,7 +66,7 @@ function Cell({
 }) {
   const inner = (
     <>
-      <span className={`flex items-center gap-1.5 text-lh-text-secondary ${tight ? 'text-2xs' : 'text-xs'}`}>
+      <span className="flex items-center gap-1.5 text-xs text-lh-text-secondary">
         {icon}
         <span className="truncate">{label}</span>
       </span>
@@ -97,38 +86,28 @@ function Cell({
 }
 
 /**
- * Полоса дня: погода, силы и привычки одной строкой из ячеек.
+ * Полоса дня: погода и привычки одной строкой из ячеек.
  *
- * ЧТО ЗДЕСЬ ПОКАЗЫВАЕТСЯ, А ЧТО НЕТ. Полоса берёт на себя только то, что УЖЕ
- * СДЕЛАНО: отмеченный уровень сил и закрытый список привычек. Пока отметки
- * нет, шкала 1–5 остаётся отдельной строкой, а невыполненные привычки —
- * списком с галочками: и то, и другое ставится одним тапом прямо с «Сегодня»,
- * и прятать их в ячейку значило бы менять один жест на два. Ежедневный ритуал
- * этого не переживает (в EnergyTodayLine это записано прямым текстом).
- *
- * То есть утром экран выглядит как раньше — всё под рукой, — а по мере того
- * как дела закрываются, три блока сжимаются в одну строку и место уходит
- * задачам. Тап по ячейке возвращает развёрнутый вид: изменить отметку или
- * заглянуть в привычки можно в любой момент.
+ * Привычки приходят сюда, только когда УЖЕ закрыты: невыполненные остаются
+ * списком с галочками — они ставятся одним тапом прямо с «Сегодня», и прятать
+ * их в ячейку значило бы менять один жест на два. Закрылись — список сжимается
+ * в ячейку, и место уходит задачам; тап по ней возвращает список. Силы живут
+ * своей тонкой строкой внизу экрана (EnergyTodayLine), здесь их нет.
  *
  * Погода живёт здесь, пока её не унесли в «Задачи»: она ничего не требует,
  * только сообщает.
  */
 export function DayBand({
   tab = 'today',
-  showEnergy: wantEnergy = false,
   showHabits: wantHabits = false,
-  onToggleEnergy,
   onToggleHabits,
 }: {
   /** На какой вкладке стоит полоса. Погода рисуется только на своей; в
    *  «Задачах» кроме неё в полосе ничего нет. */
   tab?: 'today' | 'tasks';
-  /** Показывать ячейку сил: решает TodayPage по снимку дня — ровно тогда,
-   *  когда свёрнут блок со шкалой. Иначе значение видно дважды. */
-  showEnergy?: boolean;
+  /** Показывать ячейку привычек: решает TodayPage по снимку дня — ровно тогда,
+   *  когда свёрнут их список. Иначе значение видно дважды. */
   showHabits?: boolean;
-  onToggleEnergy?: () => void;
   onToggleHabits?: () => void;
 }) {
   const [w, setW] = useState<Weather | null | 'loading'>('loading');
@@ -138,9 +117,6 @@ export function DayBand({
   const weatherOn = useWeatherOn(tab);
   const wv = weatherOn ? w : null;
   const { hidden } = useNavLayout();
-  const today = todayKey();
-  const logs = useLiveQuery(() => db.energyLogs.toArray(), []);
-  const energy = levelByDate(alive(logs ?? [])).get(today) ?? null;
   const { planned, doneCount, allDone } = useTodayHabits();
 
   useEffect(() => {
@@ -155,30 +131,23 @@ export function DayBand({
   }, [weatherOn]);
 
   // Убранная с «Сегодня» плашка не возвращается сюда и ячейкой полосы.
-  const showEnergy = wantEnergy && !hidden.includes('energy') && !todayHidden.includes('energy') && energy != null;
   const showHabits = wantHabits && !hidden.includes('habits') && !todayHidden.includes('habits') && allDone;
   const weather = wv !== 'loading' && wv ? wv : null;
 
-  // На троих ячейках каждой достаётся треть экрана, и полные значения там
-  // обрезаются многоточием — а обрезанное значение хуже краткого: «4 — Хорош…»
-  // не читается вовсе. Поэтому при трёх ячейках значения короче: у сил цифра
-  // отдельно от слова, у погоды остаётся прогноз без ощущаемой.
-  const tight = [weather, showEnergy, showHabits].filter(Boolean).length >= 3;
-
   // Полоса без единой ячейки — это пустая карточка: не рисуем ничего.
-  if (!weather && !showEnergy && !showHabits) {
+  if (!weather && !showHabits) {
     // Пока погода едет, держим место под неё — иначе лента дёргается, когда
     // ответ приходит (та же причина, что у прежней заглушки виджета).
     return wv === 'loading' ? <section className="card mb-4 h-[60px] animate-pulse" aria-hidden /> : null;
   }
 
-  // ОДНА ЯЧЕЙКА — ОДНА СТРОКА. Пока силы не отмечены и привычки не закрыты, в
-  // полосе стоит только погода, и три её столбика занимали левую треть,
+  // ОДНА ЯЧЕЙКА — ОДНА СТРОКА. Пока привычки не закрыты, в полосе стоит только
+  // погода, и три её столбика занимали левую треть,
   // оставляя справа пустоту. На всю ширину та же информация читается лучше:
   // температура крупно слева, прогноз прижат к правому краю. Как только
   // появляется вторая ячейка, обе возвращаются к столбикам — там ширина уже
   // поделена, и выравнивать нечего.
-  if (weather && !showEnergy && !showHabits) {
+  if (weather && !showHabits) {
     return (
       <TodayPlate id="weather" tab={tab}>
         <section className="card mb-4 flex items-center gap-3 px-3.5 py-2.5" aria-label={t('Сегодня коротко')}>
@@ -205,44 +174,23 @@ export function DayBand({
   return (
     <section className="card transform-none! mb-4 flex items-stretch divide-x divide-lh-border" aria-label={t('Сегодня коротко')}>
       {weather && (
-        // Удержание убирает только погоду: силы и привычки в соседних ячейках
-        // — свои плашки, их убирают удержанием их блоков.
+        // Удержание убирает только погоду: привычки в соседней ячейке — своя
+        // плашка, её убирают удержанием их блока.
         <TodayPlate id="weather" className="flex min-w-0 flex-[1.25]">
           <Cell
             icon={weatherIcon(weather.code, weather.isDay)}
             label={weatherLabel(weather.code)}
             wide
-            tight={tight}
             value={`${weather.tempC}°`}
-            // Что показывать третьей строкой, зависит от того, сколько места
-            // осталось. Сокращать до «как 22°» больше не пробуем: владелец
-            // приложения прочитал это и спросил, что значит «как», — сокращение,
-            // которое надо расшифровывать, хуже отсутствующей строки.
-            // Три ячейки: только прогноз стрелками (↑ и ↓ читаются без подписи).
-            // Две: ощущаемая словом — по ней решают, что надеть.
-            extra={
-              tight
-                ? t('↑{max}° ↓{min}°', { max: weather.maxC, min: weather.minC })
-                : t('ощущается {feels}°', { feels: weather.feelsC })
-            }
+            // «Ощущается» словом — по ней решают, что надеть. Сокращение «как
+            // 22°» не пробуем: владелец прочитал и спросил, что значит «как».
+            extra={t('ощущается {feels}°', { feels: weather.feelsC })}
           />
         </TodayPlate>
-      )}
-      {showEnergy && (
-        <Cell
-          icon={<EnergyIcon size={ICON.inline} />}
-          tight={tight}
-          label={t('Силы')}
-          value={tight ? String(energy) : `${energy} — ${t(ENERGY_LABEL[energy])}`}
-          extra={tight ? t(ENERGY_LABEL[energy]) : undefined}
-          onClick={onToggleEnergy}
-          ariaLabel={t('Изменить отметку сил')}
-        />
       )}
       {showHabits && (
         <Cell
           icon={<HabitsIcon size={ICON.inline} />}
-          tight={tight}
           label={t('Привычки')}
           value={t('{done} из {total}', { done: doneCount, total: planned.length })}
           onClick={onToggleHabits}

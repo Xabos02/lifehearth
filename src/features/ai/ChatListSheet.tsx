@@ -6,18 +6,21 @@ import type { LlmChat } from '../../db/types';
 import { chatTitle, removeChat } from '../../lib/ai/llmRepo';
 import { stopTurn } from '../../lib/ai/turns';
 import { modelLabel } from '../../lib/ai/models';
-import { t } from '../../lib/i18n';
+import { getLang, t } from '../../lib/i18n';
+import { searchQuery, searchText } from '../../lib/searchText';
 import { ICON } from '../../components/ui/icons';
+import { HIT_SLOP_44 } from '../../components/ui/hitSlop';
 import { GFaMagnifyingGlass, GFaPenToSquare, GFaTrashCan } from '../../components/ui/glyphs';
 import { confirmAction } from '../../components/ui/confirmStore';
 
 /** «26 июл, 18:40» — ISO-метка сообщения, а не дата-ключ (formatRu тут не подходит). */
 function formatWhen(iso: string): string {
-  return new Date(iso).toLocaleString('ru-RU', {
+  return new Date(iso).toLocaleString(getLang() === 'ru' ? 'ru-RU' : 'en-US', {
     day: 'numeric',
     month: 'short',
     hour: '2-digit',
     minute: '2-digit',
+    hourCycle: 'h23',
   });
 }
 
@@ -42,12 +45,8 @@ export function ChatListSheet({ open, chats, activeId, onClose, onPick, onNew }:
 
   // Поиск по заголовку и превью последнего сообщения. Полный текст переписки
   // ищет глобальный поиск приложения — здесь нужен быстрый фильтр списка.
-  const q = query.trim().toLowerCase();
-  const shown = q
-    ? chats.filter(
-        (c) => chatTitle(c).toLowerCase().includes(q) || (c.lastMessageText ?? '').toLowerCase().includes(q),
-      )
-    : chats;
+  const q = searchQuery(query);
+  const shown = q ? chats.filter((c) => searchText(`${chatTitle(c)}\n${c.lastMessageText ?? ''}`).includes(q)) : chats;
 
   return (
     <Sheet open={open} onClose={onClose} title={t('Чаты')}>
@@ -90,7 +89,7 @@ export function ChatListSheet({ open, chats, activeId, onClose, onPick, onNew }:
             </button>
             <button
               aria-label={t('Удалить чат')}
-              className="p-2 text-lh-text-secondary active:opacity-60"
+              className={`p-2 text-lh-text-secondary active:opacity-60 ${HIT_SLOP_44}`}
               onClick={() => void handleRemove(c)}
             >
               <GFaTrashCan size={ICON.base} />

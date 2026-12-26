@@ -11,7 +11,7 @@ import type { FamilyTask } from '../../db/types';
 import { TaskCheck } from '../../components/ui/Checkbox';
 import { Button } from '../../components/ui/Button';
 import { SegmentedControl } from '../../components/ui/SegmentedControl';
-import { toneVars } from '../../lib/colors';
+import { toneFill } from '../../lib/colors';
 import { formatDueDate, todayKey } from '../../lib/dates';
 import { toggleFamilyTask, reorderFamilyTasks } from '../../lib/family/familyRepo';
 import { FamilyTaskSheet } from './FamilyTaskSheet';
@@ -269,7 +269,7 @@ export function FamilyTasksTab({ familyId }: { familyId: string }) {
           <span
             aria-hidden
             className={`absolute top-3 bottom-3 left-0 w-1 rounded-r-sm ${task.color ? 'user-tone' : PRIORITY_BAR[task.priority]}`}
-            style={task.color ? { ...toneVars(task.color), background: 'var(--tone)' } : undefined}
+            style={task.color ? toneFill(task.color) : undefined}
           />
         )}
         <TaskCheck
@@ -289,7 +289,8 @@ export function FamilyTasksTab({ familyId }: { familyId: string }) {
         <div className="min-w-0 flex-1">
           <p className={`break-words leading-snug ${done ? 'text-lh-text-secondary line-through' : ''}`}>{task.title}</p>
           <p className="mt-0.5 flex flex-wrap items-center gap-x-1.5 text-xs text-lh-text-secondary">
-            {author && <span>{t('от {name}', { name: author.displayName })}</span>}
+            {/* Без «от»: имя не склоняется («от Аня»), а кто кому — видно по стрелке. */}
+            {author && <span>{author.displayName}</span>}
             {/* Цвет исполнителя — только в тёмной теме, в светлой muted (§1.8):
                 лаймовый на белой карточке давал 1.51. */}
             <span className="member-color" style={assignee ? ({ '--member-color': assignee.color } as CSSProperties) : undefined}>

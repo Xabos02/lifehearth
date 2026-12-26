@@ -1,4 +1,4 @@
-import { toneVars } from '../../lib/colors';
+import { toneBody, toneVars } from '../../lib/colors';
 
 interface Props {
   /** 0..100 */
@@ -27,6 +27,17 @@ export function ProgressRing({
   // измеримого показателя, проект без задач, привычка без плана. Виноват не
   // компонент, но падать на его глазах он не обязан — ноль честнее NaN.
   const clamped = Number.isFinite(value) ? Math.max(0, Math.min(100, value)) : 0;
+  const body = toneBody(color);
+  const arc = {
+    cx: size / 2,
+    cy: size / 2,
+    r,
+    fill: 'none',
+    strokeLinecap: 'round',
+    strokeDasharray: circumference,
+    strokeDashoffset: circumference * (1 - clamped / 100),
+    className: 'transition-[stroke-dashoffset] duration-500 ease-out',
+  } as const;
   return (
     <div className="user-tone relative shrink-0" style={{ ...toneVars(color), width: size, height: size }}>
       <svg width={size} height={size} className="-rotate-90">
@@ -39,18 +50,14 @@ export function ProgressRing({
           strokeWidth={strokeWidth}
         />
         <circle
-          cx={size / 2}
-          cy={size / 2}
-          r={r}
-          fill="none"
+          {...arc}
           stroke="var(--tone)"
           strokeWidth={strokeWidth}
-          strokeLinecap="round"
-          strokeDasharray={circumference}
-          strokeDashoffset={circumference * (1 - clamped / 100)}
-          style={{ filter: clamped > 0 ? 'drop-shadow(0 0 3px var(--tone))' : undefined }}
-          className="transition-[stroke-dashoffset] duration-500 ease-out"
+          style={{ filter: clamped > 0 ? `drop-shadow(0 0 3px ${body})` : undefined }}
         />
+        {/* Классический цвет — поверх, чуть уже: нижняя
+            дуга остаётся кромкой (toneFill). */}
+        {body === color && <circle {...arc} stroke={body} strokeWidth={strokeWidth - 1.5} />}
       </svg>
       <span className="absolute inset-0 flex items-center justify-center text-xs font-bold text-lh-text-primary">
         {label ?? `${Math.round(clamped)}%`}

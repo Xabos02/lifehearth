@@ -39,6 +39,10 @@ export function LiveWorkoutScreen() {
   if (!live || live.view === 'mini') return null;
   return (
     <div
+      // Окно, а не часть страницы: без этого чтец уходил на экран под слоем.
+      role="dialog"
+      aria-modal="true"
+      aria-label={t('Тренировка')}
       className="fixed inset-0 z-[70] flex flex-col bg-lh-bg pt-[env(safe-area-inset-top)] text-lh-text-primary"
       data-testid="live-workout"
     >

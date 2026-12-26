@@ -28,8 +28,8 @@ export function GenderGate() {
   if (!settings || settings.gender) return null;
 
   const OPTIONS = [
-    { value: 'female' as const, label: t('Женский'), hint: t('Включает раздел «Женские дни»'), Icon: GFaVenus },
-    { value: 'male' as const, label: t('Мужской'), hint: t('Все основные разделы'), Icon: GFaMars },
+    { value: 'female' as const, label: t('Женский'), Icon: GFaVenus },
+    { value: 'male' as const, label: t('Мужской'), Icon: GFaMars },
   ];
 
   return (
@@ -44,7 +44,7 @@ export function GenderGate() {
         <p className="mt-[clamp(16px,3vh,32px)] text-sm text-lh-text-secondary">{t('Перед началом')}</p>
         <h2 className="mt-1.5 text-[34px] font-light leading-[1.1] tracking-[-.8px]">{t('Ваш пол')}</h2>
         <p className="mt-3 text-base leading-normal text-lh-text-secondary">
-          {t('От ответа зависит набор разделов: например, «Женские дни». Поменять можно в профиле.')}
+          {t('От ответа зависит набор разделов.')}
         </p>
 
         <div role="radiogroup" aria-label={t('Пол')} className="mt-[clamp(20px,4vh,40px)] space-y-3">
@@ -69,13 +69,7 @@ export function GenderGate() {
                 >
                   <o.Icon size={ICON.base} />
                 </span>
-                <span className="min-w-0 flex-1">
-                  <span className={`block text-base ${sel ? 'font-semibold' : ''}`}>{o.label}</span>
-                  {/* Серого на золотой подложке нет (PROTOCOL §1.2): у выбранной
-                      карточки подсказка основным цветом — 12.3 в светлой и 13.9
-                      в тёмной; серый давал 4.36 и 4.69. */}
-                  <span className={`mt-0.5 block text-sm ${sel ? 'text-lh-text-primary' : 'text-lh-text-secondary'}`}>{o.hint}</span>
-                </span>
+                <span className={`min-w-0 flex-1 text-base ${sel ? 'font-semibold' : ''}`}>{o.label}</span>
                 <span
                   aria-hidden
                   className={`flex size-6 shrink-0 items-center justify-center rounded-full ${

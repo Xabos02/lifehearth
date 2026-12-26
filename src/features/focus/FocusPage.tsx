@@ -43,6 +43,7 @@ import { playTick, unlockTick } from '../health/tick';
 import { enablePush, isIOS, isStandalone, pushEnabled, pushPaused, pushSupported } from '../../lib/push';
 import { useConsent } from '../../lib/consent';
 import { useToast } from '../../components/ui/toastContext';
+import { useUnsaved } from '../../components/ui/unsaved';
 
 const PHASE_LABEL: Record<Phase, string> = {
   work: 'Фокус',
@@ -200,6 +201,7 @@ function PresetForm({
   const [work, setWork] = useState(initial.work);
   const [brk, setBrk] = useState(initial.break);
   const [long, setLong] = useState(initial.long);
+  useUnsaved([name, work, brk, long]);
   const fallbackName = `${work} / ${brk}`;
 
   return (
@@ -391,10 +393,11 @@ export function FocusPage() {
     setPresetSheetOpen(false);
   };
   // Список задач для фокуса — как в «Задачах»: без выполненных и
-  // замороженных, по порядку sortOrder (toArray отдавал по uuid — вразнобой).
+  // замороженных. Ближний срок сверху (просроченные, сегодня, дальше), без
+  // срока — в конце: группировка по проектам шла по uuid и читалась случайной.
   const tasks = alive(useLiveQuery(() => db.tasks.toArray(), []) ?? [])
     .filter((task) => !task.completedAt && !task.frozenAt)
-    .sort((a, b) => (a.projectId ?? '').localeCompare(b.projectId ?? '') || a.sortOrder - b.sortOrder);
+    .sort((a, b) => (a.dueDate ?? '9999').localeCompare(b.dueDate ?? '9999') || a.sortOrder - b.sortOrder);
 
   const isWork = p.phase === 'work';
   // Метка фазы и «ручка» слайдера — сплошной цвет (акцент перекрыт тёплым ниже

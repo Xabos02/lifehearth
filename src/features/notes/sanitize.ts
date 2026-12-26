@@ -37,13 +37,19 @@ const INLINE_IMAGE = /^data:image\/(?:jpeg|png|gif|webp);base64,/i;
  *  что прошло бы по общему списку, тут отваливается. */
 const LINK_URL = /^(?:https?:|mailto:|tel:)/i;
 
+/** Подпись картинки — только эмодзи. Голые цифры, «#» и «*» по Юникоду тоже
+ *  части эмодзи («1️⃣»), но сами по себе — обычная подпись. */
+const EMOJI_ALT = /^(?![\d#*]+$)[\p{Extended_Pictographic}\p{Emoji_Component}]+$/u;
+
 DOMPurify.addHook('afterSanitizeAttributes', (node) => {
   if (!(node instanceof Element)) return;
   // Картинка не со встроенным изображением — уже не картинка, а пустая рамка
   // в тексте или чужой блоб. DOMPurify сам удаляет только атрибут; узел
-  // убираем целиком.
+  // убираем целиком. Эмодзи почта и чаты в вебе тоже рисуют картинкой, а сам
+  // символ кладут в alt — его и оставляем.
   if (node.tagName === 'IMG' && !INLINE_IMAGE.test(node.getAttribute('src') ?? '')) {
-    node.remove();
+    const alt = node.getAttribute('alt') ?? '';
+    node.replaceWith(EMOJI_ALT.test(alt) ? alt : '');
     return;
   }
   // Ссылка не по человеческому протоколу — уже не ссылка. Сам тег оставляем

@@ -35,7 +35,7 @@ async function small(page: Page, rootSel = 'body'): Promise<string[]> {
   return page.evaluate((rootSel) => {
     const bad: string[] = [];
     const root = [...document.querySelectorAll(rootSel)].at(-1)!;
-    for (const el of root.querySelectorAll('button, a[href], [role="button"]')) {
+    for (const el of root.querySelectorAll('button, a[href], [role="button"], select')) {
       const cs = getComputedStyle(el);
       if (cs.visibility === 'hidden' || cs.opacity === '0' || cs.pointerEvents === 'none') continue;
       const r = el.getBoundingClientRect();
@@ -207,6 +207,21 @@ test('семейный чат: зоны касания не меньше 44 и �
   // Экран семьи не входит в список аудита 44×44 выше — тот ходит по адресам
   // без семьи, а без неё шапка чата не рисуется вовсе.
   expect(await small(page), 'мелкие зоны в семейном чате').toEqual([]);
+});
+
+test('напоминания на «Сегодня»: «+» и карандаш не заходят на соседей', async ({ page }) => {
+  await openApp(page, '/');
+  await page.evaluate(async () => {
+    const { db } = await import('/src/db/db.ts');
+    const now = new Date().toISOString();
+    const base = { createdAt: now, updatedAt: now, deletedAt: null, sortOrder: 1000 };
+    await db.reminderSections.put({ ...base, id: 's1', title: 'Правила', collapsed: false } as never);
+    await db.reminderItems.put({ ...base, id: 'r1', sectionId: 's1', text: 'Пить воду' } as never);
+  });
+  await expect(page.getByRole('button', { name: 'Пить воду' })).toBeVisible();
+
+  expect(await overlapsOn(page)).toEqual([]);
+  expect(await small(page), 'мелкие зоны в напоминаниях').toEqual([]);
 });
 
 /** Пары кнопок, чьи зоны касания налезают друг на друга, на текущем экране.
@@ -445,7 +460,7 @@ test('шиты и экраны с содержимым: зоны не меньш
   await page.getByRole('button', { name: /^Ещё/ }).last().click();
   await expect(page.getByRole('button', { name: 'Удалить фото' }).first()).toBeVisible();
   await page.getByLabel('Проект', { exact: true }).selectOption({ label: '+ Новый проект' });
-  await expect(page.getByRole('button', { name: /^Цвет / }).first()).toBeVisible();
+  await expect(page.getByRole('radiogroup', { name: 'Цвет' }).getByRole('radio').first()).toBeVisible();
   await page.getByRole('button', { name: /^Повторение/ }).click();
   await page.getByRole('button', { name: 'Неделя', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Пн', exact: true })).toBeVisible();
@@ -461,6 +476,12 @@ test('шиты и экраны с содержимым: зоны не меньш
   await page.getByText('Кафе на углу', { exact: true }).click();
   await expect(page.getByRole('button', { name: 'Удалить фото' })).toBeVisible();
   await check('шит места', SHEET);
+
+  // Ряды цветов: выбранный кружок увеличивался вместе со своей зоной.
+  await page.goto('/more/finance');
+  await page.getByRole('button', { name: /^(Цель накопления|Новая цель)$/ }).click();
+  await expect(page.getByRole('radiogroup', { name: 'Цвет' }).getByRole('radio').first()).toBeVisible();
+  await check('шит цели накопления', SHEET);
 
   await page.goto('/notes/an1');
   await expect(page.getByRole('button', { name: 'Готово' })).toBeVisible();
@@ -617,7 +638,7 @@ test('шторки спорта, семейная задача, экран пр�
   });
   await page.goto('/more/family?g=f1&t=tasks');
   await page.getByRole('button', { name: 'Новая задача' }).click();
-  await expect(page.getByRole('button', { name: 'Без цвета' })).toBeVisible();
+  await expect(page.getByRole('radio', { name: 'Без цвета' })).toBeVisible();
   await check('семейная задача', SHEET);
 
   await openApp(page, '/', { sectionsPriorityDone: null });
@@ -713,6 +734,25 @@ test('шаблоны тренировок: карточка дня, список
 // Список чатов «Семьи»: строки чатов, «Общие задачи», «Новый личный чат» и
 // кнопка шапки. Обход SCREENS видит семью пустой (экран подключения), поэтому
 // список засеивается здесь; «Новый чат» — шторка, её мерим отдельно.
+test('ИИ: список чатов, модель и настройки чата — не меньше 44 и не налезают', async ({ page }) => {
+  const bad: string[] = [];
+  const check = async (where: string, root?: string) => {
+    for (const b of await small(page, root)) bad.push(`${where}: ${b}`);
+    for (const o of await overlapsOn(page, root)) bad.push(`${where}: ${o}`);
+  };
+  await openApp(page, '/more/ai');
+  await seedForAudit(page);
+  await page.goto('/more/ai');
+  for (const [button, title] of [['Список чатов', 'Чаты'], ['Модель', 'Модель'], ['Настройки чата', 'Настройки чата']]) {
+    await page.getByRole('button', { name: button, exact: true }).click();
+    await expect(page.locator(SHEET).getByRole('heading', { name: title })).toBeVisible();
+    await check(`«${title}»`, SHEET);
+    await page.locator(SHEET).getByRole('button', { name: 'Закрыть' }).click();
+    await expect(page.locator(SHEET)).toHaveCount(0);
+  }
+  expect(bad, `мелких зон и перекрытий: ${bad.length}`).toEqual([]);
+});
+
 test('список чатов семьи и «Новый чат»: не меньше 44 и не налезают', async ({ page }) => {
   const bad: string[] = [];
   const check = async (where: string, root?: string) => {
@@ -735,6 +775,24 @@ test('список чатов семьи и «Новый чат»: не мень
   await page.goto('/more/family?g=p-wait');
   await expect(page.getByRole('button', { name: 'Показать QR' })).toBeVisible();
   await check('чат ждёт собеседника');
+  // «Управление группами»: ручка, название, выход — рядом в одной строке.
+  await page.goto('/more/family');
+  await page.getByRole('button', { name: 'Управление группами' }).click();
+  await expect(page.getByRole('button', { name: 'Перетащить' })).toHaveCount(4);
+  await check('«Управление группами»', SHEET);
+  // Лента: цитата в пузыре и кнопка «вниз» — в пустом чате выше их нет.
+  await page.evaluate(async () => {
+    const { db } = await import('/src/db/db.ts');
+    const createdAt = new Date().toISOString();
+    await db.familyMessages.bulkPut(Array.from({ length: 30 }, (_, i) => ({
+      clientMsgId: `q${i}`, familyId: 'f1', seq: 10 + i, senderMemberId: 'mom', text: `Строка ${i}`, createdAt, status: 'acked', deletedAt: null,
+      ...(i === 3 ? { replyTo: { id: 'a1', name: 'Папа', text: 'Кто в субботу едет на дачу?' } } : {}),
+    })) as never[]);
+  });
+  await page.goto('/more/family?g=f1');
+  await page.locator('[class*="overscroll-contain"]').evaluate((el) => (el.scrollTop = 0));
+  await expect(page.getByRole('button', { name: 'К последним сообщениям' })).toBeVisible();
+  await check('лента с цитатой');
   expect(bad, `мелких зон и перекрытий: ${bad.length}`).toEqual([]);
 });
 
@@ -934,6 +992,45 @@ test('живая тренировка: экран, отдых, итог, што�
   await page.getByRole('button', { name: 'Начать тренировку' }).click();
   await expect(page.getByTestId('live-start-sheet')).toBeVisible();
   await check('перед стартом', SHEET);
+
+  expect(bad, `мелких зон и перекрытий: ${bad.length}`).toEqual([]);
+});
+
+// Кружки цвета 36px и свёрнутые «На паузе · N» «Целей»: форм цели, проекта и
+// привычки обход по адресам не открывает, а засеянная цель была одна, активная.
+test('цели, проект, привычка: формы с кружками цвета и свёрнутые секции — не меньше 44 и не налезают', async ({ page }) => {
+  await openApp(page, '/goals');
+  await page.evaluate(async () => {
+    const { db } = await import('/src/db/db.ts');
+    const now = new Date().toISOString();
+    await db.goals.bulkPut(['active', 'paused', 'completed'].map((status, i) => ({
+      id: `g${i}`, createdAt: now, updatedAt: now, deletedAt: null, title: `Цель ${i}`, description: '', color: '#5b7cfa',
+      targetDate: null, status, progressMode: 'manual', progressManual: 0, targetValue: null, currentValue: null, unitLabel: '', sortOrder: i,
+    })) as never[]);
+  });
+  const bad: string[] = [];
+  const check = async (where: string, root?: string) => {
+    for (const b of await small(page, root)) bad.push(`${where}: ${b}`);
+    for (const o of await overlapsOn(page, root)) bad.push(`${where}: ${o}`);
+  };
+  const color = page.getByRole('radiogroup', { name: 'Цвет' }).getByRole('radio').first();
+
+  await expect(page.getByRole('button', { name: /На паузе/ })).toBeVisible();
+  await check('цели');
+  await page.getByRole('button', { name: 'Новая цель', exact: true }).click();
+  await expect(color).toBeVisible();
+  await check('форма цели', SHEET);
+
+  await page.goto('/more/habits');
+  await page.getByRole('button', { name: 'Добавить', exact: true }).click();
+  await expect(color).toBeVisible();
+  await check('форма привычки', SHEET);
+
+  await page.goto('/tasks');
+  await page.getByRole('button', { name: 'Добавить', exact: true }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Новый проект' }).click();
+  await expect(color).toBeVisible();
+  await check('форма проекта', SHEET);
 
   expect(bad, `мелких зон и перекрытий: ${bad.length}`).toEqual([]);
 });

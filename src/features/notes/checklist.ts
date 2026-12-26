@@ -32,11 +32,12 @@ export function toggleItem(li: HTMLLIElement): void {
 
 /** Попал ли тап в зону галочки — левый край пункта.
  *
- *  Зона шириной 34px: меньше не попасть пальцем, больше — начнёт перехватывать
- *  тапы по тексту, а человек в этот момент хочет поставить каретку. */
+ *  44px — отступ текста от края пункта (index.css, .note-editor ul.cl > li):
+ *  больше — начнёт перехватывать тапы по тексту, а человек в этот момент хочет
+ *  поставить каретку. */
 export function hitCheckbox(li: HTMLLIElement, clientX: number): boolean {
   const r = li.getBoundingClientRect();
-  return clientX - r.left <= 34;
+  return clientX - r.left <= 44;
 }
 
 /** Превратить текущую строку в чек-лист или обратно.

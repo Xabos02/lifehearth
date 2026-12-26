@@ -5,15 +5,19 @@ import { SegmentedControl } from '../../components/ui/SegmentedControl';
 import { Sheet } from '../../components/ui/Sheet';
 import { db } from '../../db/db';
 import { create, now, remove, restore, update } from '../../db/repo';
-import { PRESET_COLORS, swatchEdge } from '../../lib/colors';
+import { ColorSwatches } from '../../components/ui/ColorSwatches';
+import { PRESET_COLORS } from '../../lib/colors';
 import { WEEKDAY_LABELS } from '../../lib/dates';
+import { parseDecimal } from '../../lib/decimal';
 import { isFrozenNow } from '../../lib/habits';
 import { t } from '../../lib/i18n';
+import { decimal } from '../health/workoutText';
 import { freezeHabit, unfreezeHabit } from './habitRepo';
 import type { Habit, HabitSchedule } from '../../db/types';
 import { HIT_SLOP_44 } from '../../components/ui/hitSlop';
 import { useToast } from '../../components/ui/toastContext';
 import { Haptic } from '../../components/ui/Haptic';
+import { useUnsaved } from '../../components/ui/unsaved';
 
 type SchedType = 'daily' | 'weekdays';
 type Mode = 'check' | 'count';
@@ -46,15 +50,16 @@ function HabitForm({ item, onClose }: { item: Habit | null; onClose: () => void 
     item?.schedule.type === 'weekdays' ? item.schedule.weekdays : [1, 2, 3, 4, 5, 6, 7],
   );
   const [mode, setMode] = useState<Mode>(item?.target != null ? 'count' : 'check');
-  const [targetRaw, setTargetRaw] = useState(item?.target != null ? String(item.target) : '');
+  const [targetRaw, setTargetRaw] = useState(item?.target != null ? decimal(item.target, 3) : '');
   const [unit, setUnit] = useState(item?.unit ?? '');
+  useUnsaved([name, emoji, color, schedType, weekdays, mode, targetRaw, unit]);
 
   const toggleDay = (d: number) =>
     setWeekdays((w) =>
       w.includes(d) ? w.filter((x) => x !== d) : [...w, d].sort((a, b) => a - b),
     );
 
-  const targetNum = Number(targetRaw) || 0;
+  const targetNum = parseDecimal(targetRaw) || 0;
   const valid =
     Boolean(name.trim()) &&
     (schedType === 'daily' || weekdays.length > 0) &&
@@ -204,20 +209,7 @@ function HabitForm({ item, onClose }: { item: Habit | null; onClose: () => void 
 
       <div>
         <span className="mb-1.5 block text-sm font-medium text-lh-text-secondary">{t('Цвет')}</span>
-        <div className="flex flex-wrap gap-2.5">
-          {PRESET_COLORS.map((c) => (
-            <button
-              key={c}
-              type="button"
-              aria-label={t('Цвет {c}', { c })}
-              onClick={() => setColor(c)}
-              className={`size-9 rounded-full border-2 transition-colors ${swatchEdge(c)} ${HIT_SLOP_44} ${
-                color === c ? 'border-lh-text-primary' : 'border-transparent'
-              }`}
-              style={{ background: c }}
-            />
-          ))}
-        </div>
+        <ColorSwatches value={color} onChange={setColor} />
       </div>
 
       {item && (

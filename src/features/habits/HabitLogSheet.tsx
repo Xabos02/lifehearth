@@ -4,9 +4,12 @@ import { Field, Input } from '../../components/ui/Input';
 import { ProgressRing } from '../../components/ui/ProgressRing';
 import { Sheet } from '../../components/ui/Sheet';
 import { Haptic } from '../../components/ui/Haptic';
+import { parseDecimal } from '../../lib/decimal';
 import { t } from '../../lib/i18n';
+import { decimal } from '../health/workoutText';
 import { setHabitValue } from './habitRepo';
 import type { Habit } from '../../db/types';
+import { useUnsaved } from '../../components/ui/unsaved';
 
 interface Props {
   open: boolean;
@@ -22,7 +25,9 @@ export function HabitLogSheet({ open, onClose, habit, date, currentValue }: Prop
     <Sheet open={open} onClose={onClose} title={habit?.name ?? ''}>
       {habit && (
         <LogForm
-          key={habit.id + date + currentValue}
+          // Без значения в ключе: отметка с другого устройства пересоздавала
+          // форму и стирала набранное. Закрытая шторка и так размонтирует её.
+          key={habit.id + date}
           habit={habit}
           date={date}
           currentValue={currentValue}
@@ -45,23 +50,25 @@ function LogForm({
   onClose: () => void;
 }) {
   // raw-строка, а не number — иначе контролируемый number-инпут ломает ввод «5.» → «5».
-  const [raw, setRaw] = useState(currentValue ? String(currentValue) : '');
+  const [raw, setRaw] = useState(currentValue ? decimal(currentValue, 3) : '');
   // Синхронное зеркало актуального значения: «Сохранить» читает его напрямую,
   // не дожидаясь ре-рендера (иначе быстрый тап «Сохранить» сразу после ввода
   // сохранил бы прежнее значение из замыкания).
   const rawRef = useRef(raw);
+  useUnsaved(raw);
   const set = (v: string) => {
     rawRef.current = v;
     setRaw(v);
   };
 
-  const val = Number(raw.replace(',', '.')) || 0;
+  const val = parseDecimal(raw) || 0;
+  // Пустое поле — снять отметку, а нечитаемое («2-3») её стирать не должно.
+  const unread = raw.trim() !== '' && Number.isNaN(parseDecimal(raw));
   const target = habit.target ?? 0;
   const pct = target > 0 ? Math.min(100, (val / target) * 100) : 0;
 
   const save = async () => {
-    // «7,5» с русской клавиатуры: запятая — это точка, а не ноль (ноль снимал отметку дня).
-    await setHabitValue(habit.id, date, Number(rawRef.current.replace(',', '.')) || 0);
+    await setHabitValue(habit.id, date, parseDecimal(rawRef.current) || 0);
     onClose();
   };
 
@@ -73,7 +80,7 @@ function LogForm({
           size={104}
           strokeWidth={8}
           color={habit.color}
-          label={`${val}/${target}`}
+          label={`${decimal(val, 3)}/${decimal(target, 3)}`}
         />
       </div>
       <Field
@@ -96,21 +103,21 @@ function LogForm({
           <Button
             key={inc}
             variant="secondary"
-            onClick={() => set(String((Number(rawRef.current.replace(',', '.')) || 0) + inc))}
+            onClick={() => set(decimal((parseDecimal(rawRef.current) || 0) + inc, 3))}
           >
             +{inc}
             {/* Шаг щёлкает, как «−/+» в «Фокусе» и обучении (PROTOCOL §6.4). */}
             <Haptic />
           </Button>
         ))}
-        <Button variant="secondary" onClick={() => set(String(target))}>
+        <Button variant="secondary" onClick={() => set(decimal(target, 3))}>
           {t('= цель')}
         </Button>
         <Button variant="secondary" onClick={() => set('')}>
           {t('Сброс')}
         </Button>
       </div>
-      <Button className="w-full" onClick={() => void save()}>
+      <Button className="w-full" disabled={unread} onClick={() => void save()}>
         {t('Сохранить')}
       </Button>
     </div>

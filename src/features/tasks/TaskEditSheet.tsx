@@ -45,10 +45,11 @@ import { Chip } from '../../components/ui/Chip';
 import { SegmentedControl } from '../../components/ui/SegmentedControl';
 import { Switch } from '../../components/ui/Switch';
 import { TaskCheck } from '../../components/ui/Checkbox';
+import { ColorSwatches } from '../../components/ui/ColorSwatches';
 import { MicButton } from '../../components/ui/MicButton';
 import { addDaysKey, formatDueDate, formatRu, todayKey, WEEKDAY_LABELS } from '../../lib/dates';
 import { describeRecurrence } from '../../lib/recurrence';
-import { PRESET_COLORS, swatchEdge, toneVars } from '../../lib/colors';
+import { PRESET_COLORS, toneFill } from '../../lib/colors';
 import { ALLDAY_REMIND_TIME, cancelReminder, scheduleReminder } from '../../lib/push';
 import { compressImage } from '../../lib/image';
 import { syncTaskPhotos } from '../../lib/taskPhotos';
@@ -63,6 +64,7 @@ import { usePomodoroActions } from '../focus/pomodoro';
 import { ICON } from '../../components/ui/icons';
 import { isSleeping, newSortOrder, newTaskSortOrder, scheduleNext, toggleTask } from './taskActions';
 import { confirmAction } from '../../components/ui/confirmStore';
+import { useUnsaved } from '../../components/ui/unsaved';
 import { Haptic } from '../../components/ui/Haptic';
 
 type RecType = 'none' | 'daily' | 'weekly' | 'monthly' | 'yearly' | 'manual';
@@ -450,9 +452,17 @@ function TaskEditForm({ onClose, onCreated, task, defaults }: TaskEditProps) {
     // версии, поле photos убирать нельзя: применяя такую задачу, оно затёрло
     // бы ею свои фотографии. Строку эта запись не трогает.
     void syncTaskPhotos(savedId, photos);
-    for (const f of pendingFiles) {
-      const chunks = planTaskFileChunks(savedId, uid(), { name: f.name, mime: f.mime, size: f.size }, f.dataUrl);
-      for (const chunk of chunks) await create(db.taskFiles, chunk);
+    // Каждый файл — одной транзакцией: место, кончившееся на середине,
+    // оставляло в задаче обрывок, который не открыть (как было в «Заметках»).
+    try {
+      for (const f of pendingFiles) {
+        const chunks = planTaskFileChunks(savedId, uid(), { name: f.name, mime: f.mime, size: f.size }, f.dataUrl);
+        await db.transaction('rw', db.taskFiles, async () => {
+          for (const chunk of chunks) await create(db.taskFiles, chunk);
+        });
+      }
+    } catch {
+      toast(t('Не удалось сохранить файл: похоже, на устройстве кончилось место.'));
     }
     // Поставить/обновить пуш-напоминание (внутри само снимет, если срок/время убраны).
     if (withReminder)
@@ -688,22 +698,13 @@ function TaskEditForm({ onClose, onCreated, task, defaults }: TaskEditProps) {
 
   // Закрыть свайпом или тапом мимо можно было молча — набранное название,
   // заметки и вложения пропадали. Теперь, если в форме есть несохранённое,
-  // закрытие спрашивает. Считаем только то, что человек набирал руками:
-  // название, заметки, чеклист, новые фото и файлы.
-  const dirty =
-    title.trim() !== (task?.title ?? '').trim() ||
-    notes.trim() !== (task?.notes ?? '').trim() ||
-    checklist.length !== (task?.checklist.length ?? 0) ||
-    newItem.trim() !== '' ||
-    photos.length !== (task?.photos?.length ?? 0) ||
-    pendingFiles.length > 0 ||
-    (task ? dueDate !== (task.dueDate ?? null) : dueDate !== (defaults?.dueDate ?? null)) ||
-    (task ? dueTime !== (task.dueTime ?? null) : dueTime !== null) ||
-    (task ? priority !== task.priority : priority !== 0) ||
-    (task ? projectId !== (task.projectId ?? null) : projectId !== (defaults?.projectId ?? null)) ||
-    (task ? remindBefore !== (task.remindBefore ?? null) : remindBefore !== null) ||
-    tags.join(', ') !== (task?.tags ?? []).join(', ') ||
-    (tagDraft ?? '').trim() !== '';
+  // закрытие спрашивает. Поля — все: отметка пункта, повтор и «Временная»
+  // сюда не входили и пропадали молча. Фото — длинами: снимок весит до мегабайта.
+  const dirty = useUnsaved([
+    title.trim(), notes.trim(), checklist, newItem.trim(), photos.map((p) => p.length), pendingFiles.length,
+    projectId, goalId, priority, temporary, startDate, dueDate, dueTime, duration, remindBefore,
+    recType, recInterval, recWeekdays, recDayOfMonth, tags, (tagDraft ?? '').trim(),
+  ]);
   const requestClose = async () => {
     if (dirty && !(await confirmAction({ title: t('Закрыть без сохранения?'), confirmLabel: t('Закрыть без сохранения') }))) return;
     onClose();
@@ -763,7 +764,7 @@ function TaskEditForm({ onClose, onCreated, task, defaults }: TaskEditProps) {
           <span className="sr-only">{`${t('Задача')}: `}</span>
           {project ? (
             <>
-              <span aria-hidden="true" className="user-tone size-2 shrink-0 rounded-full" style={{ ...toneVars(project.color), background: 'var(--tone)' }} />
+              <span aria-hidden="true" className="user-tone size-2 shrink-0 rounded-full" style={toneFill(project.color)} />
               {projectPath.map((p, i) => (
                 <Fragment key={p.id}>
                   {i > 0 && <GFaChevronRight size={ICON.inline} className="shrink-0" />}
@@ -796,7 +797,7 @@ function TaskEditForm({ onClose, onCreated, task, defaults }: TaskEditProps) {
   );
 
   return (
-    <Sheet open onClose={requestClose} header={crumbs} footer={footer}>
+    <Sheet open onClose={requestClose} label={t('Задача')} header={crumbs} footer={footer}>
       <div className="flex flex-col gap-5 pb-4">
         {/* Верх: отметка, название, заметки, теги — без рамок, как в макете. */}
         <div className="flex items-start gap-3">
@@ -1239,25 +1240,7 @@ function TaskEditForm({ onClose, onCreated, task, defaults }: TaskEditProps) {
                   className={`min-w-0 flex-1 ${ON_CANVAS}`}
                 />
               </div>
-              {/* gap-4: кружки по 28px, зона касания у каждого 44 — при
-                  зазоре 10px зоны соседей налезали на 6px. 16px дают шаг
-                  сетки ровно 44 в обе стороны. */}
-              <div className="flex flex-wrap gap-4">
-                {PRESET_COLORS.map((c) => (
-                  <button
-                    key={c}
-                    type="button"
-                    aria-label={t('Цвет {c}', { c })}
-                    onClick={() => setNewProjectColor(c)}
-                    className={`size-7 rounded-full transition-transform active:scale-90 ${swatchEdge(c)} ${HIT_SLOP_44}`}
-                    style={{
-                      backgroundColor: c,
-                      outline: newProjectColor === c ? '2px solid var(--lh-text-primary)' : 'none',
-                      outlineOffset: '2px',
-                    }}
-                  />
-                ))}
-              </div>
+              <ColorSwatches value={newProjectColor} onChange={setNewProjectColor} />
               <div className="flex gap-2">
                 <Button
                   variant="secondary"

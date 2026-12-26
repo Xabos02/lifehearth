@@ -1,4 +1,5 @@
 import type { WorkoutType } from '../../db/types';
+import { CLASSIC, type Swatch } from '../../lib/colors';
 import { EN } from '../../lib/i18n/en';
 
 // Справочник видов тренировок: подпись, есть ли дистанция, минуты по
@@ -17,26 +18,33 @@ export interface WorkoutKind {
 /** Цвет отметки тренировки — один на все виды (выбор владельца 16.11.2026,
  *  канва design/sport-color): кружок дня в календаре, точка в строках
  *  тренировок и на «Сегодня», полосы «по видам». До того у каждого вида был
- *  свой цвет. По умолчанию зелёный.
+ *  свой цвет. По умолчанию — green.
  *
- *  Только токены темы: hex из палитры проектов за темой не идёт, и зелёный
- *  #4ade80 на белой карточке светлой темы — 1.9:1. Замер кружка (16.11.2026,
- *  на карточке, второй поверхности и подложке барабана, обе темы) — не ниже
- *  4.11 при норме для графики 3. Не взяты: оранжевый «Бокса» и бирюза
- *  «Плавания» — в светлой 2.83 и 2.26 на подложке; янтарь — в тёмной его не
- *  отличить от золота. */
-export const WORKOUT_COLORS = [
-  { value: 'green', label: 'Зелёный', color: 'var(--app-success)' },
-  { value: 'blue', label: 'Голубой', color: 'var(--app-frost)' },
-  { value: 'violet', label: 'Фиолетовый', color: 'var(--app-accent-2)' },
-  { value: 'gold', label: 'Золотой', color: 'var(--lh-accent)' },
-  { value: 'red', label: 'Красный', color: 'var(--app-danger)' },
+ *  Эти пять — токены темы: сами меняются вместе с ней, замер кружка (карточка,
+ *  вторая поверхность, подложка барабана, обе темы) — не ниже 4.11 при норме
+ *  для графики 3. */
+const THEME_COLORS = [
+  { value: 'green', name: 'Изумрудный', paint: 'var(--app-success)' },
+  { value: 'blue', name: 'Небесный', paint: 'var(--app-frost)' },
+  { value: 'violet', name: 'Сине-фиолетовый', paint: 'var(--app-accent-2)' },
+  { value: 'gold', name: 'Золотой', paint: 'var(--lh-accent)' },
+  { value: 'red', name: 'Алый', paint: 'var(--app-danger)' },
 ];
 
-/** CSS-цвет отметки по сохранённому значению; незнакомое (старая копия,
- *  чужое устройство) и пустое — зелёный. */
+/** Выбор цвета отметки: классические из общего набора (26.12.2026), за ними
+ *  прежние пять. Классические — hex: под тему их подводит toneVars(). */
+export const WORKOUT_COLORS: (Swatch & { paint?: string })[] = [...CLASSIC, ...THEME_COLORS];
+
+/** Сохранённое значение, если оно из набора; незнакомое (старая копия) и
+ *  пустое — изумрудный, он же цвет по умолчанию. */
+export function workoutColorValue(value: string | undefined): string {
+  return WORKOUT_COLORS.some((c) => c.value === value) ? value! : THEME_COLORS[0].value;
+}
+
+/** Цвет отметки для toneVars(): hex или токен темы. */
 export function workoutColor(value: string | undefined): string {
-  return (WORKOUT_COLORS.find((c) => c.value === value) ?? WORKOUT_COLORS[0]).color;
+  const known = workoutColorValue(value);
+  return THEME_COLORS.find((c) => c.value === known)?.paint ?? known;
 }
 
 /** У кого показывать темп мин/км: бег и ходьба. Вело и плавание — другие

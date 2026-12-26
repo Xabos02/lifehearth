@@ -1,4 +1,4 @@
-import { useMemo, useState, type ReactNode } from 'react';
+import { useMemo, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 // Иконки разделов берём из РЕЕСТРА, а не держим свой список.
 //
@@ -20,6 +20,8 @@ import { Haptic } from '../../components/ui/Haptic';
 import { db } from '../../db/db';
 import { alive } from '../../db/repo';
 import { searchMessages } from '../../lib/family/searchMessages';
+import { searchQuery, searchText, snippet } from '../../lib/searchText';
+import { Highlight } from './Highlight';
 import { t } from '../../lib/i18n';
 import { formatRu, toKey } from '../../lib/dates';
 import { ICON } from '../../components/ui/icons';
@@ -50,43 +52,6 @@ interface Hit {
   context: string;
   /** Выполненная задача: галочка и зачёркнутый заголовок, как в макете. */
   done?: boolean;
-}
-
-/** Где в тексте совпадение. Нормализация (регистр, «ё» → «е») длину строки
- *  не меняет, поэтому индексы нормализованного текста годятся и для исходного. */
-function findAt(text: string, q: string): number {
-  return q ? text.toLowerCase().replace(/ё/g, 'е').indexOf(q) : -1;
-}
-
-/** Кусок контекста вокруг совпадения: найденное слово в длинной заметке
- *  иначе пряталось за обрезкой строки, и было непонятно, почему она нашлась. */
-function snippet(text: string, q: string, radius = 40): string {
-  const at = findAt(text, q);
-  if (at < 0 || text.length <= radius * 2) return text;
-  const from = Math.max(0, at - radius);
-  const to = Math.min(text.length, at + q.length + radius);
-  return `${from > 0 ? '…' : ''}${text.slice(from, to).trim()}${to < text.length ? '…' : ''}`;
-}
-
-/** Подсветка всех вхождений запроса. */
-function Highlight({ text, q }: { text: string; q: string }) {
-  if (!q) return <>{text}</>;
-  const parts: ReactNode[] = [];
-  const hay = text.toLowerCase().replace(/ё/g, 'е');
-  let i = 0;
-  for (let at = hay.indexOf(q); at >= 0; at = hay.indexOf(q, at + q.length)) {
-    if (at > i) parts.push(text.slice(i, at));
-    parts.push(
-      // Подложка акцента — токен, текст на ней — основным цветом (§1.2, §1.7):
-      // унаследованный серый на золоте давал 2.8–3.8:1.
-      <mark key={at} className="rounded-sm bg-lh-accent-dim text-lh-text-primary">
-        {text.slice(at, at + q.length)}
-      </mark>,
-    );
-    i = at + q.length;
-  }
-  if (i < text.length) parts.push(text.slice(i));
-  return <>{parts}</>;
 }
 
 interface SectionResult {
@@ -143,10 +108,7 @@ export function SearchPage() {
     lastQuery = v;
     setQueryState(v);
   };
-  // «ё» и «е» — одна буква, как в поиске по чату: «колеса» должно находить
-  // «колёса». Нормализуем и запрос, и текст.
-  const norm = (s: string) => s.toLowerCase().replace(/ё/g, 'е');
-  const q = norm(query.trim());
+  const q = searchQuery(query);
 
   // Читаем базу ТОЛЬКО когда есть что искать.
   //
@@ -192,7 +154,7 @@ export function SearchPage() {
     ): SectionResult => ({ key, label, icon, hits: all, total: all.length });
 
     const taskHits: Hit[] = alive(tasks ?? [])
-      .filter((task) => norm(`${task.title}\n${task.notes}`).includes(q))
+      .filter((task) => searchText(`${task.title}\n${task.notes}`).includes(q))
       .map((task) => ({
         id: task.id,
         to: '/tasks',
@@ -201,7 +163,7 @@ export function SearchPage() {
         // Совпало в описании — показываем его кусок; иначе — когда: срок или
         // день выполнения, по нему задачу и узнают.
         context:
-          findAt(task.notes ?? '', q) >= 0
+          searchText(task.notes ?? '').includes(q)
             ? task.notes
             : task.completedAt
               ? t('Выполнено {date}', { date: formatRu(toKey(new Date(task.completedAt))) })
@@ -212,7 +174,7 @@ export function SearchPage() {
 
     const noteHits: Hit[] = alive(notes ?? [])
       .map((n) => ({ note: n, text: htmlToText(n.content) }))
-      .filter(({ note, text }) => norm(`${note.title}\n${text}`).includes(q))
+      .filter(({ note, text }) => searchText(`${note.title}\n${text}`).includes(q))
       .map(({ note, text }) => ({
         id: note.id,
         to: `/notes/${note.id}`,
@@ -221,23 +183,23 @@ export function SearchPage() {
       }));
 
     const goalHits: Hit[] = alive(goals ?? [])
-      .filter((g) => norm(`${g.title}\n${g.description}`).includes(q))
+      .filter((g) => searchText(`${g.title}\n${g.description}`).includes(q))
       .map((g) => ({ id: g.id, to: `/goals/${g.id}`, title: g.title, context: g.description }));
 
     const placeHits: Hit[] = alive(places ?? [])
-      .filter((p) => norm(`${p.title}\n${p.description}\n${p.source}`).includes(q))
+      .filter((p) => searchText(`${p.title}\n${p.description}\n${p.source}`).includes(q))
       .map((p) => ({ id: p.id, to: `/more/places#${p.id}`, title: p.title, context: p.description }));
 
     const learningHits: Hit[] = alive(learning ?? [])
-      .filter((l) => norm(`${l.title}\n${l.author}`).includes(q))
+      .filter((l) => searchText(`${l.title}\n${l.author}`).includes(q))
       .map((l) => ({ id: l.id, to: '/more/learning', title: l.title, context: l.author }));
 
     const energyHits: Hit[] = alive(energy ?? [])
-      .filter((e) => norm(`${e.title}\n${e.description}`).includes(q))
+      .filter((e) => searchText(`${e.title}\n${e.description}`).includes(q))
       .map((e) => ({ id: e.id, to: '/more/energy', title: e.title, context: e.description }));
 
     const expenseHits: Hit[] = alive(expenses ?? [])
-      .filter((x) => norm(`${x.title}\n${x.category}`).includes(q))
+      .filter((x) => searchText(`${x.title}\n${x.category}`).includes(q))
       .map((x) => ({ id: x.id, to: '/more/finance', title: x.title, context: t(x.category) }));
 
     // Чат append-only и без другой навигации, кроме скролла, — поиск обязан
@@ -254,7 +216,7 @@ export function SearchPage() {
       }));
 
     const reminderHits: Hit[] = alive(reminders ?? [])
-      .filter((r) => norm(r.text).includes(q))
+      .filter((r) => searchText(r.text).includes(q))
       .map((r) => ({ id: r.id, to: '/', title: r.text, context: '' }));
 
     return [
@@ -327,6 +289,8 @@ export function SearchPage() {
           title={t('Поиск по всему')}
           hint={t('Задачи, заметки, цели, финансы и обучение — всё найдётся здесь')}
         />
+      ) : q.length < 2 ? (
+        <EmptyState icon={GFaMagnifyingGlass} title={t('Введите ещё букву')} hint={t('Поиск начинается с двух')} />
       ) : sections.length === 0 ? (
         <EmptyState icon={GFaMagnifyingGlass} title={t('Ничего не найдено')} hint={t('Попробуйте другой запрос')} />
       ) : (

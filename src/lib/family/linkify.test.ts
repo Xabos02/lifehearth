@@ -31,6 +31,12 @@ describe('разбор ссылок в сообщении', () => {
     expect(linkify('он тут: example.com.').at(-1)).toMatchObject({ kind: 'text', value: '.' });
   });
 
+  it('кавычка вокруг адреса в ссылку не входит', () => {
+    expect(links('открой "https://ya.ru/maps" сейчас')[0].href).toBe('https://ya.ru/maps');
+    expect(links("открой 'ya.ru/maps'.")[0].href).toBe('https://ya.ru/maps');
+    expect(links('открой “https://ya.ru/maps”')[0].href).toBe('https://ya.ru/maps');
+  });
+
   it('несколько ссылок в одном сообщении', () => {
     expect(links('первая ya.ru и вторая https://ok.ru/x')).toHaveLength(2);
   });

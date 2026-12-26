@@ -10,6 +10,7 @@
 import Dexie from 'dexie';
 import { db } from '../../db/db';
 import type { FamilyMessage } from '../../db/types';
+import { searchQuery, searchText } from '../searchText';
 
 /** Сколько находок отдаём. Больше полусотни всё равно не просматривают —
  *  уточняют запрос. */
@@ -27,13 +28,8 @@ export interface SearchHit {
   to: number;
 }
 
-/** Регистр не важен, «ё» и «е» считаем одной буквой: их путают при наборе. */
-function normalize(s: string): string {
-  return s.toLowerCase().replace(/ё/g, 'е');
-}
-
 export async function searchMessages(familyId: string, query: string): Promise<SearchHit[]> {
-  const needle = normalize(query.trim());
+  const needle = searchQuery(query);
   if (needle.length < 2) return []; // по одной букве находится вся переписка
 
   const rows = await db.familyMessages
@@ -48,7 +44,7 @@ export async function searchMessages(familyId: string, query: string): Promise<S
     if (m.deletedAt || m.reaction || m.fileChunk || m.system) continue;
     const text = m.text || m.file?.name || '';
     if (!text) continue;
-    const at = normalize(text).indexOf(needle);
+    const at = searchText(text).indexOf(needle);
     if (at < 0) continue;
     hits.push({ message: m, from: at, to: at + needle.length });
     if (hits.length >= LIMIT) break;

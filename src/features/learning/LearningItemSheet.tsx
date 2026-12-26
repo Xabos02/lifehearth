@@ -6,9 +6,12 @@ import { SegmentedControl } from '../../components/ui/SegmentedControl';
 import { Sheet } from '../../components/ui/Sheet';
 import { db } from '../../db/db';
 import { alive, create, now, remove, update } from '../../db/repo';
+import { parseDecimal } from '../../lib/decimal';
 import { t } from '../../lib/i18n';
 import type { LearningItem, LearningKind } from '../../db/types';
 import { confirmAction } from '../../components/ui/confirmStore';
+import { useUnsaved } from '../../components/ui/unsaved';
+import { decimal } from '../health/workoutText';
 
 type EditableStatus = 'planned' | 'inProgress' | 'done';
 type ProgressUnit = LearningItem['progressUnit'];
@@ -52,11 +55,12 @@ function ItemForm({ item, onClose }: { item: LearningItem | null; onClose: () =>
   );
   const [unit, setUnit] = useState<ProgressUnit>(item?.progressUnit ?? 'percent');
   const [targetStr, setTargetStr] = useState(
-    item && item.progressUnit !== 'percent' ? String(item.progressTarget) : '',
+    item && item.progressUnit !== 'percent' ? decimal(item.progressTarget, 3) : '',
   );
   const [due, setDue] = useState(item?.dueDate ?? '');
   const [goalId, setGoalId] = useState(item?.goalId ?? '');
   const [notes, setNotes] = useState(item?.notes ?? '');
+  useUnsaved([title, author, kind, status, unit, targetStr, due, goalId, notes]);
 
   const goalRows = useLiveQuery(
     () => db.goals.where('status').equals('active').toArray(),
@@ -70,6 +74,9 @@ function ItemForm({ item, onClose }: { item: LearningItem | null; onClose: () =>
     if (next === 'language') setUnit('percent');
   };
 
+  // Стёртое поле оставляет прежнюю цель, а нечитаемое («340-350») молча — не должно.
+  const unread = unit !== 'percent' && targetStr.trim() !== '' && Number.isNaN(parseDecimal(targetStr));
+
   const savingRef = useRef(false);
   const handleSave = async () => {
     const trimmed = title.trim();
@@ -77,7 +84,9 @@ function ItemForm({ item, onClose }: { item: LearningItem | null; onClose: () =>
     if (savingRef.current) return; // защита от дабл-тапа
     savingRef.current = true;
     try {
-      const progressTarget = unit === 'percent' ? 100 : Math.max(1, Number(targetStr) || 1);
+      // Поле стёрли — остаётся прежняя цель: единица срезала бы и прогресс.
+      const kept = item?.progressUnit === unit ? item.progressTarget : 1;
+      const progressTarget = unit === 'percent' ? 100 : Math.max(1, parseDecimal(targetStr) || kept);
       const base = {
         title: trimmed,
         author: author.trim(),
@@ -183,9 +192,7 @@ function ItemForm({ item, onClose }: { item: LearningItem | null; onClose: () =>
         {unit !== 'percent' && (
           <Field label={t(TARGET_LABEL[unit])}>
             <Input
-              type="number"
-              inputMode="numeric"
-              min={1}
+              inputMode={unit === 'hours' ? 'decimal' : 'numeric'}
               value={targetStr}
               onChange={(e: ChangeEvent<HTMLInputElement>) => setTargetStr(e.target.value)}
               placeholder={t(TARGET_HINT[unit])}
@@ -200,7 +207,7 @@ function ItemForm({ item, onClose }: { item: LearningItem | null; onClose: () =>
           />
           <p className="mt-1.5 px-1 text-xs text-lh-text-secondary">
             {t(
-              'Со сроком приложение считает, сколько нужно в неделю, и предупреждает, когда начинаешь отставать.',
+              'Со сроком приложение считает, сколько нужно в неделю, и предупреждает, когда начинаете отставать.',
             )}
           </p>
         </Field>
@@ -233,7 +240,7 @@ function ItemForm({ item, onClose }: { item: LearningItem | null; onClose: () =>
           )}
           <Button
             className="flex-1"
-            disabled={!title.trim()}
+            disabled={!title.trim() || unread}
             onClick={() => void handleSave()}
           >
             {t('Сохранить')}

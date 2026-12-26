@@ -88,15 +88,17 @@ export function Input({
   if (!onClear && !isEmptyDate) return input;
   return (
     <div className="group relative min-w-0 w-full">
-      {showClear && onClear && (
-        <ClearFieldButton onClick={onClear} className="top-1/2 -translate-y-1/2" />
-      )}
       {isEmptyDate && (
         <span className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-lh-text-secondary group-focus-within:hidden">
           {props.placeholder || t('Не задан')}
         </span>
       )}
       {input}
+      {/* После поля: подпись (label) достаётся первому элементу внутри, и с
+          крестиком впереди заполненное поле оставалось без имени для чтеца. */}
+      {showClear && onClear && (
+        <ClearFieldButton onClick={onClear} className="top-1/2 -translate-y-1/2" />
+      )}
     </div>
   );
 }
@@ -113,7 +115,7 @@ export function Textarea({
  *  250px, и с text-sm самый длинный вариант («Классический», 100.6px) вместе с
  *  подписью строки туда физически не влезает — при text-xs влезает с запасом. */
 const compactBase =
-  'rounded-lh-sm border border-lh-border bg-lh-surface-2 py-1.5 pl-2 text-xs text-lh-text-primary outline-none transition-[border-color] focus:border-lh-accent-border';
+  'min-h-11 rounded-lh-sm border border-lh-border bg-lh-surface-2 py-1.5 pl-2 text-xs text-lh-text-primary outline-none transition-[border-color] focus:border-lh-accent-border';
 
 /** Выпадающий список в едином со всеми полями виде: та же тонкая граница и
  *  фокус-кольцо, что у Input, плюс своя стрелка (нативную убирает
@@ -187,8 +189,8 @@ export function AutoGrowTextarea({
   if (!onClear) return ta;
   return (
     <div className="relative w-full min-w-0">
-      {showClear && <ClearFieldButton onClick={onClear} className="top-3" />}
       {ta}
+      {showClear && <ClearFieldButton onClick={onClear} className="top-3" />}
     </div>
   );
 }

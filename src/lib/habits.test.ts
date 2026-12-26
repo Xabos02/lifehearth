@@ -92,6 +92,15 @@ describe('habitStats — серия через заморозку', () => {
     expect(stats.frozenInCurrent).toBe(1);
   });
 
+  it('заморозка до первой отметки текущей серии в неё не входит', () => {
+    // Отметка 1-го, пропуск, заморозка 4–11, серия 12–13: заморозка кончилась до
+    // её начала. Было «в серии заморозка 8 дней» при серии из двух.
+    const h = habit({ frozenRanges: [{ from: '2026-01-04', to: '2026-01-11', origin: 'manual' }] });
+    const stats = habitStats(h, new Set(['2026-01-01', '2026-01-12', '2026-01-13']), '2026-01-13');
+    expect(stats.current).toBe(2);
+    expect(stats.frozenInCurrent).toBe(0);
+  });
+
   it('серия 0 или заморозок в ней нет — frozenInCurrent = 0', () => {
     const h = habit({ schedule: { type: 'daily' } });
     expect(habitStats(h, new Set(), '2026-01-06').frozenInCurrent).toBe(0);

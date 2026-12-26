@@ -9,6 +9,7 @@ import { Sheet } from '../../components/ui/Sheet';
 import { GFaChevronDown, GFaPlus, GFaTrashCan, GFaXmark } from '../../components/ui/glyphs';
 import { ICON } from '../../components/ui/icons';
 import { HIT_SLOP_44 } from '../../components/ui/hitSlop';
+import { toneFill } from '../../lib/colors';
 import { getLang, t } from '../../lib/i18n';
 import type { ExerciseDef, WorkoutExercise, WorkoutType } from '../../db/types';
 import { builtinKind, WORKOUT_KINDS, workoutColor } from './workouts';
@@ -54,6 +55,7 @@ export function ItemFields({
   checkNames,
   onRemove,
   onChange,
+  onNewKind,
 }: {
   item: Item;
   removable: boolean;
@@ -61,6 +63,8 @@ export function ItemFields({
   checkNames: boolean;
   onRemove: () => void;
   onChange: (patch: Partial<Item>) => void;
+  /** Завели свой вид: закрытая без сохранения форма его уберёт. */
+  onNewKind: (id: string) => void;
 }) {
   const defs = useLiveQuery(() => db.exerciseDefs.toArray(), []) ?? [];
   const aliveDefs = defs.filter((d) => !d.deletedAt);
@@ -116,6 +120,7 @@ export function ItemFields({
       return;
     }
     const def = await addExerciseDef(name);
+    if (!aliveDefs.some((d) => d.id === def.id)) onNewKind(def.id);
     pickType('custom', def.label, def.color);
     onChange({ newKind: null });
   }
@@ -178,7 +183,7 @@ export function ItemFields({
           aria-label={[t('Вид: {name}', { name: kindName }), summary].filter(Boolean).join(', ')}
           className="flex min-h-11 min-w-0 flex-1 items-center gap-2 text-left active:opacity-70"
         >
-          <span className="size-2.5 shrink-0 rounded-full" style={{ background: dotColor }} aria-hidden />
+          <span className="user-tone size-2.5 shrink-0 rounded-full" style={toneFill(dotColor)} aria-hidden />
           <span className="truncate font-semibold">{kindName}</span>
           <GFaChevronDown
             size={ICON.inline}

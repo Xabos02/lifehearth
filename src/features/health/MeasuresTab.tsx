@@ -18,11 +18,13 @@ import {
   measureDef,
   measureLogId,
   measureTrend,
+  parseMeasure,
   removeMeasureLog,
   type MeasureKey,
   type MeasureDef,
 } from './measures';
 import { confirmAction } from '../../components/ui/confirmStore';
+import { useUnsaved } from '../../components/ui/unsaved';
 
 /** Вкладка «Здоровье»: четыре замера с трендом за 30 дней. Дневник, не
  *  диагностика: числа и линия, без выводов. Давление — две метрики в одной
@@ -174,6 +176,7 @@ function MeasureCard({
     <button
       type="button"
       onClick={onAdd}
+      aria-label={`${t('+ замер')}: ${t(def.title)}`}
       className={`inline-flex h-11 shrink-0 items-center justify-center rounded-xl bg-lh-surface-2 px-3.5 text-sm text-lh-accent active:opacity-60 ${compact ? 'mt-3 w-full' : ''}`}
     >
       {t('+ замер')}
@@ -274,9 +277,8 @@ function MeasureForm({ measure, onClose }: { measure: MeasureKey; onClose: () =>
   const [day, setDay] = useState(todayKey());
   const [raw, setRaw] = useState('');
   const [raw2, setRaw2] = useState('');
-  const num = (s: string) => Number(s.replace(',', '.'));
-  const v1 = num(raw);
-  const v2 = num(raw2);
+  const v1 = parseMeasure(raw, measure);
+  const v2 = parseMeasure(raw2, 'bpDia');
   const okRange = (v: number, d: MeasureDef) => Number.isFinite(v) && v >= d.min && v <= d.max;
   const canSave =
     raw !== '' && okRange(v1, def) && (!isBp || (raw2 !== '' && okRange(v2, measureDef('bpDia')))) && isDateKey(day) && day <= todayKey();
@@ -301,6 +303,8 @@ function MeasureForm({ measure, onClose }: { measure: MeasureKey; onClose: () =>
       setRaw2(next.v2);
     }
   }
+  // Подставленное из базы — не набранное: спрашиваем только о своём.
+  useUnsaved([raw !== filled.v1, raw2 !== filled.v2]);
   // Защита от дабл-тапа: второй тап по «Сохранить» до записи создавал второй лог.
   const savingRef = useRef(false);
 
@@ -334,7 +338,7 @@ function MeasureForm({ measure, onClose }: { measure: MeasureKey; onClose: () =>
             inputMode="decimal"
             autoFocus
             value={raw}
-            onChange={(e: ChangeEvent<HTMLInputElement>) => setRaw(e.target.value.replace(/[^\d.,]/g, ''))}
+            onChange={(e: ChangeEvent<HTMLInputElement>) => setRaw(e.target.value.replace(measure === 'sleep' ? /[^\d.,:]/g : /[^\d.,]/g, ''))}
             onClear={() => setRaw('')}
             placeholder={String(def.placeholder)}
           />

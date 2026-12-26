@@ -1,16 +1,18 @@
 import { useRef, useState, type ChangeEvent } from 'react';
-import { GFaCheck } from '../../components/ui/glyphs';
+import { ColorSwatches } from '../../components/ui/ColorSwatches';
 import { db } from '../../db/db';
-import { alive, create, remove, update } from '../../db/repo';
+import { create, remove, update } from '../../db/repo';
 import type { Goal, GoalProgressMode, GoalStatus } from '../../db/types';
-import { PRESET_COLORS, isLightColor, ON_COLOR_DARK, swatchEdge } from '../../lib/colors';
+import { PRESET_COLORS } from '../../lib/colors';
+import { parseDecimal } from '../../lib/decimal';
 import { t } from '../../lib/i18n';
 import { Button } from '../../components/ui/Button';
 import { AutoGrowTextarea, Field, Input } from '../../components/ui/Input';
 import { SegmentedControl } from '../../components/ui/SegmentedControl';
 import { Sheet } from '../../components/ui/Sheet';
-import { ICON } from '../../components/ui/icons';
 import { confirmAction } from '../../components/ui/confirmStore';
+import { useUnsaved } from '../../components/ui/unsaved';
+import { decimal } from '../health/workoutText';
 
 const MODE_OPTIONS: { value: GoalProgressMode; label: string }[] = [
   { value: 'manual', label: 'Вручную' },
@@ -54,10 +56,11 @@ function GoalEditForm({
   const [targetDate, setTargetDate] = useState(goal?.targetDate ?? '');
   const [mode, setMode] = useState<GoalProgressMode>(goal?.progressMode ?? 'manual');
   const [targetValue, setTargetValue] = useState(
-    goal?.targetValue != null ? String(goal.targetValue) : '',
+    goal?.targetValue != null ? decimal(goal.targetValue, 3) : '',
   );
   const [unitLabel, setUnitLabel] = useState(goal?.unitLabel ?? '');
   const [status, setStatus] = useState<GoalStatus>(goal?.status ?? 'active');
+  const dirty = useUnsaved([title, description, color, targetDate, mode, targetValue, unitLabel, status]);
 
   const savingRef = useRef(false);
   async function handleSave() {
@@ -66,7 +69,7 @@ function GoalEditForm({
     if (savingRef.current) return; // защита от дабл-тапа
     savingRef.current = true;
     try {
-      const tvRaw = targetValue.trim() === '' ? NaN : Number(targetValue);
+      const tvRaw = parseDecimal(targetValue);
       const data = {
         title: trimmedTitle,
         description: description.trim(),
@@ -96,20 +99,14 @@ function GoalEditForm({
   async function handleDelete() {
     if (!goal) return;
     if (!(await confirmAction(t('Удалить цель «{title}»?', { title: goal.title })))) return;
-    const [tasks, items] = await Promise.all([
-      db.tasks.where('goalId').equals(goal.id).toArray(),
-      db.learningItems.where('goalId').equals(goal.id).toArray(),
-    ]);
-    await Promise.all([
-      ...alive(tasks).map((task) => update(db.tasks, task.id, { goalId: null })),
-      ...alive(items).map((li) => update(db.learningItems, li.id, { goalId: null })),
-      remove(db.goals, goal.id),
-    ]);
+    // Связь у задач и материалов не стираем: иначе цель возвращалась из корзины
+    // без них, с нулём прогресса. Удалённую цель экраны всё равно не видят.
+    await remove(db.goals, goal.id);
     onClose();
   }
 
   return (
-    <Sheet open onClose={onClose} title={goal ? t('Редактировать цель') : t('Новая цель')}>
+    <Sheet open dirty={dirty} onClose={onClose} title={goal ? t('Редактировать цель') : t('Новая цель')}>
       <div className="flex flex-col gap-4 pb-2">
         <Field label={t('Название')}>
           <AutoGrowTextarea
@@ -130,22 +127,7 @@ function GoalEditForm({
         </Field>
 
         <Field label={t('Цвет')}>
-          <div className="flex flex-wrap gap-2.5">
-            {PRESET_COLORS.map((c) => (
-              <button
-                key={c}
-                type="button"
-                aria-label={t('Цвет {c}', { c })}
-                onClick={() => setColor(c)}
-                className={`flex size-9 items-center justify-center rounded-full ${swatchEdge(c)}`}
-                style={{ background: c }}
-              >
-                {color === c && (
-                  <GFaCheck size={ICON.inline} color={isLightColor(c) ? ON_COLOR_DARK : '#fff'} />
-                )}
-              </button>
-            ))}
-          </div>
+          <ColorSwatches value={color} onChange={setColor} />
         </Field>
 
         <Field label={t('Срок')}>
@@ -169,9 +151,7 @@ function GoalEditForm({
             <div className="flex-1">
               <Field label={t('Целевое значение')}>
                 <Input
-                  type="number"
                   inputMode="decimal"
-                  min={0}
                   value={targetValue}
                   onChange={(e: ChangeEvent<HTMLInputElement>) => setTargetValue(e.target.value)}
                   placeholder="20"
@@ -203,7 +183,7 @@ function GoalEditForm({
         <div className="mt-1 flex flex-col gap-2">
           <Button
             onClick={handleSave}
-            disabled={!title.trim() || (mode === 'numeric' && !(Number(targetValue) > 0))}
+            disabled={!title.trim() || (mode === 'numeric' && !(parseDecimal(targetValue) > 0))}
           >
             {t('Сохранить')}
           </Button>

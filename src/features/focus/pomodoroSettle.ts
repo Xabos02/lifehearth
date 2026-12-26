@@ -1,3 +1,4 @@
+import { toKey } from '../../lib/dates';
 import type { Phase } from './pomodoro';
 
 /** Состояние таймера, как оно лежит в localStorage. Общее с провайдером. */
@@ -53,9 +54,11 @@ export const STALE_MS = 20_000;
  *  Здесь фазы докручиваются по реальному времени и без звука: рабочий круг,
  *  который дошёл до конца, засчитывается; перерыв после него либо ещё идёт (и
  *  тогда таймер встаёт на его настоящий остаток), либо тоже прошёл — и таймер
- *  спокойно ждёт в начале следующего круга. Ничего не трогает, если таймер не
+ *  спокойно ждёт в начале следующего круга. Круг идёт в счёт того дня, когда
+ *  кончился: вчерашний, досчитанный утром, — не «сегодня» (обнулит freshDay
+ *  провайдера). Ничего не трогает, если таймер не
  *  шёл или дошёл только что (STALE_MS): такое обслуживает обычный тик. */
-export function settle<T extends PomodoroState>(s: T, now: number, today: string): T {
+export function settle<T extends PomodoroState>(s: T, now: number): T {
   if (!s.running || s.endsAt == null || now - s.endsAt < STALE_MS) return s;
   let cur: T = { ...s };
   // Пока фаза кончилась в прошлом — переходим дальше без побочных эффектов.
@@ -63,14 +66,15 @@ export function settle<T extends PomodoroState>(s: T, now: number, today: string
     if (cur.phase === 'work') {
       const workCount = cur.workCount + 1;
       const next = nextAfterWork(workCount, cur.longAfter);
-      const sameDay = cur.date === today;
+      const day = toKey(new Date(cur.endsAt));
+      const sameDay = cur.date === day;
       cur = {
         ...cur,
         phase: next,
         workCount,
         completedToday: (sameDay ? cur.completedToday : 0) + 1,
         focusMinToday: (sameDay ? cur.focusMinToday : 0) + Math.round((cur.phaseTotalMs ?? cur.workMin * 60_000) / 60_000),
-        date: today,
+        date: day,
         endsAt: cur.endsAt + phaseMs(next, cur),
         remainingMs: phaseMs(next, cur),
         phaseTotalMs: phaseMs(next, cur),

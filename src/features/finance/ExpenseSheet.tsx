@@ -8,9 +8,12 @@ import { Sheet } from '../../components/ui/Sheet';
 import { db } from '../../db/db';
 import { create, remove, update } from '../../db/repo';
 import type { ExpenseItem, ExpenseKind, ExpenseRecurrence } from '../../db/types';
+import { parseDecimal } from '../../lib/decimal';
 import { EXPENSE_CATEGORY_SUGGESTIONS } from '../../lib/finance';
-import { t } from '../../lib/i18n';
+import { codeOf, labelOf, t } from '../../lib/i18n';
 import { confirmAction } from '../../components/ui/confirmStore';
+import { useUnsaved } from '../../components/ui/unsaved';
+import { decimal } from '../health/workoutText';
 
 interface Props {
   open: boolean;
@@ -30,15 +33,16 @@ export function ExpenseSheet({ open, onClose, item }: Props) {
 
 function ExpenseForm({ item, onClose }: { item: ExpenseItem | null; onClose: () => void }) {
   const [title, setTitle] = useState(item?.title ?? '');
-  const [amountStr, setAmountStr] = useState(item ? String(item.amount) : '');
+  const [amountStr, setAmountStr] = useState(item ? decimal(item.amount, 3) : '');
   const [kind, setKind] = useState<ExpenseKind>(item?.kind ?? 'expense');
-  const [category, setCategory] = useState(item?.category ?? '');
+  const [category, setCategory] = useState(labelOf(item?.category ?? '', EXPENSE_CATEGORY_SUGGESTIONS));
   const [recurrence, setRecurrence] = useState<ExpenseRecurrence>(item?.recurrence ?? 'monthly');
   const [dayStr, setDayStr] = useState(item?.dayOfMonth != null ? String(item.dayOfMonth) : '');
   const [notes, setNotes] = useState(item?.notes ?? '');
   const [active, setActive] = useState(item?.active ?? true);
+  useUnsaved([title, amountStr, kind, category, recurrence, dayStr, notes, active]);
 
-  const amount = Math.max(0, parseFloat(amountStr) || 0);
+  const amount = Math.max(0, parseDecimal(amountStr) || 0);
   const canSave = title.trim().length > 0 && amount > 0;
 
   const savingRef = useRef(false);
@@ -56,7 +60,7 @@ function ExpenseForm({ item, onClose }: { item: ExpenseItem | null; onClose: () 
         title: title.trim(),
         amount,
         kind,
-        category: category.trim(),
+        category: codeOf(category.trim(), EXPENSE_CATEGORY_SUGGESTIONS),
         recurrence,
         dayOfMonth,
         notes: notes.trim(),
@@ -92,9 +96,7 @@ function ExpenseForm({ item, onClose }: { item: ExpenseItem | null; onClose: () 
       </Field>
       <Field label={t('Сумма, ₽')}>
         <Input
-          type="number"
           inputMode="decimal"
-          min={0}
           value={amountStr}
           onChange={(e: ChangeEvent<HTMLInputElement>) => setAmountStr(e.target.value)}
           placeholder="0"
@@ -116,7 +118,7 @@ function ExpenseForm({ item, onClose }: { item: ExpenseItem | null; onClose: () 
           <div className="mb-2">
             <ChipRow>
               {EXPENSE_CATEGORY_SUGGESTIONS.map((c) => (
-                <Chip key={c} active={category === c} hapticOff={category === c} onClick={() => setCategory(c)}>
+                <Chip key={c} active={category === t(c)} hapticOff={category === t(c)} onClick={() => setCategory(t(c))}>
                   {t(c)}
                 </Chip>
               ))}

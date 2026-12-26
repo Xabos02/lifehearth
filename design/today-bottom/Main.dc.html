@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>Сейчас: поле и «Энергия» посреди дня</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0;background:#f6f6fa}
+</style>
+</helmet>
+<div style="width: 830px; height: 1896px; box-sizing: border-box; padding: 32px; background: #f6f6fa; color: #26262f; display: flex; flex-direction: column; gap: 20px; font-family: -apple-system, system-ui, sans-serif">
+<h1 style="margin: 0; font-size: 28px; line-height: 34px; font-weight: 700">Как сейчас</h1>
+<div style="display: flex; flex-direction: column; gap: 8px">
+<p style="margin: 0; font-size: 17px; line-height: 25px"><b>Мешает:</b> рамка с полем и карточка с кругами стоят между задачами и спортом. Вместе с отступами — около 200 px.</p>
+</div>
+<div style="display: flex; gap: 16px">
+<div style="display: flex; flex-direction: column; gap: 8px"><p style="margin: 0; font-size: 15px; line-height: 20px; color: #5f5f6b">Верх экрана</p><img src="shots/now-top-dark.webp" alt="Верх экрана" style="display: block; width: 375px; height: 812px; border-radius: 24px"></div>
+<div style="display: flex; flex-direction: column; gap: 8px"><p style="margin: 0; font-size: 15px; line-height: 20px; color: #5f5f6b">Низ экрана</p><img src="shots/now-bottom-dark.webp" alt="Низ экрана" style="display: block; width: 375px; height: 812px; border-radius: 24px"></div>
+</div>
+<div style="display: flex; gap: 16px">
+<div style="display: flex; flex-direction: column; gap: 8px"><p style="margin: 0; font-size: 15px; line-height: 20px; color: #5f5f6b">Верх экрана</p><img src="shots/now-top-light.webp" alt="Верх экрана" style="display: block; width: 375px; height: 812px; border-radius: 24px"></div>
+<div style="display: flex; flex-direction: column; gap: 8px"><p style="margin: 0; font-size: 15px; line-height: 20px; color: #5f5f6b">Низ экрана</p><img src="shots/now-bottom-light.webp" alt="Низ экрана" style="display: block; width: 375px; height: 812px; border-radius: 24px"></div>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":830,"height":1896}}'>
+class Component extends DCLogic {
+renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

@@ -6,12 +6,14 @@ import type { Project } from '../../db/types';
 import { Sheet } from '../../components/ui/Sheet';
 import { Button } from '../../components/ui/Button';
 import { AutoGrowTextarea, Field, Input, Select } from '../../components/ui/Input';
-import { PRESET_COLORS, swatchEdge } from '../../lib/colors';
+import { ColorSwatches } from '../../components/ui/ColorSwatches';
+import { PRESET_COLORS } from '../../lib/colors';
 import { ProjectDot } from './TaskRows';
 import { t } from '../../lib/i18n';
 import { depthOf, parentCandidates } from './projectTree';
 import { newSortOrder } from './taskActions';
 import { confirmAction } from '../../components/ui/confirmStore';
+import { useUnsaved } from '../../components/ui/unsaved';
 
 /** Шит создания/редактирования проекта. project=null → создание.
  *  defaults.parentId — предзаполненный родитель («+ Подпроект» из секции). */
@@ -59,6 +61,7 @@ function ProjectEditForm({
   const [parentId, setParentId] = useState<string | null>(
     project ? (project.parentId ?? null) : (defaults?.parentId ?? null),
   );
+  const dirty = useUnsaved([name, emoji, color, parentId]);
 
   // Кандидаты в родители — по правилам дерева (projectTree.ts): не сам, не
   // собственный потомок (иначе кольцо), и чтобы поддерево влезло в три
@@ -113,7 +116,7 @@ function ProjectEditForm({
   };
 
   return (
-    <Sheet open onClose={onClose} title={project ? t('Проект') : t('Новый проект')}>
+    <Sheet open dirty={dirty} onClose={onClose} title={project ? t('Проект') : t('Новый проект')}>
       <div className="flex flex-col gap-4 pb-2">
         <Field label={t('Название')}>
           <AutoGrowTextarea
@@ -150,19 +153,7 @@ function ProjectEditForm({
 
         <div>
           <span className="mb-1.5 block text-sm font-medium text-lh-text-secondary">{t('Цвет')}</span>
-          <div className="flex flex-wrap gap-2.5">
-            {PRESET_COLORS.map((c) => (
-              <button
-                key={c}
-                aria-label={t('Цвет {c}', { c })}
-                onClick={() => setColor(c)}
-                className={`size-9 rounded-full border-2 transition-colors ${swatchEdge(c)} ${
-                  color === c ? 'border-lh-text-primary' : 'border-transparent'
-                }`}
-                style={{ background: c }}
-              />
-            ))}
-          </div>
+          <ColorSwatches value={color} onChange={setColor} />
           {/* Живой предпросмотр: так проект будет выглядеть в списке задач —
               цветная точка и имя, как в заголовке (облик Abacus, 20.11.2026:
               эмодзи список больше не рисует, оно остаётся данными проекта). */}

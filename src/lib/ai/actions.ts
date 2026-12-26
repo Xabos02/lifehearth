@@ -39,7 +39,9 @@ import { builtinKind, workoutKind } from '../../features/health/workouts';
 import { decimal } from '../../features/health/workoutText';
 import { PRESET_COLORS } from '../colors';
 import { isDateKey, todayKey } from '../dates';
+import { formatRub } from '../finance';
 import { cancelReminder, scheduleReminder } from '../push';
+import { goalSaved } from '../savings';
 import { t, tPlur } from '../i18n';
 
 /** Короткий id для модели — 8 символов UUID. Полный id на 300 задач — это
@@ -572,8 +574,6 @@ async function logWorkout(args: Record<string, unknown>): Promise<WriteResult> {
 
 // ─── Финансы ──────────────────────────────────────────────────────────────
 
-const rub = (n: number) => `${n.toLocaleString('ru-RU')} ₽`;
-
 async function createExpense(args: Record<string, unknown>): Promise<WriteResult> {
   const title = str(args.title);
   const amount = num(args.amount);
@@ -593,7 +593,7 @@ async function createExpense(args: Record<string, unknown>): Promise<WriteResult
     active: true,
     sortOrder: Date.now(),
   });
-  return done([{ op: 'create', kind, ids: [item.id], title: `${title}, ${rub(amount)}`, state: 'done' }], { id: shortId(item.id) });
+  return done([{ op: 'create', kind, ids: [item.id], title: `${title}, ${formatRub(amount)}`, state: 'done' }], { id: shortId(item.id) });
 }
 
 async function createSavings(args: Record<string, unknown>): Promise<WriteResult> {
@@ -604,7 +604,7 @@ async function createSavings(args: Record<string, unknown>): Promise<WriteResult
   const goal = await create(db.savingsGoals, {
     title,
     emoji: str(args.emoji) || '🎯',
-    color: '#7c9cff', // первый цвет шторки копилки
+    color: '#7c9cff', // как у новой копилки в форме
     targetAmount: target,
     targetDate: dateArg(args.due, 'срок'),
     note: '',
@@ -620,11 +620,11 @@ async function addDeposit(args: Record<string, unknown>): Promise<WriteResult> {
   if (!amount) throw new ArgError('сумма не может быть нулевой');
   if (amount < 0) {
     // Снять больше накопленного нельзя — как в шторке пополнения.
-    const saved = alive(await db.savingsDeposits.where('goalId').equals(goal.id).toArray()).reduce((s, d) => s + d.amount, 0);
+    const saved = goalSaved(goal.id, alive(await db.savingsDeposits.where('goalId').equals(goal.id).toArray()));
     if (-amount > saved) throw new ArgError(`накоплено только ${saved} ₽ — снять больше нельзя`);
   }
   const dep = await create(db.savingsDeposits, { goalId: goal.id, amount, date: dateArg(args.date, 'дата') ?? todayKey(), note: str(args.note) });
-  return done([{ op: 'create', kind: 'deposit', ids: [dep.id], title: `${goal.title}: ${amount > 0 ? '+' : '−'}${rub(Math.abs(amount))}`, state: 'done' }]);
+  return done([{ op: 'create', kind: 'deposit', ids: [dep.id], title: `${goal.title}: ${amount > 0 ? '+' : '−'}${formatRub(Math.abs(amount))}`, state: 'done' }]);
 }
 
 // ─── Удаление — только предложение ───────────────────────────────────────

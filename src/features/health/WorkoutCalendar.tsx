@@ -4,6 +4,7 @@ import { GFaChevronLeft as ChevronLeft, GFaChevronRight as ChevronRight } from '
 import { SegmentedControl } from '../../components/ui/SegmentedControl';
 import { ICON } from '../../components/ui/icons';
 import { HIT_SLOP_44 } from '../../components/ui/hitSlop';
+import { toneFill } from '../../lib/colors';
 import { t } from '../../lib/i18n';
 import { WEEKDAY_LABELS, addDaysKey, dateLocale, fromKey, monthGridKeys, todayKey, toKey } from '../../lib/dates';
 import type { Workout } from '../../db/types';
@@ -173,7 +174,7 @@ export function WorkoutCalendar({ workouts, selected, onSelect, scale, onScale }
           aria-label={t('Цвет отметки')}
           className="flex min-h-11 items-center gap-2 text-sm font-medium text-lh-text-secondary active:opacity-70"
         >
-          <span className="size-3 rounded-full" style={{ background: color }} aria-hidden />
+          <span className="user-tone size-3 rounded-full" style={toneFill(color)} aria-hidden />
           {t('Цвет')}
         </button>
         <WorkoutColorSheet open={colorOpen} onClose={() => setColorOpen(false)} />
@@ -238,7 +239,7 @@ function DayCell({
     >
       <span>{day}</span>
       <span className="flex h-1.5 items-center" aria-hidden>
-        {dot && <span className="size-1.5 rounded-full" style={{ background: isSelected ? 'white' : dot }} />}
+        {dot && <span className="user-tone size-1.5 rounded-full" style={isSelected ? { background: 'white' } : toneFill(dot)} />}
       </span>
     </button>
   );
@@ -523,7 +524,7 @@ const WheelDay = memo(function WheelDay({
         </span>
         <span className={`text-lg tabular-nums ${sel ? 'font-bold text-lh-accent' : 'font-medium text-lh-text-primary'}`}>{format(date, 'd')}</span>
         <span className="flex h-1.5 items-center" aria-hidden>
-          {d.count > 0 && <span className="size-1.5 rounded-full" style={{ background: color }} />}
+          {d.count > 0 && <span className="user-tone size-1.5 rounded-full" style={toneFill(color, sel ? 3.6 : undefined)} />}
         </span>
       </span>
     </button>

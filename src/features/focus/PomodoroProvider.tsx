@@ -197,7 +197,7 @@ function load(): Persisted {
     const stored = { ...base, ...parsed, alarmWork: parsed.alarmWork ?? parsed.alarm ?? base.alarmWork };
     // Фазы, кончившиеся пока приложение было закрыто, докручиваются молча —
     // иначе первый же тик после открытия сыграл бы «Фокус завершён» за вчера.
-    const p = settle(stored, Date.now(), todayKey());
+    const p = settle(stored, Date.now());
     if (p.phaseTotalMs == null) p.phaseTotalMs = phaseMs(p.phase, p.workMin, p.breakMin, p.longMin);
     if (p !== stored) {
       localStorage.setItem(STORE_KEY, JSON.stringify(p));
@@ -272,7 +272,7 @@ export function PomodoroProvider({ children }: { children: ReactNode }) {
         // Тот же порог, что у возврата из фона: вкладка на компьютере может
         // проспать час с замороженным таймером, не сменив видимость.
         if (now - cur.endsAt < STALE_MS) advancePhase();
-        else persist(freshDay(settle(cur, now, todayKey())));
+        else persist(freshDay(settle(cur, now)));
       } else {
         // «Ещё 5 минут» — один раз на круг, в момент пересечения порога.
         const left = cur.endsAt - now;
@@ -295,7 +295,7 @@ export function PomodoroProvider({ children }: { children: ReactNode }) {
         // Дошло только что — обычный переход со звуком. Давно — докрутка
         // молча: пуш об этом уже приходил, сигнал сейчас был бы «за вчера».
         if (now - cur.endsAt < STALE_MS) advancePhase();
-        else persist(freshDay(settle(cur, now, todayKey())));
+        else persist(freshDay(settle(cur, now)));
       } else if (!cur.running && cur.date !== todayKey()) persist(freshDay(cur)); // вернулись утром
       else force((n) => n + 1);
     };

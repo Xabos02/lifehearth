@@ -490,6 +490,8 @@ test('настройки чата: чат удалён в другой вкла�
     await patchChat((await listChats())[0]!.id, { title: 'Соседний' });
     await patchChat((await createChat()).id, { title: 'Открытый' });
   });
+  // Самый свежий открывается на входе: показанный чат сам не меняется.
+  await page.goto('/more/ai');
   await expect(page.getByRole('heading', { name: 'Открытый' })).toBeVisible();
   await page.getByRole('button', { name: 'Настройки чата' }).click();
   await expect(page.getByLabel('Название')).toHaveValue('Открытый');
@@ -546,3 +548,109 @@ test('запись: попросил — задача появилась в «З
   await expect(page.getByRole('button', { name: 'Купить протеин', exact: true })).toHaveCount(0);
 });
 
+// Та же подмена, что у шторки настроек (выше), только под набранным вопросом
+// и под выбором модели: вопрос уходил в чужой чат, модель менялась соседнему.
+test('ответ, пришедший в другой чат, не уводит экран — ни вопрос, ни модель', async ({ page }) => {
+  let release = () => {};
+  const gate = new Promise<void>((done) => (release = done));
+  const asked: string[] = [];
+  await page.route('**/ai/chat', async (route) => {
+    const { messages } = route.request().postDataJSON() as { messages: { content: string }[] };
+    asked.push(messages.map((m) => m.content).join('|'));
+    if (asked.length === 1) await gate;
+    await route.fulfill({ contentType: 'application/json', json: { content: 'ок', model: GEMMA, usage: { in: 1, out: 1 } } });
+  });
+  await openApp(page, '/more/ai');
+  await seedSyncAccount(page);
+  const input = page.getByPlaceholder('Сообщение…');
+  await input.fill('долгий вопрос');
+  await page.getByRole('button', { name: 'Отправить' }).click();
+  await expect(page.getByText('думает…')).toBeVisible();
+  // Новый чат, ушёл и вернулся: руками чат не выбран, открыт самый свежий.
+  await page.getByRole('button', { name: 'Новый чат' }).click();
+  await expect(page.getByRole('heading', { name: 'Новый чат' })).toBeVisible();
+  await page.getByRole('link', { name: 'Назад: Ещё' }).click();
+  await page.getByRole('link', { name: /ИИ/ }).first().click();
+  await expect(page.getByRole('heading', { name: 'Новый чат' })).toBeVisible();
+
+  await input.fill('второй вопрос');
+  await page.getByRole('button', { name: 'Модель' }).click();
+  const chats = () =>
+    page.evaluate(async () => {
+      const { listChats } = await import('/src/lib/ai/llmRepo.ts');
+      return (await listChats()).map((c) => [c.title, /qwen/.test(c.model), c.lastMessageText ?? '']);
+    });
+  release();
+  await expect.poll(chats).toEqual([['долгий вопрос', false, 'ок'], ['Новый чат', false, '']]);
+  await page.waitForTimeout(300);
+
+  await page.getByRole('button', { name: /Qwen 3\.8/ }).click();
+  await expect.poll(chats).toEqual([['долгий вопрос', false, 'ок'], ['Новый чат', true, '']]);
+  await expect(page.getByRole('heading', { name: 'Новый чат' })).toBeVisible();
+  await page.getByRole('button', { name: 'Отправить' }).click();
+  await expect.poll(() => asked).toEqual(['долгий вопрос', 'второй вопрос']);
+});
+
+// «Повторить» снимает ответ и спрашивает заново по ВСЕМУ разговору: под
+// старым ответом он пропадал из середины, а новый вставал в конец — не на тот
+// вопрос. Как у «Дописать», кнопка только у последнего.
+test('«Повторить» — только под последним ответом', async ({ page }) => {
+  let n = 0;
+  await page.route('**/ai/chat', (route) =>
+    route.fulfill({ contentType: 'application/json', json: { content: `Ответ ${++n}`, model: GEMMA, usage: { in: 1, out: 1 } } }),
+  );
+  await openApp(page, '/more/ai');
+  await seedSyncAccount(page);
+  const input = page.getByPlaceholder('Сообщение…');
+  for (const i of [1, 2]) {
+    await input.fill(`Вопрос ${i}`);
+    await page.getByRole('button', { name: 'Отправить' }).click();
+    await expect(page.getByText(`Ответ ${i}`)).toBeVisible();
+  }
+  const retry = page.getByRole('button', { name: 'Повторить' });
+  await expect(retry).toHaveCount(1);
+  await retry.click();
+  await expect(page.getByText('Ответ 3')).toBeVisible();
+  await expect(page.getByText('Ответ 2')).toHaveCount(0);
+  await expect(page.getByText('Ответ 1')).toBeVisible();
+});
+
+test('длинный вопрос: после отправки поле снова в одну строку, а ссылка без пробелов не шире пузыря', async ({ page }) => {
+  const url = `https://yandex.ru/maps/?${'rtext=55.75,37.61~55.80,37.50&'.repeat(6)}`;
+  await page.route('**/ai/chat', (route) =>
+    route.fulfill({ contentType: 'application/json', json: { content: `Вот: ${url} и \`${url}\``, model: GEMMA, usage: { in: 1, out: 1 } } }),
+  );
+  await openApp(page, '/more/ai');
+  await seedSyncAccount(page);
+  const input = page.getByPlaceholder('Сообщение…');
+  const height = () => input.evaluate((el) => el.getBoundingClientRect().height);
+  const one = await height();
+  await input.fill(`${url}\n\n\n\n${'ха'.repeat(80)}`);
+  expect(await height()).toBeGreaterThan(one * 2);
+  await page.getByRole('button', { name: 'Отправить' }).click();
+  await expect(page.getByText('Вот:')).toBeVisible();
+  expect(await height()).toBeCloseTo(one, 0);
+  // Прокрутки вбок нет, и ни одна строка не выходит за экран.
+  const wide = await page.evaluate(() => {
+    const list = document.querySelector('.cc-msg-in')!.parentElement!;
+    const range = document.createRange();
+    range.selectNodeContents(list);
+    const xs = [...range.getClientRects()].flatMap((r) => [r.left, r.right]);
+    return { scroll: list.scrollWidth - list.clientWidth, left: Math.min(...xs) >= 0, right: Math.max(...xs) <= innerWidth };
+  });
+  expect(wide).toEqual({ scroll: 0, left: true, right: true });
+});
+
+test('английский: дата в списке чатов и отказ модели — без русских слов', async ({ page }) => {
+  await page.route('**/ai/chat', (route) => route.fulfill({ contentType: 'application/json', json: {} }));
+  await openApp(page, '/more/ai', { language: 'en' });
+  await seedSyncAccount(page);
+  await page.getByPlaceholder('Message…').fill('hello');
+  await page.getByRole('button', { name: 'Send' }).click();
+  await expect(page.getByText(/Provider refused/)).toBeVisible();
+  await expect(page.getByText(/Provider refused/)).not.toHaveText(/[а-яё]/i);
+  await page.getByRole('button', { name: 'Chat list' }).click();
+  const sheet = page.getByRole('dialog', { name: 'Chats' });
+  await expect(sheet.getByText('hello')).toBeVisible();
+  await expect(sheet).not.toHaveText(/[а-яё]/i);
+});

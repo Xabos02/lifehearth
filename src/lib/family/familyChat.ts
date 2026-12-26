@@ -684,6 +684,9 @@ class FamilyEngine {
             // а прочитанное на телефоне висело бейджем на маке.
             const mine = (m.reads as { memberId: string; seq: number }[]).find((r) => r.memberId === c.selfMemberId);
             if (mine) this.adoptRead(mine.seq);
+            // И наоборот: прочитанное без связи сервер не знает — кадр 'seen'
+            // без сокета не уходит, и отправитель не видел галочек.
+            if (this.lastReadSeqMem > (mine?.seq ?? 0)) this.trySendFrame({ type: 'seen', seq: this.lastReadSeqMem });
           }
           if (m.name) void patchFamilyConfig(this.familyId, { familyName: String(m.name) });
           this.startPing(sock);

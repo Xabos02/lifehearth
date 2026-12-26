@@ -1,4 +1,4 @@
-import { test, expect, openApp, openFamilyCard, seedFamilyChats, openFoldersDrawer, folderRow, seedLiveWorkout, seedPast, TRAINING_A_ITEMS, TRAINING_A_SETS } from './fixtures';
+import { test, expect, openApp, openFamilyCard, seedFamilyChats, openFoldersDrawer, seedLiveWorkout, seedPast, TRAINING_A_ITEMS, TRAINING_A_SETS } from './fixtures';
 import type { Locator, Page } from '@playwright/test';
 
 // Контраст текста и иконок — по пикселям в живом браузере.
@@ -659,18 +659,18 @@ test('задачи: спящая задача ручного повтора и �
 
 // Папки «Заметок» — значок на подложке цвета папки 14% (облик Abacus, макет 04,
 // 20.11.2026). Обход SCREENS видит пустые «Заметки»: ни папок, ни закреплённых,
-// ни списка. Все 27 цветов палитры: в тёмной значок цветом папки, худший —
+// ни списка. Весь набор цветов: в тёмной значок цветом папки, худший —
 // «камень», 3.21 при пороге иконки 3; в светлой он серый, как счётчик
 // проекта (PROTOCOL §1.8), — цветом проваливал 3 у 22 цветов из 27.
 test('заметки: папки всех цветов палитры, закреплённые и список — AA в обеих темах', async ({ page }) => {
   await openApp(page, '/notes');
   await page.evaluate(async () => {
     const { db } = await import('/src/db/db.ts');
-    const { PRESET_COLORS } = await import('/src/lib/colors.ts');
+    const { SWATCHES } = await import('/src/lib/colors.ts');
     const { FOLDER_ICONS } = await import('/src/features/notes/folderIcon.ts');
     const now = new Date().toISOString();
     const base = (id: string) => ({ id, createdAt: now, updatedAt: now, deletedAt: null });
-    await db.noteFolders.bulkPut(PRESET_COLORS.map((color, i) => ({
+    await db.noteFolders.bulkPut(SWATCHES.map(({ value: color }, i) => ({
       ...base(`cf${i}`), name: `Папка ${i}`, emoji: FOLDER_ICONS[i % FOLDER_ICONS.length].emoji, color,
       parentId: null, sortOrder: i,
     })) as never[]);
@@ -691,13 +691,71 @@ test('заметки: папки всех цветов палитры, закр�
   const drawer = page.locator('[class*="animate-drawer-in"]');
   await page.evaluate(() => document.documentElement.classList.remove('light'));
   await openFoldersDrawer(page);
-  await expect(page.getByText('Папка 26', { exact: true })).toBeAttached();
+  await expect(page.getByText('Папка 47', { exact: true })).toBeAttached();
   bad.push(...(await scanThemes(page, 'шторка папок', drawer)));
-  await page.evaluate(() => document.documentElement.classList.remove('light'));
-  await folderRow(page, 'Папка 9').click();
-  await openFoldersDrawer(page);
-  bad.push(...(await scanThemes(page, 'шторка: открытая папка', drawer)));
+  // Синий, чёрный, каменный — самые тёмные в наборе.
+  for (const i of [5, 9, 47]) {
+    await page.evaluate(() => document.documentElement.classList.remove('light'));
+    await drawer.locator(`[data-folder-id="cf${i}"]`).click();
+    await openFoldersDrawer(page);
+    bad.push(...(await scanThemes(page, `шторка: открытая папка ${i}`, drawer)));
+  }
   expect(bad, `пар ниже порога: ${bad.length}`).toEqual([]);
+});
+
+// Проект любого цвета из набора: цифра у имени в тёмной теме — цветом проекта
+// (в светлой серая), точка — им же в обеих. С чёрным цифра пропадала: 1.12.
+test('задачи: у проекта любого цвета видны и цифра, и точка', async ({ page }) => {
+  await openApp(page, '/tasks');
+  const names = await page.evaluate(async () => {
+    const { db } = await import('/src/db/db.ts');
+    const { SWATCHES } = await import('/src/lib/colors.ts');
+    const now = new Date().toISOString();
+    await db.projects.bulkPut(SWATCHES.map(({ value: color, name }, i) => ({
+      id: `cp${i}`, createdAt: now, updatedAt: now, deletedAt: null, name, color, emoji: '📁', parentId: null, sortOrder: i, archivedAt: null,
+    })) as never[]);
+    return SWATCHES.map((s) => s.name);
+  });
+  await page.goto('/tasks');
+  await expect(page.getByText('Каменный', { exact: true })).toBeAttached();
+  const bad = await scanThemes(page, 'проекты');
+  const dot = (name: string) => page.locator('section', { has: page.getByText(name, { exact: true }) }).locator('.user-tone').first();
+  // Классические (первые 12) залиты чистым цветом, 3:1 у них держит кромка.
+  bad.push(...(await weakMarks(page, names.map((n, i) => [`точка «${n}»`, dot(n), i < 12 ? 'boxShadow' : 'backgroundColor'] as [string, Locator, MarkProp]))));
+  // После замера стоит светлая тема: жёлтый в ней жёлтый, а не горчичный.
+  await expect(dot('Жёлтый')).toHaveCSS('background-color', 'rgb(255, 230, 0)');
+  expect(bad, `пар ниже порога: ${bad.length}`).toEqual([]);
+});
+
+// Выбранный день барабана стоит на золотой подложке — поверхность светлее (в
+// тёмной теме) той, к которой подобран тон меток: чёрный давал там 2.66.
+test('барабан тренировок: точка любого классического цвета видна и на выбранном дне', async ({ page }) => {
+  await openApp(page);
+  await page.evaluate(async () => {
+    const { db } = await import('/src/db/db.ts');
+    const { todayKey } = await import('/src/lib/dates.ts');
+    const now = new Date().toISOString();
+    await db.workouts.put({
+      id: 'cw', createdAt: now, updatedAt: now, deletedAt: null, date: todayKey(), type: 'run', minutes: 30,
+      distanceKm: null, effort: null, note: '', source: 'manual',
+    } as never);
+  });
+  await page.goto('/more/health');
+  // Подложка — соседний слой под лентой, а weakMarks берёт фон у предков.
+  await page.addStyleTag({ content: '[data-testid=workout-week] [aria-pressed=true] { background: var(--lh-accent-dim) }' });
+  const dot = page.getByTestId('workout-week').locator('[aria-pressed=true] .user-tone');
+  const bad: string[] = [];
+  for (const color of ['#000000', '#a42bf2', '#ff8000']) {
+    await page.evaluate(async (workoutColor) => {
+      const { db } = await import('/src/db/db.ts');
+      await db.settings.update('app', { workoutColor });
+    }, color);
+    await expect.poll(() => dot.evaluate((e) => getComputedStyle(e).backgroundColor)).toBe(
+      { '#000000': 'rgb(0, 0, 0)', '#a42bf2': 'rgb(164, 43, 242)', '#ff8000': 'rgb(255, 128, 0)' }[color],
+    );
+    bad.push(...(await weakMarks(page, [[`точка ${color}`, dot, 'boxShadow']])));
+  }
+  expect(bad).toEqual([]);
 });
 
 // Кнопки, перекрашенные через className, проигрывали классу варианта Button:
@@ -906,6 +964,12 @@ test('редактор заметки: полоса, плашка «Сохран
   const saved = page.getByText('Сохранено', { exact: true });
   await expect(saved).toHaveClass(/opacity-100/);
   await saved.evaluate((el) => el.getAnimations().forEach((a) => a.pause()));
+  // Чужая правка при курсоре в тексте — плашка предупреждения (NOTES-4).
+  await page.evaluate(async () => {
+    const { db } = await import('/src/db/db.ts');
+    await db.notes.update('cn1', { content: 'Конференция<div>С телефона</div>', updatedAt: new Date(Date.now() + 60_000).toISOString() });
+  });
+  await expect(page.getByText(/Заметку изменили на другом устройстве/)).toBeVisible();
   const bad = await scanThemes(page, 'редактор заметки');
 
   for (const theme of ['dark', 'light'] as const) {
@@ -1097,6 +1161,7 @@ async function weakMarks(page: Page, marks: Array<[string, Locator, MarkProp]>):
 }
 
 test('метки и пустые отметки видны: графика от 3:1 в обеих темах', async ({ page }) => {
+  test.setTimeout(60_000); // десяток экранов по две темы
   await openApp(page);
   await page.evaluate(async () => {
     const { db } = await import('/src/db/db.ts');
@@ -1148,7 +1213,7 @@ test('метки и пустые отметки видны: графика от 
 
   await check('/tasks', [
     ['галочка задачи', page.getByRole('button', { name: 'Выполнить' }), 'borderTopColor'],
-    ['точка проекта', at('span[aria-hidden].size-2\\.5.rounded-full'), 'backgroundColor'],
+    ['точка проекта', at('span[aria-hidden].size-2\\.5.rounded-full'), 'boxShadow'],
     ['полоса низкого приоритета', at('[data-task-id="mt1"] span[aria-hidden].w-1'), 'backgroundColor'],
   ]);
   // Отметка о фото — золотой капсулой, а не серым среди серого; у сделанной
@@ -1159,15 +1224,15 @@ test('метки и пустые отметки видны: графика от 
   await expect(photo.nth(1)).toBeVisible();
   await expect(photo.nth(1)).not.toHaveClass(/bg-lh-accent-dim/);
   bad.push(...(await scanThemes(page, 'задачи с фото и «Выполненные»')));
-  bad.push(...(await weakMarks(page, [['отмеченная галочка', page.getByRole('button', { name: 'Снять отметку' }), 'backgroundColor']])));
+  bad.push(...(await weakMarks(page, [['отмеченная галочка', page.getByRole('button', { name: 'Снять отметку' }), 'borderTopColor']])));
   await page.getByText('Задача с фото').click();
   const grip = at('.w-9.h-1');
   await expect(grip).toBeVisible();
-  bad.push(...(await weakMarks(page, [['ручка шторки', grip, 'backgroundColor'], ['точка проекта в шапке', at('h2 span[aria-hidden].size-2'), 'backgroundColor']])));
+  bad.push(...(await weakMarks(page, [['ручка шторки', grip, 'backgroundColor'], ['точка проекта в шапке', at('h2 span[aria-hidden].size-2'), 'boxShadow']])));
 
   await check('/calendar', [['точка задач на выбранном дне', at('button[aria-label*="выбрано"] span.size-1\\.5'), 'backgroundColor']]);
   await check('/goals', [['кольцо цели', at('svg circle:nth-child(2)'), 'stroke']]);
-  await check('/goals/mg', [['точка цели', at('span.size-2.rounded-full'), 'backgroundColor']]);
+  await check('/goals/mg', [['точка цели', at('span.size-2.rounded-full'), 'boxShadow']]);
   await check('/more/habits', [['галочка привычки', page.getByRole('button', { name: 'Выполнить' }), 'borderTopColor']]);
   await expect(page.getByText(/Заморожена с/)).toBeVisible();
   bad.push(...(await scanThemes(page, 'замороженная привычка')));

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ageFrom, bmiFrom, yearsLabel } from './profile';
+import { ageFrom, bmiFrom, initials, yearsLabel } from './profile';
 
 describe('возраст', () => {
   it('считается по полным годам, а не по разнице лет', () => {
@@ -45,5 +45,14 @@ describe('индекс массы тела', () => {
     expect(bmiFrom(0, 70)).toBeNull();
     // Рост в метрах вместо сантиметров — не повод рисовать ИМТ 70000.
     expect(bmiFrom(1.78, 70)).toBeNull();
+  });
+});
+
+describe('инициалы', () => {
+  it('эмодзи в начале имени остаётся целым', () => {
+    expect(initials(' владислав  Ковалёв младший')).toBe('ВК');
+    expect(initials('🌸 Аня')).toBe('🌸А');
+    expect(initials('🌸 Аня', 1)).toBe('🌸');
+    expect(initials('')).toBe('');
   });
 });

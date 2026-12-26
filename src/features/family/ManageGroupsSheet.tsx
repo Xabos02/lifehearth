@@ -9,6 +9,7 @@ import { Sheet } from '../../components/ui/Sheet';
 import { reorderFamilies } from '../../lib/family/familyState';
 import { renameFamily } from '../../lib/family/familyChat';
 import { leaveFamily } from '../../lib/family/familyLifecycle';
+import { ownerLeaveNote } from './chats';
 import { t } from '../../lib/i18n';
 import { ICON } from '../../components/ui/icons';
 import { confirmAction } from '../../components/ui/confirmStore';
@@ -102,7 +103,8 @@ export function ManageGroupsSheet({
       pairLabels[id] !== undefined
         ? t('Выйти из чата с «{name}»? Переписка удалится с этого устройства (у собеседника она останется).', { name })
         : t('Выйти из «{name}»? Переписка этой группы удалится с этого устройства (у остальных участников она останется).', { name });
-    const ok = await confirmAction({ title, confirmLabel: t('Выйти') });
+    const isOwner = Boolean(configs.find((c) => c.familyId === id)?.ownerSecret);
+    const ok = await confirmAction({ title, message: ownerLeaveNote(isOwner, pairLabels[id] !== undefined), confirmLabel: t('Выйти') });
     if (!ok) return;
     await leaveFamily(id);
     setOrder((o) => o.filter((x) => x !== id));
@@ -121,7 +123,7 @@ export function ManageGroupsSheet({
           return (
             <div
               key={id}
-              className={`flex items-center gap-1 rounded-xl border border-lh-border bg-lh-surface px-1 transition-shadow ${
+              className={`flex items-center gap-1 rounded-xl border border-lh-border bg-lh-surface transition-shadow ${
                 isDragging ? 'shadow-pop' : ''
               }`}
               style={{ height: ROW_H }}
@@ -131,7 +133,7 @@ export function ManageGroupsSheet({
                 onPointerDown={(e) => onHandleDown(e, id)}
                 onPointerMove={onHandleMove}
                 onPointerUp={onHandleUp}
-                className="cursor-grab touch-none p-2 text-lh-text-secondary active:cursor-grabbing"
+                className="flex size-11 shrink-0 cursor-grab touch-none items-center justify-center text-lh-text-secondary active:cursor-grabbing"
               >
                 <GripVertical size={ICON.header} />
               </button>
@@ -144,14 +146,17 @@ export function ManageGroupsSheet({
                   onBlur={(e) => commitRename(id, e.target.value)}
                   onKeyDown={(e) => {
                     if (e.key === 'Enter') e.currentTarget.blur();
-                    if (e.key === 'Escape') setEditingId(null);
+                    if (e.key === 'Escape') {
+                      e.preventDefault(); // иначе вместе с правкой закроется и окно
+                      setEditingId(null);
+                    }
                   }}
-                  className="min-w-0 flex-1 rounded-lg border border-lh-accent bg-lh-surface-2 px-2.5 py-2 outline-none"
+                  className="min-h-11 min-w-0 flex-1 rounded-lg border border-lh-accent bg-lh-surface-2 px-2.5 py-2 outline-none"
                 />
               ) : (
                 <button
                   onClick={() => setEditingId(id)}
-                  className="flex min-w-0 flex-1 items-center gap-1.5 py-2 pr-1 text-left"
+                  className="flex min-h-11 min-w-0 flex-1 items-center gap-1.5 py-2 pr-1 text-left"
                 >
                   <span className="truncate font-medium">{name}</span>
                   <Pencil size={ICON.inline} className="shrink-0 text-lh-text-secondary" />
@@ -160,7 +165,7 @@ export function ManageGroupsSheet({
               <button
                 aria-label={label !== undefined ? t('Выйти из чата') : t('Выйти из группы')}
                 onClick={() => void leaveGroup(id, name)}
-                className="p-2 text-danger active:opacity-60"
+                className="flex size-11 shrink-0 items-center justify-center text-danger active:opacity-60"
               >
                 <LogOut size={ICON.base} />
               </button>

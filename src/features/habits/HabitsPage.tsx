@@ -14,6 +14,7 @@ import type { Habit, HabitLog } from '../../db/types';
 import { formatRu } from '../../lib/dates';
 import { doneDates, habitStats, isFrozenNow, scheduleLabel } from '../../lib/habits';
 import { t, tPlur } from '../../lib/i18n';
+import { decimal } from '../health/workoutText';
 import { toggleHabitDone } from './habitRepo';
 import { HabitSheet } from './HabitSheet';
 import { HabitLogSheet } from './HabitLogSheet';
@@ -151,11 +152,13 @@ export function HabitsPage() {
                     <>
                       <p className="mt-0.5 text-xs text-lh-text-secondary">
                         {scheduleLabel(habit.schedule)}
-                        {counted && ` · ${target}${habit.unit ? ' ' + habit.unit : ''}`}
+                        {counted && ` · ${decimal(target, 3)}${habit.unit ? ' ' + habit.unit : ''}`}
                         {current > 0 && (
                           <>
                             {' · '}
-                            <GFaFire size={ICON.inline} className="inline-block align-[-2px] text-lh-accent" /> {current}
+                            <span className="whitespace-nowrap">
+                              <GFaFire size={ICON.inline} className="inline-block align-[-2px] text-lh-accent" /> {current}
+                            </span>
                           </>
                         )}
                         {best > 1 && ` · ${t('рекорд {n}', { n: best })}`}
@@ -185,7 +188,7 @@ export function HabitsPage() {
                       size={44}
                       strokeWidth={4}
                       color={habit.color}
-                      label={doneToday ? '✓' : `${todayValue}`}
+                      label={doneToday ? '✓' : decimal(todayValue, 3)}
                     />
                   </button>
                 ) : (

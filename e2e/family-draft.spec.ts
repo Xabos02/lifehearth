@@ -95,3 +95,89 @@ test('шрифт поля ввода не меньше 16px: иначе iOS ув
   const size = await input(page).evaluate((el) => parseFloat(getComputedStyle(el).fontSize));
   expect(size).toBeGreaterThanOrEqual(16);
 });
+
+// Правка своего сообщения занимает то же поле, где лежит недописанное.
+async function seedMine(page: Page) {
+  await seedFamily(page);
+  await page.evaluate(async () => {
+    const { db } = await import('/src/db/db.ts');
+    await db.familyMessages.put({
+      clientMsgId: 'a2', familyId: 'f1', seq: 2, senderMemberId: 'me',
+      text: 'Заберу утром', createdAt: new Date().toISOString(), deletedAt: null,
+    } as never);
+  });
+  await expect(page.getByText('Заберу утром')).toBeVisible();
+}
+
+const openEdit = async (page: Page) => {
+  await page.getByText('Заберу утром').click();
+  await page.getByRole('button', { name: 'Редактировать' }).click();
+};
+
+test('после правки сообщения недописанное возвращается в поле', async ({ page }) => {
+  await openApp(page, '/more/family');
+  await seedMine(page);
+  await input(page).fill('И ещё: купи');
+  await openEdit(page);
+  await input(page).fill('Заберу вечером');
+  await page.getByRole('button', { name: 'Отправить' }).click();
+  await expect(page.getByText('Заберу вечером')).toBeVisible();
+  await expect(input(page)).toHaveValue('И ещё: купи');
+
+  // Передумал править — то же самое.
+  await page.getByText('Заберу вечером').click();
+  await page.getByRole('button', { name: 'Редактировать' }).click();
+  await page.getByRole('button', { name: 'Отменить редактирование' }).click();
+  await expect(input(page)).toHaveValue('И ещё: купи');
+
+  // Начал править, а нажал «Ответить» — в поле не чужой текст, а своё.
+  await page.getByText('Заберу вечером').click();
+  await page.getByRole('button', { name: 'Редактировать' }).click();
+  await page.getByText('Заберёшь колёса в субботу?').click();
+  await page.getByRole('button', { name: 'Ответить' }).click();
+  await expect(input(page)).toHaveValue('И ещё: купи');
+});
+
+test('«Редактировать» и «Ответить» ставят курсор в поле, а правка без правок не помечает «изменено»', async ({ page }) => {
+  await openApp(page, '/more/family');
+  await seedMine(page);
+  await openEdit(page);
+  await expect(input(page)).toBeFocused();
+  await page.getByRole('button', { name: 'Отправить' }).click();
+  await expect(input(page)).toHaveValue('');
+  await expect(page.getByText('изменено')).toHaveCount(0);
+
+  await input(page).blur();
+  await page.getByText('Заберёшь колёса в субботу?').click();
+  await page.getByRole('button', { name: 'Ответить' }).click();
+  await expect(input(page)).toBeFocused();
+});
+
+test('после правки сообщения возвращается и цитата ответа', async ({ page }) => {
+  await openApp(page, '/more/family');
+  await seedMine(page);
+  await page.getByText('Заберёшь колёса в субботу?').click();
+  await page.getByRole('button', { name: 'Ответить' }).click();
+  await input(page).fill('Да, в семь');
+  await openEdit(page);
+  await expect(page.getByRole('button', { name: 'Отменить ответ' })).toHaveCount(0);
+  await input(page).fill('Заберу вечером');
+  await page.getByRole('button', { name: 'Отправить' }).click();
+  await expect(input(page)).toHaveValue('Да, в семь');
+  await expect(page.getByRole('button', { name: 'Отменить ответ' })).toBeVisible();
+});
+
+test('время под сообщением видно целиком, когда ушло на свою строку', async ({ page }) => {
+  await openApp(page, '/more/family');
+  await seedFamily(page);
+  const time = page.locator('span.float-right').first();
+  await expect(time).toBeVisible();
+  const hidden = await time.evaluate((el) => {
+    const bottom = el.getBoundingClientRect().bottom;
+    for (let p = el.parentElement; p; p = p.parentElement) {
+      if (getComputedStyle(p).overflowY !== 'visible' && bottom > p.getBoundingClientRect().bottom) return true;
+    }
+    return false;
+  });
+  expect(hidden).toBe(false);
+});

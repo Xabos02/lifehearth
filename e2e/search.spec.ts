@@ -199,4 +199,6 @@ test('по одной букве база не читается', async ({ page 
   await page.waitForTimeout(700);
 
   expect(await readBytes(page)).toBeLessThan(50_000);
+  // Не искали — значит, и «Ничего не найдено» было бы неправдой.
+  await expect(page.getByText('Введите ещё букву')).toBeVisible();
 });

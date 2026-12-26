@@ -46,6 +46,15 @@ export function countNotesDeep(notes: Note[], folders: NoteFolder[], folderId: s
   return notes.reduce((acc, n) => acc + (n.folderId && ids.has(n.folderId) ? 1 : 0), 0);
 }
 
+/** Заметки одного уровня: в папке — её, в корне — неразложенные и те, чьей
+ *  папки больше нет (её удалили на другом устройстве, пока в неё клали
+ *  заметку). Спрятать такую — значит «потерять» её, как и папку-сироту ниже. */
+export function notesAt(notes: Note[], folders: NoteFolder[], level: string | null): Note[] {
+  if (level) return notes.filter((n) => n.folderId === level);
+  const live = new Set(folders.map((f) => f.id));
+  return notes.filter((n) => !n.folderId || !live.has(n.folderId));
+}
+
 /** Дерево одним списком с глубиной — для экранов, где иерархию показывают
  *  отступом («Куда перенести?»). Обход в глубину, внутри уровня — sortOrder. */
 export function flattenTree(folders: NoteFolder[]): Array<{ folder: NoteFolder; depth: number }> {

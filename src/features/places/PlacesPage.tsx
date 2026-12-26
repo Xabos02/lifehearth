@@ -14,6 +14,7 @@ import { PlaceSheet } from './PlaceSheet';
 import { t } from '../../lib/i18n';
 import { ICON } from '../../components/ui/icons';
 import { APPLE_MAPS_URL } from '../../lib/consent';
+import { searchQuery, searchText } from '../../lib/searchText';
 import {
   GFaArrowUpRightFromSquare,
   GFaBox,
@@ -98,14 +99,15 @@ function PlaceActions({ item }: { item: PlaceItem }) {
   );
 }
 
-function StatusBadge({ status }: { status: PlaceStatus }) {
+function StatusBadge({ item: { status, kind } }: { item: PlaceItem }) {
   return (
     <span
       className={`shrink-0 rounded-full bg-lh-surface-2 px-2 py-0.5 text-2xs ${
         status === 'done' ? 'text-success' : 'text-lh-text-secondary'
       }`}
     >
-      {t(STATUS_LABELS[status])}
+      {/* В вещи не «были» — она есть. */}
+      {status === 'done' && kind === 'thing' ? t('Есть') : t(STATUS_LABELS[status])}
     </span>
   );
 }
@@ -128,7 +130,8 @@ function Tags({ tags }: { tags: string[] }) {
 function PlaceCard({ item, onOpen }: { item: PlaceItem; onOpen: () => void }) {
   const Icon = KIND_ICONS[item.kind];
   const kind = t(KIND_LABELS[item.kind]);
-  const from = item.source ? `${t('от')} ${item.source}` : '';
+  // Подпись, а не «от …»: имя стоит как набрано, и «от Аня» не склонить.
+  const from = item.source ? `${t('От кого')}: ${item.source}` : '';
 
   if (item.photo) {
     return (
@@ -144,7 +147,7 @@ function PlaceCard({ item, onOpen }: { item: PlaceItem; onOpen: () => void }) {
           <div>
             <div className="flex items-start gap-2">
               <h2 className="min-w-0 flex-1 text-base font-semibold leading-snug">{item.title}</h2>
-              <StatusBadge status={item.status} />
+              <StatusBadge item={item} />
             </div>
             {item.description && (
               <p className="mt-1 line-clamp-2 text-sm text-lh-text-secondary">{item.description}</p>
@@ -174,7 +177,7 @@ function PlaceCard({ item, onOpen }: { item: PlaceItem; onOpen: () => void }) {
             <p className="min-w-0 flex-1 truncate text-xs text-lh-text-secondary">
               {item.location ? `${kind} · ${item.location}` : kind}
             </p>
-            <StatusBadge status={item.status} />
+            <StatusBadge item={item} />
           </div>
           <h2 className="mt-0.5 text-base font-semibold leading-snug">{item.title}</h2>
           {item.description && (
@@ -216,7 +219,7 @@ export function PlacesPage() {
     sc.scrollTop += r.top - cr.top - 12;
   }, [hash, rows]);
 
-  const q = query.trim().toLowerCase();
+  const q = searchQuery(query);
   const items = useMemo(
     () =>
       all
@@ -224,10 +227,7 @@ export function PlacesPage() {
         .filter((i) =>
           !q
             ? true
-            : `${i.title}\n${i.description}\n${i.source}\n${i.location}\n${i.tags.join(' ')}`
-                .toLowerCase()
-                .replace(/ё/g, 'е')
-                .includes(q.replace(/ё/g, 'е')),
+            : searchText(`${i.title}\n${i.description}\n${i.source}\n${i.location}\n${i.tags.join(' ')}`).includes(q),
         )
         .sort((a, b) => b.sortOrder - a.sortOrder),
     [all, kindFilter, q],

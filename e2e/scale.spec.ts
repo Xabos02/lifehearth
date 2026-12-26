@@ -103,3 +103,25 @@ test('кегль и вес из классов доходят до кнопок'
   await page.goto('/more/focus');
   expect(await font(page.getByLabel('Фокус, минут'))).toBe('26px 200');
 });
+
+test('«Статистика» на узких экранах: подписи долей видны целиком', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 568 });
+  await openApp(page, '/stats');
+  await page.evaluate(async () => {
+    const { create } = await import('/src/db/repo.ts');
+    const { db } = await import('/src/db/db.ts');
+    // Сто дел: с трёхзначным числом подписи места меньше всего.
+    for (let i = 0; i < 100; i++) {
+      await create(db.tasks, { title: `Дело ${i}`, status: 'todo', projectId: null, dueDate: null, sortOrder: i } as never);
+    }
+  });
+  await expect(page.locator('li', { hasText: 'Не выполнено' })).toContainText('100');
+  for (const width of [320, 360, 375, 390]) {
+    await page.setViewportSize({ width, height: 640 });
+    for (const name of ['Выполнено', 'Частично', 'Просрочено', 'Не выполнено']) {
+      const label = page.locator('li', { hasText: name }).locator('span').first();
+      await expect(label).toBeVisible();
+      expect(await label.evaluate((e) => e.scrollWidth - e.clientWidth), `${name}, ${width}`).toBeLessThanOrEqual(0);
+    }
+  }
+});

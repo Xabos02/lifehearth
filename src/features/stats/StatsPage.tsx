@@ -8,7 +8,7 @@ import type { Goal, LearningItem, Task } from '../../db/types';
 import { addDaysKey, fromKey, todayKey, toKey, WEEKDAY_LABELS } from '../../lib/dates';
 import { getISODay } from 'date-fns';
 import { goalProgress } from '../../lib/progress';
-import { financeSummary, formatRub } from '../../lib/finance';
+import { financeSummary, roundRub, wrapRub } from '../../lib/finance';
 import { buildReport, reportFilename } from '../../lib/report';
 import { Screen } from '../../components/layout/Screen';
 import { ProgressRing } from '../../components/ui/ProgressRing';
@@ -418,11 +418,11 @@ export function StatsPage() {
             </div>
           )}
 
-          <ul className="mt-4 grid grid-cols-2 gap-x-4 gap-y-2.5 text-sm">
+          <ul className="mt-4 grid grid-cols-2 max-[389px]:grid-cols-1 gap-x-4 gap-y-2.5 text-sm">
             {segments.map((x) => (
               <li key={x.key} className="flex min-w-0 items-center gap-2">
                 <i className={`h-2 w-2 shrink-0 rounded-[2px] ${x.className}`} aria-hidden="true" />
-                <span className="min-w-0 flex-1 truncate">{x.label}</span>
+                <span className="min-w-0 flex-1">{x.label}</span>
                 <span className="tabular-nums">{x.value}</span>
               </li>
             ))}
@@ -515,19 +515,19 @@ export function StatsPage() {
             )}
             {expenses.length > 0 && (
               <>
-                {/* formatRub склеивает разряды NBSP — сумма не переносится,
-                    поэтому кегль у сумм ступенью ниже, чем у счётчиков. */}
+                {/* Кегль у сумм ступенью ниже, чем у счётчиков, и перенос по
+                    разрядам: миллион с копейками в плитку на 320px не встаёт. */}
                 <SectionTile
                   to="/more/finance"
                   title={t('Расходы')}
-                  value={<span className="text-lg">{formatRub(finance.expense)}</span>}
+                  value={<span className="text-lg">{wrapRub(finance.expense)}</span>}
                   hint={t('в месяц')}
                 />
                 <SectionTile
                   to="/more/finance"
                   title={t('Баланс')}
-                  value={<span className="text-lg">{formatRub(finance.balance)}</span>}
-                  valueClass={finance.balance < 0 ? 'text-danger' : 'text-success'}
+                  value={<span className="text-lg">{wrapRub(finance.balance)}</span>}
+                  valueClass={roundRub(finance.balance) < 0 ? 'text-danger' : 'text-success'}
                   hint={t('доход минус расходы')}
                 />
               </>

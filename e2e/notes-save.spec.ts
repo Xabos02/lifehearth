@@ -139,6 +139,63 @@ test.describe('уход с экрана без снятия фокуса (N2)', 
   });
 });
 
+// Уходящая страница обрывает запись в базу, начатую на pagehide: терялось всё
+// набранное с последней паузы, а новая заметка — целиком (разбор 1.98.0, NOTES-1).
+test.describe('перезагрузка сразу после набора', () => {
+  test('хвост открытой заметки на месте', async ({ page }) => {
+    await openApp(page, '/notes');
+    const id = await seedNote(page, 'Старое<div>строка</div>');
+    await page.goto(`/notes/${id}`);
+    await expect(page.locator('.note-editor')).toContainText('строка');
+    await caretToEnd(page);
+    await page.keyboard.type(' хвост');
+    await page.reload();
+    await expect(page.locator('.note-editor')).toContainText('строка хвост');
+    await expect.poll(async () => (await notes(page)).map((n) => n.content)).toEqual(['Старое<div>строка хвост</div>']);
+  });
+
+  test('новая заметка сохранена один раз и открыта', async ({ page }) => {
+    await startNew(page);
+    await page.keyboard.type('Без паузы');
+    await page.reload();
+    await expect(page.locator('.note-editor')).toHaveText('Без паузы');
+    await expect(page).toHaveURL(/\/notes\/[0-9a-f-]{36}$/);
+    expect((await notes(page)).map((n) => n.content)).toEqual(['Без паузы']);
+    // Спасённое — один раз: новый лист снова пустой, второй копии нет.
+    await page.goto('/notes/new');
+    await page.waitForTimeout(500);
+    await expect(page).toHaveURL(/\/notes\/new$/);
+    expect(await notes(page)).toHaveLength(1);
+  });
+
+  // Битая копия роняла чтение до открытия заметки: любая открывалась пустой,
+  // и так каждый раз — копию никто не стирал.
+  test('битая копия не мешает открыть заметку', async ({ page }) => {
+    await openApp(page, '/notes');
+    const id = await seedNote(page, 'Старое');
+    await page.evaluate(() => localStorage.setItem('life-hub-unsaved-note', '{"id":'));
+    await page.goto(`/notes/${id}`);
+    await expect(page.locator('.note-editor')).toContainText('Старое');
+    expect(await page.evaluate(() => localStorage.getItem('life-hub-unsaved-note'))).toBeNull();
+  });
+
+  test('правка новее с другого устройства не затирается спасённым', async ({ page }) => {
+    await openApp(page, '/notes');
+    const id = await seedNote(page, 'Старое');
+    await page.goto(`/notes/${id}`);
+    await expect(page.locator('.note-editor')).toContainText('Старое');
+    await caretToEnd(page);
+    await page.keyboard.type(' хвост');
+    await page.goto('/calendar');
+    await page.evaluate(async (id) => {
+      const { db } = await import('/src/db/db.ts');
+      await db.notes.update(id, { content: 'С телефона', updatedAt: new Date(Date.now() + 1000).toISOString() });
+    }, id);
+    await page.goto(`/notes/${id}`);
+    await expect(page.locator('.note-editor')).toHaveText('С телефона');
+  });
+});
+
 test('буква, набранная ровно во время записи, тоже сохраняется (N1)', async ({ page }) => {
   await openApp(page, '/notes');
   const id = await seedNote(page, 'Раз<div>два</div>');
@@ -237,6 +294,24 @@ test('правка с другого устройства видна и в то�
   await remote('Вторая чужая');
   await expect(page.locator('.note-editor')).toContainText('Вторая чужая');
   await expect(page.locator('.note-editor')).toContainText('Чужая строка');
+});
+
+test('правка заметки, удалённой на другом устройстве, возвращает её, а не уходит в Корзину (NOTES-2)', async ({ page }) => {
+  await openApp(page, '/notes');
+  const id = await seedNote(page, 'Рецепт<div>мука</div>');
+  await page.goto(`/notes/${id}`);
+  await expect(page.locator('.note-editor')).toContainText('мука');
+  await page.evaluate(async (id) => {
+    const { db } = await import('/src/db/db.ts');
+    const ts = new Date().toISOString();
+    await db.notes.update(id, { deletedAt: ts, updatedAt: ts });
+  }, id);
+  await caretToEnd(page);
+  await page.keyboard.type(' и сахар', { delay: 20 });
+  await page.getByRole('button', { name: 'Готово', exact: true }).tap();
+  await expect(page).toHaveURL(/\/notes$/);
+  await expect(page.getByText('Рецепт')).toBeVisible();
+  expect(await notes(page)).toEqual([{ id, content: 'Рецепт<div>мука и сахар</div>', deletedAt: null }]);
 });
 
 test('обновление дожидается медленной записи, прежде чем перезагрузить (N6)', async ({ page }) => {

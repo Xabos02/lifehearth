@@ -16,6 +16,7 @@ import { startRingtone, stopRingtone, startRingback, stopRingback } from './ring
 import { tuneOpusSdp } from './callTuning';
 import { t } from '../i18n';
 
+import { micError } from './micError';
 import { WORKER_URL } from '../workerUrl';
 import { STUN_FALLBACK } from '../consent';
 // 45, а не 30 секунд: закрытое приложение будит пуш, и пока человек его
@@ -1026,8 +1027,8 @@ class CallManager {
     let stream: MediaStream;
     try {
       stream = await this.getMic();
-    } catch {
-      this.end('Нет доступа к микрофону');
+    } catch (e) {
+      this.end(micError(e));
       return;
     }
     if (this.gen !== gen) return this.abortLocal(null, stream); // снесли, пока брали микрофон
@@ -1095,7 +1096,7 @@ class CallManager {
     let stream: MediaStream;
     try {
       stream = await this.getMic();
-    } catch {
+    } catch (e) {
       // hangup, а не decline: «трубку сняли» уже ушло, и звонящий отказ после
       // ответа не принимает (см. decline в onSignal). Синхронно, до end():
       // this.signal() читает поля после await, а end() их уже обнулил бы.
@@ -1103,7 +1104,7 @@ class CallManager {
         sendSignal(familyId, { to: this.peerId, call: this.callId, kind: 'hangup', data: null });
         this.finished.set(this.callId, 'hangup');
       }
-      this.end('Нет доступа к микрофону');
+      this.end(micError(e));
       return;
     }
     if (this.gen !== gen) return this.abortLocal(null, stream); // снесли, пока брали микрофон
@@ -1542,10 +1543,10 @@ class CallManager {
     // ключа), поэтому кейс «звонящий умер до таймаута» остаётся без записи —
     // его прикрывает missed-пуш от alarm'а. Несостоявшийся звонок (нет
     // микрофона, нет связи) не пишется: «пропущенный» у собеседника значил бы,
-    // что ему звонили.
+    // что ему звонили. Отказ микрофона отсекает offered: он раньше приглашения.
     // Трубку сняли, но связь не встала — тоже не пишется: «пропущенный» в
     // ленте сказал бы, что не ответили, а ответили.
-    if (this.role === 'caller' && this.familyId && reason !== 'Нет доступа к микрофону' && reason !== 'Нет связи с сервером') {
+    if (this.role === 'caller' && this.familyId && reason !== 'Нет связи с сервером') {
       const dur = this.snap.startedAt ? Date.now() - this.snap.startedAt : null;
       if (dur) void sendSystemMessage(this.familyId, { kind: 'call', sec: Math.max(1, Math.floor(dur / 1000)) });
       // «Пропущенный» — только если приглашение ушло: отменённый до него
@@ -1645,7 +1646,8 @@ class CallManager {
     // reconnecting — тоже: залипший флаг следующий звонок принял бы за
     // восстановление, и «пропущенный» записался бы как «Связь не восстановилась».
     this.set({ status: 'ended', endReason: reason, muted: false, speakerOn: true, speakerAvailable: false, outputPickerAvailable: false, startedAt: null, reconnecting: false });
-    // Показать причину (~2.5с), затем скрыть оверлей.
+    // Показать причину, затем скрыть оверлей: слова — ~2.5 с, а причину с
+    // советом (отказ микрофона) за это время не прочесть.
     this.cancelDismiss();
     this.dismissTimer = setTimeout(() => {
       this.dismissTimer = null;
@@ -1653,7 +1655,7 @@ class CallManager {
         this.snap = { ...IDLE };
         this.listeners.forEach((l) => l());
       }
-    }, 2500);
+    }, reason.length > 60 ? 6000 : 2500);
   }
 }
 

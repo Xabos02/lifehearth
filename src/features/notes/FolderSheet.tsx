@@ -4,12 +4,14 @@ import { Button } from '../../components/ui/Button';
 import { Field, Input } from '../../components/ui/Input';
 import { db } from '../../db/db';
 import { create, update, remove } from '../../db/repo';
-import { PRESET_COLORS, swatchEdge } from '../../lib/colors';
+import { ColorSwatches } from '../../components/ui/ColorSwatches';
+import { PRESET_COLORS } from '../../lib/colors';
 import { t } from '../../lib/i18n';
 import type { NoteFolder } from '../../db/types';
 import { confirmAction } from '../../components/ui/confirmStore';
 import { ICON } from '../../components/ui/icons';
 import { FOLDER_ICONS, folderIcon } from './folderIcon';
+import { useUnsaved } from '../../components/ui/unsaved';
 
 // Значки, а не эмодзи (облик Abacus, макет 04, решение Влада 20.11.2026): те же
 // двенадцать тем, только рисунком Font Awesome. В базу по-прежнему пишется
@@ -49,6 +51,7 @@ export function FolderSheet({
   const chosen = folderIcon(emoji);
   const [color, setColor] = useState(folder?.color ?? PRESET_COLORS[0]);
   const [busy, setBusy] = useState(false);
+  const dirty = useUnsaved([name, emoji, color]);
 
   async function save() {
     const trimmed = name.trim();
@@ -97,7 +100,7 @@ export function FolderSheet({
   }
 
   return (
-    <Sheet open={open} onClose={onClose} title={folder ? t('Папка') : t('Новая папка')}>
+    <Sheet open={open} dirty={dirty} onClose={onClose} title={folder ? t('Папка') : t('Новая папка')}>
       <div className="flex flex-col gap-4 pb-2">
         <Field label={t('Название')}>
           <Input
@@ -130,21 +133,7 @@ export function FolderSheet({
 
         <div>
           <p className="mb-2 px-1 text-sm font-semibold text-lh-text-secondary">{t('Цвет')}</p>
-          <div className="flex flex-wrap gap-2">
-            {PRESET_COLORS.map((c) => (
-              <button
-                key={c}
-                type="button"
-                aria-label={t('Цвет {c}', { c })}
-                aria-pressed={color === c}
-                onClick={() => setColor(c)}
-                className={`size-11 rounded-full transition-transform ${swatchEdge(c)} ${
-                  color === c ? 'scale-110 ring-2 ring-lh-text-primary ring-offset-2 ring-offset-lh-surface' : ''
-                }`}
-                style={{ background: c }}
-              />
-            ))}
-          </div>
+          <ColorSwatches value={color} onChange={setColor} />
         </div>
 
         <Button className="w-full" disabled={!name.trim() || busy} onClick={() => void save()}>

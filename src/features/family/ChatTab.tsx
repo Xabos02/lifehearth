@@ -73,7 +73,7 @@ import {
 import { useVoiceRecorder } from './useVoiceRecorder';
 import { isAlive, snippetOf } from './chats';
 import { MemberAvatar } from './MemberAvatar';
-import { HIT_SLOP_44 } from '../../components/ui/hitSlop';
+import { HIT_SLOP_44, HIT_SLOP_44_POSITIONED } from '../../components/ui/hitSlop';
 import { ICON } from '../../components/ui/icons';
 import { confirmAction } from '../../components/ui/confirmStore';
 import { Haptic } from '../../components/ui/Haptic';
@@ -92,6 +92,9 @@ const PAGE = 60;
 // сообщениями, к которым они относятся. Дальше вглубь истории человек
 // уходит подгрузкой, а не оплачивает её на каждом входящем сообщении.
 const READ_WINDOW = 400;
+
+// Ближе этого к концу ленты человек «внизу»: новое доскролливается и видно.
+const NEAR_BOTTOM = 120;
 
 /** мм:сс из секунд. */
 function fmtDur(sec: number): string {
@@ -324,6 +327,7 @@ function MessageRow({
   chips,
   maxOtherRead,
   fileReceived,
+  quoteGone,
   onMenu,
   onReply,
   onHeart,
@@ -346,6 +350,8 @@ function MessageRow({
   chips: { emoji: string; count: number; mine: boolean }[] | undefined;
   maxOtherRead: number;
   fileReceived: number;
+  /** Процитированное удалили «у всех»: в ответе осталась его копия. */
+  quoteGone: boolean;
   onMenu: (m: FamilyMessage) => void;
   onReply: (m: FamilyMessage) => void;
   onHeart: (m: FamilyMessage) => void;
@@ -521,7 +527,9 @@ function MessageRow({
     <div className={`flex ${own ? 'justify-end' : 'items-end justify-start gap-2'}`}>
       {!own && author && (groupEnd ? <MemberAvatar member={author} className="mb-0.5 size-7 text-2xs" /> : <span aria-hidden className="w-7 shrink-0" />)}
       <div className={`flex ${author && !own ? 'max-w-[74%]' : 'max-w-[78%]'} flex-col ${own ? 'items-end' : 'items-start'}`}>
-        <div className="flex items-center">
+        {/* max-w-full: колонка меряет ребёнка по самому длинному слову, и ссылка
+            уводила пузырь за край экрана. */}
+        <div className="flex max-w-full items-center">
           {dragX > 4 && (
             <span
               className="flex shrink-0 items-center pr-2 text-lh-accent"
@@ -542,7 +550,7 @@ function MessageRow({
               transition: dragX ? undefined : 'transform 160ms ease',
               WebkitTouchCallout: 'none',
             }}
-            className={`relative cursor-pointer select-none overflow-hidden transition-shadow active:opacity-80 ${
+            className={`relative cursor-pointer select-none overflow-hidden break-words transition-shadow active:opacity-80 ${
               jumbo
                 ? 'bg-transparent px-1 py-0'
                 : // Макет чата: свои — золото без тени, чужие — поверхность
@@ -566,7 +574,7 @@ function MessageRow({
                   e.stopPropagation();
                   onJumpTo(m.replyTo!.id);
                 }}
-                className={`mb-1.5 block w-full border-l-2 pl-2.5 text-left ${
+                className={`mb-1.5 block min-h-11 w-full border-l-2 pl-2.5 text-left ${
                   m.image ? 'mx-2 mt-1 w-auto' : ''
                 } ${own ? 'border-lh-bg' : 'border-lh-accent'}`}
               >
@@ -576,7 +584,7 @@ function MessageRow({
                 {/* Макет: цитата без подложки, текст серым. Серый прямо на
                     поверхности пузыря держит AA (подложка-золото его роняла). */}
                 <span className={`block truncate text-sm ${own ? '' : 'text-lh-text-secondary'}`}>
-                  {m.replyTo.text}
+                  {quoteGone ? t('Сообщение удалено') : m.replyTo.text}
                 </span>
               </button>
             )}
@@ -601,10 +609,10 @@ function MessageRow({
             {m.text && jumbo === 0 && (
               // Базовый кегль приложения, а не мелкий: чат читают в том числе
               // родители, и 15px здесь были самым мелким текстом в разделе.
-              // overflow-hidden — не обрезка, а блочный контекст: без него
-              // плавающая метка времени не считается содержимым абзаца и
-              // вываливалась бы за нижний край пузыря.
-              <p className={`overflow-hidden leading-snug whitespace-pre-wrap break-words ${m.image ? 'px-2 pt-1' : ''}`}>
+              // flow-root — блочный контекст: без него плавающая метка времени
+              // не считается содержимым абзаца и вываливалась бы за нижний край
+              // пузыря. Не overflow-hidden: он срезал низ сдвинутых часов.
+              <p className={`flow-root leading-snug whitespace-pre-wrap break-words ${m.image ? 'px-2 pt-1' : ''}`}>
                 {linkify(m.text).map((part, idx) =>
                   part.kind === 'link' ? (
                     <a
@@ -710,11 +718,19 @@ export function ChatTab({ familyId }: { familyId: string }) {
       .equals(familyId)
       .filter((m) => m.seq == null)
       .toArray();
-    return [...recent, ...pending];
+    const rows = [...recent, ...pending];
+    // Процитированное старше окна — только если его удалили: ленте эта строка
+    // не нужна (ordered её отсеет), а цитате надо знать.
+    const have = new Set(rows.map((m) => m.clientMsgId));
+    const quoted = new Set(rows.flatMap((m) => (m.replyTo && !have.has(m.replyTo.id) ? [m.replyTo.id] : [])));
+    const older = await db.familyMessages.bulkGet([...quoted]);
+    return [...rows, ...older.filter((m) => m !== undefined && Boolean(m.deletedAt))] as FamilyMessage[];
   }, [familyId, readLimit]);
   const membersRaw = useLiveQuery(() => db.familyMembers.where('familyId').equals(familyId).toArray(), [familyId]);
   const config = useLiveQuery(() => getFamilyConfig(familyId), [familyId]);
   const selfId = config?.selfMemberId;
+  // Группы больше нет: отправленное отсюда не уйдёт никогда. Остаётся чтение.
+  const gone = Boolean(config?.removedAt || config?.groupDeletedAt);
 
   // Лента открывается чаще любого другого экрана, и заглушка занимает её
   // целиком. Пока Dexie не ответил, «Пока нет сообщений» — неправда, а
@@ -722,6 +738,10 @@ export function ChatTab({ familyId }: { familyId: string }) {
   const loaded = useLoaded(messagesRaw);
   const memberMap = useMemo(() => Object.fromEntries((membersRaw ?? []).map((m) => [m.id, m])), [membersRaw]);
   const full = useMemo(() => ordered(messagesRaw ?? []), [messagesRaw]);
+  const deletedIds = useMemo(
+    () => new Set((messagesRaw ?? []).filter((m) => m.deletedAt).map((m) => m.clientMsgId)),
+    [messagesRaw],
+  );
 
   // Рисуем ХВОСТ переписки, а не всю её историю.
   //
@@ -848,11 +868,15 @@ export function ChatTab({ familyId }: { familyId: string }) {
   const draftReplyId = loadDraft(familyId)?.replyToId;
   const replyTo =
     replyPick?.familyId === familyId
-      ? replyPick.value
+      ? // Удалили, пока набирали ответ, — цитата не уходит вместе с ним.
+        replyPick.value && deletedIds.has(replyPick.value.clientMsgId)
+        ? null
+        : replyPick.value
       : (draftReplyId && messagesRaw?.find((m) => m.clientMsgId === draftReplyId && !m.deletedAt)) || null;
   const setReplyTo = (value: FamilyMessage | null) => setReplyPick({ familyId, value });
   const [highlightId, setHighlightId] = useState<string | null>(null);
   const [showJump, setShowJump] = useState(false);
+  const [atBottom, setAtBottom] = useState(true);
   const [viewImage, setViewImage] = useState<string | null>(null);
   const [reads, setReadsState] = useState<Record<string, number>>({});
   useEffect(() => subscribeReads(familyId, setReadsState), [familyId]);
@@ -967,7 +991,8 @@ export function ChatTab({ familyId }: { familyId: string }) {
     const maxSeq = list.reduce((mx, m) => Math.max(mx, m.seq ?? 0), 0);
     if (!maxSeq) return;
     if (markedOnce.current) {
-      markSeen(familyId, maxSeq);
+      // Листает старое — новое внизу не видно; отметится, когда вернётся.
+      if (atBottom) markSeen(familyId, maxSeq);
       return;
     }
     const id = setTimeout(() => {
@@ -975,7 +1000,7 @@ export function ChatTab({ familyId }: { familyId: string }) {
       markSeen(familyId, maxSeq);
     }, 1200);
     return () => clearTimeout(id);
-  }, [list, familyId, shown]);
+  }, [list, familyId, shown, atBottom]);
 
   // Автоскролл. ВАЖНО: двигаем ТОЛЬКО свой scrollRef (el.scrollTop), а не
   // scrollIntoView — тот прокручивает ВСЕХ предков, что в паре вложенных
@@ -996,7 +1021,7 @@ export function ChatTab({ familyId }: { familyId: string }) {
       return;
     }
     // Дальше — доскролл к низу при новом сообщении, только если уже у низа.
-    const nearBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 120;
+    const nearBottom = el.scrollHeight - el.scrollTop - el.clientHeight < NEAR_BOTTOM;
     if (nearBottom) {
       requestAnimationFrame(() => {
         el.scrollTop = el.scrollHeight;
@@ -1072,13 +1097,14 @@ export function ChatTab({ familyId }: { familyId: string }) {
   async function submit() {
     const body = text.trim();
     if (!body) return;
-    setText('');
-    clearDraft(familyId);
     if (editingId) {
       const id = editingId;
-      setEditingId(null);
-      await editMessage(familyId, id, body);
+      endEdit();
+      // Текст не тронули — это не правка: пометка «изменено» ушла бы всем.
+      if (body !== messagesRaw?.find((m) => m.clientMsgId === id)?.text) await editMessage(familyId, id, body);
     } else {
+      setText('');
+      clearDraft(familyId);
       const quote = replyTo
         ? {
             id: replyTo.clientMsgId,
@@ -1098,13 +1124,25 @@ export function ChatTab({ familyId }: { familyId: string }) {
     setReplyTo(null);
     setText(m.text);
     setActionMsg(null);
+    inputRef.current?.focus();
+  }
+
+  /** Правка кончилась — в поле снова недописанное, которое в нём было, с цитатой. */
+  function endEdit(): string {
+    const draft = loadDraft(familyId)?.text ?? '';
+    setEditingId(null);
+    setReplyPick(null); // цитата — тоже из черновика
+    setText(draft);
+    return draft;
   }
 
   function startReply(m: FamilyMessage) {
+    if (gone) return;
+    const draft = editingId ? endEdit() : text;
     setReplyTo(m);
-    persistDraft(text, m);
-    setEditingId(null);
+    saveDraft(familyId, { text: draft, replyToId: m.clientMsgId });
     setActionMsg(null);
+    inputRef.current?.focus();
   }
 
   async function copyText(m: FamilyMessage) {
@@ -1121,6 +1159,7 @@ export function ChatTab({ familyId }: { familyId: string }) {
   }
 
   async function toggleReaction(m: FamilyMessage, emoji: string) {
+    if (gone) return;
     // Шторка закрывается ПОСЛЕ записи реакции — как в copyText: щелчок Haptic
     // приходит уже после обработчика, и кнопка должна ещё стоять в документе.
     const current = myReactions.get(m.clientMsgId);
@@ -1133,10 +1172,7 @@ export function ChatTab({ familyId }: { familyId: string }) {
     // Спрашиваем: удаление необратимо и стирает сообщение у всех, а меню
     // открывается одиночным касанием — промахнуться легко.
     if (!(await confirmAction(t('Удалить сообщение? Оно исчезнет у всех.')))) return;
-    if (editingId === m.clientMsgId) {
-      setEditingId(null);
-      setText('');
-    }
+    if (editingId === m.clientMsgId) endEdit();
     await deleteMessage(familyId, m.clientMsgId);
   }
 
@@ -1340,7 +1376,9 @@ export function ChatTab({ familyId }: { familyId: string }) {
           ref={scrollRef}
           onScroll={(e) => {
             const el = e.currentTarget;
-            setShowJump(el.scrollHeight - el.scrollTop - el.clientHeight > 320);
+            const below = el.scrollHeight - el.scrollTop - el.clientHeight;
+            setShowJump(below > 320);
+            setAtBottom(below < NEAR_BOTTOM);
             // Дошли до верха окна — доливаем предыдущую страницу переписки.
             // Высоту запоминаем ДО дорисовки: восстановлением позиции займётся
             // слой ниже, уже после того как новые сообщения окажутся в разметке.
@@ -1437,8 +1475,11 @@ export function ChatTab({ familyId }: { familyId: string }) {
                         highlight={highlightId === m.clientMsgId}
                         chips={chips}
                         maxOtherRead={maxOtherRead}
+                        quoteGone={Boolean(m.replyTo && deletedIds.has(m.replyTo.id))}
                         fileReceived={m.file ? (fileChunkCounts.get(m.file.fileId)?.size ?? 0) : 0}
-                        onMenu={setActionMsg}
+                        // Без группы из меню остаётся «Копировать»: фото и
+                        // голосовому предложить нечего.
+                        onMenu={(msg) => (!gone || msg.text) && setActionMsg(msg)}
                         onReply={startReply}
                         onHeart={(msg) => void toggleReaction(msg, '❤️')}
                         onOpenImage={setViewImage}
@@ -1484,23 +1525,20 @@ export function ChatTab({ familyId }: { familyId: string }) {
               const el = scrollRef.current;
               if (el) el.scrollTop = el.scrollHeight;
             }}
-            className="absolute bottom-3 right-2 flex size-10 items-center justify-center rounded-full border border-lh-border-strong bg-lh-surface-2/95 text-lh-text-secondary shadow-lg shadow-black/20 active:scale-95"
+            className={`absolute bottom-3 right-2 flex size-10 items-center justify-center rounded-full border border-lh-border-strong bg-lh-surface-2/95 text-lh-text-secondary shadow-lg shadow-black/20 active:scale-95 ${HIT_SLOP_44_POSITIONED}`}
           >
             <GFaAnglesDown size={ICON.action} />
           </button>
         )}
       </div>
 
-      <div className="shrink-0 border-t border-lh-border bg-lh-bg">
+      {!gone && <div className="shrink-0 border-t border-lh-border bg-lh-bg">
         {editingId && (
           <div className="flex items-center gap-2 px-1 pt-2 text-sm text-lh-text-secondary">
             <GFaPen size={ICON.inline} className="shrink-0 text-lh-accent" />
             <span className="flex-1">{t('Редактирование сообщения')}</span>
             <button
-              onClick={() => {
-                setEditingId(null);
-                setText('');
-              }}
+              onClick={endEdit}
               aria-label={t('Отменить редактирование')}
               className={`p-1 active:opacity-60 ${HIT_SLOP_44}`}
             >
@@ -1629,11 +1667,10 @@ export function ChatTab({ familyId }: { familyId: string }) {
               ) : (
                 <button
                   onClick={() => {
-                    // start() возвращает false, если разрешения нет или запись
-                    // не поддерживается. Раньше это терялось, и кнопка
-                    // выглядела сломанной.
-                    void rec.start().then((ok) => {
-                      if (!ok) toast(t('Нет доступа к микрофону'));
+                    // start() возвращает причину, если запись не началась.
+                    // Раньше это терялось, и кнопка выглядела сломанной.
+                    void rec.start().then((error) => {
+                      if (error) toast(t(error));
                     });
                   }}
                   aria-label={t('Записать голосовое')}
@@ -1647,7 +1684,7 @@ export function ChatTab({ familyId }: { familyId: string }) {
             </div>
           </div>
         )}
-      </div>
+      </div>}
 
       <Sheet open={attachSheetOpen} onClose={() => setAttachSheetOpen(false)} title={t('Вложение')}>
         <div className="space-y-2 pb-2">
@@ -1682,15 +1719,15 @@ export function ChatTab({ familyId }: { familyId: string }) {
         own={actionMsg.senderMemberId === selfId}
         mine={myReactions.get(actionMsg.clientMsgId)}
         onClose={() => setActionMsg(null)}
-        onReact={(emoji) => void toggleReaction(actionMsg, emoji)}
-        onReply={() => startReply(actionMsg)}
+        onReact={gone ? undefined : (emoji) => void toggleReaction(actionMsg, emoji)}
+        onReply={gone ? undefined : () => startReply(actionMsg)}
         onCopy={actionMsg.text ? () => void copyText(actionMsg) : undefined}
         onEdit={
-          actionMsg.senderMemberId === selfId && !actionMsg.image && !actionMsg.audio && !actionMsg.file
+          !gone && actionMsg.senderMemberId === selfId && !actionMsg.image && !actionMsg.audio && !actionMsg.file
             ? () => startEdit(actionMsg)
             : undefined
         }
-        onDelete={actionMsg.senderMemberId === selfId ? () => void doDelete(actionMsg) : undefined}
+        onDelete={!gone && actionMsg.senderMemberId === selfId ? () => void doDelete(actionMsg) : undefined}
       />}
 
       {/* Фото на весь экран (тап по фото в ленте). Общий компонент с задачами:
@@ -1722,14 +1759,18 @@ function MessageMenu({
   own: boolean;
   mine: string | undefined;
   onClose: () => void;
-  onReact: (emoji: string) => void;
-  onReply: () => void;
+  onReact?: (emoji: string) => void;
+  onReply?: () => void;
   onCopy?: () => void;
   onEdit?: () => void;
   onDelete?: () => void;
 }) {
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || e.defaultPrevented) return;
+      e.preventDefault();
+      onClose();
+    };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [onClose]);
@@ -1789,7 +1830,7 @@ function MessageMenu({
         }}
         className={`m-auto flex w-full max-w-lg flex-col gap-2 ${own ? 'items-end' : 'items-start'}`}
       >
-        {!m.system && (
+        {!m.system && onReact && (
           // Шесть кнопок по 44 с gap-1 и p-1.5 — 298px с рамкой, а на 320px
           // под меню 288 (p-4 по бокам): кнопки сжимались до ~42. Уже 360px
           // зазор и поле капсулы на полшага меньше — 284px; shrink-0 держит
@@ -1821,10 +1862,12 @@ function MessageMenu({
           <p className="line-clamp-5 text-base leading-snug whitespace-pre-wrap break-words">{preview}</p>
         </div>
         <div className="w-60 divide-y divide-lh-border overflow-hidden rounded-2xl border border-lh-border bg-lh-surface-2 shadow-[var(--shadow-pop)]">
-          <button type="button" onClick={onReply} className={row}>
-            {t('Ответить')}
-            <GFaReply size={ICON.inline} className="text-lh-text-secondary" />
-          </button>
+          {onReply && (
+            <button type="button" onClick={onReply} className={row}>
+              {t('Ответить')}
+              <GFaReply size={ICON.inline} className="text-lh-text-secondary" />
+            </button>
+          )}
           {onCopy && (
             <button type="button" onClick={onCopy} className={`relative ${row}`}>
               {t('Копировать')}

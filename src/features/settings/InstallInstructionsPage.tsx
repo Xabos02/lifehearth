@@ -77,7 +77,7 @@ export function InstallInstructionsPage() {
               <div className="flex gap-3 rounded-2xl border border-warning/40 bg-warning/10 p-4">
                 <GFaTriangleExclamation size={ICON.header} className="mt-0.5 shrink-0 text-warning" />
                 <p className="text-sm leading-relaxed">
-                  {t('Данные Safari и установленного приложения хранятся раздельно. Сначала установите приложение, и только потом вводите данные — иначе они останутся во вкладке Safari. Перенести уже введённые данные можно через «Экспорт/Импорт резервной копии» ниже.')}
+                  {t('Данные Safari и установленного приложения хранятся раздельно. Сначала установите приложение, и только потом вводите данные — иначе они останутся во вкладке Safari. Уже введённое переносит копия: «Сохранить в файл» в Safari, «Восстановить из файла» в приложении — шаги ниже.')}
                 </p>
               </div>
             </>
@@ -111,7 +111,7 @@ export function InstallInstructionsPage() {
 
           <Row icon={GFaFolderOpenSolid}>
             <span className="font-semibold">{t('Из файла.')}</span>{' '}
-            {t('Откройте приложение → «Настройки → Копии и восстановление → Копия файлом → Восстановить» → выберите сохранённый файл.')}
+            {t('Откройте приложение → «Настройки → Копии и восстановление → Копия файлом → Восстановить из файла» → выберите сохранённый файл.')}
           </Row>
           <Row icon={GFaKey}>
             <span className="font-semibold">{t('Из синхронизации.')}</span>{' '}

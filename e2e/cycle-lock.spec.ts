@@ -47,3 +47,46 @@ test('неверный код: пауза одной фразой, с отсчё
   await expect(page.getByRole('alert')).toHaveText(/^Неверный код\. Подождите \d\sс$/);
   await expect(open).toBeDisabled();
 });
+
+// Перезагрузка и уход из раздела обнуляли счёт: две попытки снова шли без
+// паузы, и подбирать код можно было с обновлением страницы между ними.
+test('неверный код: пауза и её рост переживают перезагрузку и уход из раздела, верный код обнуляет', async ({ page }) => {
+  await openApp(page, '/more/cycle');
+  await page.evaluate(async () => {
+    const repo = await import('/src/lib/cycle/cycleRepo.ts');
+    const { hashPin } = await import('/src/lib/crypto.ts');
+    await repo.ensureCycleSetup();
+    await repo.updateCycleSettings({ lock: 'pin', pin: await hashPin('1234') });
+  });
+  await page.reload();
+  const input = page.getByLabel('Код доступа');
+  const open = page.getByRole('button', { name: 'Открыть', exact: true });
+  const alert = page.getByRole('alert');
+  const wrong = async () => {
+    await input.fill('0000');
+    await open.click();
+    await expect(input).toHaveValue('');
+  };
+  for (let i = 0; i < 3; i++) await wrong();
+  await expect(alert).toHaveText(/Подождите \d\sс$/);
+
+  // Пауза не кончилась — после перезагрузки она всё ещё идёт.
+  await page.reload();
+  await expect(alert).toHaveText(/Подождите \d\sс$/);
+  await expect(alert).toHaveCount(0);
+
+  // Счёт тоже цел: четвёртая неверная — сразу 4 с, и уход из раздела не спасает.
+  await wrong();
+  await expect(alert).toHaveText(/Подождите [34]\sс$/);
+  await page.goto('/home');
+  await page.goto('/more/cycle');
+  await expect(alert).toHaveText(/Подождите \d\sс$/);
+  await expect(alert).toHaveCount(0);
+
+  await input.fill('1234');
+  await open.click();
+  await expect(input).toHaveCount(0);
+  await page.reload();
+  await wrong();
+  await expect(alert).toHaveText('Неверный код. Попробуйте ещё раз');
+});

@@ -22,6 +22,7 @@ import { ItemFields } from './ItemFields';
 import { itemFromSaved, kindPending, newItem, newItemLike, planned, savedFromItem, type Item } from './workoutItem';
 import { describeWorkout } from './workoutText';
 import { useNameCheck } from './useNameCheck';
+import { dropUnusedDefs } from './exerciseDefRepo';
 import { chooseAction, confirmAction } from '../../components/ui/confirmStore';
 import { useToast } from '../../components/ui/toastContext';
 import { useLiveWorkout } from './live/liveWorkout';
@@ -67,12 +68,16 @@ export function WorkoutSheet({ open, onClose, workout, date, template = null, la
   // свайп и тап мимо спрашивают, как у задачи и шаблона. Сохранение и
   // удаление закрывают мимо вопроса.
   const dirty = useRef(false);
+  // Свои виды, заведённые в этой форме.
+  const newKinds = useRef<string[]>([]);
   const done = () => {
     dirty.current = false;
+    newKinds.current = [];
     onClose();
   };
   const close = async () => {
     if (dirty.current && !(await confirmAction({ title: t('Закрыть без сохранения?'), confirmLabel: t('Закрыть без сохранения') }))) return false;
+    void dropUnusedDefs(newKinds.current);
     done();
     return true;
   };
@@ -96,6 +101,7 @@ export function WorkoutSheet({ open, onClose, workout, date, template = null, la
           onDirty={(d) => {
             dirty.current = d;
           }}
+          onNewKind={(id) => newKinds.current.push(id)}
           onClose={done}
           onLeave={close}
         />
@@ -119,6 +125,7 @@ function WorkoutForm({
   last,
   onTemplate,
   onDirty,
+  onNewKind,
   onClose,
   onLeave,
 }: {
@@ -133,6 +140,7 @@ function WorkoutForm({
   last: Workout | null;
   onTemplate: (tpl: WorkoutTemplate) => void;
   onDirty: (dirty: boolean) => void;
+  onNewKind: (id: string) => void;
   /** Закрыть с вопросом о набранном, как крестиком; true — закрыли. */
   onLeave: () => Promise<boolean>;
   onClose: () => void;
@@ -306,6 +314,7 @@ function WorkoutForm({
           checkNames={checkNames}
           onRemove={() => setItems((prev) => prev.filter((x) => x.key !== it.key))}
           onChange={(patch) => updateItem(it.key, patch)}
+          onNewKind={onNewKind}
         />
       ))}
 

@@ -100,6 +100,9 @@ test('число кругов до длинного перерыва — сво�
 });
 
 test('круг, кончившийся давно в фоне, засчитан молча, а не «завершён» с этой секунды', async ({ page }) => {
+  // Полдень: ночью «час назад» — уже вчера, и круг пошёл бы в счёт вчера.
+  const noon = new Date('2026-12-13T12:00:00').getTime();
+  await page.clock.install({ time: noon });
   await openApp(page, '/more/focus');
   const MIN = 60_000;
   // Рабочий круг кончился час назад, перерыв после него — тоже.
@@ -111,8 +114,8 @@ test('круг, кончившийся давно в фоне, засчитан 
     breakMin: 5,
     completedToday: 0,
     focusMinToday: 0,
-    date: new Date().toISOString().slice(0, 10),
-    endsAt: Date.now() - 60 * MIN,
+    date: '2026-12-13',
+    endsAt: noon - 60 * MIN,
   });
   // Таймер ждёт в начале следующего круга, круг засчитан.
   await expect(page.getByRole('button', { name: 'Старт' })).toBeVisible();
@@ -128,7 +131,8 @@ test('круг, кончившийся давно в фоне, засчитан 
     running: true,
     workCount: 1,
     completedToday: 1,
-    endsAt: Date.now() - 2 * MIN,
+    date: '2026-12-13',
+    endsAt: noon - 2 * MIN,
   });
   await expect(page.getByText('Перерыв', { exact: true }).first()).toBeVisible();
   const clock = await page.locator('span.text-5xl').innerText();
@@ -209,4 +213,28 @@ test('название задачи для фокуса живое: переим
   });
   await expect(page.getByText('Новое имя')).toHaveCount(0);
   await expect(page.getByText('Выбрать задачу')).toBeVisible();
+});
+
+test('в выборе задачи сверху просроченные и сегодняшние, дальше — по сроку', async ({ page }) => {
+  await openApp(page, '/more/focus');
+  await page.evaluate(async () => {
+    const { db } = await import('/src/db/db.ts');
+    const { addDaysKey, todayKey } = await import('/src/lib/dates.ts');
+    const ts = new Date().toISOString();
+    const task = (id: string, title: string, due: number | null, projectId: string | null, sortOrder: number) => ({
+      id, createdAt: ts, updatedAt: ts, deletedAt: null, title, notes: '', projectId, goalId: null, priority: 0,
+      dueDate: due === null ? null : addDaysKey(todayKey(), due), dueTime: null, duration: null, remindBefore: null,
+      completedAt: null, checklist: [], recurrence: null, tags: [], sortOrder,
+    });
+    await db.tasks.bulkPut([
+      task('a', 'Без срока, вторая', null, null, 2000),
+      task('b', 'Без срока, первая', null, 'p1', 1000),
+      task('c', 'Через неделю', 7, null, 1000),
+      task('d', 'Сегодня', 0, 'p2', 3000),
+      task('e', 'Просрочена', -2, 'p1', 4000),
+    ] as never[]);
+  });
+  await page.getByRole('button', { name: /Выбрать задачу/ }).click();
+  const rows = page.getByRole('dialog').locator('button.border-b');
+  await expect(rows).toHaveText(['Без задачи', 'Просрочена', 'Сегодня', 'Через неделю', 'Без срока, первая', 'Без срока, вторая']);
 });

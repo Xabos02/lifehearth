@@ -210,7 +210,9 @@ for (const typed of ['Аня Ким', 'Аня Ким ']) {
       const { updateSettings } = await import('/src/hooks/useSettings.ts');
       await updateSettings({ profile: { ...(await db.settings.get('app'))?.profile, weightKg: 78.4 } });
     });
-    await expect(page.getByLabel('Вес, кг')).toHaveValue('78.4');
+    // Дробь — с запятой, как во всём приложении: и в поле, и в шапке.
+    await expect(page.getByLabel('Вес, кг')).toHaveValue('78,4');
+    await expect(page.getByText('78,4 кг')).toBeVisible();
     await expect(page.getByLabel('Имя')).toHaveValue(typed);
   });
 }
@@ -295,8 +297,14 @@ for (const mark of [',', '.']) {
     // toHaveCount: тот дождался бы, пока отметка погаснет сама.
     await page.waitForTimeout(800);
     expect(await page.getByText('Сохранено').count()).toBe(0);
-    await name.fill('Аня Пак');
-    await page.getByLabel('Рост, см').fill('179');
+    // Мимо фокуса: набрали имя и сразу перешли в вес — их пауза общая.
+    await page.evaluate(() => {
+      for (const [selector, value] of [['[autocomplete="name"]', 'Аня Пак'], ['[inputmode="numeric"]', '179']]) {
+        const input = document.querySelector<HTMLInputElement>(`input${selector}`)!;
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, value);
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+      }
+    });
     await expect.poll(read).toEqual(['Аня Пак', 179, 79, []]);
     // Ответ базы не трогает недописанное: следующая цифра — его продолжение.
     await page.waitForTimeout(200);
@@ -304,12 +312,10 @@ for (const mark of [',', '.']) {
     await weight.fill(`82${mark}5`);
     await expect.poll(read).toEqual(['Аня Пак', 179, 82.5, [82.5]]);
 
-    // Уход: дописывать больше некому — сохраняется и вес, хотя имя уже записано.
+    // Уход: дописывать больше некому — сохраняется и вес.
     await weight.fill(`83${mark}`);
-    await name.fill('Аня Ким');
-    await expect.poll(read).toEqual(['Аня Ким', 179, 82.5, [82.5]]);
     await page.getByRole('link', { name: /^Назад/ }).click();
-    await expect.poll(read).toEqual(['Аня Ким', 179, 83, [83]]);
+    await expect.poll(read).toEqual(['Аня Пак', 179, 83, [83]]);
 
     // Одна запятая — не число и не «стёр»: прежний вес остаётся.
     await page.locator('a[href="/home/profile"]').click();
@@ -391,4 +397,119 @@ test('уход в миг автосохранения имени не возвр
   await expect.poll(async () => (await read())[1]).toBe(82);
   await page.waitForTimeout(300);
   expect(await read()).toEqual(['Аня Пак', 82]);
+});
+
+// Хвосты автосохранения. «78,0» — ещё не конец: запись переписывала поле в
+// «78», и следующая цифра давала 785 кг. «8,2,5» читалось как «стёр» и молча
+// убирало сохранённый вес.
+test('вес: ноль после запятой ждёт цифру, а опечатка не стирает сохранённое', async ({ page }) => {
+  await openApp(page, '/home', { profile: { name: 'Аня', weightKg: 80 } });
+  await page.locator('a[href="/home/profile"]').click();
+  const weight = page.getByLabel('Вес, кг');
+  await expect(weight).toHaveValue('80');
+  const saved = () =>
+    page.evaluate(async () => {
+      const { db } = await import('/src/db/db.ts');
+      return (await db.settings.get('app'))?.profile?.weightKg;
+    });
+
+  await weight.fill('78,0');
+  await page.waitForTimeout(900);
+  await expect(weight).toHaveValue('78,0');
+  await weight.pressSequentially('5');
+  // Дневник хранит вес до 0,1 кг, и профиль догоняет его: 78,05 → 78, не 785.
+  await expect.poll(saved).toBe(78);
+  await page.waitForTimeout(800);
+  expect(await saved()).toBe(78);
+
+  // Ушли из поля — ввод закончен: «79,0» это 79.
+  await weight.fill('79,0');
+  await weight.blur();
+  await expect.poll(saved).toBe(79);
+  await expect(weight).toHaveValue('79');
+
+  // Две запятые — не число: пока поле в работе, его не трогаем, после —
+  // возвращается сохранённое.
+  await weight.fill('8,2,5');
+  await page.waitForTimeout(900);
+  expect(await saved()).toBe(79);
+  await expect(weight).toHaveValue('8,2,5');
+  await weight.blur();
+  await expect(weight).toHaveValue('79');
+  await page.waitForTimeout(800);
+  expect(await saved()).toBe(79);
+
+  // Пустое поле — по-прежнему «не указан».
+  await weight.fill('');
+  await expect.poll(saved).toBeNull();
+});
+
+// Из фона iPhone выгружает приложение без единого события: ждать паузы или
+// ухода с экрана уже некому.
+test('свернули приложение — недописанный вес и свежее имя записаны', async ({ page }) => {
+  await openApp(page, '/home', { profile: { name: 'Аня', weightKg: 80 } });
+  await page.locator('a[href="/home/profile"]').click();
+  await expect(page.getByLabel('Вес, кг')).toHaveValue('80');
+  // Одним заходом: между шагами Playwright набежали бы 600 мс, и имя записал
+  // бы таймер.
+  await page.evaluate(() => {
+    const set = (selector: string, value: string) => {
+      const input = document.querySelector<HTMLInputElement>(`input${selector}`)!;
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, value);
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    };
+    set('[autocomplete="name"]', 'Аня Ким');
+    set('[inputmode="decimal"]', '82,');
+  });
+  await page.evaluate(() => {
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' });
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+  await expect
+    .poll(() =>
+      page.evaluate(async () => {
+        const { db } = await import('/src/db/db.ts');
+        const p = (await db.settings.get('app'))?.profile;
+        return [p?.name, p?.weightKg];
+      }),
+    )
+    .toEqual(['Аня Ким', 82]);
+});
+
+test('сбой записи профиля виден, а правка дожидается следующей попытки', async ({ page }) => {
+  await openApp(page, '/home', { profile: { name: 'Аня', heightCm: 170 } });
+  await page.locator('a[href="/home/profile"]').click();
+  await expect(page.getByLabel('Имя')).toHaveValue('Аня');
+  await page.evaluate(async () => {
+    const { db } = await import('/src/db/db.ts');
+    const fail = () => {
+      db.settings.hook('updating').unsubscribe(fail);
+      throw new DOMException('нет места', 'QuotaExceededError');
+    };
+    db.settings.hook('updating', fail);
+  });
+  await page.getByLabel('Имя').fill('Аня Ким');
+  await expect(page.getByText('Не удалось сохранить профиль. Попробуйте ещё раз')).toBeVisible();
+  await expect(page.getByLabel('Имя')).toHaveValue('Аня Ким');
+  // Меняли уже рост — вместе с ним уходит и имя.
+  await page.getByLabel('Рост, см').fill('171');
+  await expect
+    .poll(() =>
+      page.evaluate(async () => {
+        const { db } = await import('/src/db/db.ts');
+        const p = (await db.settings.get('app'))?.profile;
+        return [p?.name, p?.heightCm];
+      }),
+    )
+    .toEqual(['Аня Ким', 171]);
+});
+
+test('отметка «Сохранено» не ложится на сноску под ней', async ({ page }) => {
+  await openApp(page, '/home/profile');
+  await page.getByLabel('Имя').fill('Влад');
+  const gap = await page.getByText('Сохранено').evaluate((el) => {
+    const note = el.parentElement!.nextElementSibling!;
+    return note.getBoundingClientRect().top - el.getBoundingClientRect().bottom;
+  });
+  expect(gap).toBeGreaterThanOrEqual(8);
 });

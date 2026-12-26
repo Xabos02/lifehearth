@@ -42,7 +42,7 @@ export function CallButton({ familyId }: { familyId: string }) {
 
   // Звонить некому — кнопки нет вовсе. Показывать её, чтобы потом сказать
   // «в группе никого», хуже, чем не показывать.
-  if (others.length === 0 || config?.removedAt) return null;
+  if (others.length === 0 || config?.removedAt || config?.groupDeletedAt) return null;
 
   const onlineSet = new Set(online);
   const sorted = [...others].sort(

@@ -6,6 +6,7 @@ import { GFaChevronDown, GFaChevronRight as ChevronRight, GFaFileImport, GFaMinu
 import { ICON } from '../../components/ui/icons';
 import { Haptic } from '../../components/ui/Haptic';
 import { useToast } from '../../components/ui/toastContext';
+import { toneFill } from '../../lib/colors';
 import { t, tPlural } from '../../lib/i18n';
 import { addDaysKey, dateLocale, dayMonthFormat, fromKey, todayKey, weekStartKey } from '../../lib/dates';
 import { formatDuration } from '../../lib/duration';
@@ -440,7 +441,7 @@ function Row({ title, sub, items, color, onClick, wrap = false }: { title: strin
       className="flex w-full items-center gap-3 px-4 py-3 text-left active:opacity-70"
     >
       <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-lh-surface-2" aria-hidden>
-        <span className="size-2.5 rounded-full" style={{ background: color }} />
+        <span className="user-tone size-2.5 rounded-full" style={toneFill(color)} />
       </span>
       <span className="min-w-0 flex-1">
         <span className={fit}>{title}</span>

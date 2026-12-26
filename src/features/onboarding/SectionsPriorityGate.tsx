@@ -1,10 +1,12 @@
-import { useEffect, useRef, useState } from 'react';
+import { useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { db } from '../../db/db';
+import type { Settings } from '../../db/types';
 import { now } from '../../db/repo';
 import { updateSettings } from '../../hooks/useSettings';
 import { computeNavLayout } from '../../lib/navLayout';
 import { ANCHOR_ID, DEFAULT_BOTTOM, HOME_VISIBLE_STEP, MAX_BOTTOM, SECTION_BY_ID, sectionsFor } from '../../lib/sections';
+import { freezeAllForSection, unfreezeSectionFrozen } from '../habits/habitRepo';
 import { t } from '../../lib/i18n';
 import { ICON } from '../../components/ui/icons';
 import { GFaArrowDown, GFaArrowUp, GFaEye, GFaEyeSlash } from '../../components/ui/glyphs';
@@ -31,28 +33,27 @@ interface State {
  */
 export function SectionsPriorityGate() {
   const settings = useLiveQuery(() => db.settings.get('app'), []);
-  const [state, setState] = useState<State | null>(null);
-  const inited = useRef(false);
+  if (!settings || !settings.onboardingDone || settings.sectionsPriorityDone) return null;
+  return <PriorityStep settings={settings} />;
+}
 
-  useEffect(() => {
-    if (inited.current || !settings || !settings.onboardingDone || settings.sectionsPriorityDone) return;
-    inited.current = true;
+/** Отдельный компонент, чтобы каждый показ брал раскладку заново: одна на все
+ *  показы открывалась старой и откатывала правки, сделанные в «Разделах». */
+function PriorityStep({ settings }: { settings: Settings }) {
+  const [state, setState] = useState<State>(() => {
     const l = computeNavLayout(sectionsFor(settings.gender), settings.navConfig, LAYOUT_OPTS);
     // «Настройки» показываются на «Главной» отдельной карточкой внизу экрана
     // (см. HomePage) — расставлять им приоритет здесь нечего, они и так видны
     // всегда.
-    setState({
+    return {
       bottom: l.bottom.filter((id) => id !== ANCHOR_ID),
       items: l.more.filter((id) => id !== 'settings'),
       hidden: l.hidden,
-    });
-  }, [settings]);
-
-  if (!settings || !settings.onboardingDone || settings.sectionsPriorityDone || !state) return null;
+    };
+  });
 
   const move = (id: string, dir: -1 | 1) => {
     setState((prev) => {
-      if (!prev) return prev;
       const i = prev.items.indexOf(id);
       const j = i + dir;
       if (i < 0 || j < 0 || j >= prev.items.length) return prev;
@@ -64,7 +65,6 @@ export function SectionsPriorityGate() {
 
   const toggle = (id: string) => {
     setState((prev) => {
-      if (!prev) return prev;
       if (SECTION_BY_ID.get(id)?.nonHideable) return prev;
       if (prev.hidden.includes(id)) {
         return { ...prev, items: [...prev.items, id], hidden: prev.hidden.filter((x) => x !== id) };
@@ -74,6 +74,12 @@ export function SectionsPriorityGate() {
   };
 
   const finish = () => {
+    // Тот же переход, что в SectionsSettingsPage: скрыли «Привычки» — серии не
+    // горят, вернули — заморозка раздела снята.
+    const was = settings.navConfig?.hidden?.includes('habits') ?? false;
+    const hidden = state.hidden.includes('habits');
+    if (hidden && !was) void freezeAllForSection();
+    if (was && !hidden) void unfreezeSectionFrozen();
     void updateSettings({
       navConfig: { bottom: state.bottom, more: state.items, hidden: state.hidden },
       sectionsPriorityDone: now(),

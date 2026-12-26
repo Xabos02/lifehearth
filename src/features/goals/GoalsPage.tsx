@@ -30,7 +30,7 @@ function CollapsibleSection({ title, goals }: { title: string; goals: Goal[] }) 
         type="button"
         aria-expanded={expanded}
         onClick={() => setExpanded((v) => !v)}
-        className="flex w-full items-center gap-1 py-1 text-sm font-semibold text-lh-text-secondary"
+        className="flex min-h-11 w-full items-center gap-1 text-sm font-semibold text-lh-text-secondary"
       >
         <Icon size={ICON.inline} />
         {title}
@@ -59,13 +59,13 @@ export function GoalsPage() {
     .sort(bySortOrder);
 
   return (
-    <Screen title={t('Цели')}>
+    <Screen title={t('Цели')} backTo="/home">
       {goals !== undefined &&
         (goals.length === 0 ? (
           <EmptyState
             icon={GoalsIcon}
             title={t('Пока нет целей')}
-            hint={t('Создайте цель и привяжите к ней задачи и привычки — прогресс будет считаться сам')}
+            hint={t('Создайте цель и привяжите к ней задачи — прогресс будет считаться сам')}
           />
         ) : (
           <>

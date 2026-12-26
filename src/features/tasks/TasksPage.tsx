@@ -35,6 +35,7 @@ import { Chip, ChipRow } from '../../components/ui/Chip';
 import { EmptyState } from '../../components/ui/EmptyState';
 import { updateSettings } from '../../hooks/useSettings';
 import { useToast } from '../../components/ui/toastContext';
+import { toneOnDark } from '../../lib/colors';
 import { t, tPlur } from '../../lib/i18n';
 import { taskOnDay } from '../../lib/taskDates';
 import { projectProgress } from '../../lib/progress';
@@ -304,7 +305,7 @@ function Section({
             count={
               <span
                 className="project-count ml-1 text-xs tabular-nums"
-                style={color ? ({ '--project-color': color } as CSSProperties) : undefined}
+                style={color ? ({ '--project-color': toneOnDark(color, 3.6) } as CSSProperties) : undefined}
               >
                 {count}
               </span>
@@ -1134,7 +1135,9 @@ export function TasksPage() {
     const parts = [tPlur(open.length, ['активная', 'активных', 'активных'])];
     if (onToday > 0) parts.push(t('{n} на сегодня', { n: onToday }));
     if (late > 0) parts.push(tPlur(late, ['просрочена', 'просрочены', 'просрочено']));
-    return parts.join(' · ');
+    // Перенос — только между частями: «1» на одной строке и «просрочена» на
+    // другой читались как обрывок.
+    return parts.map((p) => p.replace(/ /g, '\u00A0')).join('\u00A0· ');
   }, [allTasks, today]);
   // Уникальные теги из живых задач для фильтра.
   const tagOptions = useMemo(

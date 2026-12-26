@@ -43,7 +43,10 @@ function doneOn(iso: string): string {
 function midPhraseDay(key: string, short = false): string {
   const d = formatDueDate(key);
   if (d !== formatRu(key)) return d.toLowerCase();
-  return short ? formatRu(key, getLang() === 'ru' ? 'd MMM' : 'MMM d') : d;
+  if (!short) return d;
+  // Год — когда он другой: «Завтра · Повторится 14 дек.» читалось как тот же день.
+  const year = key.slice(0, 4) === todayKey().slice(0, 4) ? '' : getLang() === 'ru' ? ' yyyy' : ', yyyy';
+  return formatRu(key, (getLang() === 'ru' ? 'd MMM' : 'MMM d') + year);
 }
 
 const ACTIONS_WIDTH = 152; // ширина блока действий слева (две кнопки)

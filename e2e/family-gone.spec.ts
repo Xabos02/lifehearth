@@ -77,3 +77,22 @@ test('устройство, которое сервер не признал, п�
   await page.goto('/more/family');
   await expect(page.getByRole('button', { name: /Наши.*Нужно новое приглашение/ })).toBeVisible();
 });
+
+// Писать и звонить некуда: поле ввода копило сообщения, которые не уйдут
+// никогда, а трубка в удалённой группе набирала номер.
+for (const [name, gone] of [['удалённой', 'groupDeletedAt'], ['закрытой для меня', 'removedAt']] as const) {
+  test(`в ${name} группе нет поля ввода и звонка, а скопировать сообщение можно`, async ({ page }) => {
+    await openApp(page, '/more/family');
+    await seedFamily(page, { [gone]: new Date().toISOString() });
+    await expect(page.getByText('Заберёшь колёса в субботу?')).toBeVisible();
+    await expect(page.getByPlaceholder('Сообщение…')).toHaveCount(0);
+    await expect(page.getByRole('button', { name: /Позвонить/ })).toHaveCount(0);
+    await page.getByText('Заберёшь колёса в субботу?').click();
+    await expect(page.getByRole('button', { name: 'Копировать' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Ответить' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: /^Реакция/ })).toHaveCount(0);
+    await page.goto('/more/family?g=f1&t=members');
+    await expect(page.getByRole('button', { name: 'Выйти из группы' })).toBeVisible();
+    await expect(page.getByRole('button', { name: /Позвонить/ })).toHaveCount(0);
+  });
+}

@@ -218,10 +218,16 @@ test('виды занятия — в порядке ввода: строками
   await expect(section('Недавние').getByRole('button')).toContainText(order.join(', '));
   // Точка дня в ленте — одна на день и цвета отметки, а не по точке на вид
   // (до 16.11.2026 их было три: бег, силовая, растяжка — каждая своим цветом).
+  // Сверяем цвет на экране, а не строку стиля: точка красится через --tone.
   const dots = page.getByTestId('workout-week').locator('button').last().locator('span.rounded-full');
-  expect(await dots.evaluateAll((els) => els.map((e) => (e as HTMLElement).style.background))).toEqual([
-    'var(--app-success)',
-  ]);
+  const green = await page.evaluate(() => {
+    const probe = document.body.appendChild(document.createElement('i'));
+    probe.style.background = 'var(--app-success)';
+    const color = getComputedStyle(probe).backgroundColor;
+    probe.remove();
+    return color;
+  });
+  expect(await dots.evaluateAll((els) => els.map((e) => getComputedStyle(e).backgroundColor))).toEqual([green]);
 });
 
 test('цвет отметки: по умолчанию зелёный, выбранный перекрашивает точки и переживает перезагрузку', async ({ page }) => {
@@ -239,20 +245,24 @@ test('цвет отметки: по умолчанию зелёный, выбр�
     .getByRole('button', { name: /^Гири/ })
     .locator('.rounded-full');
   const colors = async () => [
-    await cellDot.evaluate((e) => (e as HTMLElement).style.background),
-    await rowDot.evaluate((e) => (e as HTMLElement).style.background),
+    await cellDot.evaluate((e) => (e as HTMLElement).style.getPropertyValue('--tone-dark')),
+    await rowDot.evaluate((e) => (e as HTMLElement).style.getPropertyValue('--tone-dark')),
   ];
   await expect.poll(colors).toEqual(['var(--app-success)', 'var(--app-success)']);
 
   await page.getByRole('button', { name: 'Цвет отметки' }).click();
-  await expect(page.getByRole('radio', { name: 'Зелёный' })).toHaveAttribute('aria-checked', 'true');
-  await page.getByRole('radio', { name: 'Голубой' }).click();
-  await expect(page.getByRole('radio', { name: 'Голубой' })).toHaveAttribute('aria-checked', 'true');
+  await expect(page.getByRole('radio', { name: 'Изумрудный' })).toHaveAttribute('aria-checked', 'true');
+  await page.getByRole('radio', { name: 'Небесный' }).click();
+  await expect(page.getByRole('radio', { name: 'Небесный' })).toHaveAttribute('aria-checked', 'true');
   await expect.poll(colors).toEqual(['var(--app-frost)', 'var(--app-frost)']);
+  // Классический — hex: точка красится им, а не остаётся прежней.
+  await page.getByRole('radio', { name: 'Зелёный', exact: true }).click();
+  await expect.poll(colors).toEqual(['#00a800', '#00a800']);
 
   await page.reload();
   await page.getByRole('button', { name: 'Месяц' }).click();
-  await expect.poll(colors).toEqual(['var(--app-frost)', 'var(--app-frost)']);
+  await expect.poll(colors).toEqual(['#00a800', '#00a800']);
+  expect(await rowDot.evaluate((e) => getComputedStyle(e).backgroundColor)).toBe('rgb(0, 168, 0)');
 });
 
 test('числа в форме: «30.5» минут — 31, а не 305; у км предел, лишний разделитель не стирает км', async ({ page }) => {
@@ -568,4 +578,22 @@ test('масштаб «Месяц» переживает переход на «�
   await page.getByRole('button', { name: 'Замеры' }).click();
   await page.getByRole('button', { name: 'Спорт' }).click();
   await expect(page.getByTestId('workout-month')).toBeVisible();
+});
+
+test('сон временем: «7:30» — 7 ч 30 мин, «7,5» — то же самое, «7:» сохранить нельзя', async ({ page }) => {
+  await openApp(page, '/more/health');
+  await page.getByRole('button', { name: 'Замеры' }).click();
+  const card = page.getByTestId('measure-sleep');
+  const open = () => card.getByRole('button', { name: '+ замер' }).click();
+  const field = page.getByPlaceholder('7', { exact: true });
+  const save = page.getByRole('button', { name: 'Сохранить', exact: true });
+  await open();
+  await field.fill('7:');
+  await expect(save).toBeDisabled();
+  await field.fill('7:30');
+  await save.click();
+  await expect(field).toHaveCount(0);
+  await expect(card).toContainText('7 ч 30 м');
+  await open();
+  await expect(field).toHaveValue('7,5');
 });

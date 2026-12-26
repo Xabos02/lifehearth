@@ -31,28 +31,31 @@ export function caretOffset(root: HTMLElement): number | null {
   return range.toString().length;
 }
 
-/** Поставить каретку на смещение в тексте. Если содержимое короче — в конец. */
-export function setCaretAtOffset(root: HTMLElement, offset: number): void {
+/** Место в тексте по смещению. Если содержимое короче — конец. */
+export function rangeAtOffset(root: HTMLElement, offset: number): Range {
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
   let acc = 0;
   let node: Node | null;
-  const sel = document.getSelection();
-  if (!sel) return;
+  const range = document.createRange();
   while ((node = walker.nextNode())) {
     const len = node.textContent?.length ?? 0;
     if (acc + len >= offset) {
-      const range = document.createRange();
       range.setStart(node, Math.max(0, offset - acc));
       range.collapse(true);
-      sel.removeAllRanges();
-      sel.addRange(range);
-      return;
+      return range;
     }
     acc += len;
   }
-  const range = document.createRange();
   range.selectNodeContents(root);
   range.collapse(false);
+  return range;
+}
+
+/** Поставить каретку на смещение в тексте. */
+export function setCaretAtOffset(root: HTMLElement, offset: number): void {
+  const sel = document.getSelection();
+  if (!sel) return;
+  const range = rangeAtOffset(root, offset);
   sel.removeAllRanges();
   sel.addRange(range);
 }

@@ -10,11 +10,14 @@ import { alive, create, remove } from '../../db/repo';
 import type { SavingsGoal } from '../../db/types';
 import { formatRub } from '../../lib/finance';
 import { goalSaved } from '../../lib/savings';
+import { toneOnDark } from '../../lib/colors';
 import { formatRu, todayKey } from '../../lib/dates';
+import { parseDecimal } from '../../lib/decimal';
 import { t } from '../../lib/i18n';
 import { ICON } from '../../components/ui/icons';
 import { HIT_SLOP_44 } from '../../components/ui/hitSlop';
 import { confirmAction } from '../../components/ui/confirmStore';
+import { useUnsaved } from '../../components/ui/unsaved';
 
 interface Props {
   open: boolean;
@@ -25,16 +28,17 @@ interface Props {
 export function DepositSheet({ open, onClose, goal }: Props) {
   return (
     <Sheet open={open} onClose={onClose} title={goal ? t('Пополнить · {title}', { title: goal.title }) : t('Пополнить')}>
-      {goal && <DepositForm key={goal.id} goal={goal} onClose={onClose} />}
+      {goal && <DepositForm key={goal.id} goal={goal} />}
     </Sheet>
   );
 }
 
-function DepositForm({ goal, onClose }: { goal: SavingsGoal; onClose: () => void }) {
+function DepositForm({ goal }: { goal: SavingsGoal }) {
   const [mode, setMode] = useState<'in' | 'out'>('in');
   const [amountStr, setAmountStr] = useState('');
   const [date, setDate] = useState(todayKey());
   const [note, setNote] = useState('');
+  useUnsaved([amountStr, note]);
 
   const rows = useLiveQuery(
     () => db.savingsDeposits.where('goalId').equals(goal.id).toArray(),
@@ -45,7 +49,7 @@ function DepositForm({ goal, onClose }: { goal: SavingsGoal; onClose: () => void
   );
   const saved = goalSaved(goal.id, deposits);
 
-  const amount = Math.max(0, parseFloat(amountStr.replace(',', '.')) || 0);
+  const amount = Math.max(0, parseDecimal(amountStr) || 0);
   // Снять больше накопленного нельзя: копилка уходила в минус, «осталось»
   // становилось больше самой цели.
   const canSave = amount > 0 && (mode === 'in' || amount <= saved);
@@ -77,7 +81,7 @@ function DepositForm({ goal, onClose }: { goal: SavingsGoal; onClose: () => void
             светлой белый давал 1.14. */}
         <p
           className="user-tone text-2xl font-extralight tabular-nums"
-          style={{ '--tone-dark': goal.color, '--tone-light': 'var(--lh-text-primary)', color: 'var(--tone)' } as CSSProperties}
+          style={{ '--tone-dark': toneOnDark(goal.color), '--tone-light': 'var(--lh-text-primary)', color: 'var(--tone)' } as CSSProperties}
         >
           {formatRub(saved)}
         </p>
@@ -96,9 +100,7 @@ function DepositForm({ goal, onClose }: { goal: SavingsGoal; onClose: () => void
       </Field>
       <Field label={t('Сумма, ₽')}>
         <Input
-          type="number"
           inputMode="decimal"
-          min={0}
           value={amountStr}
           onChange={(e: ChangeEvent<HTMLInputElement>) => setAmountStr(e.target.value)}
           placeholder="0"
@@ -146,7 +148,7 @@ function DepositForm({ goal, onClose }: { goal: SavingsGoal; onClose: () => void
                     // спрашивает, а этот молча стирал запись по тапу.
                     if (await confirmAction(t('Удалить эту запись?'))) void remove(db.savingsDeposits, d.id);
                   }}
-                  aria-label="Удалить запись"
+                  aria-label={t('Удалить запись')}
                   className={`p-1.5 text-lh-text-secondary active:text-danger ${HIT_SLOP_44}`}
                 >
                   <GFaTrashCan size={ICON.inline} />
@@ -156,12 +158,6 @@ function DepositForm({ goal, onClose }: { goal: SavingsGoal; onClose: () => void
           </div>
         </div>
       )}
-
-      <div className="pt-1">
-        <Button variant="secondary" className="w-full" onClick={onClose}>
-          Закрыть
-        </Button>
-      </div>
     </div>
   );
 }

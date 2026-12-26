@@ -10,8 +10,8 @@ import { Button } from '../../components/ui/Button';
 import { AutoGrowTextarea, Field, Input } from '../../components/ui/Input';
 import { t } from '../../lib/i18n';
 import { ICON } from '../../components/ui/icons';
-import { HIT_SLOP_44 } from '../../components/ui/hitSlop';
 import { confirmAction } from '../../components/ui/confirmStore';
+import { useUnsaved } from '../../components/ui/unsaved';
 
 /** Закреплённые напоминания на «Сегодня»: разделы по темам (Работа и т.п.),
  *  каждый сворачивается/разворачивается по ситуации. */
@@ -121,13 +121,13 @@ function ReminderSectionCard({
           <span className="min-w-0 flex-1 truncate font-semibold">{section.title}</span>
           <span className="shrink-0 text-xs text-lh-text-secondary">{items.length}</span>
         </button>
-        <button onClick={onEditSection} aria-label={t('Изменить раздел')} className={`px-3.5 py-3 text-lh-text-secondary active:opacity-60 ${HIT_SLOP_44}`}>
+        <button onClick={onEditSection} aria-label={t('Изменить раздел')} className="flex size-11 shrink-0 items-center justify-center text-lh-text-secondary active:opacity-60">
           <GFaPen size={ICON.inline} />
         </button>
       </div>
 
       {!section.collapsed && (
-        <div className="space-y-2 px-3 pb-3 pt-0.5">
+        <div className="space-y-2 px-3 pt-0.5">
           {items.map((it) => (
             <button
               key={it.id}
@@ -140,7 +140,8 @@ function ReminderSectionCard({
           <button
             onClick={onAddItem}
             aria-label={t('Добавить напоминание')}
-            className={`inline-flex items-center justify-center px-1 pt-0.5 text-lh-accent active:opacity-70 ${HIT_SLOP_44}`}
+            // Свои 44×44, а не HIT_SLOP: та зона заходила на последнее напоминание.
+            className="-mt-2 -ml-2.5 flex size-11 items-center justify-center text-lh-accent active:opacity-70"
           >
             <GFaPlus size={ICON.action} />
           </button>
@@ -209,6 +210,7 @@ function ItemSheet({
   onClose: () => void;
 }) {
   const [text, setText] = useState(item?.text ?? '');
+  const dirty = useUnsaved(text);
 
   async function save() {
     const trimmedText = text.trim();
@@ -225,7 +227,7 @@ function ItemSheet({
   }
 
   return (
-    <Sheet open onClose={onClose} title={item ? t('Напоминание') : t('Новое напоминание')}>
+    <Sheet open dirty={dirty} onClose={onClose} title={item ? t('Напоминание') : t('Новое напоминание')}>
       <div className="space-y-4 pb-2">
         <Field label={t('Текст напоминания')}>
           <AutoGrowTextarea

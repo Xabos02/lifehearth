@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { GFaClipboard } from '../../components/ui/glyphs';
@@ -8,6 +8,7 @@ import { useToast } from '../../components/ui/toastContext';
 import { db } from '../../db/db';
 import { create } from '../../db/repo';
 import { newTaskSortOrder } from '../tasks/taskActions';
+import { loadDraft, saveDraft } from '../../lib/family/draft';
 import { parseQuickTask } from '../../lib/nlDate';
 // Тот же разбор, что у вставки в редакторе заметок: своя копия здесь не знала
 // про переносы Windows (\r\n), табуляцию между колонками и отступы — текст,
@@ -46,7 +47,12 @@ export function SharePage() {
   const initial = Array.from(
     new Set([sp.get('title'), sp.get('text'), sp.get('url')].filter(Boolean) as string[]),
   ).join('\n');
-  const [value, setValue] = useState(initial);
+  // Недописанное переживает перезагрузку и уход с экрана; присланное из
+  // другого приложения важнее старого черновика.
+  const [value, setValue] = useState(() => initial || (loadDraft('capture')?.text ?? ''));
+  useEffect(() => {
+    saveDraft('capture', { text: value });
+  }, [value]);
   const [busy, setBusy] = useState(false);
   const canCreate = value.trim().length > 0;
   const lineCount = value.split('\n').filter((l) => l.trim()).length;
@@ -93,6 +99,7 @@ export function SharePage() {
         goalId: null,
         priority: p.priority,
         dueDate: p.dueDate,
+        startDate: p.startDate,
         dueTime: p.dueTime,
         duration: null,
         remindBefore: null,
@@ -102,6 +109,7 @@ export function SharePage() {
         tags: p.tags,
         sortOrder: await newTaskSortOrder(null, p.priority),
       });
+      saveDraft('capture', { text: '' });
       toast(t('Задача создана'));
       navigate('/tasks');
     } finally {
@@ -120,6 +128,7 @@ export function SharePage() {
         tags: [],
         pinned: false,
       });
+      saveDraft('capture', { text: '' });
       toast(t('Заметка создана'));
       navigate(`/notes/${note.id}`);
     } finally {

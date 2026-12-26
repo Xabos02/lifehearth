@@ -244,3 +244,47 @@ test('шаблон удалили на другом устройстве, пок
   expect(saved.map((x) => [x.name, (x.items as unknown[]).length])).toEqual([['Тренировка АА', 3]]);
   expect(saved[0].id).not.toBe(id);
 });
+
+// Вид заводится сразу, по «Добавить», а форму потом бросают: опечатка
+// оставалась чипом во всех формах, хотя человек её отменил.
+test('свой вид, заведённый в брошенной форме, уходит вместе с ней; сохранённый — остаётся', async ({ page }) => {
+  await openApp(page, '/more/health');
+  const addKind = async (name: string) => {
+    const kind = page.getByTestId('workout-kind').last();
+    await kind.getByRole('button', { name: '+ Своё', exact: true }).click();
+    await kind.getByPlaceholder('Название вида').fill(name);
+    await kind.getByRole('button', { name: 'Добавить', exact: true }).click();
+    await expect(kind.getByRole('button', { name: `Вид: ${name}` })).toBeVisible();
+  };
+  const labels = async () => (await rows(page, 'exerciseDefs')).map((d) => d.label);
+  const sheet = page.locator(SHEET);
+
+  await page.getByRole('button', { name: 'Отметить тренировку' }).click();
+  await addKind('Йгоа');
+  await sheet.getByRole('button', { name: 'Закрыть', exact: true }).click();
+  await answerConfirm(page, 'Закрыть без сохранения');
+  await expect(sheet).toHaveCount(0);
+  await expect.poll(labels).toEqual([]);
+
+  // Редактор шаблона — та же форма вида, выход — «‹ Шаблоны».
+  await page.getByRole('button', { name: 'Отметить тренировку' }).click();
+  await page.getByRole('button', { name: 'Из шаблона' }).click();
+  await page.getByRole('button', { name: 'Новый шаблон', exact: true }).click();
+  await page.getByRole('button', { name: 'Вид: Силовая' }).click();
+  await addKind('Самбоо');
+  await page.getByRole('button', { name: 'Назад: Шаблоны' }).click();
+  await answerConfirm(page, 'Закрыть без сохранения');
+  await expect.poll(labels).toEqual([]);
+  await sheet.last().getByRole('button', { name: 'Закрыть', exact: true }).click();
+  await expect(sheet).toHaveCount(1);
+
+  await addKind('Йога');
+  await save(page);
+  await expect(sheet).toHaveCount(0);
+  // Вторая брошенная форма заведённое раньше не трогает.
+  await page.getByRole('button', { name: 'Отметить тренировку' }).click();
+  await addKind('Йога');
+  await sheet.getByRole('button', { name: 'Закрыть', exact: true }).click();
+  await expect(sheet).toHaveCount(0);
+  expect(await labels()).toEqual(['Йога']);
+});

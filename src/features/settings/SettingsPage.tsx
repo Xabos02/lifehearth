@@ -85,7 +85,7 @@ function HintsResetRow() {
     >
       <GFaLightbulb size={ICON.action} className="shrink-0 text-lh-text-secondary" />
       <span className="min-w-0 flex-1">
-        <span className="block truncate">{t('Показать подсказки заново')}</span>
+        <span className="block">{t('Показать подсказки заново')}</span>
         <span className="block text-sm text-lh-text-secondary">
           {nothingToReset
             ? t('Все подсказки на месте')
@@ -225,7 +225,7 @@ export function SettingsPage() {
             {/* Смена языка перерисовывает приложение перезагрузкой: строки
                 читаются в момент рендера, reload — честный способ обновить
                 каждую (язык меняют раз в жизни, цена приемлема). */}
-            <div className="flex flex-wrap items-center gap-2 border-t border-lh-border p-4">
+            <div className="flex flex-wrap items-center gap-2 border-t border-lh-border px-4 py-2.5">
               <span className="flex-1">{t('Язык')}</span>
               <Select
                 compact

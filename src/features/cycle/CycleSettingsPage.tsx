@@ -222,11 +222,15 @@ function ImportSection() {
           <div className="mt-4 space-y-2 text-sm leading-snug">
             {report.days.length === 0 ? (
               <p className="text-danger">
-                {report.dateColumn
-                  ? t(
-                      'Даты нашлись, а отметок выделений — нет. Проверьте, что в файле есть колонка с ними.',
-                    )
-                  : t('Не нашлась колонка с датой. Проверьте, что выгрузка сохранена в CSV.')}
+                {!report.dateColumn
+                  ? t('Не нашлась колонка с датой. Проверьте, что выгрузка сохранена в CSV.')
+                  : report.skippedNoDate === report.rows
+                    ? t('Даты в файле не прочитались. Нужен вид «2026-12-25» или «25.12.2026».')
+                  : report.skippedFuture > 0
+                    ? t('Переносить нечего: отмеченные дни ещё не наступили.')
+                    : t(
+                        'Даты нашлись, а отметок выделений — нет. Проверьте, что в файле есть колонка с ними.',
+                      )}
               </p>
             ) : (
               <>
@@ -245,11 +249,12 @@ function ImportSection() {
                     ? t(', выделения: «{col}»', { col: report.flowColumn })
                     : t(', выделения — по содержимому строк')}
                 </p>
-                {(report.skippedNoDate > 0 || report.skippedNoFlow > 0) && (
+                {report.skippedNoDate + report.skippedNoFlow + report.skippedFuture > 0 && (
                   <p className="text-warning">
-                    {t('Пропущено строк: {n}', { n: report.skippedNoDate + report.skippedNoFlow })}
+                    {t('Пропущено строк: {n}', { n: report.skippedNoDate + report.skippedNoFlow + report.skippedFuture })}
                     {report.skippedNoDate > 0 && t(' (без даты: {n})', { n: report.skippedNoDate })}
                     {report.skippedNoFlow > 0 && t(' (без отметки: {n})', { n: report.skippedNoFlow })}
+                    {report.skippedFuture > 0 && t(' (ещё не наступили: {n})', { n: report.skippedFuture })}
                   </p>
                 )}
                 <p className="text-lh-text-secondary">

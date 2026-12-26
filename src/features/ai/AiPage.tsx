@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { Screen } from '../../components/layout/Screen';
 import { useToast } from '../../components/ui/toastContext';
@@ -16,7 +16,7 @@ import {
   GFaStop,
 } from '../../components/ui/glyphs';
 import { IconButton } from '../../components/ui/IconButton';
-import { HIT_SLOP_44 } from '../../components/ui/hitSlop';
+import { HIT_SLOP_44, HIT_SLOP_44_POSITIONED } from '../../components/ui/hitSlop';
 import { Haptic } from '../../components/ui/Haptic';
 import { ICON } from '../../components/ui/icons';
 import type { LlmChat, LlmMessage } from '../../db/types';
@@ -60,12 +60,13 @@ const CC_THEME: CSSProperties = {
 export function AiPage() {
   const toast = useToast();
   const [pickedId, setPickedId] = useState<string | null>(null);
+  const [shownId, setShownId] = useState<string | null>(null);
   const [draft, setDraft] = useState('');
   const [listOpen, setListOpen] = useState(false);
-  // Чат, чьи настройки открыты, а не просто «открыто»: удалят его в другой
-  // вкладке — шторка закроется, а не перейдёт к соседнему.
+  // Чат, чьи настройки (и выбор модели) открыты, а не просто «открыто»: удалят
+  // его в другой вкладке — шторка закроется, а не перейдёт к соседнему.
   const [settingsFor, setSettingsFor] = useState<string | null>(null);
-  const [modelOpen, setModelOpen] = useState(false);
+  const [modelFor, setModelFor] = useState<string | null>(null);
   // Кнопка «вниз к последнему» — появляется, когда лента прокручена вверх.
   const [awayFromBottom, setAwayFromBottom] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -80,8 +81,13 @@ export function AiPage() {
   const list = chats ?? [];
   // Активный чат — производное значение, а НЕ состояние, выставленное из
   // эффекта: синхронный setState в эффекте даёт каскадные рендеры.
-  const chat = (pickedId ? list.find((c) => c.id === pickedId) : null) ?? list[0] ?? null;
+  // Не выбранный руками — самый свежий на входе, дальше — тот, что на экране:
+  // ответ, пришедший в другой чат, делал свежим его и уводил туда экран
+  // вместе с набранным вопросом, открытой шторкой и выбором модели.
+  const byId = (id: string | null) => list.find((c) => c.id === id);
+  const chat = byId(pickedId) ?? byId(shownId) ?? list[0] ?? null;
   const chatId = chat?.id ?? null;
+  if (chatId !== shownId) setShownId(chatId);
   const messages = useLiveQuery(
     () => (chatId ? chatMessages(chatId) : Promise.resolve([])),
     [chatId],
@@ -116,6 +122,16 @@ export function AiPage() {
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ block: 'end' });
   }, [messages.length, busy, streamText]);
+
+  // Авторост поля: сбрасываем высоту перед замером, иначе оно не сжимается.
+  // По значению, а не по набору: после отправки поле пустело, но оставалось
+  // высоким.
+  useLayoutEffect(() => {
+    const el = inputRef.current;
+    if (!el) return;
+    el.style.height = 'auto';
+    if (draft) el.style.height = `${Math.min(el.scrollHeight, 160)}px`;
+  }, [draft]);
 
   // Прогон переживает смену чата: фокус возвращаем, только если человек всё
   // ещё в этом чате и ничего другого не открыл (иначе ввод в шторке уходил бы
@@ -207,12 +223,7 @@ export function AiPage() {
               icon={GFaSliders}
               size={ICON.action}
               label={t('Настройки чата')}
-              onClick={() => {
-                // Чат, не выбранный руками, — самый свежий: ответ, пришедший в
-                // другой, уводил туда и экран, и открытую шторку. Закрепляем.
-                setPickedId(chatId);
-                setSettingsFor(chatId);
-              }}
+              onClick={() => setSettingsFor(chatId)}
             />
             <IconButton icon={GFaListUl} size={ICON.action} label={t('Список чатов')} onClick={() => setListOpen(true)} />
             <IconButton icon={GFaPenToSquare} size={ICON.base} label={t('Новый чат')} onClick={() => void handleNewChat()} />
@@ -236,9 +247,10 @@ export function AiPage() {
                   key={m.id}
                   message={m}
                   onCopy={() => void copyText(m.content)}
-                  onRetry={() => void handleRetry(m)}
-                  // «Дописать» — только у последнего ответа: повторное нажатие
-                  // под старым слало ещё одно «Продолжи…» с конца разговора.
+                  // «Повторить» и «Дописать» — только у последнего ответа: оба
+                  // спрашивают с конца разговора. Под старым «Повторить» снимало
+                  // ответ из середины, а новый вставал в конец не на тот вопрос.
+                  onRetry={m === last ? () => void handleRetry(m) : undefined}
                   onContinue={m === last ? () => void handleSend(t('Продолжи с места обрыва.')) : undefined}
                   busy={busy}
                 />
@@ -256,7 +268,7 @@ export function AiPage() {
           {awayFromBottom && (
             <button
               aria-label={t('К последнему сообщению')}
-              className="absolute right-3 bottom-40 z-10 grid size-10 place-items-center rounded-full border border-lh-border bg-lh-surface-2 text-lh-accent shadow-[var(--shadow-card)] active:opacity-70"
+              className={`absolute right-3 bottom-40 z-10 grid size-10 place-items-center rounded-full border border-lh-border bg-lh-surface-2 text-lh-accent shadow-[var(--shadow-card)] active:opacity-70 ${HIT_SLOP_44_POSITIONED}`}
               onClick={() => bottomRef.current?.scrollIntoView({ block: 'end', behavior: 'smooth' })}
             >
               <GFaArrowDown size={ICON.action} />
@@ -269,7 +281,7 @@ export function AiPage() {
             busy={busy}
             modelName={modelLabel(effectiveModel(chat?.model))}
             dataTools={chat?.dataTools === true}
-            onModelTap={() => setModelOpen(true)}
+            onModelTap={() => setModelFor(chatId)}
             onDataTools={(v) => chat && void patchChat(chat.id, { dataTools: v })}
             onChange={setDraft}
             onSend={() => void handleSend()}
@@ -301,12 +313,14 @@ export function AiPage() {
           }}
         />
       )}
-      <ModelSheet
-        open={modelOpen}
-        value={effectiveModel(chat?.model)}
-        onClose={() => setModelOpen(false)}
-        onPick={(id) => chat && void patchChat(chat.id, { model: id })}
-      />
+      {chat && (
+        <ModelSheet
+          open={modelFor === chat.id}
+          value={effectiveModel(chat.model)}
+          onClose={() => setModelFor(null)}
+          onPick={(id) => void patchChat(chat.id, { model: id })}
+        />
+      )}
     </div>
   );
 }
@@ -358,7 +372,7 @@ function AiWelcome({ dataTools, onAsk }: { dataTools: boolean; onAsk: (q: string
 function UserBubble({ message, onRetry }: { message: LlmMessage; onRetry?: () => void }) {
   return (
     <div className="cc-msg-in flex flex-col items-end gap-1">
-      <div className="max-w-[80%] rounded-[24px] rounded-br-[6px] border border-lh-accent-border bg-[color-mix(in_oklab,var(--lh-ai-accent)_14%,var(--lh-surface))] px-4 py-2.5 text-base leading-snug whitespace-pre-wrap">
+      <div className="max-w-[80%] rounded-[24px] rounded-br-[6px] border border-lh-accent-border bg-[color-mix(in_oklab,var(--lh-ai-accent)_14%,var(--lh-surface))] px-4 py-2.5 text-base leading-snug break-words hyphens-auto whitespace-pre-wrap">
         {message.content}
       </div>
       {onRetry && (
@@ -383,8 +397,8 @@ function AssistantBlock({
 }: {
   message: LlmMessage;
   onCopy: () => void;
-  onRetry: () => void;
-  /** Только у последнего ответа; у прочих кнопки «Дописать» нет. */
+  /** Оба — только у последнего ответа; у прочих кнопок нет. */
+  onRetry?: () => void;
   onContinue?: () => void;
   busy: boolean;
 }) {
@@ -428,14 +442,16 @@ function AssistantBlock({
           </p>
           {/* Обводка, а не своя подложка: подложка поверх красной карточки
               темнее одной, и красный текст на ней шёл на 3.45. */}
-          <button
-            className="mt-2 inline-flex h-11 items-center gap-1.5 rounded-[8px] border border-danger/30 px-3 text-sm font-medium text-danger active:opacity-70 disabled:opacity-40"
-            disabled={busy}
-            onClick={onRetry}
-          >
-            <GFaRotateRight size={ICON.inline} />
-            {t('Повторить')}
-          </button>
+          {onRetry && (
+            <button
+              className="mt-2 inline-flex h-11 items-center gap-1.5 rounded-[8px] border border-danger/30 px-3 text-sm font-medium text-danger active:opacity-70 disabled:opacity-40"
+              disabled={busy}
+              onClick={onRetry}
+            >
+              <GFaRotateRight size={ICON.inline} />
+              {t('Повторить')}
+            </button>
+          )}
         </div>
       ) : message.finishReason === 'content_filter' && !message.content.trim() ? (
         // Отказ приходит HTTP 200 с пустым содержимым (§4.6) — без этой
@@ -481,7 +497,7 @@ function AssistantBlock({
             {t('Скопировать')}
             <Haptic />
           </button>
-          {!changedData && (
+          {onRetry && !changedData && (
             <button
               className="inline-flex h-11 items-center gap-1.5 rounded-[8px] px-2.5 text-xs text-lh-text-secondary active:bg-lh-surface-2 disabled:opacity-40"
               disabled={busy}
@@ -630,12 +646,7 @@ function Composer({ value, busy, modelName, dataTools, onModelTap, onDataTools, 
           rows={1}
           placeholder={t('Сообщение…')}
           className="max-h-40 min-h-11 min-w-0 flex-1 resize-none rounded-[24px] border border-lh-border bg-lh-surface px-4 py-2.5 text-base outline-none transition-[box-shadow] focus-visible:ring-2 focus-visible:ring-lh-accent/60"
-          onChange={(e) => {
-            onChange(e.target.value);
-            // Авторост: сбрасываем высоту перед замером, иначе поле не сжимается.
-            e.target.style.height = 'auto';
-            e.target.style.height = `${Math.min(e.target.scrollHeight, 160)}px`;
-          }}
+          onChange={(e) => onChange(e.target.value)}
           onKeyDown={(e) => {
             // Enter отправляет только с курсором и физической клавиатурой:
             // на телефоне это перевод строки, иначе писать многострочное нельзя.

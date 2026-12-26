@@ -31,19 +31,24 @@ import { SearchField } from '../../components/ui/Input';
 import { db } from '../../db/db';
 import { alive, remove, restore, update } from '../../db/repo';
 import type { Note, NoteFolder } from '../../db/types';
+import { toneOnDark } from '../../lib/colors';
 import { toKey, todayKey } from '../../lib/dates';
 import { getLang, t, tPlur } from '../../lib/i18n';
+import { searchQuery, searchText, snippet } from '../../lib/searchText';
 import { previewWhen } from '../family/chats';
+import { Highlight } from '../search/Highlight';
 import { HIT_SLOP_44 } from '../../components/ui/hitSlop';
 import { FolderSheet } from './FolderSheet';
 import { folderIcon } from './folderIcon';
 import { checklistProgress } from './checklist';
-import { countNotesDeep, flattenTree, folderMoveTargets, reorderWithin } from './folderTree';
+import { recoverUnsaved } from './unsavedNote';
+import { countNotesDeep, flattenTree, folderMoveTargets, notesAt, reorderWithin } from './folderTree';
 import { useHoldToReorder } from '../tasks/useHoldToReorder';
 import { buzz } from '../../lib/feedback';
 import { ICON } from '../../components/ui/icons';
 import { useToast } from '../../components/ui/toastContext';
 import { SECTION_BY_ID } from '../../lib/sections';
+import { noteSearch } from './noteSearch';
 
 // Знак раздела «Заметки» — из реестра (PROTOCOL §20): тот же значок, что у вкладки.
 const NotesIcon = SECTION_BY_ID.get('notes')!.icon;
@@ -87,17 +92,19 @@ const EMPTY_SET: ReadonlySet<string> = new Set();
  *
  *  Цвет значка — правило пользовательского цвета на тексте (PROTOCOL §1.8),
  *  класс .project-count: в тёмной теме цвет папки, в светлой серый. Замер по
- *  27 цветам палитры: в тёмной худший — «камень», 3.21 на своей подложке
- *  (порог иконки 3), в светлой цвет папки проваливает 3 у 22 цветов из 27
- *  (белый — 1.0). Страж — тест «папки заметок» в contrast.spec. */
-function FolderTile({ folder }: { folder: NoteFolder }) {
+ *  всему набору: в тёмной худший — «Каменный», 3.21 на своей подложке (порог
+ *  иконки 3), чёрный светлеет до серого; в светлой цвет папки проваливает 3
+ *  почти весь (белый — 1.0). У открытой папки под строкой ещё и золото: там
+ *  одиннадцать цветов темнее 3, и значок светлеет. Страж — тест «папки
+ *  заметок» в contrast.spec. */
+function FolderTile({ folder, current = false }: { folder: NoteFolder; current?: boolean }) {
   const Icon = folderIcon(folder.emoji);
   // Цвет — на плитке, а не на svg: style значка перебил бы overflow:visible,
   // который fa() ставит широким значкам (дом, самолёт), и их края срезались бы.
   return (
     <span
       className="project-count flex size-8 shrink-0 items-center justify-center rounded-lh-sm"
-      style={{ background: `${folder.color}24`, '--project-color': folder.color } as CSSProperties}
+      style={{ background: `${folder.color}24`, '--project-color': toneOnDark(folder.color, current ? 4.2 : undefined) } as CSSProperties}
     >
       {/* eslint-disable-next-line react-hooks/static-components -- folderIcon отдаёт постоянный значок из реестра модуля: тип между рендерами не меняется */}
       <Icon size={ICON.inline} className="shrink-0" aria-hidden />
@@ -145,7 +152,7 @@ function FolderRow({
         dimmed ? 'opacity-40' : ''
       } ${current ? 'bg-lh-accent-dim' : ''}`}
     >
-      <FolderTile folder={folder} />
+      <FolderTile folder={folder} current={current} />
       <span className="min-w-0 flex-1 break-words">{folder.name}</span>
       {/* Серого на золотой подложке нет (PROTOCOL §1.2): у открытой папки счётчик
           давал 3.96 при 4.5 в тёмной — на подсветке он основным цветом. */}
@@ -173,6 +180,8 @@ function NoteRow({
   selected = false,
   onToggle,
   tile = false,
+  q = '',
+  folder,
 }: {
   /** Плитка закреплённой заметки (макет: две в ряд, превью в несколько строк). */
   tile?: boolean;
@@ -188,6 +197,9 @@ function NoteRow({
   selecting?: boolean;
   selected?: boolean;
   onToggle?: () => void;
+  /** Идёт поиск: вместо начала текста — место совпадения, ниже — папка. */
+  q?: string;
+  folder?: string;
 }) {
   const [dx, setDx] = useState(0);
   const [dragging, setDragging] = useState(false);
@@ -207,7 +219,10 @@ function NoteRow({
   // startsWith, а не равенство: заголовок режется на 300 символов, и у
   // длинной первой строки (например, строки вставленной таблицы) он никогда
   // не совпадал целиком — в карточке под заголовком шло его же начало.
-  const preview = (title && lines[0]?.trim().startsWith(title) ? lines.slice(1).join(' ') : text).trim();
+  const body = (title && lines[0]?.trim().startsWith(title) ? lines.slice(1).join(' ') : text).trim();
+  // Пробелы схлопнуты, как в запросе: колонки таблицы разделяют два неразрывных.
+  // 24 знака до совпадения: дальше слово ушло бы за вторую строку.
+  const preview = q ? snippet(body.replace(/\s+/g, ' '), q, 24) : body;
   // Миниатюра — первая картинка заметки. Только встроенная (data:): чужой
   // адрес в старой или синкнутой записи потянул бы сеть прямо из списка.
   const thumb = useMemo(() => /<img[^>]+src="(data:image\/[^"]+)"/i.exec(note.content ?? '')?.[1], [note.content]);
@@ -272,7 +287,13 @@ function NoteRow({
 
   const titleEl = (cls: string) => (
     <p className={`break-words leading-snug ${cls} ${title ? '' : 'text-lh-text-secondary'}`}>
-      {title || t('Без названия')}
+      {title ? <Highlight text={title} q={q} /> : t('Без названия')}
+    </p>
+  );
+  const folderEl = folder && (
+    <p className="mt-1 flex items-center gap-1.5 text-xs text-lh-text-secondary">
+      <GFaFolder size={ICON.inline} className="shrink-0" aria-hidden />
+      <span className="min-w-0 truncate">{folder}</span>
     </p>
   );
   const count = progress && t('{done} из {total}', { done: progress.done, total: progress.total });
@@ -335,7 +356,7 @@ function NoteRow({
         {tile ? (
           <div className="min-w-0 flex-1">
             {titleEl('line-clamp-3 text-sm font-semibold')}
-            {progress ? (
+            {progress && !q ? (
               // Первые три пункта — как в макете: сделанный зачёркнут серым
               // с золотой галочкой.
               <ul className="mt-2.5 space-y-1.5 text-xs">
@@ -355,9 +376,12 @@ function NoteRow({
               </ul>
             ) : (
               preview && (
-                <p className="mt-2.5 line-clamp-4 break-words text-xs leading-snug text-lh-text-secondary">{preview}</p>
+                <p className="mt-2.5 line-clamp-4 break-words text-xs leading-snug text-lh-text-secondary">
+                  <Highlight text={preview} q={q} />
+                </p>
               )
             )}
+            {folderEl}
             <p className="mt-3 text-2xs tabular-nums text-lh-text-secondary">
               {count ? `${count} · ${when}` : when}
             </p>
@@ -368,7 +392,7 @@ function NoteRow({
               {titleEl('line-clamp-2')}
               {/* У списка задач важно не начало текста, а сколько осталось —
                   ради этого в него и заглядывают из общего списка. */}
-              {count ? (
+              {count && !q ? (
                 <p className="mt-1 flex items-center gap-1.5 text-xs text-lh-text-secondary">
                   <span className="tabular-nums">{when} ·</span>
                   <GFaSquareCheck size={ICON.inline} className="shrink-0" aria-hidden />
@@ -377,9 +401,15 @@ function NoteRow({
               ) : (
                 <p className="mt-1 line-clamp-2 break-words text-xs leading-snug text-lh-text-secondary">
                   <span className="tabular-nums">{when}</span>
-                  {preview && ` · ${preview}`}
+                  {preview && (
+                    <>
+                      {' · '}
+                      <Highlight text={preview} q={q} />
+                    </>
+                  )}
                 </p>
               )}
+              {folderEl}
             </div>
             {thumb && (
               <img
@@ -408,7 +438,10 @@ let lastOpenFolder: string | null = null;
 export function NotesPage() {
   const navigate = useNavigate();
   const toast = useToast();
-  const [query, setQuery] = useState('');
+  const [query, setQuery] = useState(noteSearch.query);
+  useEffect(() => {
+    noteSearch.query = '';
+  }, []);
   // Открытая папка. null — корень, «Все заметки».
   const [openFolder, setOpenFolderState] = useState<string | null>(lastOpenFolder);
   const setOpenFolder = (id: string | null) => {
@@ -456,6 +489,9 @@ export function NotesPage() {
   const [folderInsertIndex, setFolderInsertIndex] = useState<number | null>(null);
   const insertRef = useRef<number | null>(null);
 
+  // Окно закрыли сразу после набора — заметка ждёт здесь (unsavedNote).
+  useEffect(() => void recoverUnsaved(), []);
+
   const rows = useLiveQuery(() => db.notes.toArray(), []);
   const folderRows = useLiveQuery(() => db.noteFolders.toArray(), []);
   const loaded = useLoaded(rows, folderRows);
@@ -473,16 +509,18 @@ export function NotesPage() {
   // разложены. Иначе заметка видна и в папке, и в общем списке, и человек не
   // понимает, перенеслась она или скопировалась.
   const notes = useMemo(
-    () =>
-      level ? allNotes.filter((n) => n.folderId === level) : allNotes.filter((n) => !n.folderId),
-    [allNotes, level],
+    // До загрузки папок любая разложенная заметка выглядела бы осиротевшей.
+    () => (loaded ? notesAt(allNotes, folders, level) : []),
+    [allNotes, folders, level, loaded],
   );
   const countIn = (id: string) => countNotesDeep(allNotes, folders, id);
+  // Дерево папок шторки: подпапки сразу под родителем, с отступом.
+  const tree = useMemo(() => flattenTree(folders), [folders]);
   // Папки ТЕКУЩЕГО уровня: подпапки открытой папки, в корне — корневые.
   // Вложенность как в Apple Notes: каждый экран показывает один уровень.
   const levelFolders = useMemo(
-    () => folders.filter((f) => (f.parentId ?? null) === level),
-    [folders, level],
+    () => (level ? folders.filter((f) => f.parentId === level) : tree.filter((x) => x.depth === 0).map((x) => x.folder)),
+    [folders, tree, level],
   );
   const parent = current ? (folders.find((f) => f.id === current.parentId) ?? null) : null;
   // Другой уровень — другой экран, и открывается он с начала, как новый маршрут
@@ -506,7 +544,7 @@ export function NotesPage() {
     () =>
       allNotes.map((n) => ({
         note: n,
-        haystack: `${n.title}\n${htmlToText(n.content)}`.toLowerCase(),
+        haystack: searchText(`${n.title}\n${htmlToText(n.content)}`.replace(/\s+/g, ' ')),
       })),
     [allNotes],
   );
@@ -516,7 +554,7 @@ export function NotesPage() {
   const sort = useSettings().notesSort ?? 'date';
   const [sortOpen, setSortOpen] = useState(false);
 
-  const q = query.trim().toLowerCase();
+  const q = searchQuery(query);
   const visibleIds = useMemo(() => new Set(notes.map((n) => n.id)), [notes]);
   const filtered = useMemo(
     () =>
@@ -535,8 +573,6 @@ export function NotesPage() {
   const pinned = filtered.filter((n) => n.pinned);
   const rest = filtered.filter((n) => !n.pinned);
 
-  // Дерево папок шторки: подпапки сразу под родителем, с отступом.
-  const tree = useMemo(() => flattenTree(folders), [folders]);
   const siblingsOf = (f: NoteFolder) => folders.filter((s) => (s.parentId ?? null) === (f.parentId ?? null));
 
   // Линия «встанет сюда» в шторке: перед соседом с этим индексом, а в конец
@@ -617,7 +653,12 @@ export function NotesPage() {
           key={n.id}
           tile={tile}
           note={n}
-          onOpen={() => navigate(`/notes/${n.id}`)}
+          q={q}
+          folder={q ? folders.find((f) => f.id === n.folderId)?.name : undefined}
+          onOpen={() => {
+            noteSearch.query = query;
+            navigate(`/notes/${n.id}`);
+          }}
           onDelete={() => del(n)}
           onMoveToFolder={() => setMoving({ kind: 'note', note: n })}
           selecting={selecting}
@@ -854,11 +895,12 @@ export function NotesPage() {
       {current && (
         <button
           onClick={() => setOpenFolder(current.parentId ?? null)}
-          className="mb-3 -ml-1 inline-flex min-h-11 items-center gap-1 text-sm font-medium text-lh-accent active:opacity-60"
+          className="mb-3 -ml-1 inline-flex min-h-11 max-w-full items-center gap-1 text-sm font-medium text-lh-accent active:opacity-60"
         >
           {/* Назад — на уровень выше, а не всегда в корень: внутри вложенной
               папки «Все заметки» перепрыгивал бы родителя. */}
-          <GFaChevronLeft size={ICON.action} /> {parent ? parent.name : t('Все заметки')}
+          <GFaChevronLeft size={ICON.action} className="shrink-0" />
+          <span className="truncate">{parent ? parent.name : t('Все заметки')}</span>
         </button>
       )}
 
@@ -1003,7 +1045,7 @@ export function NotesPage() {
           {current ? t('Новая вложенная папка') : t('Новая папка')}
         </button>
       </Sheet>
-      <Sheet open={menuOpen} onClose={() => setMenuOpen(false)}>
+      <Sheet open={menuOpen} onClose={() => setMenuOpen(false)} label={t('Меню')}>
         <div className="card divide-y divide-lh-border">
           {/* «Выбрать» — только когда есть что выбирать и поле поиска пустое. */}
           {filtered.length > 0 && !q && (

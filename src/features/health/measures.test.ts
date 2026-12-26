@@ -1,7 +1,7 @@
 import 'fake-indexeddb/auto';
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { MetricLog } from '../../db/types';
-import { MEASURES, formatMeasure, logMeasure, measureDef, measureTrend } from './measures';
+import { MEASURES, formatMeasure, logMeasure, measureDef, measureTrend, parseMeasure } from './measures';
 import { db } from '../../db/db';
 import { setLang } from '../../lib/i18n';
 
@@ -76,6 +76,20 @@ describe('тренд замера', () => {
     const t = measureTrend([log('', 130), log('2026-09-20', 125), log('2026-09-31', 120)], '2026-10-01');
     expect(t.last?.date).toBe('2026-09-20');
     expect(t.deltaPrev).toBeNull();
+  });
+});
+
+describe('набранное в поле', () => {
+  it('сон «7:30» — 7 часов 30 минут; «7,30» и «7,5» — как раньше, десятичные', () => {
+    expect(parseMeasure('7:30', 'sleep')).toBe(7.5);
+    expect(parseMeasure('0:45', 'sleep')).toBe(0.75);
+    expect(parseMeasure('7,30', 'sleep')).toBe(7.3);
+    expect(parseMeasure('7,5', 'sleep')).toBe(7.5);
+  });
+
+  it('недописанное и невозможное время — не число, у других замеров двоеточия нет', () => {
+    for (const s of ['7:', '7:3', '7:75', ':30', '7:30:10']) expect(parseMeasure(s, 'sleep'), s).toBeNaN();
+    expect(parseMeasure('78:30', 'weight')).toBeNaN();
   });
 });
 

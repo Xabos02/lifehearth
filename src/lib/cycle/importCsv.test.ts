@@ -32,6 +32,14 @@ describe('дата', () => {
     expect(parseDate('')).toBeNull();
     expect(parseDate('позавчера')).toBeNull();
   });
+
+  it('дня, которого нет в календаре, не бывает', () => {
+    // «30 февраля» роняло предпросмотр и обрывало перенос на середине.
+    for (const s of ['2026-02-30', '30.02.2026', '2026/2/30', '2026-13-01', '1.13.2026']) {
+      expect(parseDate(s), s).toBeNull();
+    }
+    expect(parseDate('29.02.2028')).toBe('2028-02-29');
+  });
 });
 
 describe('уровень выделений', () => {
@@ -94,6 +102,23 @@ describe('разбор выгрузки целиком', () => {
     expect(r.days).toHaveLength(1);
     expect(r.skippedNoDate).toBe(1);
     expect(r.skippedNoFlow).toBe(1);
+  });
+
+  it('несуществующий день пропущен как «без даты», остальные строки на месте', () => {
+    const csv = ['date,flow', '2026-01-28,Light', '2026-02-30,Heavy', '2026-03-02,Light'].join('\n');
+    const r = parseCycleCsv(csv);
+    expect(r.days.map((d) => d.date)).toEqual(['2026-01-28', '2026-03-02']);
+    expect(r.skippedNoDate).toBe(1);
+  });
+
+  it('будущие дни не переносятся и посчитаны отдельно', () => {
+    // Отметка вперёд закрывает текущий цикл и сбивает прогноз — в календаре
+    // раздела такой день не нажать, и файл не должен быть обходом.
+    const csv = ['date,flow', '2026-12-12,Light', '2026-12-13,Light', '2026-12-14,Heavy'].join('\n');
+    const r = parseCycleCsv(csv, '2026-12-13');
+    expect(r.days.map((d) => d.date)).toEqual(['2026-12-12', '2026-12-13']);
+    expect(r.to).toBe('2026-12-13');
+    expect(r.skippedFuture).toBe(1);
   });
 
   it('без колонки выделений уровень ищется по остальным ячейкам', () => {

@@ -5,8 +5,10 @@ import { Haptic } from '../../components/ui/Haptic';
 import { Sheet } from '../../components/ui/Sheet';
 import type { LearningItem } from '../../db/types';
 import { formatDuration } from '../../lib/duration';
+import { parseHours } from '../../lib/decimal';
 import { t } from '../../lib/i18n';
 import { logSession } from './session';
+import { useUnsaved } from '../../components/ui/unsaved';
 
 /** Быстрые кнопки. Своё время вводят редко — почти всегда занятие
  *  укладывается в одну из этих четырёх длительностей. */
@@ -20,7 +22,7 @@ interface Props {
 
 export function LogSessionSheet({ open, onClose, item }: Props) {
   return (
-    <Sheet open={open} onClose={onClose} title={t('Сколько занимался?')}>
+    <Sheet open={open} onClose={onClose} title={t('Сколько занимались?')}>
       <SessionForm key={item.id} item={item} onClose={onClose} />
     </Sheet>
   );
@@ -30,9 +32,10 @@ function SessionForm({ item, onClose }: { item: LearningItem; onClose: () => voi
   const [minutes, setMinutes] = useState<number | null>(null);
   const [customStr, setCustomStr] = useState('');
   const [note, setNote] = useState('');
+  useUnsaved([customStr, note]);
   const savingRef = useRef(false);
 
-  const custom = Math.round(Number(customStr.replace(',', '.')) * 60);
+  const custom = Math.round(parseHours(customStr) * 60);
   // Своё время побеждает кнопку: если человек начал вводить руками, значит
   // ни одна из четырёх не подошла.
   const total = customStr.trim() && custom > 0 ? custom : minutes;
@@ -76,17 +79,14 @@ function SessionForm({ item, onClose }: { item: LearningItem; onClose: () => voi
 
       <Field label={t('Или своё время, часов')}>
         <Input
-          type="number"
           inputMode="decimal"
-          step="0.25"
-          min={0}
           value={customStr}
           onChange={(e: ChangeEvent<HTMLInputElement>) => setCustomStr(e.target.value)}
           placeholder={t('Например, 2,5')}
         />
       </Field>
 
-      <Field label={t('Над чем работал')}>
+      <Field label={t('Над чем работали')}>
         <Input
           value={note}
           onChange={(e: ChangeEvent<HTMLInputElement>) => setNote(e.target.value)}

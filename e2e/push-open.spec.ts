@@ -19,3 +19,32 @@ for (const [what, url] of [
     await expect(page.getByText('Такого экрана нет')).toHaveCount(0);
   });
 }
+
+// Запрос «Заметок» помнится на один возврат — из найденной заметки. Ушли из неё
+// тапом по уведомлению — в разделе потом ждёт список, а не прошлый поиск.
+test('из найденной заметки ушли по уведомлению — «Заметки» открываются без старого запроса', async ({ page }) => {
+  await openApp(page, '/notes');
+  await page.evaluate(async () => {
+    const { db } = await import('/src/db/db.ts');
+    const now = new Date().toISOString();
+    const note = (id: string, title: string) => ({ id, createdAt: now, updatedAt: now, deletedAt: null, title, content: title, pinned: false, folderId: null, tags: [] });
+    await db.notes.bulkPut([note('n1', 'Рецепт борща'), note('n2', 'Список покупок')] as never[]);
+  });
+  const search = page.getByPlaceholder(/Поиск/i);
+  await search.fill('борщ');
+  await page.getByText('Рецепт борща').click();
+  await expect(page.locator('.note-editor')).toContainText('Рецепт борща');
+  // Обычный возврат запрос хранит.
+  await page.getByRole('link', { name: 'Заметки' }).click();
+  await expect(search).toHaveValue('борщ');
+
+  await page.getByText('Рецепт борща').click();
+  await expect(page.locator('.note-editor')).toContainText('Рецепт борща');
+  await page.evaluate(() => {
+    navigator.serviceWorker.dispatchEvent(new MessageEvent('message', { data: { type: 'open-url', url: '/tasks' } }));
+  });
+  await expect(page.getByRole('heading', { name: 'Задачи', level: 1 })).toBeVisible();
+  await page.getByRole('link', { name: 'Заметки' }).click();
+  await expect(page.getByText('Список покупок')).toBeVisible();
+  await expect(search).toHaveValue('');
+});

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ChangeEvent, type KeyboardEvent } from 'react';
+import { isIOS } from '../../hooks/useSpeechInput';
 import { isTouch } from '../../lib/platform';
 import { db } from '../../db/db';
 import { create } from '../../db/repo';
@@ -7,8 +8,10 @@ import { Input } from '../../components/ui/Input';
 import { MicButton } from '../../components/ui/MicButton';
 import { HIT_SLOP_44 } from '../../components/ui/Checkbox';
 import { Hint } from '../../components/ui/Hint';
+import { useToast } from '../../components/ui/toastContext';
 import { dismissHintOnUse } from '../../hooks/useHint';
-import { clearDraft, loadDraft, saveDraft } from '../../lib/family/draft';
+import { loadDraft, saveDraft } from '../../lib/family/draft';
+import { todayKey } from '../../lib/dates';
 import { describeParsed, parseQuickTask } from '../../lib/nlDate';
 import { t } from '../../lib/i18n';
 import { ICON } from '../../components/ui/icons';
@@ -20,8 +23,6 @@ import {
   GFaPlus,
 } from '../../components/ui/glyphs';
 
-/** Ключ черновика поля «Сегодня» в общем хранилище черновиков. */
-const PLATE_DRAFT = 'today-quick-add';
 
 /**
  * Быстрый ввод задачи в стиле TickTick: одна строка без открытия формы.
@@ -45,17 +46,20 @@ export function QuickAddBar({
   /** Поле стоит плашкой «Сегодня», которую убирают удержанием (TodayPlate).
    *  Удержание на <input> iPhone забирает себе — лупа и «Вставить», — поэтому
    *  пустое поле без курсора отдаёт касания плашке, а курсор ставит тап. С
-   *  курсором или с текстом поле обычное. Недописанное лежит черновиком:
-   *  убрали плашку — вернётся вместе с ней. */
+   *  курсором или с текстом поле обычное. */
   plate?: boolean;
 }) {
-  const [text, setText] = useState(() => (plate && loadDraft(PLATE_DRAFT)?.text) || '');
+  // Недописанное лежит черновиком: перезагрузка, уход с экрана или убранная
+  // плашка его не стирают. У «Сегодня» и «Задач» черновики свои.
+  const draftKey = plate ? 'today-quick-add' : 'tasks-quick-add';
+  const [text, setText] = useState(() => loadDraft(draftKey)?.text ?? '');
+  const toast = useToast();
   const wrapRef = useRef<HTMLDivElement>(null);
   const focusInput = () => wrapRef.current?.querySelector('input')?.focus();
 
   useEffect(() => {
-    if (plate) saveDraft(PLATE_DRAFT, { text });
-  }, [plate, text]);
+    saveDraft(draftKey, { text });
+  }, [draftKey, text]);
 
   const parsed = useMemo(() => (text.trim() ? parseQuickTask(text) : null), [text]);
   const hint = parsed ? describeParsed(parsed) : null;
@@ -63,28 +67,44 @@ export function QuickAddBar({
   async function submit() {
     const raw = text.trim();
     if (!raw) return;
-    const p = parseQuickTask(raw);
-    const created = await create(db.tasks, {
-      title: p.title,
-      notes: '',
-      projectId: defaultProjectId ?? null,
-      goalId: null,
-      priority: p.priority,
-      dueDate: p.dueDate ?? defaultDueDate?.() ?? null,
-      startDate: p.startDate,
-      dueTime: p.dueTime,
-      duration: null,
-      remindBefore: null,
-      completedAt: null,
-      checklist: [],
-      recurrence: null,
-      tags: p.tags,
-      sortOrder: await newTaskSortOrder(defaultProjectId ?? null, p.priority),
-    });
+    // Поле пустеет до записи, а не после: быстрый двойной тап по стрелке не
+    // создаёт вторую задачу, а набранное сразу за Enter не стирается.
     setText('');
-    // И сам: ушли с экрана раньше, чем легла запись, — эффект уже не сработает,
-    // и поле вернулось бы с текстом созданной задачи.
-    if (plate) clearDraft(PLATE_DRAFT);
+    const p = parseQuickTask(raw);
+    const dueDate = p.dueDate ?? defaultDueDate?.() ?? null;
+    let created;
+    try {
+      created = await create(db.tasks, {
+        title: p.title,
+        notes: '',
+        projectId: defaultProjectId ?? null,
+        goalId: null,
+        priority: p.priority,
+        dueDate,
+        startDate: p.startDate,
+        dueTime: p.dueTime,
+        duration: null,
+        remindBefore: null,
+        completedAt: null,
+        checklist: [],
+        recurrence: null,
+        tags: p.tags,
+        sortOrder: await newTaskSortOrder(defaultProjectId ?? null, p.priority),
+      });
+    } catch (e) {
+      // Не записалось (кончилось место) — набранное возвращается в поле.
+      setText((cur) => (cur ? `${raw} ${cur}` : raw));
+      throw e;
+    }
+    // Поле «Сегодня» — внизу экрана, список — наверху, а задача на другой день
+    // сюда и вовсе не попадёт: без ответа непонятно, куда она делась.
+    if (plate) {
+      toast(
+        dueDate === todayKey()
+          ? t('Задача добавлена на сегодня')
+          : t('Задача добавлена: {when}', { when: describeParsed({ ...p, priority: 0, tags: [] }) ?? '' }),
+      );
+    }
     // Задача добавлена этой строкой — значит подсказка про неё свою работу
     // сделала и больше не занимает 165px над списком. Ключ — тот же литерал,
     // что у <Hint id> ниже: реестр подсказок (useHint.test.ts) ищет его в
@@ -105,7 +125,7 @@ export function QuickAddBar({
   const canSend = text.trim().length > 0;
 
   return (
-    <div className="mb-4">
+    <div className={plate ? '' : 'mb-4'}>
       {/* Макет 02: строка ввода r12 на втором уровне поверхности, «+» слева
           серым, микрофон справа серым — без карточки вокруг. «Отправить» в
           макете нет, у нас она остаётся (Enter на телефоне не у всех под
@@ -113,7 +133,9 @@ export function QuickAddBar({
       <div
         ref={wrapRef}
         onClick={plate ? (e) => !(e.target as Element).closest('button, input') && focusInput() : undefined}
-        className="rounded-xl border border-lh-border bg-lh-surface-2 py-1 pr-1.5 pl-4"
+        // На «Сегодня» — тонкая строка без рамки, в колонку со строкой «Энергии»
+        // под ней (просьба Влада 24.12.2026, канва design/today-bottom, А).
+        className={plate ? 'pr-1 pl-1' : 'rounded-xl border border-lh-border bg-lh-surface-2 py-1 pr-1.5 pl-4'}
       >
         {/* gap-3 (12.75px), а не gap-2: микрофон и «отправить» — по 37px,
             их зоны 44x44 вылезают на 3.5px в каждую сторону, поэтому при зазоре
@@ -130,14 +152,19 @@ export function QuickAddBar({
             onKeyDown={onKeyDown}
             onClear={() => setText('')}
             placeholder={t('Что нужно сделать?')}
-            className={`border-0 bg-transparent px-1 py-2 focus:ring-0 ${
+            className={`border-0! bg-transparent px-1 py-2 focus:ring-0! ${
               plate ? 'not-focus:placeholder-shown:pointer-events-none' : ''
             }`}
           />
-          <MicButton
-            onText={(spoken) => setText((cur) => (cur ? `${cur} ${spoken}` : spoken))}
-            className={HIT_SLOP_44}
-          />
+          {/* На iPhone кнопка умеет только подсказать про микрофон клавиатуры —
+              в тонкой строке «Сегодня» ей места нет. */}
+          {!(plate && isIOS()) && (
+            <MicButton
+              onText={(spoken) => setText((cur) => (cur ? `${cur} ${spoken}` : spoken))}
+              className={HIT_SLOP_44}
+            />
+          )}
+          {(canSend || !plate) && (
           <button
             type="button"
             onClick={() => void submit()}
@@ -151,10 +178,11 @@ export function QuickAddBar({
           >
             <GFaArrowUp size={ICON.action} />
           </button>
+          )}
         </div>
-        {hint && <p className="px-1 pt-0.5 pb-1 text-xs text-lh-accent">{hint}</p>}
+        {hint && <p className={`pt-0.5 pb-1 text-xs text-lh-accent ${plate ? 'pl-10' : 'px-1'}`}>{hint}</p>}
       </div>
-      <Hint
+      {!plate && <Hint
         id="tasks-quick-add"
         title={t('Быстрое добавление')}
         className="mt-2"
@@ -165,7 +193,7 @@ export function QuickAddBar({
             : { icon: GFaKeyboard, text: <>{t('Enter — добавить задачу')}</> },
           { icon: GFaCircleXmarkSolid, text: <>{t('Крестик слева стирает всё написанное')}</> },
         ]}
-      />
+      />}
     </div>
   );
 }

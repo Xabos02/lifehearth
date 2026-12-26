@@ -142,7 +142,17 @@ export const EN: Record<string, string> = {
   'Не удалось соединиться — сеть не пропускает звонок':
     "Couldn't connect — the network is blocking the call",
   'Соединение потеряно': 'Connection lost',
-  'Нет доступа к микрофону': 'No microphone access',
+  'Нет доступа к микрофону. Разрешите его для LifeHearth в настройках телефона или браузера.':
+    'No microphone access. Allow it for LifeHearth in your phone or browser settings.',
+  'Микрофон не найден. Подключите его и попробуйте ещё раз.': 'No microphone found. Connect one and try again.',
+  'Микрофон занят другим приложением. Закройте его и попробуйте ещё раз.':
+    'Another app is using the microphone. Close it and try again.',
+  'Не удалось включить микрофон. Попробуйте ещё раз.': "Couldn't turn on the microphone. Try again.",
+  'Сообщение удалено': 'Message deleted',
+  'Вы владелец чата. С этого телефона вы больше не сможете удалить его с сервера, а кроме вас этого не может никто.':
+    "You own this chat. You won't be able to delete it from the server from this phone anymore, and no one else can.",
+  'Вы владелец группы. С этого телефона вы больше не сможете исключать участников и удалить группу, а кроме вас этого не может никто.':
+    "You own this group. You won't be able to remove members or delete the group from this phone anymore, and no one else can.",
   'Нет связи с сервером': 'No connection to the server',
   'Не ответили': 'No answer',
   'Ошибка': 'Error',
@@ -373,7 +383,6 @@ export const EN: Record<string, string> = {
   'Перетащить': 'Drag to reorder',
   'Имя в группе': 'Name in the group',
   'всем': 'everyone',
-  'от {name}': 'from {name}',
   'Пока нет общих задач.': 'No shared tasks yet.',
   'Что нужно сделать': 'What needs to be done',
   'Название задачи': 'Task title',
@@ -577,7 +586,7 @@ export const EN: Record<string, string> = {
   'Неверный код. Подождите {s} с': 'Wrong code. Wait {s} s',
   'Неверный код. Попробуйте ещё раз': 'Wrong code. Try again',
   'Раздел закрыт': 'Section locked',
-  'Введи код, чтобы открыть.': 'Enter the code to open.',
+  'Введите код, чтобы открыть.': 'Enter the code to open.',
   'Код доступа': 'Passcode',
   'Привычки по циклу': 'Habits across the cycle',
   'Дни менструации': 'Period days',
@@ -616,7 +625,7 @@ export const EN: Record<string, string> = {
   'Примерно в четырёх случаях из пяти — между {range}.': 'About four times out of five — between {range}.',
   'Прошло на {n} больше ожидаемого. У циклов бывает разброс — это само по себе ни о чём не говорит.':
     "{n} more than expected. Cycles naturally vary — this alone doesn't mean anything.",
-  'Это наблюдения по вашим отметкам, а не диагноз. Приложение ничего не измеряет — только считает то, что ты отметила.':
+  'Это наблюдения по вашим отметкам, а не диагноз. Приложение ничего не измеряет — только считает то, что вы отметили.':
     "These are observations based on your entries, not a diagnosis. The app doesn't measure anything — it only counts what you've logged.",
   'Циклов учтено': 'Cycles counted',
   'Обычная длина': 'Typical length',
@@ -646,8 +655,11 @@ export const EN: Record<string, string> = {
     'Export your history from your previous tracker as a CSV file and pick it here. You need columns with the date and a flow mark — the app will figure out their names on its own.',
   'Выбрать файл': 'Choose file',
   'Перенесено дней: {n}. Прогноз пересчитан.': 'Days transferred: {n}. Forecast recalculated.',
+  'Даты в файле не прочитались. Нужен вид «2026-12-25» или «25.12.2026».':
+    'Couldn’t read the dates in this file. They should look like “2026-12-25” or “25.12.2026”.',
   'Даты нашлись, а отметок выделений — нет. Проверьте, что в файле есть колонка с ними.':
     "Dates were found, but flow marks weren't. Check that the file has a column for them.",
+  'Переносить нечего: отмеченные дни ещё не наступили.': 'Nothing to import: the marked days are still ahead.',
   'Не нашлась колонка с датой. Проверьте, что выгрузка сохранена в CSV.':
     "Couldn't find a date column. Check that the export was saved as CSV.",
   'Распознано дней:': 'Recognized days:',
@@ -658,6 +670,7 @@ export const EN: Record<string, string> = {
   'Пропущено строк: {n}': 'Skipped rows: {n}',
   ' (без даты: {n})': ' (no date: {n})',
   ' (без отметки: {n})': ' (no flow mark: {n})',
+  ' (ещё не наступили: {n})': ' (still ahead: {n})',
   'Записи за те же дни будут заменены. Отменить перенос нельзя — если история уже есть, сделайте резервную копию заранее.':
     "Entries for the same days will be overwritten. The transfer can't be undone — if you already have history, back it up first.",
   'Переносим…': 'Transferring…',
@@ -780,6 +793,8 @@ export const EN: Record<string, string> = {
 
   // === Коды приглашений и сопряжения (crypto) ===
   'Некорректный код сопряжения': 'Invalid pairing code',
+  'Это не ключ LifeHearth или он вставлен не целиком. Скопируйте его ещё раз, от начала до конца.':
+    "This isn't a LifeHearth key, or it's incomplete. Copy it again, from start to finish.",
   'Некорректный код приглашения в семью': 'Invalid family invitation code',
   'Срок действия приглашения истёк': 'The invitation has expired',
   'Код приглашения неполный или повреждён': 'The invitation code is incomplete or damaged',
@@ -812,11 +827,13 @@ export const EN: Record<string, string> = {
   'Не удалось прочитать буфер обмена. Вставьте текст вручную':
     "Couldn't read the clipboard. Paste the text manually",
   'Задача создана': 'Task created',
+  'Задача добавлена на сегодня': 'Task added for today',
+  'Задача добавлена: {when}': 'Task added: {when}',
   'Заметка создана': 'Note created',
   'Что сохранить?': 'What should we save?',
   'Пока нет целей': 'No goals yet',
-  'Создайте цель и привяжите к ней задачи и привычки — прогресс будет считаться сам':
-    'Create a goal and link tasks and habits to it — progress counts itself',
+  'Создайте цель и привяжите к ней задачи — прогресс будет считаться сам':
+    'Create a goal and link tasks to it — progress counts itself',
   'На паузе': 'Paused',
   'Завершённые': 'Finished',
   'Новая цель': 'New goal',
@@ -874,6 +891,7 @@ export const EN: Record<string, string> = {
   'Идея': 'Idea',
   'Хочу': 'Want',
   'Был': 'Been',
+  'Есть': 'Have it',
   'Сохраняйте места, вещи и советы, чтобы не забыть.': 'Save places, things and tips so you don’t forget.',
   'Ничего не найдено. Попробуйте другой запрос или фильтр.':
     'Nothing found. Try a different search or filter.',
@@ -922,8 +940,8 @@ export const EN: Record<string, string> = {
     'Open it in Safari to install or reinstall the app, or share the link. It always lives in Settings too.',
   'Установка на экран «Домой»': 'Adding to the Home Screen',
   'Приложение установлено ✓': 'App installed ✓',
-  'Данные Safari и установленного приложения хранятся раздельно. Сначала установите приложение, и только потом вводите данные — иначе они останутся во вкладке Safari. Перенести уже введённые данные можно через «Экспорт/Импорт резервной копии» ниже.':
-    'Safari and the installed app store data separately. Install the app first and only then enter your data — otherwise it stays in the Safari tab. Data you already entered can be moved with Export/Import backup below.',
+  'Данные Safari и установленного приложения хранятся раздельно. Сначала установите приложение, и только потом вводите данные — иначе они останутся во вкладке Safari. Уже введённое переносит копия: «Сохранить в файл» в Safari, «Восстановить из файла» в приложении — шаги ниже.':
+    'Safari and the installed app store data separately. Install the app first and only then enter your data — otherwise it stays in the Safari tab. Move what you already entered with a backup: “Save to file” in Safari, “Restore from file” in the app — steps below.',
   'Данные: сохранить и вернуть': 'Data: saving and restoring',
   'Перед удалением или переустановкой сохраните копию.': 'Back up before deleting or reinstalling.',
   'Приложение хранит задачи, заметки, цели и финансы на самом устройстве. Если удалить значок, iOS может стереть эти данные. Сохранённая копия возвращает всё обратно — ровно с той же точки.':
@@ -983,9 +1001,6 @@ export const EN: Record<string, string> = {
   '{h}ч': '{h}h',
   'За неделю': 'This week',
   'активных': 'active',
-  'Данные защищены от автоочистки браузером{suffix}.':
-    'Data is protected from browser auto-cleanup{suffix}.',
-  ', занято {used}': ', {used} used',
   'Браузер не гарантирует сохранность данных.':
     'The browser does not guarantee your data will be kept.',
   'Если открывать приложение как обычную вкладку, Safari стирает данные сайта после недели без визитов. Установите приложение на экран «Домой» и держите копию{suffix}.':
@@ -1022,6 +1037,12 @@ export const EN: Record<string, string> = {
   'В облаке пока нет резервной копии.': "There's no backup in the cloud yet.",
   'Не удалось получить копию из облака. Проверьте связь и попробуйте ещё раз.':
     "Couldn't get the backup from the cloud. Check your connection and try again.",
+  'Копия в облаке зашифрована другим ключом. Подключите это устройство по ключу, с которым её сохраняли.':
+    'The cloud backup is encrypted with a different key. Connect this device with the key it was saved with.',
+  'Не удалось восстановить данные: на телефоне не хватает места. Записи здесь не изменились — освободите место и попробуйте ещё раз':
+    "Couldn't restore the data: the phone is out of space. Nothing here has changed — free up some space and try again",
+  'Не удалось восстановить данные. Записи на телефоне не изменились — попробуйте ещё раз':
+    "Couldn't restore the data. Nothing on the phone has changed — try again",
   'Включены': 'Enabled',
   'напоминания о задачах придут даже при закрытом приложении':
     'reminders arrive even when the app is closed',
@@ -1156,10 +1177,10 @@ export const EN: Record<string, string> = {
   'просрочено': 'overdue',
   '{n} дн.': '{n} d',
   'стр.': 'pp.',
-  'Сколько занимался?': 'How long did you study?',
+  'Сколько занимались?': 'How long did you study?',
   'Или своё время, часов': 'Or your own time, hours',
   'Например, 2,5': 'e.g. 2.5',
-  'Над чем работал': 'What you worked on',
+  'Над чем работали': 'What you worked on',
   'Необязательно': 'Optional',
   'Записать {time}': 'Log {time}',
   'Записать': 'Log',
@@ -1168,7 +1189,7 @@ export const EN: Record<string, string> = {
   'Например, 40': 'e.g. 40',
   '{a} из {b}\u00A0ч': '{a} of {b}\u00A0h',
   'Успеть до': 'Finish by',
-  'Со сроком приложение считает, сколько нужно в неделю, и предупреждает, когда начинаешь отставать.':
+  'Со сроком приложение считает, сколько нужно в неделю, и предупреждает, когда начинаете отставать.':
     'With a deadline the app works out your weekly pace and warns you when you start falling behind.',
   'Мысли, цитаты, выводы…': 'Thoughts, quotes, takeaways…',
   'Удалить материал?': 'Delete this material?',
@@ -1289,6 +1310,7 @@ export const EN: Record<string, string> = {
   'Профиль': 'Profile',
   'Файл больше {mb} МБ': 'File is over {mb} MB',
   'Не удалось сохранить фото. Попробуйте ещё раз': "Couldn't save the photo. Try again",
+  'Не удалось сохранить профиль. Попробуйте ещё раз': "Couldn't save the profile. Try again",
   'Заменить фото': 'Replace photo',
   'Имя': 'Name',
   'Как вас зовут': "What's your name",
@@ -1420,6 +1442,8 @@ export const EN: Record<string, string> = {
   'Новая папка': 'New folder',
   'Ничего не найдено': 'Nothing found',
   'Попробуйте другой запрос': 'Try a different search',
+  'Введите ещё букву': 'Type one more letter',
+  'Поиск начинается с двух': 'Search starts at two',
   'В папке пусто': 'This folder is empty',
   'Пока нет заметок': 'No notes yet',
   'Перенесите сюда заметку долгим нажатием на неё в общем списке':
@@ -1433,7 +1457,6 @@ export const EN: Record<string, string> = {
   'Значок': 'Icon',
   'Значок {e}': 'Icon {e}',
   'Цвет': 'Color',
-  'Цвет {c}': 'Color {c}',
   'Создать папку': 'Create folder',
   'Переместить папку': 'Move folder',
   'Удалить папку': 'Delete folder',
@@ -1462,6 +1485,8 @@ export const EN: Record<string, string> = {
   'добавится при сохранении': 'added on save',
   'Файл больше {size} — выберите поменьше': 'File is over {size} — pick a smaller one',
   'Не удалось прочитать файл. Попробуйте другой': "Couldn't read that file. Try another",
+  'Не удалось сохранить файл: похоже, на устройстве кончилось место.':
+    "Couldn't save the file: the device seems to be out of space.",
   'Удалить файл из заметки?': 'Remove this file from the note?',
   'Открепить': 'Unpin',
   'Закрепить': 'Pin',
@@ -1490,6 +1515,7 @@ export const EN: Record<string, string> = {
   'Маркированный': 'Bullets',
   'Скрыть клавиатуру': 'Hide keyboard',
   'Диктовать': 'Dictate',
+  'Вернуть отменённое': 'Redo',
   // {when} — «сегодня» / «вчера» / «12 нояб.».
   'Изменено {when} в {time}': 'Edited {when} at {time}',
   // Утечки, найденные сторожем покрытия (i18nCoverage.test.ts). До него они
@@ -1733,12 +1759,9 @@ export const EN: Record<string, string> = {
   'Открыть': 'Open',
   // Энергия
   'Последние две недели': 'Last two weeks',
-  'не отмечено': 'not logged',
   'нет отметки': 'no entry',
   'Когда ничего не хочется — выберите способ под свои силы.':
     "When you don't feel like doing anything, pick an option that matches your energy.",
-  '1 — еле держусь · 3 — рабочий режим · 5 — прёт':
-    '1 — barely holding on · 3 — working mode · 5 — on fire',
   '({n} дн.)': '({n} d)',
   'в среднем за 7 дней · отмечено {n} из 7': '7-day average · {n} of 7 logged',
   '4 недели · отмечено {n} дн.': '4 weeks · {n} days logged',
@@ -1750,7 +1773,6 @@ export const EN: Record<string, string> = {
   'Всего накоплено': 'Total saved',
   'из': 'of',
   // Места
-  'от': 'from',
   'Открыть ссылку': 'Open link',
   // Семья
   'Вас исключили из этой группы. Переписка на этом устройстве осталась, но новые сообщения приходить не будут.':
@@ -1839,8 +1861,6 @@ export const EN: Record<string, string> = {
   'Удалённые плашки не стирают записи — их можно вернуть в любой момент.': 'Removed cards keep your entries — bring them back any time.',
   'Показать «{name}» на «Сегодня»': 'Show “{name}” on Today',
   'Удалить ещё одну — удержите её на экране.': 'To remove another one, press and hold it on the screen.',
-  'Силы': 'Energy',
-  'Изменить отметку сил': 'Change energy mark',
   'Показать привычки': 'Show habits',
   'Ощущается {feels}° · день ↑{max}° ночь ↓{min}°':
     'Feels like {feels}° · day ↑{max}° night ↓{min}°',
@@ -1947,6 +1967,7 @@ export const EN: Record<string, string> = {
   'Ответ остановлен.': 'Reply stopped.',
   'Чат слишком длинный — начните новый.': 'This chat is too long — start a new one.',
   'Провайдер отказал: {msg}': 'Provider refused: {msg}',
+  'модель вернула пустой ответ': 'the model returned an empty answer',
   'Нет связи с сервером.': 'No connection to the server.',
   'Запрос отменён.': 'Request cancelled.',
   'Неизвестная ошибка.': 'Unknown error.',
@@ -1999,11 +2020,11 @@ export const EN: Record<string, string> = {
   // Инструкции: маршруты приведены к настоящим подписям экранов
   '«Настройки → Копии и восстановление → Копия файлом → Сохранить в файл». Файл сохранится в «Файлы» (или iCloud Drive) и переживёт удаление приложения.': '“Settings → Backups → File backup → Save to file”. The file lands in Files (or iCloud Drive) and survives deleting the app.',
   '«Настройки → Синхронизация → Включить синхронизацию». Зашифрованная копия ложится в облако под вашим ключом. Сразу после включения приложение попросит сохранить ключ восстановления — сохраните: без него облако не вернуть ничем.': '“Settings → Sync → Turn on sync”. An encrypted copy goes to the cloud under your key. Right after you turn it on the app asks you to save the recovery key — do save it: without it nothing brings the cloud back.',
-  'Откройте приложение → «Настройки → Копии и восстановление → Копия файлом → Восстановить» → выберите сохранённый файл.': 'Open the app → “Settings → Backups → File backup → Restore” → pick the saved file.',
+  'Откройте приложение → «Настройки → Копии и восстановление → Копия файлом → Восстановить из файла» → выберите сохранённый файл.': 'Open the app → “Settings → Backups → File backup → Restore from file” → pick the saved file.',
   '«Настройки → Синхронизация → У меня уже есть данные — подключить по ключу» → вставьте сохранённый ключ или отсканируйте QR со второго устройства.': '“Settings → Sync → I already have data — connect with a key” → paste the saved key or scan the QR from the second device.',
   'Надёжнее всего — выгрузить файл: «Настройки → Копии и восстановление → Копия файлом → Сохранить в файл» (ляжет в «Файлы»). Синхронизация тоже держит копию в облаке, но': 'The safest way is a file: “Settings → Backups → File backup → Save to file” (it lands in Files). Sync also keeps a cloud copy, but',
   '«Настройки → Копии и восстановление → Копия файлом → Сохранить в файл». Файл ляжет в «Файлы» и переживёт удаление приложения.': '“Settings → Backups → File backup → Save to file”. The file lands in Files and survives deleting the app.',
-  'Откройте приложение → «Настройки → Копии и восстановление → Копия файлом → Восстановить» и выберите сохранённый файл. Всё продолжится с той же точки.': 'Open the app → “Settings → Backups → File backup → Restore” and pick the saved file. Everything continues from the same point.',
+  'Откройте приложение → «Настройки → Копии и восстановление → Копия файлом → Восстановить из файла» и выберите сохранённый файл. Всё продолжится с той же точки.': 'Open the app → “Settings → Backups → File backup → Restore from file” and pick the saved file. Everything continues from the same point.',
   'Отсканируйте этот QR на втором устройстве: Настройки → Синхронизация → «У меня уже есть данные — подключить по ключу».': 'Scan this QR on the second device: Settings → Sync → “I already have data — connect with a key”.',
   'У меня уже были данные — восстановить': 'I already had data — restore it',
 
@@ -2089,11 +2110,53 @@ export const EN: Record<string, string> = {
   // Цвет отметки тренировки (16.11.2026).
   'Цвет отметки': 'Marker color',
   'Так отмечается день с тренировкой — в календаре, в списке и на «Сегодня».': 'This is how a workout day is marked — in the calendar, in the list and on “Today”.',
-  'Зелёный': 'Green',
-  'Голубой': 'Blue',
-  'Фиолетовый': 'Purple',
-  'Золотой': 'Gold',
+  // Имена цветов для чтеца — SWATCHES (26.12.2026). «Белый», «Розовый» и
+  // «Коричневый» уже есть выше, у фонового шума.
   'Красный': 'Red',
+  'Оранжевый': 'Orange',
+  'Жёлтый': 'Yellow',
+  'Зелёный': 'Green',
+  'Голубой': 'Light blue',
+  'Синий': 'Blue',
+  'Фиолетовый': 'Purple',
+  'Чёрный': 'Black',
+  'Серый': 'Gray',
+  'Алый': 'Scarlet',
+  'Светло-красный': 'Light red',
+  'Коралловый': 'Coral',
+  'Терракотовый': 'Terracotta',
+  'Медный': 'Copper',
+  'Песочный': 'Sand',
+  'Светло-оранжевый': 'Light orange',
+  'Персиковый': 'Peach',
+  'Бежевый': 'Beige',
+  'Янтарный': 'Amber',
+  'Золотой': 'Gold',
+  'Солнечный': 'Sunny yellow',
+  'Оливковый': 'Olive',
+  'Лаймовый': 'Lime',
+  'Шалфейный': 'Sage',
+  'Светло-зелёный': 'Light green',
+  'Хвойный': 'Pine',
+  'Мятный': 'Mint',
+  'Изумрудный': 'Emerald',
+  'Бирюзовый': 'Turquoise',
+  'Сине-зелёный': 'Teal',
+  'Циан': 'Cyan',
+  'Тёмный циан': 'Dark cyan',
+  'Небесный': 'Sky blue',
+  'Лазурный': 'Azure',
+  'Серо-голубой': 'Blue gray',
+  'Джинсовый': 'Denim',
+  'Васильковый': 'Cornflower',
+  'Индиго': 'Indigo',
+  'Лавандовый': 'Lavender',
+  'Сине-фиолетовый': 'Violet',
+  'Сиреневый': 'Lilac',
+  'Фуксия': 'Fuchsia',
+  'Светло-розовый': 'Light pink',
+  'Маджента': 'Magenta',
+  'Каменный': 'Stone',
   // Шаблоны: правка, общее время, упражнение с весом и отдыхом (15.11.2026).
   'По шаблону': 'From template',
   'По шаблону: {name}': 'From template: {name}',
@@ -2231,6 +2294,7 @@ export const EN: Record<string, string> = {
   'Экран не гаснет, пока идёт круг': 'The screen stays on while the round runs',
   'Громкость': 'Volume',
   'Закрыть без сохранения?': 'Close without saving?',
+  'Меню': 'Menu',
   'Напишите задачу в строке выше или нажмите «+». Проекты — папки для задач.': 'Type a task in the line above or tap “+”. Projects are folders for tasks.',
   'Забрать накопленное и убрать цель из списка? История пополнений останется в базе.': 'Take the savings and remove the goal from the list? The deposit history stays in the database.',
   'Это не файл резервной копии LifeHearth: внутри не данные, а что-то другое.': 'This is not a LifeHearth backup file: it holds something other than data.',
@@ -2415,7 +2479,8 @@ export const EN: Record<string, string> = {
   'О вас': 'About you',
   'Не указана': 'Not set',
   'Считается сам по росту и весу': 'Calculated from height and weight',
-  'Данные в безопасности': 'Your data is safe',
+  'Данные не сотрутся сами': "Your data won't be auto-deleted",
+  'Но от потери или поломки телефона защищает только копия.': 'But only a backup protects you if the phone is lost or broken.',
   'доступно ~ {free}': '~ {free} available',
   'актуальна': 'up to date',
   'устарела': 'out of date',
@@ -2465,9 +2530,7 @@ export const EN: Record<string, string> = {
   'Задержите строку пальцем и перетащите, чтобы поменять порядок. Первые {n} попадут в нижнюю панель рядом с «Ещё». Номер — место раздела на экране «Ещё»: первые {home} видны сразу.': 'Press and hold a row, then drag to reorder. The first {n} go to the bottom bar next to “More”. The number is the section’s place on the “More” screen: the first {home} are shown right away.',
   'Записи сохранены, раздел скрыт': 'Entries kept, section hidden',
   'Перед началом': 'Before you start',
-  'От ответа зависит набор разделов: например, «Женские дни». Поменять можно в профиле.': 'Your answer decides which sections you get — for example, Cycle. You can change it in your profile.',
-  'Включает раздел «Женские дни»': 'Includes the Cycle section',
-  'Все основные разделы': 'All the core sections',
+  'От ответа зависит набор разделов.': 'Your answer decides which sections you get.',
   'Ответ хранится на этом устройстве и не синхронизируется.': 'Your answer stays on this device and is never synced.',
   'Шаг {n} из {total}': 'Step {n} of {total}',
   'Последний шаг': 'Last step',
