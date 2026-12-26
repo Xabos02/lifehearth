@@ -1097,13 +1097,14 @@ export function ChatTab({ familyId }: { familyId: string }) {
   async function submit() {
     const body = text.trim();
     if (!body) return;
-    setText('');
-    clearDraft(familyId);
     if (editingId) {
       const id = editingId;
-      setEditingId(null);
-      await editMessage(familyId, id, body);
+      endEdit();
+      // Текст не тронули — это не правка: пометка «изменено» ушла бы всем.
+      if (body !== messagesRaw?.find((m) => m.clientMsgId === id)?.text) await editMessage(familyId, id, body);
     } else {
+      setText('');
+      clearDraft(familyId);
       const quote = replyTo
         ? {
             id: replyTo.clientMsgId,
@@ -1123,14 +1124,24 @@ export function ChatTab({ familyId }: { familyId: string }) {
     setReplyTo(null);
     setText(m.text);
     setActionMsg(null);
+    inputRef.current?.focus();
+  }
+
+  /** Правка кончилась — в поле снова недописанное, которое в нём было. */
+  function endEdit(): string {
+    const draft = loadDraft(familyId)?.text ?? '';
+    setEditingId(null);
+    setText(draft);
+    return draft;
   }
 
   function startReply(m: FamilyMessage) {
     if (gone) return;
+    const draft = editingId ? endEdit() : text;
     setReplyTo(m);
-    persistDraft(text, m);
-    setEditingId(null);
+    saveDraft(familyId, { text: draft, replyToId: m.clientMsgId });
     setActionMsg(null);
+    inputRef.current?.focus();
   }
 
   async function copyText(m: FamilyMessage) {
@@ -1160,10 +1171,7 @@ export function ChatTab({ familyId }: { familyId: string }) {
     // Спрашиваем: удаление необратимо и стирает сообщение у всех, а меню
     // открывается одиночным касанием — промахнуться легко.
     if (!(await confirmAction(t('Удалить сообщение? Оно исчезнет у всех.')))) return;
-    if (editingId === m.clientMsgId) {
-      setEditingId(null);
-      setText('');
-    }
+    if (editingId === m.clientMsgId) endEdit();
     await deleteMessage(familyId, m.clientMsgId);
   }
 
@@ -1529,10 +1537,7 @@ export function ChatTab({ familyId }: { familyId: string }) {
             <GFaPen size={ICON.inline} className="shrink-0 text-lh-accent" />
             <span className="flex-1">{t('Редактирование сообщения')}</span>
             <button
-              onClick={() => {
-                setEditingId(null);
-                setText('');
-              }}
+              onClick={endEdit}
               aria-label={t('Отменить редактирование')}
               className={`p-1 active:opacity-60 ${HIT_SLOP_44}`}
             >
@@ -1760,7 +1765,11 @@ function MessageMenu({
   onDelete?: () => void;
 }) {
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || e.defaultPrevented) return;
+      e.preventDefault();
+      onClose();
+    };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [onClose]);
