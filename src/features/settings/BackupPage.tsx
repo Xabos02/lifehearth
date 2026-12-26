@@ -30,6 +30,7 @@ import {
 import { isUnlocked } from '../cycle/lockState';
 import { BackupPinSheet } from './BackupPinSheet';
 import {
+  BackupCheckFailedError,
   BackupWouldLoseDataError,
   cloudBackupDate,
   type CloudDate,
@@ -290,7 +291,8 @@ export function BackupPage() {
       // Копия в облаке полнее, чем данные здесь. Хранение latest-only: запись
       // сотрёт её без следа, а история цикла и старая переписка не приедут
       // обратно ниоткуда — дельта-синк их не возит. Поэтому не «не удалось»,
-      // а прямой вопрос с числами: сколько записей исчезнет.
+      // а прямой вопрос с числами: сколько записей исчезнет. Чисел нет — копию
+      // не прочитать, и вопрос говорит это.
       if (e instanceof BackupWouldLoseDataError) {
         const lines = e.losing.map((l) =>
           t('{table}: {had} → {now}', { table: t(TABLE_RU[l.table] ?? l.table), had: l.had, now: l.now }),
@@ -298,11 +300,25 @@ export function BackupPage() {
         const when = e.remoteDate
           ? t(' от {date}', { date: formatRu(toKey(new Date(e.remoteDate)), 'd MMMM yyyy') })
           : '';
-        const ok = (await confirmAction({ title: t(
-            'В облаке лежит копия{when}, и в ней БОЛЬШЕ данных, чем на этом устройстве:\n\n{lines}\n\nЗаменить её копией с этого устройства? Разницу вернуть будет неоткуда.',
-            { when, lines: lines.join('\n') },
-          ), confirmLabel: t('Заменить') }));
-        if (ok) await handleCloudBackupNow(true);
+        const title = lines.length
+          ? t(
+              'В облаке лежит копия{when}, и в ней БОЛЬШЕ данных, чем на этом устройстве:\n\n{lines}\n\nЗаменить её копией с этого устройства? Разницу вернуть будет неоткуда.',
+              { when, lines: lines.join('\n') },
+            )
+          : t(
+              'В облаке лежит копия{when}, но прочитать её не удалось — сколько в ней записей, неизвестно. Если связь плохая, попробуйте позже.\n\nЗаменить её копией с этого устройства? Прежнюю вернуть будет неоткуда.',
+              { when },
+            );
+        if (await confirmAction({ title, confirmLabel: t('Заменить') })) {
+          // Замок ещё наш: не снять — повторный вызов выйдет на первой строке, и
+          // «Заменить» молча ничего не сделает.
+          cloudRef.current = false;
+          await handleCloudBackupNow(true);
+        }
+        return;
+      }
+      if (e instanceof BackupCheckFailedError) {
+        toast(t('Не удалось проверить, есть ли в облаке копия. Там ничего не изменилось — проверьте связь и попробуйте ещё раз'));
         return;
       }
       toast(t('Не удалось сохранить копию в облако. Проверьте связь и попробуйте ещё раз.'));
@@ -457,7 +473,7 @@ export function BackupPage() {
           {settings.cloudBackupBlocked && (
             <p className="mt-2 px-1 text-sm leading-snug text-warning">
               {t(
-                'Автокопия приостановлена: в облаке лежит копия полнее, чем данные на этом устройстве. Нажмите «Сохранить сейчас», чтобы решить, что с этим делать.',
+                'Автокопия приостановлена: копия в облаке полнее, чем данные на этом устройстве, или её не удалось прочитать. Нажмите «Сохранить сейчас», чтобы решить, что с этим делать.',
               )}
             </p>
           )}

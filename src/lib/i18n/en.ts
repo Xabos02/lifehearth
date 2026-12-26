@@ -1032,6 +1032,10 @@ export const EN: Record<string, string> = {
   ' от {date}': ' from {date}',
   'В облаке лежит копия{when}, и в ней БОЛЬШЕ данных, чем на этом устройстве:\n\n{lines}\n\nЗаменить её копией с этого устройства? Разницу вернуть будет неоткуда.':
     "There's a copy in the cloud{when} with MORE data than on this device:\n\n{lines}\n\nReplace it with the copy from this device? The difference can't be recovered.",
+  'В облаке лежит копия{when}, но прочитать её не удалось — сколько в ней записей, неизвестно. Если связь плохая, попробуйте позже.\n\nЗаменить её копией с этого устройства? Прежнюю вернуть будет неоткуда.':
+    "There's a copy in the cloud{when}, but it couldn't be read, so we don't know how much is in it. If your connection is weak, try again later.\n\nReplace it with the copy from this device? The old one can't be recovered.",
+  'Не удалось проверить, есть ли в облаке копия. Там ничего не изменилось — проверьте связь и попробуйте ещё раз':
+    "Couldn't check whether there's a copy in the cloud. Nothing there has changed — check your connection and try again",
   'Не удалось сохранить копию в облако. Проверьте связь и попробуйте ещё раз.':
     "Couldn't save the backup to the cloud. Check your connection and try again.",
   'В облаке пока нет резервной копии.': "There's no backup in the cloud yet.",
@@ -1053,8 +1057,8 @@ export const EN: Record<string, string> = {
   'Копия в облаке:': 'Cloud backup:',
   'проверяем…': 'checking…',
   'ещё не создана': 'not created yet',
-  'Автокопия приостановлена: в облаке лежит копия полнее, чем данные на этом устройстве. Нажмите «Сохранить сейчас», чтобы решить, что с этим делать.':
-    'Auto backup is paused: the cloud copy has more data than this device. Tap “Back up now” to decide what to do.',
+  'Автокопия приостановлена: копия в облаке полнее, чем данные на этом устройстве, или её не удалось прочитать. Нажмите «Сохранить сейчас», чтобы решить, что с этим делать.':
+    "Auto backup is paused: the cloud copy has more data than this device, or it couldn't be read. Tap “Back up now” to decide what to do.",
   'Зашифрованная копия всех данных будет сама сохраняться в облако.':
     'An encrypted backup of all your data will be saved to the cloud automatically.',
   'В копию входит всё: задачи, заметки, финансы, семейный чат, а также раздел «Женские дни», если вы им пользуетесь. Файл не зашифрован — храните его там, куда нет доступа у посторонних. Копия в облако, в отличие от файла, шифруется на устройстве.':
