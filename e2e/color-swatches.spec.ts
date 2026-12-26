@@ -81,6 +81,31 @@ test('копилка: выбранный зелёный сохраняется, 
   expect(color).toBe('#00a800');
 });
 
+// #8b5cf6 из набора убран ещё 11.10.2026 (глиф не держал 4.5), преемник —
+// #8e5ffa. Он только отмечен в выборе: запись остаётся на своём цвете.
+test('прежний цвет записи не меняется, когда её правят', async ({ page }) => {
+  await openApp(page, '/goals');
+  await page.evaluate(async () => {
+    const { db } = await import('/src/db/db.ts');
+    const now = new Date().toISOString();
+    await db.goals.put({
+      id: 'g1', createdAt: now, updatedAt: now, deletedAt: null, title: 'Старая цель', description: '', color: '#8b5cf6', targetDate: null,
+      status: 'active', progressMode: 'manual', progressManual: 0, targetValue: null, currentValue: null, unitLabel: '', sortOrder: 0,
+    } as never);
+  });
+  await page.goto('/goals/g1');
+  await page.getByRole('button', { name: /^(Изменить|Редактировать)/ }).first().click();
+  await expect(page.getByRole('radio', { checked: true })).toHaveAccessibleName('Сине-фиолетовый');
+  await page.getByRole('dialog').getByRole('textbox').first().fill('Новое имя');
+  await page.getByRole('button', { name: 'Сохранить', exact: true }).click();
+  await expect(page.getByRole('dialog')).toBeHidden();
+  const goal = await page.evaluate(async () => {
+    const { db } = await import('/src/db/db.ts');
+    return db.goals.get('g1');
+  });
+  expect([goal?.title, goal?.color]).toEqual(['Новое имя', '#8b5cf6']);
+});
+
 test('английский: имена цветов переведены', async ({ page }) => {
   await openApp(page, '/goals', { language: 'en' });
   await click('New goal')(page);
