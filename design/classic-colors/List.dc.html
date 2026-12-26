@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>Классические в списке задач</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0;background:#f6f6fa}
+</style>
+</helmet>
+<div style="width: 876px; height: 2100px; box-sizing: border-box; padding: 32px; background: #f6f6fa; color: #26262f; display: flex; flex-direction: column; gap: 20px; font-family: -apple-system, system-ui, sans-serif">
+<h1 style="margin: 0; font-size: 28px; line-height: 34px; font-weight: 700">В списке задач</h1>
+<p style="margin: 0; font-size: 17px; line-height: 25px">В светлой теме метка темнее самого цвета, до 3:1: жёлтый там горчичный. Чёрный в тёмной светлеет до серого.</p>
+<div style="display: flex; flex-wrap: wrap; gap: 16px">
+<div style="display: flex; flex-direction: column; gap: 8px"><p style="margin: 0; font-size: 15px; line-height: 20px; color: #5f5f6b">Тёмная</p><img src="shots/after-list-dark.webp" alt="Тёмная" style="display: block; width: 390px; height: 1900px; border-radius: 24px"></div>
+<div style="display: flex; flex-direction: column; gap: 8px"><p style="margin: 0; font-size: 15px; line-height: 20px; color: #5f5f6b">Светлая</p><img src="shots/after-list-light.webp" alt="Светлая" style="display: block; width: 390px; height: 1900px; border-radius: 24px"></div>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":876,"height":2100}}'>
+class Component extends DCLogic {
+renderVals() { return {}; }
+}
+</script>
+</body>
+</html>
