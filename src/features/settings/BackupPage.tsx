@@ -284,7 +284,7 @@ export function BackupPage() {
         toast(t('Сначала включите синхронизацию — облачная копия хранится под вашим ключом.'));
         return;
       }
-      await updateSettings({ lastCloudBackupAt: now(), cloudBackupBlocked: null });
+      await updateSettings({ lastCloudBackupAt: now(), cloudBackupBlocked: null, cloudBackupFailedAt: null });
       setCloudDate({ state: 'have', updatedAt: new Date().toISOString() });
       toast(t('Копия сохранена в облако'));
     } catch (e) {

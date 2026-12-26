@@ -199,8 +199,12 @@ describe('защита копии не зависит от её размера',
         );
       }
       // Скачивание копии ПАДАЕТ — ровно то, что случается, когда копия
-      // большая: не хватило памяти или вышел таймаут.
-      if (url.endsWith('/backup/get')) return Promise.reject(new Error('слишком большая копия'));
+      // большая: не хватило памяти или вышел таймаут. Ответ начался, но до
+      // конца не дошёл — не то же самое, что нет связи.
+      if (url.endsWith('/backup/get')) {
+        const torn = new ReadableStream({ start: (c) => c.error(new TypeError('network error')) });
+        return Promise.resolve(new Response(torn, { status: 200 }));
+      }
       if (url.endsWith('/backup/put')) {
         putCalls++;
         return Promise.resolve(new Response('{"ok":true}', { status: 200 }));
@@ -266,6 +270,18 @@ describe('защита копии не зависит от её размера',
 
     await expect(pushAccountSnapshot(true)).resolves.toBeGreaterThan(0);
     expect(putCalls).toBe(1);
+  });
+
+  it('связь пропала перед скачиванием — это «облако не ответило», а не «копию не прочитать»', async () => {
+    await seedSync();
+    remote.chunks = [{ chunk: 0, ciphertext: 'неважно' }];
+    const prev = globalThis.fetch;
+    globalThis.fetch = ((input: RequestInfo | URL, init?: RequestInit) =>
+      String(input).endsWith('/backup/get')
+        ? Promise.reject(new TypeError('Failed to fetch'))
+        : prev(input as RequestInfo, init)) as typeof fetch;
+    await expect(pushAccountSnapshot()).rejects.toThrow(BackupCheckFailedError);
+    expect(putCalls).toBe(0);
   });
 });
 

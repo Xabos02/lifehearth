@@ -91,7 +91,10 @@ test('кнопка: копия в облаке полнее — «Не сейч�
 
 test('кнопка: копию не прочитать — спрашиваем, а не пишем молча и не запираем навсегда', async ({ page }) => {
   const c = cloud();
-  await phone(page, c);
+  // До этого автокопия уже споткнулась: предупреждение на экране есть.
+  const warned = page.getByText('Автокопия приостановлена', { exact: false });
+  await phone(page, c, { cloudBackupBlocked: AT, cloudBackupFailedAt: AT });
+  await expect(warned).toBeVisible();
   c.meta = { status: 200, body: { updatedAt: AT, total: 1, manifest: null } };
   await save(page);
   const asked = await answerConfirm(page, false);
@@ -103,6 +106,9 @@ test('кнопка: копию не прочитать — спрашиваем,
   await answerConfirm(page, true);
   await expect(page.getByText('Копия сохранена в облако')).toBeVisible();
   expect(c.puts).toBe(1);
+  // Решил — старых отметок не осталось.
+  await expect(warned).toHaveCount(0);
+  expect(await settingsOf(page)).toMatchObject({ failed: false, blocked: false });
 });
 
 test('автокопия: сбой сверки — не пишет и не считает копию сделанной; связь вернулась — пишет', async ({ page }) => {

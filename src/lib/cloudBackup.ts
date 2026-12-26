@@ -73,6 +73,9 @@ export class BackupWouldLoseDataError extends Error {
 export class BackupCheckFailedError extends Error {
   readonly name = 'BackupCheckFailedError';
 }
+const checkFailed = (cause: unknown): never => {
+  throw new BackupCheckFailedError('backup check failed', { cause });
+};
 
 function counts(f: BackupFile): Record<string, number> {
   const out: Record<string, number> = {};
@@ -118,15 +121,16 @@ export async function pushAccountSnapshot(force = false): Promise<number> {
     // Не ответили про копию — не пишем: «не знаю» — это не «копии нет». Раньше
     // сбой любого из трёх чтений ниже значил «пиши так», и один сорванный
     // запрос давал почти пустому телефону затереть полную копию.
-    const meta = await fetchMeta(c).catch((e: unknown) => {
-      throw new BackupCheckFailedError('backup check failed', { cause: e });
-    });
+    const meta = await fetchMeta(c).catch(checkFailed);
     let was = meta.manifest
       ? await decryptJSON<Record<string, number>>(c.key, meta.manifest).catch(() => null)
       : null;
     // Годного манифеста нет, но копия есть: старый путь — скачать и сверить.
     if (!was && meta.total) {
-      const remote = await fetchRemote(c).catch(() => null);
+      const remote = await fetchRemote(c).catch((e: unknown) => {
+        if (e instanceof BackupCheckFailedError) throw e;
+        return null;
+      });
       was = remote?.file ? counts(remote.file) : null;
       // Не прочли и так — решает человек (force), иначе битая копия или чужой
       // ключ заперли бы копирование навсегда.
@@ -175,7 +179,9 @@ async function fetchMeta(
  *  устройство: локальная отметка о копии не синхронизируется и на втором
  *  телефоне всегда пуста. */
 async function fetchRemote(c: SyncConfig): Promise<{ file: BackupFile | null; updatedAt: string | null }> {
-  const res = await fetch(`${WORKER_URL}/backup/get`, { headers: authHeaders(c) });
+  // Ответа нет вовсе — это связь. Ответ пришёл, но с ошибкой или оборвался, —
+  // так же выглядит и слишком большая копия, поэтому это «не прочитать».
+  const res = await fetch(`${WORKER_URL}/backup/get`, { headers: authHeaders(c) }).catch(checkFailed);
   if (!res.ok) throw new Error(`backup get ${res.status}`);
   const data = (await res.json()) as {
     chunks: { chunk: number; ciphertext: string }[];
