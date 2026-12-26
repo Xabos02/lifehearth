@@ -5,7 +5,7 @@ import { Haptic } from '../../components/ui/Haptic';
 import { Sheet } from '../../components/ui/Sheet';
 import type { LearningItem } from '../../db/types';
 import { formatDuration } from '../../lib/duration';
-import { decimalChars, parseDecimal } from '../../lib/decimal';
+import { parseHours } from '../../lib/decimal';
 import { t } from '../../lib/i18n';
 import { logSession } from './session';
 import { useUnsaved } from '../../components/ui/unsaved';
@@ -35,7 +35,7 @@ function SessionForm({ item, onClose }: { item: LearningItem; onClose: () => voi
   useUnsaved([customStr, note]);
   const savingRef = useRef(false);
 
-  const custom = Math.round(parseDecimal(customStr) * 60);
+  const custom = Math.round(parseHours(customStr) * 60);
   // Своё время побеждает кнопку: если человек начал вводить руками, значит
   // ни одна из четырёх не подошла.
   const total = customStr.trim() && custom > 0 ? custom : minutes;
@@ -81,7 +81,7 @@ function SessionForm({ item, onClose }: { item: LearningItem; onClose: () => voi
         <Input
           inputMode="decimal"
           value={customStr}
-          onChange={(e: ChangeEvent<HTMLInputElement>) => setCustomStr(decimalChars(e.target.value))}
+          onChange={(e: ChangeEvent<HTMLInputElement>) => setCustomStr(e.target.value)}
           placeholder={t('Например, 2,5')}
         />
       </Field>

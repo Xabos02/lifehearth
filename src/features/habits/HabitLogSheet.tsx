@@ -4,6 +4,7 @@ import { Field, Input } from '../../components/ui/Input';
 import { ProgressRing } from '../../components/ui/ProgressRing';
 import { Sheet } from '../../components/ui/Sheet';
 import { Haptic } from '../../components/ui/Haptic';
+import { parseDecimal } from '../../lib/decimal';
 import { t } from '../../lib/i18n';
 import { decimal } from '../health/workoutText';
 import { setHabitValue } from './habitRepo';
@@ -60,13 +61,14 @@ function LogForm({
     setRaw(v);
   };
 
-  const val = Number(raw.replace(',', '.')) || 0;
+  const val = parseDecimal(raw) || 0;
+  // Пустое поле — снять отметку, а нечитаемое («2-3») её стирать не должно.
+  const unread = raw.trim() !== '' && Number.isNaN(parseDecimal(raw));
   const target = habit.target ?? 0;
   const pct = target > 0 ? Math.min(100, (val / target) * 100) : 0;
 
   const save = async () => {
-    // «7,5» с русской клавиатуры: запятая — это точка, а не ноль (ноль снимал отметку дня).
-    await setHabitValue(habit.id, date, Number(rawRef.current.replace(',', '.')) || 0);
+    await setHabitValue(habit.id, date, parseDecimal(rawRef.current) || 0);
     onClose();
   };
 
@@ -101,7 +103,7 @@ function LogForm({
           <Button
             key={inc}
             variant="secondary"
-            onClick={() => set(decimal((Number(rawRef.current.replace(',', '.')) || 0) + inc, 3))}
+            onClick={() => set(decimal((parseDecimal(rawRef.current) || 0) + inc, 3))}
           >
             +{inc}
             {/* Шаг щёлкает, как «−/+» в «Фокусе» и обучении (PROTOCOL §6.4). */}
@@ -115,7 +117,7 @@ function LogForm({
           {t('Сброс')}
         </Button>
       </div>
-      <Button className="w-full" onClick={() => void save()}>
+      <Button className="w-full" disabled={unread} onClick={() => void save()}>
         {t('Сохранить')}
       </Button>
     </div>

@@ -12,7 +12,7 @@ import { formatRub } from '../../lib/finance';
 import { goalSaved } from '../../lib/savings';
 import { toneOnDark } from '../../lib/colors';
 import { formatRu, todayKey } from '../../lib/dates';
-import { decimalChars, parseDecimal } from '../../lib/decimal';
+import { parseDecimal } from '../../lib/decimal';
 import { t } from '../../lib/i18n';
 import { ICON } from '../../components/ui/icons';
 import { HIT_SLOP_44 } from '../../components/ui/hitSlop';
@@ -102,7 +102,7 @@ function DepositForm({ goal }: { goal: SavingsGoal }) {
         <Input
           inputMode="decimal"
           value={amountStr}
-          onChange={(e: ChangeEvent<HTMLInputElement>) => setAmountStr(decimalChars(e.target.value))}
+          onChange={(e: ChangeEvent<HTMLInputElement>) => setAmountStr(e.target.value)}
           placeholder="0"
         />
       </Field>

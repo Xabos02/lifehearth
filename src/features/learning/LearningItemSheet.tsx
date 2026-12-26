@@ -6,7 +6,7 @@ import { SegmentedControl } from '../../components/ui/SegmentedControl';
 import { Sheet } from '../../components/ui/Sheet';
 import { db } from '../../db/db';
 import { alive, create, now, remove, update } from '../../db/repo';
-import { decimalChars, parseDecimal } from '../../lib/decimal';
+import { parseDecimal } from '../../lib/decimal';
 import { t } from '../../lib/i18n';
 import type { LearningItem, LearningKind } from '../../db/types';
 import { confirmAction } from '../../components/ui/confirmStore';
@@ -191,7 +191,7 @@ function ItemForm({ item, onClose }: { item: LearningItem | null; onClose: () =>
             <Input
               inputMode={unit === 'hours' ? 'decimal' : 'numeric'}
               value={targetStr}
-              onChange={(e: ChangeEvent<HTMLInputElement>) => setTargetStr(decimalChars(e.target.value))}
+              onChange={(e: ChangeEvent<HTMLInputElement>) => setTargetStr(e.target.value)}
               placeholder={t(TARGET_HINT[unit])}
             />
           </Field>

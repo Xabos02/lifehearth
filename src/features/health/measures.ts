@@ -3,6 +3,7 @@ import { createWithId, remove, update } from '../../db/repo';
 import type { MetricLog } from '../../db/types';
 import { addDaysKey, isDateKey, todayKey } from '../../lib/dates';
 import { updateSettings } from '../../hooks/useSettings';
+import { parseHours } from '../../lib/decimal';
 import { getLang } from '../../lib/i18n';
 
 // Замеры вкладки «Здоровье»: вес, сон, пульс покоя, давление.
@@ -84,8 +85,7 @@ export function measureLogId(metricId: string, date: string): string {
  *  «7:30» — 7 часов 30 минут. С запятой и точкой — десятичная дробь, как у
  *  остальных замеров. */
 export function parseMeasure(raw: string, key: MeasureKey): number {
-  const time = key === 'sleep' ? /^(\d{1,2}):([0-5]\d)$/.exec(raw) : null;
-  return time ? Number(time[1]) + Number(time[2]) / 60 : Number(raw.replace(',', '.'));
+  return key === 'sleep' ? parseHours(raw) : Number(raw.replace(',', '.'));
 }
 
 /** Записать замер на день. Второй замер в тот же день заменяет первый —

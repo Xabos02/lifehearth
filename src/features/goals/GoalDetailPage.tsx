@@ -21,7 +21,7 @@ import {
 } from '../../components/ui/glyphs';
 import { db } from '../../db/db';
 import { alive, update } from '../../db/repo';
-import { decimalChars, parseDecimal } from '../../lib/decimal';
+import { parseDecimal } from '../../lib/decimal';
 import { decimal } from '../health/workoutText';
 import { toneFill, toneVars } from '../../lib/colors';
 import type { Goal, LearningItem, LearningKind, Task } from '../../db/types';
@@ -282,7 +282,7 @@ export function GoalDetailPage() {
             <Input
               inputMode="decimal"
               value={valueDraft ?? decimal(current, 3)}
-              onChange={(e: ChangeEvent<HTMLInputElement>) => setValueDraft(decimalChars(e.target.value))}
+              onChange={(e: ChangeEvent<HTMLInputElement>) => setValueDraft(e.target.value)}
               onBlur={() => {
                 if (valueDraft === null) return;
                 const n = parseDecimal(valueDraft);

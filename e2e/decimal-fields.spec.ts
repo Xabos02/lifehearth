@@ -81,6 +81,36 @@ test('занятие «1,5» часа — это полтора часа', async
   await page.getByRole('button', { name: 'Записать занятие' }).click();
   await typeIn(page.getByLabel('Или своё время, часов'), '1,5');
   await expect(page.getByRole('button', { name: /^Записать 1\s*ч\s*30/ })).toBeVisible();
+  // «1:30» становилось ста тридцатью часами: двоеточие выбрасывалось на вводе.
+  await page.getByLabel('Или своё время, часов').fill('');
+  await typeIn(page.getByLabel('Или своё время, часов'), '1:30');
+  await expect(page.getByRole('button', { name: /^Записать 1\s*ч\s*30/ })).toBeVisible();
+});
+
+test('привычка: «8 500» — это 8500, а нечитаемое «2-3» отметку дня не стирает', async ({ page }) => {
+  await openApp(page, '/more/habits');
+  await page.evaluate(async () => {
+    const { create } = await import('/src/db/repo.ts');
+    const { db } = await import('/src/db/db.ts');
+    await create(db.habits, {
+      name: 'Шаги', emoji: '👟', color: '#ef4444', schedule: { type: 'daily' }, target: 10000, unit: 'шагов', goalId: null, archivedAt: null, sortOrder: 0,
+    } as never);
+  });
+  const value = () =>
+    page.evaluate(async () => {
+      const { db } = await import('/src/db/db.ts');
+      return (await db.habitLogs.toArray()).filter((l) => !l.deletedAt).map((l) => l.value);
+    });
+  const open = () => page.getByRole('button', { name: 'Ввести значение' }).click();
+  const save = page.getByRole('button', { name: 'Сохранить' });
+  await open();
+  await typeIn(page.getByLabel(/^Сколько сегодня/), '8 500');
+  await save.click();
+  await expect.poll(value).toEqual([8500]);
+  await open();
+  await typeIn(page.getByLabel(/^Сколько сегодня/), '2-3');
+  await expect(save).toBeDisabled();
+  expect(await value()).toEqual([8500]);
 });
 
 test('«340 стр» в цели книги — 340 страниц, стёртое поле прогресс не срезает', async ({ page }) => {

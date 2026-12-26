@@ -8,6 +8,7 @@ import { create, now, remove, restore, update } from '../../db/repo';
 import { ColorSwatches } from '../../components/ui/ColorSwatches';
 import { PRESET_COLORS } from '../../lib/colors';
 import { WEEKDAY_LABELS } from '../../lib/dates';
+import { parseDecimal } from '../../lib/decimal';
 import { isFrozenNow } from '../../lib/habits';
 import { t } from '../../lib/i18n';
 import { decimal } from '../health/workoutText';
@@ -58,8 +59,7 @@ function HabitForm({ item, onClose }: { item: Habit | null; onClose: () => void 
       w.includes(d) ? w.filter((x) => x !== d) : [...w, d].sort((a, b) => a - b),
     );
 
-  // «2,5» с русской клавиатуры: Number с запятой — NaN, и «Сохранить» гасла.
-  const targetNum = Number(targetRaw.replace(',', '.')) || 0;
+  const targetNum = parseDecimal(targetRaw) || 0;
   const valid =
     Boolean(name.trim()) &&
     (schedType === 'daily' || weekdays.length > 0) &&
