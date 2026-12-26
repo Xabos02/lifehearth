@@ -218,10 +218,16 @@ test('виды занятия — в порядке ввода: строками
   await expect(section('Недавние').getByRole('button')).toContainText(order.join(', '));
   // Точка дня в ленте — одна на день и цвета отметки, а не по точке на вид
   // (до 16.11.2026 их было три: бег, силовая, растяжка — каждая своим цветом).
+  // Сверяем цвет на экране, а не строку стиля: точка красится через --tone.
   const dots = page.getByTestId('workout-week').locator('button').last().locator('span.rounded-full');
-  expect(await dots.evaluateAll((els) => els.map((e) => (e as HTMLElement).style.background))).toEqual([
-    'var(--app-success)',
-  ]);
+  const green = await page.evaluate(() => {
+    const probe = document.body.appendChild(document.createElement('i'));
+    probe.style.background = 'var(--app-success)';
+    const color = getComputedStyle(probe).backgroundColor;
+    probe.remove();
+    return color;
+  });
+  expect(await dots.evaluateAll((els) => els.map((e) => getComputedStyle(e).backgroundColor))).toEqual([green]);
 });
 
 test('цвет отметки: по умолчанию зелёный, выбранный перекрашивает точки и переживает перезагрузку', async ({ page }) => {
