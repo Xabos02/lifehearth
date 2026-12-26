@@ -103,3 +103,18 @@ test('кегль и вес из классов доходят до кнопок'
   await page.goto('/more/focus');
   expect(await font(page.getByLabel('Фокус, минут'))).toBe('26px 200');
 });
+
+test('«Статистика» на 320px: подписи долей видны целиком', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 568 });
+  await openApp(page, '/stats');
+  await page.evaluate(async () => {
+    const { create } = await import('/src/db/repo.ts');
+    const { db } = await import('/src/db/db.ts');
+    await create(db.tasks, { title: 'Дело', status: 'todo', projectId: null, dueDate: null, sortOrder: 1 } as never);
+  });
+  for (const name of ['Выполнено', 'Частично', 'Просрочено', 'Не выполнено']) {
+    const label = page.locator('li', { hasText: name }).locator('span').first();
+    await expect(label).toBeVisible();
+    expect(await label.evaluate((e) => e.scrollWidth - e.clientWidth), name).toBeLessThanOrEqual(0);
+  }
+});

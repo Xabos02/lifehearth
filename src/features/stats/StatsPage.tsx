@@ -418,7 +418,7 @@ export function StatsPage() {
             </div>
           )}
 
-          <ul className="mt-4 grid grid-cols-2 gap-x-4 gap-y-2.5 text-sm">
+          <ul className="mt-4 grid grid-cols-[repeat(auto-fit,minmax(8.5rem,1fr))] gap-x-4 gap-y-2.5 text-sm">
             {segments.map((x) => (
               <li key={x.key} className="flex min-w-0 items-center gap-2">
                 <i className={`h-2 w-2 shrink-0 rounded-[2px] ${x.className}`} aria-hidden="true" />
