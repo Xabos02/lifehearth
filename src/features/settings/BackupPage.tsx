@@ -300,7 +300,7 @@ export function BackupPage() {
         const when = e.remoteDate
           ? t(' от {date}', { date: formatRu(toKey(new Date(e.remoteDate)), 'd MMMM yyyy') })
           : '';
-        const title = lines.length
+        const text = lines.length
           ? t(
               'В облаке лежит копия{when}, и в ней БОЛЬШЕ данных, чем на этом устройстве:\n\n{lines}\n\nЕсли это новый телефон, выберите «Не сейчас», потом «Восстановить» — данные вернутся сюда.\n\nЗаменить её копией с этого устройства? Разницу вернуть будет неоткуда.',
               { when, lines: lines.join('\n') },
@@ -309,7 +309,10 @@ export function BackupPage() {
               'В облаке лежит копия{when}, но прочитать её не удалось — сколько в ней записей, неизвестно. Если связь плохая, попробуйте позже.\n\nЗаменить её копией с этого устройства? Прежнюю вернуть будет неоткуда.',
               { when },
             );
-        if (await confirmAction({ title, confirmLabel: t('Заменить') })) {
+        // Заголовок шита склеивает строки: числа и подсказка тонули в сплошном
+        // жирном тексте. В заголовке — первая фраза, остальное пояснением.
+        const [title, ...rest] = text.split('\n\n');
+        if (await confirmAction({ title, message: rest.join('\n\n'), confirmLabel: t('Заменить') })) {
           // Замок ещё наш: не снять — повторный вызов выйдет на первой строке, и
           // «Заменить» молча ничего не сделает.
           cloudRef.current = false;
