@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useNavigate } from 'react-router';
 import { db } from '../../db/db';
+import { toneVars } from '../../lib/colors';
 import { todayKey } from '../../lib/dates';
 import { t } from '../../lib/i18n';
 import { useNavLayout } from '../../hooks/useNavLayout';
@@ -80,7 +81,7 @@ export function SportTodayLine() {
             }
             className={`flex items-center gap-3 px-4 py-3 ${done ? 'active:opacity-80' : ''}`}
           >
-            <span className="size-2.5 shrink-0 rounded-full" style={{ background: color }} aria-hidden />
+            <span className="user-tone size-2.5 shrink-0 rounded-full" style={{ ...toneVars(color), background: 'var(--tone)' }} aria-hidden />
             <span className="min-w-0 flex-1">
               {/* Без truncate: рядом с кнопкой заголовку остаётся ~180px, и
                   «Сегодня — тренировка» резалось многоточием; перенос честнее. */}

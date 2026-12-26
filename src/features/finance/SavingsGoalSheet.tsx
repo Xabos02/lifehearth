@@ -8,11 +8,9 @@ import { decimalChars, parseDecimal } from '../../lib/decimal';
 import { decimal } from '../health/workoutText';
 import { t } from '../../lib/i18n';
 import type { SavingsGoal } from '../../db/types';
-import { HIT_SLOP_44 } from '../../components/ui/hitSlop';
+import { ColorSwatches } from '../../components/ui/ColorSwatches';
 import { confirmAction } from '../../components/ui/confirmStore';
 import { useUnsaved } from '../../components/ui/unsaved';
-
-const COLORS = ['#7c9cff', '#a78bfa', '#f472b6', '#fb923c', '#facc15', '#4ade80', '#22d3ee', '#f87171'];
 
 interface Props {
   open: boolean;
@@ -31,7 +29,7 @@ export function SavingsGoalSheet({ open, onClose, goal }: Props) {
 function GoalForm({ goal, onClose }: { goal: SavingsGoal | null; onClose: () => void }) {
   const [title, setTitle] = useState(goal?.title ?? '');
   const [emoji, setEmoji] = useState(goal?.emoji ?? '🎯');
-  const [color, setColor] = useState(goal?.color ?? COLORS[0]);
+  const [color, setColor] = useState(goal?.color ?? '#7c9cff');
   const [amountStr, setAmountStr] = useState(goal ? decimal(goal.targetAmount, 3) : '');
   const [date, setDate] = useState(goal?.targetDate ?? '');
   const [note, setNote] = useState(goal?.note ?? '');
@@ -103,22 +101,7 @@ function GoalForm({ goal, onClose }: { goal: SavingsGoal | null; onClose: () => 
       </div>
       <div>
         <span className="mb-1.5 block text-sm font-medium text-lh-text-secondary">{t('Цвет')}</span>
-        {/* gap-3: кружки по 32px, зона касания у каждого 44 — шаг сетки ровно
-            44. Выбранный — кольцом без увеличения: оно растило и его зону. */}
-        <div className="flex flex-wrap gap-3">
-          {COLORS.map((c) => (
-            <button
-              key={c}
-              type="button"
-              onClick={() => setColor(c)}
-              aria-label={t('Цвет {c}', { c })}
-              className={`size-8 rounded-full ${HIT_SLOP_44} ${
-                color === c ? 'ring-2 ring-lh-text-primary' : ''
-              }`}
-              style={{ background: c }}
-            />
-          ))}
-        </div>
+        <ColorSwatches value={color} onChange={setColor} />
       </div>
       <Field label={t('Срок')}>
         <Input

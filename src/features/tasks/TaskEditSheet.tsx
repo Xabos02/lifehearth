@@ -45,10 +45,11 @@ import { Chip } from '../../components/ui/Chip';
 import { SegmentedControl } from '../../components/ui/SegmentedControl';
 import { Switch } from '../../components/ui/Switch';
 import { TaskCheck } from '../../components/ui/Checkbox';
+import { ColorSwatches } from '../../components/ui/ColorSwatches';
 import { MicButton } from '../../components/ui/MicButton';
 import { addDaysKey, formatDueDate, formatRu, todayKey, WEEKDAY_LABELS } from '../../lib/dates';
 import { describeRecurrence } from '../../lib/recurrence';
-import { PRESET_COLORS, swatchEdge, toneVars } from '../../lib/colors';
+import { PRESET_COLORS, toneVars } from '../../lib/colors';
 import { ALLDAY_REMIND_TIME, cancelReminder, scheduleReminder } from '../../lib/push';
 import { compressImage } from '../../lib/image';
 import { syncTaskPhotos } from '../../lib/taskPhotos';
@@ -1239,25 +1240,7 @@ function TaskEditForm({ onClose, onCreated, task, defaults }: TaskEditProps) {
                   className={`min-w-0 flex-1 ${ON_CANVAS}`}
                 />
               </div>
-              {/* gap-4: кружки по 28px, зона касания у каждого 44 — при
-                  зазоре 10px зоны соседей налезали на 6px. 16px дают шаг
-                  сетки ровно 44 в обе стороны. */}
-              <div className="flex flex-wrap gap-4">
-                {PRESET_COLORS.map((c) => (
-                  <button
-                    key={c}
-                    type="button"
-                    aria-label={t('Цвет {c}', { c })}
-                    onClick={() => setNewProjectColor(c)}
-                    className={`size-7 rounded-full transition-transform active:scale-90 ${swatchEdge(c)} ${HIT_SLOP_44}`}
-                    style={{
-                      backgroundColor: c,
-                      outline: newProjectColor === c ? '2px solid var(--lh-text-primary)' : 'none',
-                      outlineOffset: '2px',
-                    }}
-                  />
-                ))}
-              </div>
+              <ColorSwatches value={newProjectColor} onChange={setNewProjectColor} />
               <div className="flex gap-2">
                 <Button
                   variant="secondary"

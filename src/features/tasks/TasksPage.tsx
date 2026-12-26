@@ -35,6 +35,7 @@ import { Chip, ChipRow } from '../../components/ui/Chip';
 import { EmptyState } from '../../components/ui/EmptyState';
 import { updateSettings } from '../../hooks/useSettings';
 import { useToast } from '../../components/ui/toastContext';
+import { toneOnDark } from '../../lib/colors';
 import { t, tPlur } from '../../lib/i18n';
 import { taskOnDay } from '../../lib/taskDates';
 import { projectProgress } from '../../lib/progress';
@@ -304,7 +305,7 @@ function Section({
             count={
               <span
                 className="project-count ml-1 text-xs tabular-nums"
-                style={color ? ({ '--project-color': color } as CSSProperties) : undefined}
+                style={color ? ({ '--project-color': toneOnDark(color, 3.6) } as CSSProperties) : undefined}
               >
                 {count}
               </span>

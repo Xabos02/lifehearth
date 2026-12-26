@@ -1045,7 +1045,8 @@ input[type='date'].date-empty:not(:focus) {
    всех 27 цветов палитры (лучший результат 4,45 при норме 4,5, худший 1,08
    у белого) — это замер, и тест контраста e2e/contrast.spec.ts его держит.
    Поэтому :root.light возвращает прежний серый. Цвет приходит переменной
-   --project-color из разметки; без неё остаётся серый. */
+   --project-color из разметки (toneOnDark: тёмные цвета светлеют до 4.5); без
+   неё остаётся серый. */
 .project-count {
   color: var(--project-color, var(--color-muted));
 }

@@ -31,6 +31,7 @@ import { SearchField } from '../../components/ui/Input';
 import { db } from '../../db/db';
 import { alive, remove, restore, update } from '../../db/repo';
 import type { Note, NoteFolder } from '../../db/types';
+import { toneOnDark } from '../../lib/colors';
 import { toKey, todayKey } from '../../lib/dates';
 import { getLang, t, tPlur } from '../../lib/i18n';
 import { searchQuery, searchText, snippet } from '../../lib/searchText';
@@ -91,17 +92,19 @@ const EMPTY_SET: ReadonlySet<string> = new Set();
  *
  *  Цвет значка — правило пользовательского цвета на тексте (PROTOCOL §1.8),
  *  класс .project-count: в тёмной теме цвет папки, в светлой серый. Замер по
- *  27 цветам палитры: в тёмной худший — «камень», 3.21 на своей подложке
- *  (порог иконки 3), в светлой цвет папки проваливает 3 у 22 цветов из 27
- *  (белый — 1.0). Страж — тест «папки заметок» в contrast.spec. */
-function FolderTile({ folder }: { folder: NoteFolder }) {
+ *  всему набору: в тёмной худший — «Каменный», 3.21 на своей подложке (порог
+ *  иконки 3), чёрный светлеет до серого; в светлой цвет папки проваливает 3
+ *  почти весь (белый — 1.0). У открытой папки под строкой ещё и золото: там
+ *  одиннадцать цветов темнее 3, и значок светлеет. Страж — тест «папки
+ *  заметок» в contrast.spec. */
+function FolderTile({ folder, current = false }: { folder: NoteFolder; current?: boolean }) {
   const Icon = folderIcon(folder.emoji);
   // Цвет — на плитке, а не на svg: style значка перебил бы overflow:visible,
   // который fa() ставит широким значкам (дом, самолёт), и их края срезались бы.
   return (
     <span
       className="project-count flex size-8 shrink-0 items-center justify-center rounded-lh-sm"
-      style={{ background: `${folder.color}24`, '--project-color': folder.color } as CSSProperties}
+      style={{ background: `${folder.color}24`, '--project-color': toneOnDark(folder.color, current ? 4.2 : undefined) } as CSSProperties}
     >
       {/* eslint-disable-next-line react-hooks/static-components -- folderIcon отдаёт постоянный значок из реестра модуля: тип между рендерами не меняется */}
       <Icon size={ICON.inline} className="shrink-0" aria-hidden />
@@ -149,7 +152,7 @@ function FolderRow({
         dimmed ? 'opacity-40' : ''
       } ${current ? 'bg-lh-accent-dim' : ''}`}
     >
-      <FolderTile folder={folder} />
+      <FolderTile folder={folder} current={current} />
       <span className="min-w-0 flex-1 break-words">{folder.name}</span>
       {/* Серого на золотой подложке нет (PROTOCOL §1.2): у открытой папки счётчик
           давал 3.96 при 4.5 в тёмной — на подсветке он основным цветом. */}

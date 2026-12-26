@@ -460,7 +460,7 @@ test('шиты и экраны с содержимым: зоны не меньш
   await page.getByRole('button', { name: /^Ещё/ }).last().click();
   await expect(page.getByRole('button', { name: 'Удалить фото' }).first()).toBeVisible();
   await page.getByLabel('Проект', { exact: true }).selectOption({ label: '+ Новый проект' });
-  await expect(page.getByRole('button', { name: /^Цвет / }).first()).toBeVisible();
+  await expect(page.getByRole('radiogroup', { name: 'Цвет' }).getByRole('radio').first()).toBeVisible();
   await page.getByRole('button', { name: /^Повторение/ }).click();
   await page.getByRole('button', { name: 'Неделя', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Пн', exact: true })).toBeVisible();
@@ -480,7 +480,7 @@ test('шиты и экраны с содержимым: зоны не меньш
   // Ряды цветов: выбранный кружок увеличивался вместе со своей зоной.
   await page.goto('/more/finance');
   await page.getByRole('button', { name: /^(Цель накопления|Новая цель)$/ }).click();
-  await expect(page.getByRole('button', { name: /^Цвет / }).first()).toBeVisible();
+  await expect(page.getByRole('radiogroup', { name: 'Цвет' }).getByRole('radio').first()).toBeVisible();
   await check('шит цели накопления', SHEET);
 
   await page.goto('/notes/an1');
@@ -638,7 +638,7 @@ test('шторки спорта, семейная задача, экран пр�
   });
   await page.goto('/more/family?g=f1&t=tasks');
   await page.getByRole('button', { name: 'Новая задача' }).click();
-  await expect(page.getByRole('button', { name: 'Без цвета' })).toBeVisible();
+  await expect(page.getByRole('radio', { name: 'Без цвета' })).toBeVisible();
   await check('семейная задача', SHEET);
 
   await openApp(page, '/', { sectionsPriorityDone: null });
@@ -1013,7 +1013,7 @@ test('цели, проект, привычка: формы с кружками �
     for (const b of await small(page, root)) bad.push(`${where}: ${b}`);
     for (const o of await overlapsOn(page, root)) bad.push(`${where}: ${o}`);
   };
-  const color = page.getByRole('button', { name: /^Цвет / }).first();
+  const color = page.getByRole('radiogroup', { name: 'Цвет' }).getByRole('radio').first();
 
   await expect(page.getByRole('button', { name: /На паузе/ })).toBeVisible();
   await check('цели');

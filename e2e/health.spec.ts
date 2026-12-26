@@ -239,20 +239,24 @@ test('цвет отметки: по умолчанию зелёный, выбр�
     .getByRole('button', { name: /^Гири/ })
     .locator('.rounded-full');
   const colors = async () => [
-    await cellDot.evaluate((e) => (e as HTMLElement).style.background),
-    await rowDot.evaluate((e) => (e as HTMLElement).style.background),
+    await cellDot.evaluate((e) => (e as HTMLElement).style.getPropertyValue('--tone-dark')),
+    await rowDot.evaluate((e) => (e as HTMLElement).style.getPropertyValue('--tone-dark')),
   ];
   await expect.poll(colors).toEqual(['var(--app-success)', 'var(--app-success)']);
 
   await page.getByRole('button', { name: 'Цвет отметки' }).click();
-  await expect(page.getByRole('radio', { name: 'Зелёный' })).toHaveAttribute('aria-checked', 'true');
-  await page.getByRole('radio', { name: 'Голубой' }).click();
-  await expect(page.getByRole('radio', { name: 'Голубой' })).toHaveAttribute('aria-checked', 'true');
+  await expect(page.getByRole('radio', { name: 'Изумрудный' })).toHaveAttribute('aria-checked', 'true');
+  await page.getByRole('radio', { name: 'Небесный' }).click();
+  await expect(page.getByRole('radio', { name: 'Небесный' })).toHaveAttribute('aria-checked', 'true');
   await expect.poll(colors).toEqual(['var(--app-frost)', 'var(--app-frost)']);
+  // Классический — hex: точка красится им, а не остаётся прежней.
+  await page.getByRole('radio', { name: 'Зелёный', exact: true }).click();
+  await expect.poll(colors).toEqual(['#00a800', '#00a800']);
 
   await page.reload();
   await page.getByRole('button', { name: 'Месяц' }).click();
-  await expect.poll(colors).toEqual(['var(--app-frost)', 'var(--app-frost)']);
+  await expect.poll(colors).toEqual(['#00a800', '#00a800']);
+  expect(await rowDot.evaluate((e) => getComputedStyle(e).backgroundColor)).toBe('rgb(0, 168, 0)');
 });
 
 test('числа в форме: «30.5» минут — 31, а не 305; у км предел, лишний разделитель не стирает км', async ({ page }) => {

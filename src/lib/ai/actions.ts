@@ -604,7 +604,7 @@ async function createSavings(args: Record<string, unknown>): Promise<WriteResult
   const goal = await create(db.savingsGoals, {
     title,
     emoji: str(args.emoji) || '🎯',
-    color: '#7c9cff', // первый цвет шторки копилки
+    color: '#7c9cff', // как у новой копилки в форме
     targetAmount: target,
     targetDate: dateArg(args.due, 'срок'),
     note: '',

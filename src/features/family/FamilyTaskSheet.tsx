@@ -7,10 +7,9 @@ import { Haptic } from '../../components/ui/Haptic';
 import type { FamilyTask, FamilyMember, Priority } from '../../db/types';
 import { createFamilyTask, updateFamilyTask, deleteFamilyTask } from '../../lib/family/familyRepo';
 import { addDaysKey, todayKey } from '../../lib/dates';
-import { PRESET_COLORS, isLightColor, swatchEdge } from '../../lib/colors';
+import { ColorSwatches } from '../../components/ui/ColorSwatches';
+import { isLightColor } from '../../lib/colors';
 import { ALLDAY_REMIND_TIME } from '../../lib/push';
-import { GFaCheck as Check } from '../../components/ui/glyphs';
-import { ICON } from '../../components/ui/icons';
 import { HIT_SLOP_44 } from '../../components/ui/hitSlop';
 import { t } from '../../lib/i18n';
 import { confirmAction } from '../../components/ui/confirmStore';
@@ -156,31 +155,18 @@ function FamilyTaskForm({ familyId, task, members, onClose }: { familyId: string
         </div>
       </Field>
       <Field label={t('Цвет')}>
-        {/* gap-3: кружки по 32px, зона касания у каждого 44 — при gap-2 зоны
-            соседей налезали на 4px. 12px дают шаг ровно 44, как у кружков
-            цвета проекта в форме задачи. */}
-        <div className="flex flex-wrap gap-3">
+        <ColorSwatches value={color} onChange={setColor}>
           <button
             type="button"
+            role="radio"
+            aria-checked={color === null}
             aria-label={t('Без цвета')}
             onClick={() => setColor(null)}
-            className={`flex size-8 items-center justify-center rounded-full border-2 border-dashed border-lh-border-strong text-lh-text-secondary ${HIT_SLOP_44} ${color === null ? 'ring-2 ring-lh-accent ring-offset-2 ring-offset-lh-surface' : ''}`}
+            className={`flex size-9 items-center justify-center rounded-full border-2 border-dashed border-lh-border-strong text-lh-text-secondary ${HIT_SLOP_44} ${color === null ? 'outline-2 outline-offset-2 outline-lh-text-primary' : ''}`}
           >
             ×
           </button>
-          {PRESET_COLORS.map((c) => (
-            <button
-              key={c}
-              type="button"
-              aria-label={t('Цвет {c}', { c })}
-              onClick={() => setColor(c)}
-              style={{ background: c }}
-              className={`flex size-8 items-center justify-center rounded-full ${swatchEdge(c)} ${HIT_SLOP_44} ${color === c ? 'ring-2 ring-lh-accent ring-offset-2 ring-offset-lh-surface' : ''}`}
-            >
-              {color === c && <Check size={ICON.inline} className={isLightColor(c) ? 'text-on-light' : 'text-white'} />}
-            </button>
-          ))}
-        </div>
+        </ColorSwatches>
       </Field>
       <Field label={t('Срок')}>
         <Input type="date" value={dueDate} onChange={(e) => setDueDate(e.target.value)} />

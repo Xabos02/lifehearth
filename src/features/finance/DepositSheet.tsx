@@ -10,6 +10,7 @@ import { alive, create, remove } from '../../db/repo';
 import type { SavingsGoal } from '../../db/types';
 import { formatRub } from '../../lib/finance';
 import { goalSaved } from '../../lib/savings';
+import { toneOnDark } from '../../lib/colors';
 import { formatRu, todayKey } from '../../lib/dates';
 import { decimalChars, parseDecimal } from '../../lib/decimal';
 import { t } from '../../lib/i18n';
@@ -80,7 +81,7 @@ function DepositForm({ goal }: { goal: SavingsGoal }) {
             светлой белый давал 1.14. */}
         <p
           className="user-tone text-2xl font-extralight tabular-nums"
-          style={{ '--tone-dark': goal.color, '--tone-light': 'var(--lh-text-primary)', color: 'var(--tone)' } as CSSProperties}
+          style={{ '--tone-dark': toneOnDark(goal.color), '--tone-light': 'var(--lh-text-primary)', color: 'var(--tone)' } as CSSProperties}
         >
           {formatRub(saved)}
         </p>

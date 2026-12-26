@@ -1,4 +1,4 @@
-import { test, expect, openApp, openFamilyCard, seedFamilyChats, openFoldersDrawer, folderRow, seedLiveWorkout, seedPast, TRAINING_A_ITEMS, TRAINING_A_SETS } from './fixtures';
+import { test, expect, openApp, openFamilyCard, seedFamilyChats, openFoldersDrawer, seedLiveWorkout, seedPast, TRAINING_A_ITEMS, TRAINING_A_SETS } from './fixtures';
 import type { Locator, Page } from '@playwright/test';
 
 // Контраст текста и иконок — по пикселям в живом браузере.
@@ -659,18 +659,18 @@ test('задачи: спящая задача ручного повтора и �
 
 // Папки «Заметок» — значок на подложке цвета папки 14% (облик Abacus, макет 04,
 // 20.11.2026). Обход SCREENS видит пустые «Заметки»: ни папок, ни закреплённых,
-// ни списка. Все 27 цветов палитры: в тёмной значок цветом папки, худший —
+// ни списка. Весь набор цветов: в тёмной значок цветом папки, худший —
 // «камень», 3.21 при пороге иконки 3; в светлой он серый, как счётчик
 // проекта (PROTOCOL §1.8), — цветом проваливал 3 у 22 цветов из 27.
 test('заметки: папки всех цветов палитры, закреплённые и список — AA в обеих темах', async ({ page }) => {
   await openApp(page, '/notes');
   await page.evaluate(async () => {
     const { db } = await import('/src/db/db.ts');
-    const { PRESET_COLORS } = await import('/src/lib/colors.ts');
+    const { SWATCHES } = await import('/src/lib/colors.ts');
     const { FOLDER_ICONS } = await import('/src/features/notes/folderIcon.ts');
     const now = new Date().toISOString();
     const base = (id: string) => ({ id, createdAt: now, updatedAt: now, deletedAt: null });
-    await db.noteFolders.bulkPut(PRESET_COLORS.map((color, i) => ({
+    await db.noteFolders.bulkPut(SWATCHES.map(({ value: color }, i) => ({
       ...base(`cf${i}`), name: `Папка ${i}`, emoji: FOLDER_ICONS[i % FOLDER_ICONS.length].emoji, color,
       parentId: null, sortOrder: i,
     })) as never[]);
@@ -691,12 +691,36 @@ test('заметки: папки всех цветов палитры, закр�
   const drawer = page.locator('[class*="animate-drawer-in"]');
   await page.evaluate(() => document.documentElement.classList.remove('light'));
   await openFoldersDrawer(page);
-  await expect(page.getByText('Папка 26', { exact: true })).toBeAttached();
+  await expect(page.getByText('Папка 47', { exact: true })).toBeAttached();
   bad.push(...(await scanThemes(page, 'шторка папок', drawer)));
-  await page.evaluate(() => document.documentElement.classList.remove('light'));
-  await folderRow(page, 'Папка 9').click();
-  await openFoldersDrawer(page);
-  bad.push(...(await scanThemes(page, 'шторка: открытая папка', drawer)));
+  // Синий, чёрный, каменный — самые тёмные в наборе.
+  for (const i of [5, 9, 47]) {
+    await page.evaluate(() => document.documentElement.classList.remove('light'));
+    await drawer.locator(`[data-folder-id="cf${i}"]`).click();
+    await openFoldersDrawer(page);
+    bad.push(...(await scanThemes(page, `шторка: открытая папка ${i}`, drawer)));
+  }
+  expect(bad, `пар ниже порога: ${bad.length}`).toEqual([]);
+});
+
+// Проект любого цвета из набора: цифра у имени в тёмной теме — цветом проекта
+// (в светлой серая), точка — им же в обеих. С чёрным цифра пропадала: 1.12.
+test('задачи: у проекта любого цвета видны и цифра, и точка', async ({ page }) => {
+  await openApp(page, '/tasks');
+  const names = await page.evaluate(async () => {
+    const { db } = await import('/src/db/db.ts');
+    const { SWATCHES } = await import('/src/lib/colors.ts');
+    const now = new Date().toISOString();
+    await db.projects.bulkPut(SWATCHES.map(({ value: color, name }, i) => ({
+      id: `cp${i}`, createdAt: now, updatedAt: now, deletedAt: null, name, color, emoji: '📁', parentId: null, sortOrder: i, archivedAt: null,
+    })) as never[]);
+    return SWATCHES.map((s) => s.name);
+  });
+  await page.goto('/tasks');
+  await expect(page.getByText('Каменный', { exact: true })).toBeAttached();
+  const bad = await scanThemes(page, 'проекты');
+  const dot = (name: string) => page.locator('section', { has: page.getByText(name, { exact: true }) }).locator('.user-tone').first();
+  bad.push(...(await weakMarks(page, names.map((n) => [`точка «${n}»`, dot(n), 'backgroundColor'] as [string, Locator, MarkProp]))));
   expect(bad, `пар ниже порога: ${bad.length}`).toEqual([]);
 });
 

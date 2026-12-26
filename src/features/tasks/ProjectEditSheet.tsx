@@ -6,8 +6,8 @@ import type { Project } from '../../db/types';
 import { Sheet } from '../../components/ui/Sheet';
 import { Button } from '../../components/ui/Button';
 import { AutoGrowTextarea, Field, Input, Select } from '../../components/ui/Input';
-import { HIT_SLOP_44 } from '../../components/ui/hitSlop';
-import { PRESET_COLORS, swatchEdge } from '../../lib/colors';
+import { ColorSwatches } from '../../components/ui/ColorSwatches';
+import { PRESET_COLORS } from '../../lib/colors';
 import { ProjectDot } from './TaskRows';
 import { t } from '../../lib/i18n';
 import { depthOf, parentCandidates } from './projectTree';
@@ -153,19 +153,7 @@ function ProjectEditForm({
 
         <div>
           <span className="mb-1.5 block text-sm font-medium text-lh-text-secondary">{t('Цвет')}</span>
-          <div className="flex flex-wrap gap-2.5">
-            {PRESET_COLORS.map((c) => (
-              <button
-                key={c}
-                aria-label={t('Цвет {c}', { c })}
-                onClick={() => setColor(c)}
-                className={`size-9 rounded-full border-2 transition-colors ${swatchEdge(c)} ${HIT_SLOP_44} ${
-                  color === c ? 'border-lh-text-primary' : 'border-transparent'
-                }`}
-                style={{ background: c }}
-              />
-            ))}
-          </div>
+          <ColorSwatches value={color} onChange={setColor} />
           {/* Живой предпросмотр: так проект будет выглядеть в списке задач —
               цветная точка и имя, как в заголовке (облик Abacus, 20.11.2026:
               эмодзи список больше не рисует, оно остаётся данными проекта). */}

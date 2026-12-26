@@ -1,17 +1,15 @@
 import { useRef, useState, type ChangeEvent } from 'react';
-import { GFaCheck } from '../../components/ui/glyphs';
+import { ColorSwatches } from '../../components/ui/ColorSwatches';
 import { db } from '../../db/db';
 import { create, remove, update } from '../../db/repo';
 import type { Goal, GoalProgressMode, GoalStatus } from '../../db/types';
-import { PRESET_COLORS, isLightColor, ON_COLOR_DARK, swatchEdge } from '../../lib/colors';
+import { PRESET_COLORS } from '../../lib/colors';
 import { decimalChars, parseDecimal } from '../../lib/decimal';
 import { t } from '../../lib/i18n';
 import { Button } from '../../components/ui/Button';
 import { AutoGrowTextarea, Field, Input } from '../../components/ui/Input';
 import { SegmentedControl } from '../../components/ui/SegmentedControl';
 import { Sheet } from '../../components/ui/Sheet';
-import { HIT_SLOP_44 } from '../../components/ui/hitSlop';
-import { ICON } from '../../components/ui/icons';
 import { confirmAction } from '../../components/ui/confirmStore';
 import { useUnsaved } from '../../components/ui/unsaved';
 import { decimal } from '../health/workoutText';
@@ -129,22 +127,7 @@ function GoalEditForm({
         </Field>
 
         <Field label={t('Цвет')}>
-          <div className="flex flex-wrap gap-2.5">
-            {PRESET_COLORS.map((c) => (
-              <button
-                key={c}
-                type="button"
-                aria-label={t('Цвет {c}', { c })}
-                onClick={() => setColor(c)}
-                className={`flex size-9 items-center justify-center rounded-full ${swatchEdge(c)} ${HIT_SLOP_44}`}
-                style={{ background: c }}
-              >
-                {color === c && (
-                  <GFaCheck size={ICON.inline} color={isLightColor(c) ? ON_COLOR_DARK : '#fff'} />
-                )}
-              </button>
-            ))}
-          </div>
+          <ColorSwatches value={color} onChange={setColor} />
         </Field>
 
         <Field label={t('Срок')}>
