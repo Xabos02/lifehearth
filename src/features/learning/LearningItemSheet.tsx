@@ -74,6 +74,9 @@ function ItemForm({ item, onClose }: { item: LearningItem | null; onClose: () =>
     if (next === 'language') setUnit('percent');
   };
 
+  // Стёртое поле оставляет прежнюю цель, а нечитаемое («340-350») молча — не должно.
+  const unread = unit !== 'percent' && targetStr.trim() !== '' && Number.isNaN(parseDecimal(targetStr));
+
   const savingRef = useRef(false);
   const handleSave = async () => {
     const trimmed = title.trim();
@@ -237,7 +240,7 @@ function ItemForm({ item, onClose }: { item: LearningItem | null; onClose: () =>
           )}
           <Button
             className="flex-1"
-            disabled={!title.trim()}
+            disabled={!title.trim() || unread}
             onClick={() => void handleSave()}
           >
             {t('Сохранить')}

@@ -69,6 +69,13 @@ test('цель «42,2» и прогресс «10,5» — не 422 и не 105', 
     )
     .toEqual([42.2, 10.5]);
   await expect(progress).toHaveValue('10,5');
+  // Минус и «10к» — не прочитано: прежнее значение остаётся, а не обнуляется.
+  for (const raw of ['-5', '10к']) {
+    await typeIn(progress, raw);
+    await progress.blur();
+    await expect(progress).toHaveValue('10,5');
+  }
+  expect(await page.evaluate(async () => (await (await import('/src/db/db.ts')).db.goals.toArray())[0]?.currentValue)).toBe(10.5);
 });
 
 test('занятие «1,5» часа — это полтора часа', async ({ page }) => {
@@ -108,8 +115,10 @@ test('привычка: «8 500» — это 8500, а нечитаемое «2-3
   await save.click();
   await expect.poll(value).toEqual([8500]);
   await open();
-  await typeIn(page.getByLabel(/^Сколько сегодня/), '2-3');
-  await expect(save).toBeDisabled();
+  for (const raw of ['2-3', '-5', '8 тыс']) {
+    await typeIn(page.getByLabel(/^Сколько сегодня/), raw);
+    await expect(save, raw).toBeDisabled();
+  }
   expect(await value()).toEqual([8500]);
 });
 
@@ -139,5 +148,12 @@ test('«340 стр» в цели книги — 340 страниц, стёрто
   await edit('340 стр');
   expect(await saved()).toEqual([340, 120]);
   await edit('');
+  expect(await saved()).toEqual([340, 120]);
+  // «- 340 стр» становилось целью в одну страницу и срезало прогресс до единицы.
+  await page.getByRole('button', { name: /Изменить|Редактировать/ }).first().click();
+  for (const raw of ['- 340 стр', '340-350', '10к']) {
+    await typeIn(page.getByLabel('Всего страниц'), raw);
+    await expect(page.getByRole('button', { name: 'Сохранить' }), raw).toBeDisabled();
+  }
   expect(await saved()).toEqual([340, 120]);
 });
