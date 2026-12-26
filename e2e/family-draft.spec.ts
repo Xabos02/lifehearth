@@ -166,3 +166,18 @@ test('после правки сообщения возвращается и ц�
   await expect(input(page)).toHaveValue('Да, в семь');
   await expect(page.getByRole('button', { name: 'Отменить ответ' })).toBeVisible();
 });
+
+test('время под сообщением видно целиком, когда ушло на свою строку', async ({ page }) => {
+  await openApp(page, '/more/family');
+  await seedFamily(page);
+  const time = page.locator('span.float-right').first();
+  await expect(time).toBeVisible();
+  const hidden = await time.evaluate((el) => {
+    const bottom = el.getBoundingClientRect().bottom;
+    for (let p = el.parentElement; p; p = p.parentElement) {
+      if (getComputedStyle(p).overflowY !== 'visible' && bottom > p.getBoundingClientRect().bottom) return true;
+    }
+    return false;
+  });
+  expect(hidden).toBe(false);
+});

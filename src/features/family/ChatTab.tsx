@@ -609,10 +609,10 @@ function MessageRow({
             {m.text && jumbo === 0 && (
               // Базовый кегль приложения, а не мелкий: чат читают в том числе
               // родители, и 15px здесь были самым мелким текстом в разделе.
-              // overflow-hidden — не обрезка, а блочный контекст: без него
-              // плавающая метка времени не считается содержимым абзаца и
-              // вываливалась бы за нижний край пузыря.
-              <p className={`overflow-hidden leading-snug whitespace-pre-wrap break-words ${m.image ? 'px-2 pt-1' : ''}`}>
+              // flow-root — блочный контекст: без него плавающая метка времени
+              // не считается содержимым абзаца и вываливалась бы за нижний край
+              // пузыря. Не overflow-hidden: он срезал низ сдвинутых часов.
+              <p className={`flow-root leading-snug whitespace-pre-wrap break-words ${m.image ? 'px-2 pt-1' : ''}`}>
                 {linkify(m.text).map((part, idx) =>
                   part.kind === 'link' ? (
                     <a
