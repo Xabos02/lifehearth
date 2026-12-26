@@ -391,11 +391,6 @@ export function ProfilePage() {
             value={settings?.gender ?? 'female'}
             onChange={(v) => void updateSettings({ gender: v })}
           />
-          <p className="mt-2.5 px-1 text-sm leading-snug text-lh-text-secondary">
-            {t(
-              'Определяет набор разделов: «Женские дни» есть только в женском профиле. При смене пола записи раздела не удаляются — он просто скрывается, а задачи, которые он поставил сам, уходят в «Корзину», если вы их не меняли.',
-            )}
-          </p>
         </section>
 
         {/* Отметку рендерим ТОЛЬКО когда есть что сказать, а не прячем
