@@ -15,7 +15,7 @@ globalThis.localStorage = {
 // Текст уходит шифротекстом; здесь важно, какой он, а не как закрыт.
 vi.mock('./reminderSeal', () => ({ sealReminderText: async (title: string, body: string) => `${title} | ${body}` }));
 
-import { cancelReminder, retryPendingReminders, scheduleReminder, snoozeAt, snoozeReminder, type ReminderTask } from './push';
+import { cancelReminder, reconcileIncomingReminder, retryPendingReminders, scheduleReminder, snoozeAt, snoozeReminder, type ReminderTask } from './push';
 import { pendingReminderRetries } from './reminderQueue';
 
 const at = (iso: string) => new Date(iso).getTime();
@@ -119,6 +119,32 @@ describe('отложенное напоминание', () => {
     await retryPendingReminders(async () => [task()]);
     expect(sent).toMatchObject([{ path: '/schedule', body: { fireAt: NOW + 3_600_000 } }]);
     expect(pendingReminderRetries()).toEqual([]);
+  });
+
+  it('сервер отказал — не успех: ждёт в очереди', async () => {
+    globalThis.fetch = (async () => new Response('{}', { status: 429 })) as typeof fetch;
+    expect(await snoozeReminder(task(), NOW + 3_600_000)).toBe(false);
+    expect(pendingReminderRetries()).toEqual(['t1']);
+  });
+
+  it('повтор очереди снял отметку, пока записывался срок, — напоминание всё равно встаёт', async () => {
+    // Согласие дали прямо с карточки: «Принимаю» запускает и повтор, а тот
+    // читает ещё прежний срок и считает напоминание прошедшим.
+    const next = task({ dueDate: '2026-09-11', remindBefore: 1440 });
+    const when = at('2026-09-11T09:00:00');
+    expect(await snoozeReminder(next, when, () => cancelReminder('t1'))).toBe(true);
+    expect(sent.at(-1)).toMatchObject({ path: '/schedule', body: { fireAt: when } });
+  });
+
+  it('другой телефон отложил дело «за день» на завтра — этот его напоминание не снимает', async () => {
+    vi.setSystemTime(NOW + 60_000);
+    const before = task({ remindBefore: 1440 });
+    await reconcileIncomingReminder(before, { ...before, dueDate: '2026-09-11' });
+    await reconcileIncomingReminder(undefined, { ...before, dueDate: '2026-09-11' });
+    expect(sent).toEqual([]);
+    // А своё, ещё не прошедшее, снимает: дело сдвинули с завтра на прошедший час.
+    await reconcileIncomingReminder(task({ dueDate: '2026-09-11' }), task());
+    expect(sent.map((s) => s.path)).toEqual(['/cancel']);
   });
 
   it('встаёт в очередь до запроса: телефон могут убрать, не дождавшись ответа', async () => {

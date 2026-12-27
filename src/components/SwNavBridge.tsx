@@ -29,7 +29,7 @@ export function SwNavBridge() {
         const u = new URL(d.url, location.origin);
         const id = remindIn(u.search);
         if (id !== null) {
-          setCards((all) => (all.includes(id) ? all : [...all, id]));
+          setCards((all) => [...all.filter((x) => x !== id), id]);
           return;
         }
         const base = import.meta.env.BASE_URL.replace(/\/$/, ''); // '/lifehearth' (prod) | '' (dev)
@@ -51,7 +51,7 @@ export function SwNavBridge() {
     navigator.serviceWorker.addEventListener('message', onMsg);
     return () => navigator.serviceWorker.removeEventListener('message', onMsg);
   }, [navigate]);
-  return cards.map((id) => (
-    <ReminderCard key={id} id={id} onClose={() => setCards((all) => all.filter((x) => x !== id))} />
+  return cards.map((id, i) => (
+    <ReminderCard key={id} id={id} top={i === cards.length - 1} onClose={() => setCards((all) => all.filter((x) => x !== id))} />
   ));
 }

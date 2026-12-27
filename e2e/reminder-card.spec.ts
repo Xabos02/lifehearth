@@ -101,15 +101,58 @@ test('«Завтра» переносит задачу вместе с напо�
   expect(sent).toMatchObject([{ path: '/schedule', body: { fireAt: new Date('2026-12-15T14:15:00').getTime() } }]);
 });
 
+test('карточка простояла через полночь: «Завтра» — от нового дня', async ({ page }) => {
+  const sent = await start(page);
+  await tap(page, 'r1');
+  await expect(button(page, /^Завтра/)).toBeVisible();
+  // Часы ушли, а карточка ещё не перерисовалась (она делает это раз в 15 секунд).
+  await page.clock.setSystemTime(new Date('2026-12-15T08:00:00'));
+  await button(page, /^Завтра/).click();
+  await expect(page.getByText('Перенесено на завтра · напоминание в 14:15')).toBeVisible();
+  expect((await row(page, 'tasks', 'r1')).dueDate).toBe('2026-12-16');
+  expect(sent.at(-1)!.body.fireAt).toBe(new Date('2026-12-16T14:15:00').getTime());
+});
+
+test('два напоминания подряд: двойной тап по «Готово» отмечает только верхнюю задачу', async ({ page }) => {
+  await start(page);
+  await page.evaluate(async () => {
+    const { db } = await import('/src/db/db.ts');
+    await db.tasks.put({ ...(await db.tasks.get('r1'))!, id: 'r2', title: 'Полить цветы' });
+  });
+  await tap(page, 'r1');
+  await expect(card(page)).toBeVisible();
+  await tap(page, 'r2');
+  const flowers = card(page, 'Полить цветы');
+  await expect(flowers).toBeVisible();
+  await expect(card(page)).toHaveCount(0);
+  await flowers.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
+  const { x, y, width, height } = (await flowers.getByRole('button', { name: /^Готово/ }).boundingBox())!;
+  await page.touchscreen.tap(x + width / 2, y + height / 2);
+  await page.waitForTimeout(150);
+  await page.touchscreen.tap(x + width / 2, y + height / 2);
+  // Вторая ждёт своей очереди, нетронутая.
+  await expect(card(page)).toBeVisible();
+  expect((await row(page, 'tasks', 'r2')).completedAt).toBeTruthy();
+  expect((await row(page, 'tasks', 'r1')).completedAt).toBeNull();
+});
+
 test('без сети — честно говорит об этом и ставит, когда связь вернулась', async ({ page }) => {
   await start(page, { net: false });
   await tap(page, 'r1');
   await button(page, /^Через час/).click();
-  await expect(page.getByText(/^Нет связи\./)).toBeVisible();
+  await expect(page.getByText(/^Не удалось отложить напоминание\./)).toBeVisible();
   const again = page.waitForRequest((r) => r.url().endsWith('/schedule'));
   await page.evaluate(() => window.dispatchEvent(new Event('online')));
   const { fireAt } = (await again).postDataJSON() as { fireAt: number };
   expect(Math.abs(fireAt - IN_HOUR)).toBeLessThan(60_000);
+});
+
+test('без сети «Завтра» говорит и о переносе, и о напоминании', async ({ page }) => {
+  await start(page, { net: false });
+  await tap(page, 'r1');
+  await button(page, /^Завтра/).click();
+  await expect(page.getByText(/^Перенесено на завтра, но без напоминания\./)).toBeVisible();
+  expect((await row(page, 'tasks', 'r1')).dueDate).toBe('2026-12-15');
 });
 
 test('семейная задача: «Завтра» переносит её у всех, «Открыть задачу» ведёт в общие задачи', async ({ page }) => {
@@ -152,9 +195,15 @@ for (const [what, task, text] of [
   });
 }
 
-test('уведомления выключены или задачу перенесли вперёд — откладывать нечего', async ({ page }) => {
-  await start(page, { task: { dueDate: '2026-12-20' } });
-  await tap(page, 'r1');
-  await expect(button(page, /^Готово/)).toBeVisible();
-  await expect(button(page, /^Через час/)).toHaveCount(0);
-});
+for (const [what, task, sub] of [
+  ['задачу перенесли вперёд', { dueDate: '2026-12-20' }, true],
+  ['уведомления на телефоне выключены', {}, false],
+] as const) {
+  test(`${what} — откладывать нечего`, async ({ page }) => {
+    await start(page, { task });
+    if (!sub) await page.evaluate(() => localStorage.removeItem('life-hub-push-sub'));
+    await tap(page, 'r1');
+    await expect(button(page, /^Готово/)).toBeVisible();
+    await expect(button(page, /^Через час/)).toHaveCount(0);
+  });
+}

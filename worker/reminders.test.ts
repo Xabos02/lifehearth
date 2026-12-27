@@ -243,6 +243,13 @@ describe('/schedule: адрес только настоящей push-служб�
     expect(await post(env, '/schedule', { taskId: 'b', fireAt: Date.now() - 11 * 60_000, subscription: subscriptionOk })).toBe(400);
     expect(await post(env, '/schedule', { taskId: 'c', fireAt: Date.now() - 5 * 60_000, subscription: subscriptionOk })).toBe(200);
   });
+
+  it('taskId не строкой — 400: D1 положила бы NULL, а такую строку не снять', async () => {
+    const { db, env } = await sqliteEnv();
+    const rest = { fireAt: Date.now(), subscription: await subscription(REAL_ENDPOINTS[0]) };
+    for (const taskId of [5, true, {}, ['a'], '', null]) expect(await post(env, '/schedule', { taskId, ...rest }), String(taskId)).toBe(400);
+    expect(db.prepare('SELECT COUNT(*) AS n FROM reminders').get()).toEqual({ n: 0 });
+  });
 });
 
 describe('/push-register: тот же список служб (S5)', () => {
@@ -284,6 +291,16 @@ describe('крон: напоминание не пропадает при оши
     expect(left(db)).toEqual([]);
     await tick(env);
     expect(sent, 'доставленное второй раз не шлём').toHaveLength(2);
+  });
+
+  it('строка без id (прежняя версия такую принимала) не останавливает остальных', async () => {
+    const sent = pushService(201);
+    const { db, env } = await sqliteEnv();
+    await addReminder(db, 'broken', 1);
+    db.exec("UPDATE reminders SET task_id = NULL");
+    await addReminder(db, 'task', 2);
+    await tick(env);
+    expect(sent.at(-1)?.url).toBe('https://web.push.apple.com/task');
   });
 
   it('обрыв связи и 429 — тоже повтор; «адрес мёртв» (404, 410) — снято сразу', async () => {

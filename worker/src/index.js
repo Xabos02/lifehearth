@@ -461,7 +461,7 @@ const FIRE_AT_SLACK_MS = 10 * 60_000;
  *  а у первого запуска после выкладки до девяти: он добавляет колонку. Без
  *  потолка цикл упирался в «Too many subrequests» посреди строки — и fetch
  *  мог уйти, а DELETE нет (дубль следующей минутой). Остаток — следующей
- *  минутой, раньше те, чей срок раньше.
+ *  минутой: раньше те, кого ещё не пробовали, среди них — чей срок раньше.
  *  ponytail: 20 в минуту; больше — Workers Paid (1000 подзапросов). */
 const SEND_LIMIT = 20;
 
@@ -495,7 +495,9 @@ export default {
         if (!isJsonBody(request)) return json({ error: 'unsupported media type' }, 415, origin);
         const { taskId, fireAt, title, body, subscription } = await readJsonCapped(request, SCHEDULE_MAX_BYTES, origin);
         const sub = pushSubscriptionOf(subscription);
-        if (!taskId || typeof fireAt !== 'number' || fireAt < Date.now() - FIRE_AT_SLACK_MS || !sub) {
+        // Только строка: число 1e400 доезжает до D1 как NULL, а такую строку не
+        // снять ни /cancel, ни крону — двадцать их заняли бы всю очередь.
+        if (typeof taskId !== 'string' || !taskId || typeof fireAt !== 'number' || fireAt < Date.now() - FIRE_AT_SLACK_MS || !sub) {
           return json({ error: 'bad request' }, 400, origin);
         }
         const quota = await hourlyQuota(env, request, 'sched', SCHEDULES_PER_HOUR);
@@ -1337,7 +1339,7 @@ async function sendDue(env) {
     // Молчащая служба держит каждую строку до PUSH_TIMEOUT_MS. Не успели за
     // минуту — остаток следующему запуску: иначе оба отправили бы одно и то же.
     if (Date.now() - started >= 60_000 - PUSH_TIMEOUT_MS) break;
-    const timer = r.task_id.includes(':');
+    const timer = String(r.task_id).includes(':'); // NULL могла оставить прежняя версия
     let settled = false;
     try {
       const { endpoint, headers, body } = await buildPushRequest({

@@ -1712,8 +1712,10 @@ export const EN: Record<string, string> = {
   'Открыть задачу': 'Open task',
   'Отложено · {day} в {time}': 'Snoozed · {day} at {time}',
   'Перенесено на завтра · напоминание в {time}': 'Moved to tomorrow · reminder at {time}',
-  'Нет связи. Откройте приложение с интернетом, чтобы напоминание встало':
-    'No connection. Open the app online to set the reminder',
+  'Перенесено на завтра, но без напоминания. Откройте приложение, когда будет связь':
+    "Moved to tomorrow, but without a reminder. Open the app when you're online",
+  'Не удалось отложить напоминание. Откройте приложение, когда будет связь':
+    "Couldn't snooze the reminder. Open the app when you're online",
   'Пропущено · к следующему повтору': 'Skipped · next occurrence',
   'Сделано · запустите снова, когда пора': "Done · launch it again when it's time",
   'Задача запущена': 'Task launched',

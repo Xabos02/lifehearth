@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { format } from 'date-fns';
@@ -24,13 +24,16 @@ const time = (at: number) => format(at, 'HH:mm');
 
 /** Карточка напоминания: тап по уведомлению открывает саму задачу — отметить
  *  или отложить в одно касание. Задача личная или семейная: id у напоминаний
- *  общий, таблицы разные. */
-export function ReminderCard({ id, onClose }: { id: string; onClose: () => void }) {
+ *  общий, таблицы разные. top — верхняя из нескольких: остальные ждут закрытыми
+ *  и въезжают заново, иначе второй тап двойного касания по «Готово» отметил бы и
+ *  задачу под ней. */
+export function ReminderCard({ id, top, onClose }: { id: string; top: boolean; onClose: () => void }) {
   const task = useLiveQuery(async () => (await db.tasks.get(id)) ?? (await db.familyTasks.get(id)) ?? null, [id]);
   const [editing, setEditing] = useState<Task | null>(null);
   const [now, setNow] = useState(Date.now);
   const toast = useToast();
   const navigate = useNavigate();
+  const finished = useRef(false);
 
   // Время на кнопках — от нынешней минуты: карточку могли оставить открытой.
   useEffect(() => {
@@ -63,8 +66,10 @@ export function ReminderCard({ id, onClose }: { id: string; onClose: () => void 
 
   // «Завтра» у сегодняшней и просроченной задачи переносит и сам срок, как
   // свайп в списке. Срок ещё впереди («за неделю») — только напоминание.
-  const moved = task.dueDate && task.dueDate <= todayKey() ? toTomorrow(personal ?? {}) : null;
-  const laterAt = (kind: Snooze) => snoozeAt(kind, kind === 'tomorrow' ? { ...task, ...moved } : task, now);
+  // Считается заново при нажатии: карточка могла простоять через полночь.
+  const datesFor = (kind: Snooze) =>
+    kind === 'tomorrow' && task.dueDate && task.dueDate <= todayKey() ? toTomorrow(personal ?? {}) : null;
+  const laterAt = (kind: Snooze) => snoozeAt(kind, { ...task, ...datesFor(kind) }, now);
   // Откладывать есть что, только если на этом телефоне включены уведомления и
   // напоминание уже пришло: у задачи, которую с тех пор перенесли вперёд, стоит
   // новое. Минута запаса — сервер шлёт чуть раньше срока.
@@ -77,6 +82,10 @@ export function ReminderCard({ id, onClose }: { id: string; onClose: () => void 
   const label = { hour: t('Через час'), evening: t('Вечером'), tomorrow: t('Завтра') };
 
   const finish = async () => {
+    // Приложение только проснулось и занято — два касания доходят разом, и
+    // повторяющаяся задача завела бы два следующих круга.
+    if (finished.current) return;
+    finished.current = true;
     onClose();
     const next = personal && (await toggleTask(personal));
     if (family) await toggleFamilyTask(family.familyId, family);
@@ -99,7 +108,7 @@ export function ReminderCard({ id, onClose }: { id: string; onClose: () => void 
     // Согласие отозвано — напоминание на сервер не уйдёт: сначала окно.
     if (!hasConsent() && !(await askConsent('push'))) return;
     onClose();
-    const dates = kind === 'tomorrow' ? moved : null;
+    const dates = datesFor(kind);
     const next = { ...task, ...dates };
     const at = snoozeAt(kind, next);
     const sent = await snoozeReminder(
@@ -113,18 +122,20 @@ export function ReminderCard({ id, onClose }: { id: string; onClose: () => void 
         : undefined,
     );
     toast(
-      !sent
-        ? t('Нет связи. Откройте приложение с интернетом, чтобы напоминание встало')
-        : dates
+      dates
+        ? sent
           ? t('Перенесено на завтра · напоминание в {time}', { time: time(at) })
-          : t('Отложено · {day} в {time}', { day: dayInPhrase(toKey(new Date(at))), time: time(at) }),
+          : t('Перенесено на завтра, но без напоминания. Откройте приложение, когда будет связь')
+        : sent
+          ? t('Отложено · {day} в {time}', { day: dayInPhrase(toKey(new Date(at))), time: time(at) })
+          : t('Не удалось отложить напоминание. Откройте приложение, когда будет связь'),
     );
   };
 
   const due = personal?.startDate && task.dueDate ? formatDueRange(personal.startDate, task.dueDate) : task.dueDate && formatDueDate(task.dueDate);
 
   return (
-    <Sheet open onClose={onClose} title={task.title} subtitle={[family && t('Семья'), due, task.dueTime].filter(Boolean).join(' · ')}>
+    <Sheet open={top} onClose={onClose} title={task.title} subtitle={[family && t('Семья'), due, task.dueTime].filter(Boolean).join(' · ')}>
       <div className="space-y-2">
         {task.notes && (
           <p className="mb-4 line-clamp-4 text-sm wrap-anywhere whitespace-pre-line text-lh-text-secondary">{task.notes}</p>
