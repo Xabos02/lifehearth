@@ -111,6 +111,7 @@ export async function restore<T extends BaseEntity>(
   table: Table<T, string>,
   id: string,
 ): Promise<void> {
+  if (isPurged(await table.get(id))) return; // возвращать нечего
   await table.update(id, { deletedAt: null, updatedAt: now() } as unknown as UpdateSpec<T>);
   scheduleSyncSoon();
 }

@@ -210,6 +210,13 @@ describe('удаление навсегда доезжает', () => {
     }
   });
 
+  it('«Вернуть» в плашке, нажатое уже после удаления навсегда, пустую запись не заводит', async () => {
+    const id = await trashed();
+    await purge(a, id);
+    await a.repo.restore(a.db.notes, id);
+    expect((await note(a, id))?.deletedAt).toBeTruthy();
+  });
+
   it('сбой посреди удаления — запись и файлы на месте', async () => {
     const id = await trashed();
     const fail = () => { throw new Error('нет места'); };
