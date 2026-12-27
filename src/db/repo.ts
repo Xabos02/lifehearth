@@ -1,7 +1,7 @@
 import type { Table, UpdateSpec } from 'dexie';
 import type { BaseEntity, SyncConfig } from './types';
 import { db } from './db';
-import { blankOf, isPurged, PARTS, type PurgeTable } from './purge';
+import { blankOf, isPurged, later, PARTS, type PurgeTable } from './purge';
 import { t } from '../lib/i18n';
 import { scheduleSyncSoon } from '../lib/sync';
 
@@ -97,6 +97,28 @@ export async function updateMany<T extends BaseEntity>(
   scheduleSyncSoon();
 }
 
+/** Отправить строки поимённо: их время раньше окна отправки. Зовётся внутри
+ *  транзакции, которая их записала (и захватила таблицу sync). */
+async function resendLater(items: NonNullable<SyncConfig['resend']>): Promise<void> {
+  const c = await db.sync.get('config');
+  if (c) await db.sync.put({ ...c, resend: [...(c.resend ?? []), ...items] });
+}
+
+/** Служебная перезапись: содержимое то же, меняется только то, как оно лежит.
+ *  Время — сразу за прежней версией, а не «сейчас»: иначе простой просмотр затёр
+ *  бы более свежую правку с другого устройства. Возвращает новый updatedAt. */
+export async function rewrite<T extends BaseEntity>(
+  table: Table<T, string>,
+  row: BaseEntity,
+  changes: Partial<Omit<T, 'id' | 'createdAt'>>,
+): Promise<string> {
+  const at = later(row.updatedAt);
+  await table.update(row.id, { ...changes, updatedAt: at } as UpdateSpec<T>);
+  await resendLater([{ table: table.name, id: row.id, at }]);
+  scheduleSyncSoon();
+  return at;
+}
+
 /** Мягкое удаление: запись скрывается из UI, но остаётся для будущего синка. */
 export async function remove<T extends BaseEntity>(
   table: Table<T, string>,
@@ -142,8 +164,7 @@ export async function purge(items: ReadonlyArray<{ table: PurgeTable; id: string
       await db.table(table).put(blank);
       sent.push({ table, id, at: blank.updatedAt });
     }
-    const c = await db.sync.get('config');
-    if (c) await db.sync.put({ ...c, resend: [...(c.resend ?? []), ...sent] });
+    await resendLater(sent);
   });
   scheduleSyncSoon();
 }

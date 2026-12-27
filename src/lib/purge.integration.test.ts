@@ -4,12 +4,18 @@
 //
 // Удаление необратимо и уходит на все устройства, поэтому здесь важнее всего
 // обратное: что оно НЕ стирает — правку, сделанную позже или ещё не отправленную.
+//
+// На тех же двух устройствах — фото тяжёлых заметок (notePhotos.ts): перевод в
+// куски не затирает чужую правку и не теряет ни одного фото.
 
 import 'fake-indexeddb/auto';
 import { IDBFactory } from 'fake-indexeddb';
 import Dexie from 'dexie';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { BaseEntity } from '../db/types';
+
+// Холста в Node нет: превью — метка снимка без его веса.
+vi.mock('./image', () => ({ compressImage: async (f: Blob) => `data:image/jpeg;base64,${btoa((await f.text()).slice(0, 9))}` }));
 
 interface Rec { table: string; id: string; updatedAt: string; deletedAt: string | null; ciphertext: string }
 const server = new Map<string, Rec & { seq: number; device: string }>();
@@ -22,6 +28,7 @@ interface Device {
   repo: typeof import('../db/repo');
   sync: typeof import('./sync');
   backup: typeof import('../db/backup');
+  photos: typeof import('./notePhotos');
 }
 const devices: Device[] = [];
 
@@ -67,6 +74,7 @@ async function load(name: string): Promise<Device> {
     repo: await import('../db/repo'),
     sync: await import('./sync'),
     backup: await import('../db/backup'),
+    photos: await import('./notePhotos'),
   };
   await d.db.open();
   devices.push(d);
@@ -534,6 +542,191 @@ describe('200 случайных шагов двух устройств', () => 
       if (act === 'файл') expect(isPurged(na), trail).toBe(false);
     }
   }, 60_000);
+});
+
+const shot = (mark: string, size = 240_000) => `data:image/jpeg;base64,${btoa(mark.padEnd(9, '_') + 'x'.repeat(size))}`;
+const imgOf = (src: string) => `<img src="${src}" alt="">`;
+const markOf = (src?: string) => (src ? atob(src.split(',')[1].slice(0, 12)).replace(/_+$/, '') : 'превью');
+/** Как открытый редактор (NoteEditorPage): записал текст, перевёл тяжёлую,
+ *  отметил убранные и вернувшиеся фото. */
+async function edit(d: Device, id: string, change: (html: string) => string) {
+  const was = (await note(d, id))!.content;
+  await d.repo.update(d.db.notes, id, { content: change(was), deletedAt: null });
+  const { updatedAt, content } = (await note(d, id))!;
+  const moved = await d.photos.lightenNote(id, updatedAt);
+  await d.photos.markPhotos(id, d.photos.photoLinks(was), d.photos.photoLinks(moved?.content ?? content));
+  return moved;
+}
+/** Метки фото, видимых на экране: полные в тексте (свои и из кусков) и карточки
+ *  под ним. Ссылка, под которой кусков нет, — «превью …». */
+async function shown(d: Device, id: string) {
+  const rows = await d.db.noteFiles.where('noteId').equals(id).toArray();
+  const full = d.photos.assembleNotePhotos(rows);
+  const content = (await note(d, id))!.content;
+  const links = d.photos.photoLinks(content);
+  const inline = Array.from(content.matchAll(/<img src="([^"]+)"(?! data-photo)/g), (m) => markOf(m[1]));
+  const cards = [...full.keys()].filter((f) => !links.has(f) && rows.some((r) => r.fileId === f && !r.deletedAt));
+  return { text: [...inline, ...[...links].map((l) => markOf(full.get(l)))].sort(), cards: cards.map((f) => markOf(full.get(f))).sort() };
+}
+
+describe('фото тяжёлой заметки — кусками', () => {
+  const heavy = (n: number) => `Дача${Array.from({ length: n }, (_, i) => imgOf(shot(`f${i}`))).join('')}`;
+  const make = async (d: Device, content: string) =>
+    (await d.repo.create(d.db.notes, { title: 'Дача', content, tags: [], pinned: false, folderId: null })).id;
+
+  it('просмотр заметки не побеждает более свежую правку с другого устройства', async () => {
+    const id = await make(a, heavy(3)); // ещё помещается на сервере, но уже тяжёлая
+    await sync(a, b);
+    b.on = false;
+    await a.repo.update(a.db.notes, id, { content: 'дописано на телефоне' });
+    await sync(a);
+    expect(await b.photos.lightenNote(id, (await note(b, id))!.updatedAt)).not.toBeNull();
+    b.on = true;
+    await sync(b, a);
+    for (const d of [a, b]) {
+      expect((await note(d, id))!.content).toBe('дописано на телефоне');
+      expect((await shown(d, id)).cards).toEqual(['f0', 'f1', 'f2']); // и фото не пропали
+    }
+  });
+
+  it('открыли застрявшую — она уходит, и ждать отправки больше нечему', async () => {
+    const id = await make(a, heavy(10));
+    await sync(a, b);
+    expect(await note(b, id)).toBeUndefined();
+    expect((await a.db.sync.get('config'))!.oversized).toHaveLength(1);
+    await a.photos.lightenNote(id, (await note(a, id))!.updatedAt);
+    expect((await a.sync.unsentRecords()).map((r) => r.id)).toEqual([id]);
+    await sync(a, b);
+    expect(await a.sync.unsentRecords()).toEqual([]);
+    expect((await a.db.sync.get('config'))!.oversized).toEqual([]);
+    expect(await note(b, id)).toEqual(await note(a, id));
+    expect(await shown(b, id)).toEqual({ text: Array.from({ length: 10 }, (_, i) => `f${i}`), cards: [] });
+  });
+
+  it('связь рвётся на каждой пачке — на втором устройстве ни разу нет заметки без её фото', async () => {
+    const id = await make(a, heavy(24));
+    await a.photos.lightenNote(id, (await note(a, id))!.updatedAt);
+    let ok = 0;
+    for (let left = true; left; ok++) {
+      let packs = 0;
+      onPush = async () => {
+        if (packs++ >= ok) throw new TypeError('Failed to fetch');
+      };
+      await sleep(3);
+      await a.sync.runSync().catch(() => {});
+      await sync(b);
+      if (await note(b, id)) expect((await shown(b, id)).text).not.toContain('превью');
+      left = packs > ok;
+    }
+    expect(ok, 'всё ушло одной пачкой — рваться было нечему').toBeGreaterThan(2);
+    onPush = null;
+    expect((await shown(b, id)).text).toHaveLength(24);
+    expect(await note(b, id)).toEqual(await note(a, id));
+  });
+
+  it('карточку убрали на прежней версии — фото в тексте остаётся; ссылку потеряли — фото карточкой', async () => {
+    const id = await make(a, heavy(4));
+    await a.photos.lightenNote(id, (await note(a, id))!.updatedAt);
+    await sync(a, b);
+    // b — прежняя версия: про data-photo не знает.
+    const [first, second] = a.photos.photoLinks((await note(a, id))!.content);
+    for (const r of await b.db.noteFiles.where('fileId').equals(first).toArray()) await b.repo.remove(b.db.noteFiles, r.id);
+    await b.repo.update(b.db.notes, id, { content: (await note(b, id))!.content.replace(` data-photo="${second}"`, '') });
+    await sync(b, a);
+    // Правка здесь ничьих фото не убирает.
+    await edit(a, id, (html) => `${html}<div>ещё строка</div>`);
+    await sync(a, b);
+    const { text, cards } = await shown(a, id);
+    expect(text.filter((x) => x === 'f0')).toHaveLength(1);
+    expect(cards).toEqual(['f1']);
+  });
+
+  it('убрали здесь — карточкой не встаёт; вернули отменой — снова на месте у обоих', async () => {
+    const id = await make(a, heavy(4));
+    await edit(a, id, (html) => html);
+    const before = (await note(a, id))!.content;
+    await edit(a, id, (html) => html.replace(/<img[^>]*>/, ''));
+    await sync(a, b);
+    for (const d of [a, b]) expect(await shown(d, id)).toEqual({ text: ['f1', 'f2', 'f3'], cards: [] });
+    await edit(a, id, () => before);
+    await sync(a, b);
+    // И прежняя версия, которая удалённых кусков не показывает, снова отдаст его.
+    for (const d of [a, b]) {
+      expect((await shown(d, id)).text).toEqual(['f0', 'f1', 'f2', 'f3']);
+      expect(await d.db.noteFiles.filter((r) => Boolean(r.deletedAt)).count()).toBe(0);
+    }
+  });
+
+  // Правка здесь и на прежней версии, корзина, «навсегда», обрывы и перечитывание
+  // вперемешку. Фото, переехавшее в куски, пропадает, только если его убрал человек.
+  it.each([7, 1000, 8919])('зерно %i: 120 случайных шагов — ни одно переехавшее фото не пропало', async (seed) => {
+    let x = seed;
+    const rnd = (n: number) => {
+      x = (x * 48271) % 2147483647;
+      return x % n;
+    };
+    const { isPurged } = await import('../db/purge');
+    const ids = [await make(a, heavy(3)), await make(a, 'пусто')];
+    await sync(a, b);
+    const kept = new Map(ids.map((id) => [id, new Set<string>()]));
+    const log: string[] = [];
+    const acts = ['текст', 'фото', 'фото', 'фото', 'убрать', 'открыть', 'старая: текст', 'старая: вырезать и вставить', 'старая: карточка',
+      'в корзину', 'навсегда', 'вернуть', 'обмен', 'обмен', 'обмен', 'сеть', 'перечитать'];
+    for (let step = 0; step < 120; step++) {
+      const d = devices[rnd(2)];
+      const id = ids[rnd(2)];
+      const act = acts[rnd(acts.length)];
+      const n = (await note(d, id))!;
+      const live = !n.deletedAt;
+      const links = [...d.photos.photoLinks(n.content)];
+      const add = (moved: { photos: { full: string }[] } | null) => {
+        for (const p of moved?.photos ?? []) kept.get(id)!.add(markOf(p.full));
+      };
+      const gone = async (link?: string) => {
+        const rows = await d.db.noteFiles.where('noteId').equals(id).toArray();
+        for (const [photo, full] of d.photos.assembleNotePhotos(rows)) if (!link || photo === link) kept.get(id)!.delete(markOf(full));
+      };
+      log.push(`${step} ${d.host[0]} ${act} n${ids.indexOf(id)}`);
+      if (act === 'текст' && live) add(await edit(d, id, (html) => `${html}<div>шаг ${step}</div>`));
+      if (act === 'фото' && live) add(await edit(d, id, (html) => html + imgOf(shot(`s${step}`))));
+      if (act === 'открыть' && live) add(await d.photos.lightenNote(id, n.updatedAt));
+      if (act === 'убрать' && live && links.length) {
+        const link = links[rnd(links.length)];
+        await gone(link);
+        add(await edit(d, id, (html) => html.replace(new RegExp(`<img src="[^"]*" data-photo="${link}"[^>]*>`), '')));
+      }
+      if (act === 'старая: текст' && live) await d.repo.update(d.db.notes, id, { content: `${n.content}<div>старая ${step}</div>`, deletedAt: null });
+      if (act === 'старая: вырезать и вставить' && live && links.length) {
+        await d.repo.update(d.db.notes, id, { content: n.content.replace(` data-photo="${links[rnd(links.length)]}"`, '') });
+      }
+      if (act === 'старая: карточка' && live && links.length) {
+        const link = links[rnd(links.length)];
+        await gone(link);
+        for (const r of await d.db.noteFiles.where('fileId').equals(link).toArray()) await d.repo.remove(d.db.noteFiles, r.id);
+      }
+      if (act === 'в корзину' && live) await d.repo.remove(d.db.notes, id);
+      if (act === 'навсегда' && !live && !isPurged(n)) {
+        await gone(); // стёр человек — вернутся, если запись оживёт, но не обязаны
+        await purge(d, id);
+      }
+      if (act === 'вернуть' && !live && !isPurged(n)) await d.repo.restore(d.db.notes, id);
+      if (act === 'обмен') await d.sync.runSync().catch(() => {});
+      if (act === 'сеть') d.on = !d.on;
+      if (act === 'перечитать') await d.sync.requestFullResync();
+      await sleep(2);
+    }
+    for (const d of devices) d.on = true;
+    await sync(a, b, a, b, a, b);
+    for (const id of ids) {
+      const trail = log.filter((l) => /обмен|сеть|перечитать/.test(l) || l.endsWith(`n${ids.indexOf(id)}`)).slice(-40).join('\n');
+      expect(await note(a, id), trail).toEqual(await note(b, id));
+      if (isPurged(await note(a, id))) continue;
+      const [sa, sb] = [await shown(a, id), await shown(b, id)];
+      expect(sa, trail).toEqual(sb);
+      expect(sa.text, trail).not.toContain('превью');
+      expect([...kept.get(id)!].filter((m) => ![...sa.text, ...sa.cards].includes(m)), trail).toEqual([]);
+    }
+  }, 120_000);
 });
 
 const MARK = 'СЕКРЕТ';
