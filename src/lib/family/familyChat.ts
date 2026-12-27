@@ -189,6 +189,7 @@ class FamilyEngine {
   // запись на КАЖДЫЙ item бэкфилла дёргает useLiveQuery-подписчиков (фриз).
   private maxSeqSeen = 0;
   private seqFlushTimer: ReturnType<typeof setTimeout> | null = null;
+  private restarts = 0; // прочитанное до перезапуска (pauseForRestore) курсор не двигает
 
   private onlineIds: string[] = [];
   private reads: Record<string, number> = {};
@@ -420,18 +421,23 @@ class FamilyEngine {
   private bumpSeq(seq: number) {
     if (seq > this.maxSeqSeen) this.maxSeqSeen = seq;
     if (this.seqFlushTimer) return;
+    const from = this.restarts;
     this.seqFlushTimer = setTimeout(() => {
       this.seqFlushTimer = null;
       void this.cfg().then((c) => {
-        if (c && this.maxSeqSeen > c.lastSeq) void patchFamilyConfig(this.familyId, { lastSeq: this.maxSeqSeen });
+        if (c && from === this.restarts && this.maxSeqSeen > c.lastSeq) void patchFamilyConfig(this.familyId, { lastSeq: this.maxSeqSeen });
       });
     }, 600);
   }
 
   private apply(items: RawItem[], live = false): Promise<void> {
+    const from = this.restarts;
     const run = async () => {
       const c = await this.cfg();
-      if (c) await this.applyBatch(c, items, live);
+      if (!c) return;
+      await this.applyBatch(c, items, live);
+      const maxSeq = items.reduce((mx, i) => Math.max(mx, i.seq), c.lastSeq);
+      if (from === this.restarts && maxSeq > c.lastSeq) this.bumpSeq(maxSeq);
     };
     return (this.applied = this.applied.then(run, run));
   }
@@ -544,11 +550,6 @@ class FamilyEngine {
     // Сборка ВНЕ транзакции: и бэкфилл, и живой поток проходят здесь — только
     // это место пишет fileData собранного файла в манифест.
     for (const fileId of touchedFileIds) await this.assembleIfPossible(fileId);
-    const maxSeq = items.reduce((mx, i) => Math.max(mx, i.seq), c.lastSeq);
-    if (maxSeq > c.lastSeq) {
-      c.lastSeq = maxSeq;
-      this.bumpSeq(maxSeq);
-    }
     if (
       live &&
       decoded.some(
@@ -776,6 +777,9 @@ class FamilyEngine {
         const now = new Date().toISOString();
         void patchFamilyConfig(this.familyId, { boxVerifiedAt: now, updatedAt: now });
       }
+      // Курсор — на сейчас, а не до сетевых запросов выше: его могло сбросить
+      // восстановление из копии.
+      c.lastSeq = (await this.cfg())?.lastSeq ?? c.lastSeq;
       // Ещё раз после сетевой задержки тикета — окно, в котором мог случиться leave.
       if (!this.wantConnected || engines.get(this.familyId) !== this) {
         this.connecting = false;
@@ -1045,6 +1049,17 @@ class FamilyEngine {
     this.ws = null;
     this.dropSocket = null;
     this.setState('offline');
+  }
+
+  /** Остановиться перед восстановлением из копии: курсор в базе сбросится, и
+   *  то, что пришло до этого, не должно вернуть его назад. Дальше — connect(). */
+  pauseForRestore() {
+    this.disconnect();
+    this.restarts += 1;
+    this.maxSeqSeen = 0;
+    this.itemBuf = [];
+    if (this.seqFlushTimer) clearTimeout(this.seqFlushTimer);
+    this.seqFlushTimer = null;
   }
 
   /** true — кадр ушёл в сокет; false — сети не было, ждём resendOutbox.
@@ -1394,6 +1409,12 @@ export async function connectAllFamilies(): Promise<void> {
     }
   }
   for (const fid of enabled) void getEngine(fid).connect();
+}
+
+/** Остановить группы на время восстановления из копии. Движки остаются: на них
+ *  подписки звонков и статуса. Поднимает их снова connectAllFamilies. */
+export function pauseAllFamilies(): void {
+  for (const [, e] of engines) e.pauseForRestore();
 }
 
 export function disconnectAllFamilies(): void {

@@ -31,6 +31,7 @@ const { decFamily, encFamily, ensureBoxKeys, registerMember } = await import('./
 const { getFamilyConfig, patchFamilyConfig } = await import('./familyState');
 const chat = await import('./familyChat');
 const { createFamilyTask, deleteFamilyTask, toggleFamilyTask, updateFamilyTask } = await import('./familyRepo');
+const { exportBackup, importBackup } = await import('../../db/backup');
 
 // На каждый тест своя группа: движок прошлой ещё полсекунды дописывает её курсор.
 let F = '';
@@ -220,6 +221,8 @@ function oldPhone(memberId: string) {
       void _seq;
       await say({ channel: 'task', itemId: id, ciphertext: await encFamily(await cfg(), rest) });
     },
+    write: async (text: string) =>
+      say({ channel: 'msg', clientMsgId: newAccountId(), createdAt: new Date().toISOString(), ciphertext: await encFamily(await cfg(), { text, deletedAt: null }) }),
     rename: (name: string) => room.webSocketMessage(sock, JSON.stringify({ type: 'rename', name })),
     /** Лента, как её рисует телефон: место — по первому номеру, текст — последний. */
     async feed(): Promise<string[]> {
@@ -877,6 +880,47 @@ describe('общее дело на двух моих устройствах: о�
       expect((await mine(id))?.deletedAt).toBeTruthy();
       expect((await other.task(id)).deletedAt).toBeTruthy();
     }
+  });
+});
+
+describe('восстановление из копии', () => {
+  const texts = async () => (await db.familyMessages.where('familyId').equals(F).toArray()).map((m) => m.text);
+  /** Копия снята, а после неё Боб написал и поправил дело — и это здесь уже видели. */
+  async function copyThenBob() {
+    const id = await shared();
+    const copy = await exportBackup();
+    await bob.write('во вторник');
+    await bob.edit(id, { notes: 'от Боба' });
+    await until(async () => (await mine(id))?.notes === 'от Боба' && (await texts()).includes('во вторник'), 'сделанное Бобом');
+    return { id, copy };
+  }
+
+  it('сделанное другими после копии приходит снова, и моя правка его не стирает', async () => {
+    const { id, copy } = await copyThenBob();
+    await sleep(700); // курсор записан
+    const states: string[] = [];
+    const off = chat.subscribeConnection(F, (s) => states.push(s));
+    await importBackup(copy);
+    await settled();
+    expect(await texts()).toContain('во вторник');
+    expect((await mine(id))?.notes).toBe('от Боба');
+    await updateFamilyTask(F, id, { title: 'Моё' });
+    await settled();
+    expect(await bob.task(id)).toMatchObject({ title: 'Моё', notes: 'от Боба' });
+    // Подписки звонков и статуса держатся за тот же движок — он не пересоздан.
+    expect(states).toEqual(['online', 'offline', 'connecting', 'online']);
+    off();
+  });
+
+  it('связи в этот миг нет — придёт, когда вернётся: курсор из памяти прежний не возвращает', async () => {
+    const { id, copy } = await copyThenBob();
+    net = false;
+    await importBackup(copy);
+    await sleep(700); // отложенная запись курсора
+    expect((await cfg()).lastSeq).toBe(0);
+    await online();
+    expect(await texts()).toContain('во вторник');
+    expect((await mine(id))?.notes).toBe('от Боба');
   });
 });
 

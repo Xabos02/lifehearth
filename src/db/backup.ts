@@ -227,7 +227,14 @@ const CHUNK_TABLES = new Set(['taskPhotos', 'noteFiles', 'taskFiles']);
 /** Замена данных содержимым бэкапа, в одной транзакции. */
 export async function importBackup(b: BackupFile): Promise<void> {
   const tables = TABLES.map((name) => db.table(name));
-  await db.transaction('rw', tables, async () => {
+  // Семейный курсор сбрасываем вместе с таблицами: в них вернулось прежнее, а
+  // комната присылает только то, что новее курсора, — сделанное после копии не
+  // пришло бы никогда. Соединения на это время закрыты: иначе курсор двинуло бы
+  // то, что приходит прямо сейчас.
+  const { connectAllFamilies, pauseAllFamilies } = await import('../lib/family/familyChat');
+  pauseAllFamilies();
+  await db.transaction('rw', [...tables, db.family], async () => {
+    await db.family.toCollection().modify({ lastSeq: 0 });
     // Строка настроек заменяется целиком, но согласие — этого телефона: копия
     // со старого его не приносит, копия без него (все снятые до 1.39.0) не
     // стирает. Иначе сразу после «Восстановить из облака» всё внешнее встало
@@ -268,7 +275,7 @@ export async function importBackup(b: BackupFile): Promise<void> {
       // старых копий без новых полей задачи добивает хук чтения (db.ts).
       if (rows.length) await table.bulkPut(rows);
     }
-  });
+  }).finally(() => void connectAllFamilies());
 
   // Синхронизация должна перечитать всё заново.
   //
