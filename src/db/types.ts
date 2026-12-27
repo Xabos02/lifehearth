@@ -699,6 +699,9 @@ export interface FamilyConfig {
   familyToken: string;
   familyKey: CryptoKey; // общий E2E-ключ семьи
   familyName: string;
+  // Новое название, пока сервер его не подтвердил. Поле локальное: с чужим
+  // familyName рядом (правила версия, не знающая поля) — уже не в счёт.
+  unsentName?: string;
   selfMemberId: string; // стабильный uuid этого пользователя в семье
   lastSeq: number; // курсор: последний полученный seq из DO-комнаты
   lastReadSeq: number; // до какого seq Я прочитал чат (для бейджа непрочитанного)

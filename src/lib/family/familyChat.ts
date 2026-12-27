@@ -794,7 +794,7 @@ class FamilyEngine {
             // без сокета не уходит, и отправитель не видел галочек.
             if (this.lastReadSeqMem > (mine?.seq ?? 0)) this.trySendFrame({ type: 'seen', seq: this.lastReadSeqMem });
           }
-          if (m.name) void patchFamilyConfig(this.familyId, { familyName: String(m.name) });
+          void this.adoptName(String(m.name ?? ''), true);
           this.startPing(sock);
           if (away) this.sendAway(); // новый сокет поднялся в фоне
           this.flushSignals(); // сигналы звонка — первыми: звонок ждёт их секунды, а не минуты
@@ -806,7 +806,7 @@ class FamilyEngine {
           this.setPresence(Array.isArray(m.online) ? m.online : []);
           this.setLastSeen(m.lastSeen);
         } else if (m.type === 'name') {
-          void patchFamilyConfig(this.familyId, { familyName: String(m.name ?? '') });
+          void this.adoptName(String(m.name ?? ''));
         } else if (m.type === 'read') {
           if (m.memberId && typeof m.seq === 'number') {
             this.setReadFor(m.memberId, m.seq);
@@ -1227,13 +1227,27 @@ class FamilyEngine {
   }
 
   async renameFamily(name: string): Promise<void> {
-    const trimmed = name.trim();
+    const trimmed = name.trim().slice(0, 60).trim(); // как у сервера: иначе не узнать своё в ответе
     if (!trimmed) return;
     const c = await this.cfg();
     if (!c) return;
-    await patchFamilyConfig(this.familyId, { familyName: trimmed }); // оптимистично
+    await patchFamilyConfig(this.familyId, { familyName: trimmed, unsentName: trimmed }); // оптимистично
     this.trySendFrame({ type: 'rename', name: trimmed });
     if (!this.ws || this.ws.readyState !== WebSocket.OPEN) void this.connect();
+  }
+
+  /** Название с сервера. Своё, введённое без связи, оно не перебивает: при
+   *  подключении (resend) своё уходит ещё раз, пока сервер его не повторит. */
+  private async adoptName(name: string, resend = false): Promise<void> {
+    let unsent: string | undefined;
+    await db.family.update(this.familyId, (c) => {
+      if (c.unsentName && c.unsentName === c.familyName && c.unsentName !== name) unsent = c.unsentName;
+      else if (name) {
+        c.familyName = name;
+        delete c.unsentName;
+      }
+    });
+    if (unsent && resend) this.trySendFrame({ type: 'rename', name: unsent });
   }
 
   markSeen(seq: number): void {

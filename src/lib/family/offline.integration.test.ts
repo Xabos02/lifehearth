@@ -53,6 +53,8 @@ interface Room {
   consumeTicket: (ticket: string) => { memberId: string } | null;
   webSocketMessage: (ws: unknown, raw: string) => Promise<void>;
   ingest: (item: Record<string, unknown>, author: string) => Promise<unknown>;
+  roomName: () => string | null;
+  sql: { exec: (q: string, ...p: unknown[]) => unknown };
 }
 let room: Room;
 let sockets: ServerSocket[] = [];
@@ -218,6 +220,7 @@ function oldPhone(memberId: string) {
       void _seq;
       await say({ channel: 'task', itemId: id, ciphertext: await encFamily(await cfg(), rest) });
     },
+    rename: (name: string) => room.webSocketMessage(sock, JSON.stringify({ type: 'rename', name })),
     /** Лента, как её рисует телефон: место — по первому номеру, текст — последний. */
     async feed(): Promise<string[]> {
       const rows = new Map<string, { seq: number; p: { text: string; deletedAt?: string | null; system?: boolean } }>();
@@ -611,5 +614,54 @@ describe('строка группы', () => {
   it('две записи в один миг не стирают друг друга', async () => {
     await Promise.all([patchFamilyConfig(F, { familyName: 'Дача 2027' }), patchFamilyConfig(F, { lastSeq: 7 })]);
     expect(await cfg()).toMatchObject({ familyName: 'Дача 2027', lastSeq: 7 });
+  });
+});
+
+describe('название группы, введённое без связи', () => {
+  const names = () => sent.filter((f) => f.type === 'rename').map((f) => f.name);
+
+  it('доходит, когда связь вернулась, и не откатывается к серверному', async () => {
+    await online();
+    await chat.renameFamily(F, 'Дом');
+    await until(() => room.roomName() === 'Дом', 'имя на сервере');
+    offline();
+    await chat.renameFamily(F, 'Дача 2027');
+    sent = [];
+    await online();
+    expect(room.roomName()).toBe('Дача 2027');
+    expect((await cfg()).familyName).toBe('Дача 2027');
+    expect(names()).toEqual(['Дача 2027']);
+    // Подтверждено — дальше чужое название принимаем как обычно и своё не шлём.
+    offline();
+    room.sql.exec('INSERT OR REPLACE INTO meta (k, v) VALUES (?, ?)', 'room_name', 'Гараж');
+    sent = [];
+    await online();
+    expect((await cfg()).familyName).toBe('Гараж');
+    expect(names()).toEqual([]);
+  });
+
+  it('чужое, разминувшееся с моим в пути, моё не перебивает; следующее чужое — принимается', async () => {
+    await online();
+    PhoneWS.onTheWay = (fr) => {
+      if (fr.type !== 'rename') return undefined;
+      PhoneWS.onTheWay = null;
+      return bob.rename('Гараж');
+    };
+    await chat.renameFamily(F, `  ${'Д'.repeat(59)} и ещё длиннее `); // сервер обрежет до 60 знаков
+    await sleep(100);
+    expect((await cfg()).familyName).toBe('Д'.repeat(59));
+    expect(room.roomName()).toBe('Д'.repeat(59));
+    await bob.rename('Гараж');
+    await until(async () => (await cfg()).familyName === 'Гараж', 'чужое название');
+  });
+
+  it('пропавшее в мёртвом сокете уходит снова', async () => {
+    await online();
+    PhoneWS.last!.dead = true;
+    await chat.renameFamily(F, 'Дача 2027');
+    offline();
+    await online();
+    expect(room.roomName()).toBe('Дача 2027');
+    expect((await cfg()).familyName).toBe('Дача 2027');
   });
 });
