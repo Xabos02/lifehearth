@@ -61,12 +61,14 @@ function withMine(theirs: FamilyTask, mine: FamilyTask, unsent: Unsent): FamilyT
  *  from.inFlight — моя отправка ещё в пути: пришедшая версия опередила её на
  *  сервере, и моей правки в ней быть не могло.
  *  from.replaced — было ли поле таким до моей же недавней правки, уже
- *  подтверждённой: тогда пришедшая версия собрана ещё без неё. */
+ *  подтверждённой: тогда пришедшая версия собрана ещё без неё.
+ *  Время — у версии, а не у поля: другой сменил название раньше меня, а позже
+ *  отметил «выполнено» — останется его название. Моё отброшенное — в lost. */
 export function mergeTask(
   mine: FamilyTask,
   theirs: FamilyTask,
   from: { at: string; self: boolean; inFlight: boolean; replaced: (f: string, v: unknown) => boolean },
-): FamilyTask {
+): { row: FamilyTask; lost: Partial<FamilyTask> | null } {
   // Моё же прежнее значение в чужой версии — не чужая правка: кадр дошёл, а
   // ответ потерялся, и другой правил дело уже поверх него.
   const theirsChanged = (f: Field) => {
@@ -74,16 +76,23 @@ export function mergeTask(
     return ![u ? u.was : mine[f], ...(u?.own ?? [])].some((v) => same(v, theirs[f])) && !from.replaced(f, theirs[f]);
   };
   // Версия целиком такая, какой дело было до моих правок. Те из них, что ушли в
-  // сокет раньше неё, другой, значит, видел и вернул как было: решение за ним.
+  // сокет раньше неё, другой, скорее всего, видел и вернул как было: решение за
+  // ним. Сокет мог быть и мёртвым — тогда не видел, поэтому об этом говорим (lost).
   // ponytail: вернул одно и заодно изменил другое — не отличить от «моей правки
   // не видел», остаётся моя. Точно — только время каждого поля в самой записи.
   const undone = !from.inFlight && FIELDS.every((f) => same(theirs[f], mine.unsent?.[f] ? mine.unsent[f].was : mine[f]));
   const unsent: Unsent = {};
+  const dropped: Partial<FamilyTask> = {};
   for (const [f, u] of Object.entries(mine.unsent ?? {}) as [Field, NonNullable<Unsent[string]>][]) {
     if (same(mine[f], theirs[f])) continue; // уже у всех
-    // theirs.seq > u.seq: ту же версию сервер присылает и второй раз, если связь моргнула.
-    if (undone && u.sent && theirs.seq > u.seq && from.at > u.at && f !== 'deletedAt') continue; // удалённое вернуть нельзя
-    if (theirsChanged(f) && (from.at > u.at || (!from.self && same(mine[f], u.was)))) continue;
+    if (
+      // theirs.seq > u.seq: ту же версию сервер присылает и второй раз, если связь моргнула.
+      (undone && u.sent && theirs.seq > u.seq && from.at > u.at && f !== 'deletedAt') || // удалённое вернуть нельзя
+      (theirsChanged(f) && (from.at > u.at || (!from.self && same(mine[f], u.was))))
+    ) {
+      if (u.own && !same(mine[f], u.was)) Object.assign(dropped, { [f]: mine[f] });
+      continue;
+    }
     unsent[f] = { ...u, was: theirs[f], seq: theirs.seq };
   }
   for (const f of FIELDS) {
@@ -94,10 +103,19 @@ export function mergeTask(
   }
   if (theirs.deletedAt && !mine.deletedAt) {
     const removed = theirs.deletedAt;
-    if (!CONTENT.some((f) => unsent[f] && (!from.self || unsent[f].at > removed))) return theirs;
+    if (!CONTENT.some((f) => unsent[f] && (!from.self || unsent[f].at > removed))) return { row: theirs, lost: worthTelling(mine, theirs, dropped) };
     unsent.deletedAt = { was: theirs.deletedAt, seq: theirs.seq, at: unsentAt(mine)! };
   }
-  return withMine(theirs, mine, unsent);
+  const row = withMine(theirs, mine, unsent);
+  return { row, lost: worthTelling(mine, row, dropped) };
+}
+
+/** О чём из отброшенного сказать, значениями для «Вернуть». Молчим, когда терять
+ *  нечего: дело я удалил сам, выполнили оба, сдвинут только порядок в списке. */
+function worthTelling(mine: FamilyTask, row: FamilyTask, dropped: Partial<FamilyTask>): Partial<FamilyTask> | null {
+  if (mine.deletedAt) return null;
+  if (CONTENT.some((f) => f in dropped)) return row.deletedAt ? { ...dropped, deletedAt: null } : dropped;
+  return 'completedAt' in dropped && !row.deletedAt && !(mine.completedAt && row.completedAt) ? dropped : null;
 }
 
 /** Вернулось эхо моей же отправки. Нового в нём нет: чем строка здесь от него

@@ -201,6 +201,8 @@ export const EN: Record<string, string> = {
   '{name} теперь в группе': '{name} is now in the group',
   'Группа теперь называется «{name}»': 'The group is now called “{name}”',
   'Задача «{title}» осталась: её изменил другой участник': 'The task “{title}” is still here: someone else changed it',
+  'Вашу правку задачи «{title}» заменили': 'Your change to the task “{title}” was replaced',
+  'Ваши правки заменили: {titles}': 'Your changes were replaced: {titles}',
   'Голосовое сообщение': 'Voice message',
   'Сообщение': 'Message',
   'Не удалось скопировать. Выделите текст вручную': "Couldn't copy. Select the text manually",

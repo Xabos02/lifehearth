@@ -472,6 +472,7 @@ class FamilyEngine {
     // Дела, где после сведения осталось своё, ещё не дошедшее до сервера.
     const unsentTasks = new Set<string>();
     const kept: FamilyTask[] = []; // были удалены здесь, а чужая правка их вернула
+    const replaced: ReplacedEdit[] = []; // моя правка уступила чужой
     await db.transaction('rw', db.familyMessages, db.familyTasks, db.familyMembers, async () => {
       for (const { it, p } of decoded) {
         if (it.channel === 'msg') {
@@ -513,12 +514,15 @@ class FamilyEngine {
             row = confirmTask(local, row, it.createdAt);
             for (const [f, u] of Object.entries(local.unsent ?? {})) for (const v of u!.own ? [u!.was, ...u!.own] : []) this.replaced.set(key(f, v), Date.now());
           } else if (local?.seq === 0 && local.unsent) {
-            row = mergeTask(local, row, {
+            const self = it.senderMemberId === c.selfMemberId;
+            const merged = mergeTask(local, row, {
               at: it.createdAt,
-              self: it.senderMemberId === c.selfMemberId,
+              self,
               inFlight: this.isTaskInFlight(it.itemId),
               replaced: (f, v) => Date.now() - (this.replaced.get(key(f, v)) ?? 0) < OVERLAP_MS,
             });
+            row = merged.row;
+            if (merged.lost && !self) replaced.push({ id: row.id, title: row.title, mine: merged.lost });
           }
           if (row.unsent) unsentTasks.add(row.id);
           if (local?.deletedAt && !row.deletedAt && it.senderMemberId !== c.selfMemberId) kept.push(row);
@@ -530,6 +534,7 @@ class FamilyEngine {
       }
     });
     for (const task of kept) taskKeptListeners.forEach((l) => l(this.familyId, task.id, task.title));
+    if (replaced.length) taskReplacedListeners.forEach((l) => l(this.familyId, replaced));
     // На живой связи своё остаётся, когда чужая правка разминулась с моей в пути:
     // на сервере лежит моя версия, без неё. Шлём сведённую — но не раньше, чем
     // вернётся эхо последней отправки. Историю подключения досылает resendOutbox.
@@ -1324,6 +1329,20 @@ const taskKeptListeners = new Set<(familyId: string, taskId: string, title: stri
 export function subscribeTaskKept(fn: (familyId: string, taskId: string, title: string) => void): () => void {
   taskKeptListeners.add(fn);
   return () => taskKeptListeners.delete(fn);
+}
+
+/** Моя неотправленная правка, уступившая чужой: какими были мои поля. */
+export interface ReplacedEdit {
+  id: string;
+  title: string;
+  mine: Partial<FamilyTask>;
+}
+// Слушатели «вашу правку заменили» (подсказка с «Вернуть»). Пачкой: плашка на
+// экране одна, и из нескольких подряд человек увидел бы только последнюю.
+const taskReplacedListeners = new Set<(familyId: string, edits: ReplacedEdit[]) => void>();
+export function subscribeTaskReplaced(fn: (familyId: string, edits: ReplacedEdit[]) => void): () => void {
+  taskReplacedListeners.add(fn);
+  return () => taskReplacedListeners.delete(fn);
 }
 
 // «Приложение в фоне» — для звонков (ставит CallRunner). Свёрнутое на iOS

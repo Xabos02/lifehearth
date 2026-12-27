@@ -1,8 +1,8 @@
 import { useEffect } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { listFamilyConfigs } from '../lib/family/familyState';
-import { connectAllFamilies, disconnectAllFamilies, subscribeIncoming, subscribeTaskKept } from '../lib/family/familyChat';
-import { deleteFamilyTask } from '../lib/family/familyRepo';
+import { connectAllFamilies, disconnectAllFamilies, subscribeIncoming, subscribeTaskKept, subscribeTaskReplaced } from '../lib/family/familyChat';
+import { deleteFamilyTask, updateFamilyTask } from '../lib/family/familyRepo';
 import { armSoundUnlock, playMessageSound } from '../lib/sounds';
 import { useConsent } from '../lib/consent';
 import { t } from '../lib/i18n';
@@ -29,6 +29,27 @@ export function FamilyRunner() {
         toast(t('Задача «{title}» осталась: её изменил другой участник', { title }), {
           action: { label: t('Удалить'), onClick: () => void deleteFamilyTask(familyId, taskId) },
         }),
+      ),
+    [toast],
+  );
+
+  // Моя правка, сделанная без связи, уступила чужой: сказать и дать вернуть.
+  useEffect(
+    () =>
+      subscribeTaskReplaced((familyId, edits) =>
+        toast(
+          edits.length === 1
+            ? t('Вашу правку задачи «{title}» заменили', { title: edits[0].title })
+            : t('Ваши правки заменили: {titles}', { titles: edits.map((e) => `«${e.title}»`).join(', ') }),
+          {
+            action: {
+              label: t('Вернуть'),
+              onClick: () => {
+                for (const e of edits) void updateFamilyTask(familyId, e.id, e.mine, e.mine.completedAt ? 'done' : undefined);
+              },
+            },
+          },
+        ),
       ),
     [toast],
   );

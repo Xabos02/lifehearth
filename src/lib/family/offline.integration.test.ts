@@ -680,6 +680,105 @@ describe('общее дело: пустое «Сохранить»', () => {
   });
 });
 
+describe('общее дело: мою неотправленную правку заменили — об этом сказано, и её можно вернуть', () => {
+  function replaced() {
+    const seen: { id: string; title: string; mine: Partial<FamilyTask> }[] = [];
+    const off = chat.subscribeTaskReplaced((_f, edits) => seen.push(...edits));
+    return { seen, off };
+  }
+  /** Правка в «замороженный» сокет: числится ушедшей, на сервере её нет. */
+  async function intoDeadSocket(edit: () => Promise<void>) {
+    PhoneWS.last!.dead = true;
+    await edit();
+    offline();
+    await sleep(5);
+  }
+
+  it('кадр пропал в мёртвом сокете, а другой нажал «Сохранить», ничего не изменив', async () => {
+    const id = await shared();
+    const r = replaced();
+    await intoDeadSocket(() => updateFamilyTask(F, id, { title: 'Моё' }));
+    await bob.edit(id, {});
+    await online();
+    expect(r.seen).toEqual([{ id, title: 'Купить хлеб', mine: { title: 'Моё' } }]);
+    await updateFamilyTask(F, id, r.seen[0].mine); // «Вернуть»
+    await settled();
+    expect((await mine(id))?.title).toBe('Моё');
+    expect((await bob.task(id)).title).toBe('Моё');
+    r.off();
+  });
+
+  it('другой сменил название раньше меня, а отметку поставил позже: названо и моё название', async () => {
+    const id = await shared();
+    const r = replaced();
+    offline();
+    await bob.edit(id, { title: 'Боба' });
+    await sleep(5);
+    await updateFamilyTask(F, id, { title: 'Моё', notes: 'моя заметка' });
+    await sleep(5);
+    await bob.edit(id, { completedAt: '2026-12-27T11:00:00.000Z', completedBy: 'bob' });
+    await online();
+    expect(await mine(id)).toMatchObject({ title: 'Боба', notes: 'моя заметка', completedBy: 'bob' });
+    expect(r.seen).toEqual([{ id, title: 'Боба', mine: { title: 'Моё' } }]);
+    r.off();
+  });
+
+  it('несколько дел сразу — одним сообщением', async () => {
+    const a = await shared();
+    const b = await shared();
+    const calls: string[][] = [];
+    const off = chat.subscribeTaskReplaced((_f, edits) => calls.push(edits.map((e) => e.id).sort()));
+    offline();
+    for (const id of [a, b]) await updateFamilyTask(F, id, { notes: 'моя' });
+    await sleep(5);
+    for (const id of [a, b]) await bob.edit(id, { notes: 'Боба' });
+    await online();
+    expect(calls).toEqual([[a, b].sort()]);
+    off();
+  });
+
+  it('другой и сменил название, и удалил: «Вернуть» возвращает дело с моим', async () => {
+    const id = await shared();
+    const r = replaced();
+    offline();
+    await updateFamilyTask(F, id, { title: 'Моё' });
+    await sleep(5);
+    await bob.edit(id, { title: 'Боба' });
+    await bob.edit(id, { deletedAt: new Date().toISOString() });
+    await online();
+    expect((await mine(id))?.deletedAt).toBeTruthy();
+    expect(r.seen).toHaveLength(1);
+    await updateFamilyTask(F, id, r.seen[0].mine);
+    await settled();
+    expect(await bob.task(id)).toMatchObject({ title: 'Моё', deletedAt: null });
+    r.off();
+  });
+
+  it('терять было нечего — молчит: сам вернул как было, выполнили оба, сдвинут порядок, сам удалил, правил сам на другом устройстве', async () => {
+    const [back, both, order, removed, own] = [await shared(), await shared(), await shared(), await shared(), await shared()];
+    const other = oldPhone((await cfg()).selfMemberId);
+    for (const x of bob.items) other.items.push(x);
+    const r = replaced();
+    offline();
+    await updateFamilyTask(F, back, { title: 'Моё' });
+    await updateFamilyTask(F, back, { title: 'Купить хлеб' });
+    await toggleFamilyTask(F, (await mine(both))!);
+    await updateFamilyTask(F, order, { sortOrder: 1 });
+    await updateFamilyTask(F, removed, { title: 'Моё' });
+    await deleteFamilyTask(F, removed);
+    await updateFamilyTask(F, own, { title: 'Моё' });
+    await sleep(5);
+    await bob.edit(back, { title: 'Боба' });
+    await bob.edit(both, { completedAt: '2026-12-27T11:00:00.000Z', completedBy: 'bob' });
+    await bob.edit(order, { sortOrder: 2 });
+    await bob.edit(removed, { title: 'Боба' });
+    await other.edit(own, { title: 'Моё позже' });
+    await online();
+    expect(r.seen).toEqual([]);
+    r.off();
+  });
+});
+
 describe('общее дело: один удалил, другой изменил', () => {
   function kept() {
     const seen: string[] = [];

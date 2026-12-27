@@ -343,6 +343,38 @@ test('удалённое без связи дело, которое измени
   await expect(row(page, 'Позвонить бабушке')).toHaveCount(0);
 });
 
+test('мою правку без связи заменила чужая — плашка говорит об этом и возвращает мою', async ({ page }) => {
+  await openApp(page, '/more/family');
+  await seed(page);
+  // Связи нет: переименовываю. Позже Отец назвал дело по-своему — его версия ждёт на сервере.
+  const ciphertext = await page.evaluate(async () => {
+    const { db } = await import('/src/db/db.ts');
+    const { updateFamilyTask } = await import('/src/lib/family/familyRepo.ts');
+    const { encFamily } = await import('/src/lib/family/familyKeys.ts');
+    const theirs = { ...(await db.familyTasks.get('b')), title: 'Позвонить бабушке в шесть' };
+    await updateFamilyTask('f1', 'b', { title: 'Позвонить бабушке утром' });
+    return encFamily((await db.family.get('f1'))!, theirs);
+  });
+  await expect(row(page, 'Позвонить бабушке утром')).toBeVisible();
+
+  await page.route(/\/family\/ticket/, (r) => r.fulfill({ json: { ticket: 't' } }));
+  await page.routeWebSocket(/\/family\/ws/, (ws) => {
+    ws.onMessage((m) => {
+      if (JSON.parse(String(m)).type !== 'hello') return;
+      const item = { seq: 9, channel: 'task', itemId: 'b', senderMemberId: 'p1', createdAt: new Date().toISOString(), ciphertext };
+      ws.send(JSON.stringify({ type: 'backfill', items: [item], hasMore: false }));
+      ws.send(JSON.stringify({ type: 'ready', online: ['me'] }));
+    });
+  });
+  await page.reload();
+
+  const toast = page.getByRole('status').filter({ hasText: 'Вашу правку задачи «Позвонить бабушке в шесть» заменили' });
+  await expect(toast).toBeVisible();
+  await expect(row(page, 'Позвонить бабушке в шесть')).toBeVisible();
+  await toast.getByRole('button', { name: 'Вернуть', exact: true }).click();
+  await expect(row(page, 'Позвонить бабушке утром')).toBeVisible();
+});
+
 test('форма, открытая до чужой правки, сохраняет только то, что в ней изменили', async ({ page }) => {
   await openApp(page, '/more/family');
   await seed(page);
