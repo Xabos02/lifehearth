@@ -36,11 +36,12 @@ async function seedDays(page: Page, nights = 15) {
 }
 
 /** Три менструации по пять дней через 28 — два завершённых цикла, и силы на
- *  каждый день: 2 в менструацию, 4 в остальные. */
+ *  каждый день: 2 в менструацию, 4 в остальные. Перед ними «65 дней»: одну
+ *  менструацию не отметили, и раздел такой цикл не учитывает. */
 async function seedCycles(page: Page) {
-  const starts = [day(66), day(38), day(10)];
+  const starts = [day(131), day(66), day(38), day(10)];
   const period = starts.flatMap((s) => [0, 1, 2, 3, 4].map((i) => addDaysKey(s, i)));
-  const marks = Array.from({ length: 67 }, (_, i) => day(i)).map((date) => ({ date, level: period.includes(date) ? 2 : 4 }));
+  const marks = Array.from({ length: 132 }, (_, i) => day(i)).map((date) => ({ date, level: period.includes(date) ? 2 : 4 }));
   await page.evaluate(
     async ({ period, marks }) => {
       const { db } = await import('/src/db/db.ts');

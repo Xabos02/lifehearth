@@ -68,6 +68,8 @@ describe('данные цикла не покидают устройство', (
       for (const t of CYCLE_TABLES) {
         expect(body, `${file} обращается к ${t}`).not.toContain(`db.${t}`);
       }
+      // И не через готовый расчёт раздела: useCycleData, lib/cycle, cycleTypes.
+      expect(body, `${file} берёт код раздела`).not.toMatch(/from '[^']*cycle/i);
     }
   });
 

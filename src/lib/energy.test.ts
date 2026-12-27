@@ -299,6 +299,12 @@ describe('aroundWorkout', () => {
     expect(aroundWorkout([...felt(range(0, 6)), ...felt([5])], WINDOW)).toBeNull();
   });
 
+  it('средняя — по тренировкам, число — по дням', () => {
+    // В день с двумя тренировками обе отметки на равных, а дней по-прежнему семь.
+    const twice = [...felt(range(0, 7)), workout(day(6), { feelBefore: 4, feelAfter: 4 })];
+    expect(aroundWorkout(twice, WINDOW)).toEqual([{ avg: 18 / 8, n: 7 }, { avg: 4, n: 7 }]);
+  });
+
   it('отмечено только до или только после — не пара', () => {
     const half = [workout(day(6), { feelBefore: 1 }), workout(day(7), { feelAfter: 1 }), workout(day(8))];
     expect(aroundWorkout([...felt(range(0, 6)), ...half], WINDOW)).toBeNull();

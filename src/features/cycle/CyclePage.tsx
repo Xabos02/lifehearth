@@ -308,7 +308,9 @@ export function CyclePage() {
                 просил, не должно быть даже запроса к таблицам привычек и сил
                 из этого раздела. */}
             {settings.integrations.energyCorrelation && (
-              <CycleEnergyCard cycles={data.cycles} />
+              // Те же циклы, что в «Статистике» выше: в цикле с пропущенной
+              // менструацией её дни ушли бы в «Остальные».
+              <CycleEnergyCard cycles={data.cycles.filter((c) => data.eligible.has(c.startDate))} />
             )}
             {settings.integrations.habitsCorrelation && (
               <CycleHabitsCard cycles={data.cycles} />
