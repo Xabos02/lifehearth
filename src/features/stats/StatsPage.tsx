@@ -1,10 +1,11 @@
 import { useMemo, useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
+import type { Table } from 'dexie';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useLoaded } from '../../hooks/useLoaded';
 import { db } from '../../db/db';
 import { alive } from '../../db/repo';
-import type { Goal, LearningItem, Task } from '../../db/types';
+import type { BaseEntity, Goal, LearningItem, Task } from '../../db/types';
 import { addDaysKey, fromKey, todayKey, toKey, WEEKDAY_LABELS } from '../../lib/dates';
 import { getISODay } from 'date-fns';
 import { goalProgress } from '../../lib/progress';
@@ -16,11 +17,13 @@ import { ICON } from '../../components/ui/icons';
 import { EmptyState } from '../../components/ui/EmptyState';
 import { useToast } from '../../components/ui/toastContext';
 import { IconButton } from '../../components/ui/IconButton';
+import { confirmAction } from '../../components/ui/confirmStore';
 import { EnergyStatsCard } from '../energy/EnergyStatsCard';
 import { compactDuration, formatDuration } from '../../lib/duration';
 import { t } from '../../lib/i18n';
 import { GFaArrowUpFromBracket, GFaChevronDown, GFaFileLines } from '../../components/ui/glyphs';
 import { SECTION_BY_ID } from '../../lib/sections';
+import { efficiency } from './efficiency';
 
 const StatsIcon = SECTION_BY_ID.get('stats')!.icon;
 
@@ -53,7 +56,7 @@ function computeTaskStats(tasks: Task[]): TaskStats {
 }
 
 interface TaskBreakdown {
-  total: number; // активных (не удалённых)
+  total: number; // всего задач за всё время, вместе с выполненными и замороженными
   completed: number; // выполнено полностью
   open: number; // не выполнено
   partial: number; // выполнено не полностью (чеклист начат, но не закончен)
@@ -63,7 +66,6 @@ interface TaskBreakdown {
   dueToday: number; // срок — сегодня
   noDate: number; // без срока (из невыполненных)
   deleted: number; // в корзине
-  completionRate: number; // % выполнения (выполнено / выполнено+открыто)
   avgChecklist: number; // средний прогресс по всем пунктам чеклистов, %
 }
 
@@ -82,7 +84,9 @@ function computeTaskBreakdown(tasks: Task[], deleted: number): TaskBreakdown {
   let skipped = 0;
 
   for (const t of tasks) {
-    if (t.frozenAt) continue; // замороженные на паузе — в статистике не учитываем
+    // Замороженные на паузе — в статистике не учитываем. Закрытая из заморозки
+    // («Календарь», цель) — уже сделанная: так её считают и кольцо, и отчёт.
+    if (t.frozenAt && !t.completedAt) continue;
     const items = t.checklist ?? [];
     const done = items.filter((c) => c.done).length;
     checkTotal += items.length;
@@ -103,9 +107,8 @@ function computeTaskBreakdown(tasks: Task[], deleted: number): TaskBreakdown {
     }
   }
 
-  const closed = completed + open;
   return {
-    total: tasks.filter((t) => !t.frozenAt).length,
+    total: tasks.length,
     completed,
     open,
     partial,
@@ -115,7 +118,6 @@ function computeTaskBreakdown(tasks: Task[], deleted: number): TaskBreakdown {
     dueToday,
     noDate,
     deleted,
-    completionRate: closed === 0 ? 0 : Math.round((completed / closed) * 100),
     avgChecklist: checkTotal === 0 ? 0 : Math.round((checkDone / checkTotal) * 100),
   };
 }
@@ -234,7 +236,14 @@ export function StatsPage() {
   // сам (EnergyStatsCard). Иначе человек, который неделю отмечал энергию и
   // больше ничем не пользовался, открывал бы статистику и видел «нет данных».
   const energyRaw = useLiveQuery(() => db.energyLogs.toArray(), []);
-  const loaded = useLoaded(tasksRaw, goalsRaw, learningRaw, expensesRaw, energyRaw);
+  // Этого на экране нет, но есть в отчёте: без проверки тот, кто ведёт только
+  // привычки или заметки, видел бы «нет данных» и до отчёта не доходил.
+  const hasOther = useLiveQuery(async () => {
+    const tables = [db.habits, db.workouts, db.metricLogs, db.notes, db.savingsGoals, db.placeItems] as Table<BaseEntity>[];
+    const rows = await Promise.all(tables.map((table) => table.filter((r) => !r.deletedAt).first()));
+    return rows.some(Boolean);
+  }, []);
+  const loaded = useLoaded(tasksRaw, goalsRaw, learningRaw, expensesRaw, energyRaw, hasOther);
   const allTasks = tasksRaw ?? [];
   const tasks = alive(allTasks);
   const deletedTasks = allTasks.length - tasks.length;
@@ -245,8 +254,26 @@ export function StatsPage() {
   const [moreOpen, setMoreOpen] = useState(false);
 
   async function handleShareReport() {
-    const md = await buildReport();
-    const file = new File([md], reportFilename(), { type: 'text/markdown' });
+    const { text, measures, money } = await buildReport();
+    const file = new File([text], reportFilename(), { type: 'text/markdown' });
+    // Замеры здоровья и деньги — личное: что внутри, говорим до отправки. Файл
+    // уже собран: iPhone открывает «Поделиться» только сразу после касания.
+    const personal = [
+      measures.length > 0 && t('замеры здоровья — {list}', { list: measures.join(', ').toLowerCase() }),
+      money.length > 0 && t('деньги — {list}', { list: money.join(', ').toLowerCase() }),
+    ].filter(Boolean);
+    if (
+      personal.length > 0 &&
+      !(await confirmAction({
+        title: t('Поделиться отчётом?'),
+        message: t('Внутри личное: {list}. Файл не зашифрован: его прочитает каждый, к кому он попадёт.', {
+          list: personal.join('; '),
+        }),
+        confirmLabel: t('Поделиться'),
+        danger: false,
+      }))
+    )
+      return;
 
     // share-шит — только на iOS (там это путь в «Файлы»); на десктопе
     // системный share-диалог блокирует страницу, качаем напрямую
@@ -277,6 +304,7 @@ export function StatsPage() {
 
   const taskStats = useMemo(() => computeTaskStats(tasks), [tasks]);
   const taskBreakdown = useMemo(() => computeTaskBreakdown(tasks, deletedTasks), [tasks, deletedTasks]);
+  const eff = useMemo(() => efficiency(tasks, todayKey()), [tasks]);
   const taskTime = useMemo(() => computeTaskTime(tasks), [tasks]);
 
   const tasksByGoal = useMemo(() => {
@@ -331,7 +359,8 @@ export function StatsPage() {
     goals.length === 0 &&
     learning.length === 0 &&
     expenses.length === 0 &&
-    alive(energyRaw ?? []).length === 0;
+    alive(energyRaw ?? []).length === 0 &&
+    !hasOther;
 
   // Пока не ответил хотя бы один источник — только оболочка экрана. Иначе
   // выбор был бы между двумя вспышками: ложное «нет данных» или графики,
@@ -354,7 +383,15 @@ export function StatsPage() {
     );
   }
 
-  // Полоса статусов: доли не пересекаются и в сумме дают все активные задачи.
+  // Что в процент не вошло — отдельными числами: дело не пропадает молча.
+  const uncounted = [
+    eff.noDate > 0 && t('без срока\u00A0—\u00A0{n}', { n: eff.noDate }),
+    eff.later > 0 && t('на будущее\u00A0—\u00A0{n}', { n: eff.later }),
+    eff.older > 0 && t('просрочены 30\u00A0дней и дольше\u00A0—\u00A0{n}', { n: eff.older }),
+    eff.frozen > 0 && t('заморожены\u00A0—\u00A0{n}', { n: eff.frozen }),
+  ].filter(Boolean);
+
+  // Полоса статусов: доли не пересекаются и в сумме дают все задачи, кроме замороженных.
   // Просроченная задача с начатым чек-листом — «просрочено», а не «частично»:
   // срок важнее, и одна задача не должна занимать два отрезка.
   const b = taskBreakdown;
@@ -385,10 +422,10 @@ export function StatsPage() {
         <section className="card p-5" aria-labelledby="stats-eff">
           <div className="flex items-center gap-5">
             <div className="relative">
-              <ProgressRing value={b.completionRate} size={104} strokeWidth={7} label="" />
+              <ProgressRing value={eff.rate ?? 0} size={104} strokeWidth={7} label="" />
               <span className="pointer-events-none absolute inset-0 flex items-center justify-center text-3xl font-light tabular-nums">
-                {b.completionRate}
-                <span className="text-sm text-lh-text-secondary">%</span>
+                {eff.rate ?? '—'}
+                {eff.rate !== null && <span className="text-sm text-lh-text-secondary">%</span>}
               </span>
             </div>
             <div className="min-w-0">
@@ -396,20 +433,27 @@ export function StatsPage() {
                 {t('Эффективность')}
               </h2>
               <p className="mt-0.5 text-lg font-light leading-tight">
-                {b.total === 0
-                  ? t('Активных задач пока нет')
-                  : t('Выполнено {done} из {total}', { done: b.completed, total: b.total })}
+                {eff.rate === null
+                  ? t('За 30 дней считать пока нечего')
+                  : t('Сделано {done} из {total} за\u00A030\u00A0дней', { done: eff.done, total: eff.total })}
               </p>
               {b.dueToday > 0 && (
                 <p className="mt-1.5 text-xs text-lh-text-secondary tabular-nums">
                   {t('Срок сегодня: {n}', { n: b.dueToday })}
                 </p>
               )}
+              {uncounted.length > 0 && (
+                <p className="mt-1.5 text-xs text-lh-text-secondary tabular-nums">
+                  {t('Не считаются открытые: {list}', { list: uncounted.join(', ') })}
+                </p>
+              )}
             </div>
           </div>
 
+          {/* Кольцо — за 30 дней, полоса — за всё время: без подписи два разных «выполнено» спорили бы. */}
+          <h3 className="mt-5 text-xs font-normal text-lh-text-secondary">{t('За всё время')}</h3>
           {segTotal > 0 && (
-            <div className="mt-5 flex h-2 gap-[2px] overflow-hidden rounded-full" aria-hidden="true">
+            <div className="mt-2 flex h-2 gap-[2px] overflow-hidden rounded-full" aria-hidden="true">
               {segments
                 .filter((x) => x.value > 0)
                 .map((x) => (
@@ -445,7 +489,7 @@ export function StatsPage() {
           </button>
           {moreOpen && (
             <div id="stats-more" className="mt-3 grid grid-cols-3 gap-2">
-              <StatTile value={b.total} label={t('всего активных')} />
+              <StatTile value={b.total} label={t('всего задач')} />
               <StatTile
                 value={b.skipped}
                 label={t('пропущено')}
