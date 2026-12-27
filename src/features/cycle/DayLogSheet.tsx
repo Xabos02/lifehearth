@@ -252,7 +252,7 @@ function DayLogForm({ date, onClose }: { date: string; onClose: () => void }) {
                 строки «Добавить» выглядело бы как потерянное название. */}
             {g === 'custom' && ownLabel && findSymptom(symptomDefs ?? [], ownLabel)?.enabled && (
               <p className="mt-1.5 px-1 text-sm text-lh-text-secondary" role="status">
-                {t('Такой симптом уже есть — «Добавить» отметит его')}
+                {t('Такой симптом уже есть в списке выше')}
               </p>
             )}
           </Group>

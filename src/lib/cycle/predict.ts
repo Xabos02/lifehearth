@@ -149,11 +149,11 @@ export function poolForPrediction(
     (c) => c.lengthDays! >= OUTLIER_MIN && c.lengthDays! <= OUTLIER_MAX,
   );
   // Исключённые вручную убираются после выбора фильтра: иначе «не считать» у
-  // одного цикла возвращало в расчёт другой, который выбросом и был. Но если в
-  // узком не осталось никого, считаем по оставшимся: значит, такие они и есть.
+  // одного цикла возвращало в расчёт другой, который выбросом и был. Но если
+  // среди оставшихся узких меньшинство, берём широкий: значит, такие они и есть.
   const counted = (list: Cycle[]) => list.filter((c) => c.excluded === 0);
   const pool = counted(narrow);
-  if (base.length > 0 && (narrow.length <= base.length / 2 || pool.length === 0)) {
+  if (base.length > 0 && (narrow.length <= base.length / 2 || pool.length < counted(base).length / 2)) {
     return {
       pool: counted(base.filter((c) => c.lengthDays! >= WIDE_MIN && c.lengthDays! <= WIDE_MAX)),
       widened: true,

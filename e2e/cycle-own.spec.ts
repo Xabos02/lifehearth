@@ -118,7 +118,7 @@ test('свой симптом: добавить, переименовать, у�
   for (let i = 0; i < 3; i++) await own('Усталость').click();
   await day.getByRole('button', { name: '+ Свой симптом', exact: true }).click();
   await day.getByLabel('Название симптома').fill('усталость');
-  await expect(day.getByText('Такой симптом уже есть — «Добавить» отметит его')).toBeVisible();
+  await expect(day.getByText('Такой симптом уже есть в списке выше')).toBeVisible();
   await day.getByRole('button', { name: 'Добавить', exact: true }).click();
   await expect(own('Усталость')).toHaveCount(1);
   await expect(own('Усталость')).toContainText('сильно');
