@@ -7,18 +7,21 @@ import type { FamilyTask, FamilyMember, Priority } from '../../db/types';
 import { PRESET_COLORS } from '../colors';
 import { getFamilyConfig } from './familyState';
 import { sendItem } from './familyChat';
+import { noteUnsent, same } from './taskMerge';
 import { cancelReminder, scheduleReminder, type ReminderTask } from '../push';
 import { t } from '../i18n';
 import { orderUnderHigh, renumberUnderHigh } from '../taskOrder';
 
-function stripMeta<T extends { id: string; seq: number; familyId: string; pendingNotify?: unknown }>(
+function stripMeta<T extends { id: string; seq: number; familyId: string; pendingNotify?: unknown; unsent?: unknown; deletedHere?: unknown }>(
   row: T,
-): Omit<T, 'id' | 'seq' | 'familyId' | 'pendingNotify'> {
-  const { id, seq, familyId, pendingNotify, ...rest } = row;
+): Omit<T, 'id' | 'seq' | 'familyId' | 'pendingNotify' | 'unsent' | 'deletedHere'> {
+  const { id, seq, familyId, pendingNotify, unsent, deletedHere, ...rest } = row;
   void id;
   void seq;
   void familyId;
-  void pendingNotify; // локальный флаг доставки, чужим устройствам он не нужен
+  void pendingNotify; // локальные пометки доставки, чужим устройствам они не нужны
+  void unsent;
+  void deletedHere;
   return rest;
 }
 
@@ -166,19 +169,28 @@ export async function updateFamilyTask(
   changes: Partial<FamilyTask>,
   notify?: 'done',
 ): Promise<void> {
-  const local = await db.familyTasks.get(id);
-  if (!local) return;
-  // Флаг повтора пуша «выполнена» ставится ДО отправки, а снимает его эхо
-  // сервера (applyBatch заменяет строку целиком, в шифротекст флаг не едет).
-  // Раньше он ставился, только если кадр не ушёл, — а кадр, ушедший в
-  // мёртвый, но ещё открытый сокет, считался ушедшим: задача доезжала при
-  // переподключении, пуш — никогда. Снятие галочки гасит флаг: иначе
-  // отложенный пуш объявит выполненной задачу, с которой отметку уже сняли.
-  const pendingNotify = changes.completedAt === null ? undefined : (notify ?? local.pendingNotify);
-  const next: FamilyTask = { ...local, ...changes, id, familyId, seq: 0, pendingNotify }; // seq=0 → неподтверждённая правка
-  await db.familyTasks.put(next);
-  syncReminder(local, next);
-  await sendItem(familyId, 'task', id, stripMeta(next), notify);
+  const at = new Date().toISOString();
+  let saved = null as { local: FamilyTask; next: FamilyTask } | null;
+  // Чтение и запись — одной операцией: иначе версия с сервера, пришедшая между
+  // ними, пропала бы под строкой, посчитанной без неё.
+  await db.familyTasks.update(id, (local, ctx) => {
+    // «Сохранить», ничего не изменив, — не правка. Копия дела с нынешним временем
+    // отменила бы чужую правку, которая ещё не дошла.
+    if (!notify && (Object.keys(changes) as (keyof FamilyTask)[]).every((f) => same(changes[f], local[f]))) return false;
+    // Флаг повтора пуша «выполнена» ставится ДО отправки, а снимает его эхо
+    // сервера (applyBatch заменяет строку целиком, в шифротекст флаг не едет).
+    // Раньше он ставился, только если кадр не ушёл, — а кадр, ушедший в
+    // мёртвый, но ещё открытый сокет, считался ушедшим: задача доезжала при
+    // переподключении, пуш — никогда. Снятие галочки гасит флаг: иначе
+    // отложенный пуш объявит выполненной задачу, с которой отметку уже сняли.
+    const pendingNotify = changes.completedAt === null ? undefined : (notify ?? local.pendingNotify);
+    const next: FamilyTask = { ...local, ...changes, id, familyId, seq: 0, pendingNotify, unsent: noteUnsent(local, changes, at) }; // seq=0 → неподтверждённая правка
+    saved = { local: { ...local }, next };
+    ctx.value = next;
+  });
+  if (!saved) return;
+  syncReminder(saved.local, saved.next);
+  await sendItem(familyId, 'task', id, stripMeta(saved.next), notify, at);
 }
 
 export async function toggleFamilyTask(familyId: string, task: FamilyTask): Promise<void> {
@@ -197,5 +209,5 @@ export async function toggleFamilyTask(familyId: string, task: FamilyTask): Prom
 }
 
 export async function deleteFamilyTask(familyId: string, id: string): Promise<void> {
-  await updateFamilyTask(familyId, id, { deletedAt: new Date().toISOString() });
+  await updateFamilyTask(familyId, id, { deletedAt: new Date().toISOString(), deletedHere: true });
 }

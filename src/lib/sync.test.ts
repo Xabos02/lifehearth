@@ -18,9 +18,9 @@ import 'fake-indexeddb/auto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const { db, DEFAULT_SETTINGS } = await import('../db/db');
-const { generateKey, encryptJSON, decryptJSON, exportKeyRaw, importKeyRaw, wireId, wireIdKey } = await import('./crypto');
-const { getSyncConfig, patchSyncConfig } = await import('./syncState');
-const { runSync, batchByBytes } = await import('./sync');
+const { generateKey, encodePairing, encryptJSON, decryptJSON, exportKeyRaw, importKeyRaw, wireId, wireIdKey } = await import('./crypto');
+const { clearSyncConfig, getSyncConfig, patchSyncConfig, saveSyncConfig } = await import('./syncState');
+const { runSync, batchByBytes, connectSync, unsentCount } = await import('./sync');
 const { liveQuery } = await import('dexie');
 
 const realFetch = globalThis.fetch;
@@ -33,6 +33,8 @@ function jsonRes(data: unknown): Response {
     headers: { 'Content-Type': 'application/json' },
   });
 }
+
+const jsonRes500 = () => new Response('{}', { status: 500 });
 
 /** Подменить сеть. Обработчик получает url и init, отвечает за оба эндпоинта. */
 function mockFetch(handler: FetchStub) {
@@ -629,6 +631,120 @@ describe('запись, которую сервер не примет, не ве
     const r = await runSync();
     expect(r?.oversized).toBe(1);
   });
+
+  it('отметка о ней держится и в следующих обменах, пока её не облегчили и не отправили', async () => {
+    await seedSync();
+    const pause = () => new Promise((r) => setTimeout(r, 5));
+    const put = async (over: object) => {
+      const t = new Date().toISOString();
+      await db.tasks.put({ id: 'heavy', title: 'Товар', photos: ['x'.repeat(2_500_000)], createdAt: t, updatedAt: t, deletedAt: null, ...over } as never);
+      await pause(); // правка строго раньше отсечки
+    };
+    const marked = async () => (await getSyncConfig())?.oversized?.map((m) => `${m.table}:${m.id}`);
+    const sent: { table: string; id: string; updatedAt: string }[] = [];
+    mockQuietNetwork(sent);
+
+    await put({});
+    await runSync();
+    await runSync();
+    expect(await marked()).toEqual(['tasks:heavy']);
+
+    // Поправили название — всё ещё тяжёлая; запись одна, а не две.
+    await put({ title: 'Товар для РТЭ' });
+    await runSync();
+    expect(await marked()).toEqual(['tasks:heavy']);
+
+    // Облегчили, но отправка сорвалась: ещё не ушла.
+    await put({ photos: [] });
+    mockFetch((url) => (url.includes('/sync/pull') ? jsonRes({ records: [], hasMore: false, nextAfter: 0 }) : jsonRes500()));
+    await expect(runSync()).rejects.toThrow();
+    expect(await marked()).toEqual(['tasks:heavy']);
+    mockQuietNetwork(sent);
+    await runSync();
+    expect(sent.map((x) => x.id)).toEqual(['heavy']);
+    expect(await marked()).toEqual([]);
+  });
+
+  it('удалённая — в корзину или насовсем — больше не считается', async () => {
+    await seedSync();
+    mockQuietNetwork();
+    const t = new Date().toISOString();
+    for (const id of ['a', 'b', 'c'])
+      await db.tasks.put({ id, title: id, photos: ['x'.repeat(2_500_000)], createdAt: t, updatedAt: t, deletedAt: null } as never);
+    await new Promise((r) => setTimeout(r, 5));
+    await runSync();
+    const at = new Date().toISOString();
+    await db.tasks.update('a', { deletedAt: at, updatedAt: at });
+    await db.tasks.delete('b');
+    await new Promise((r) => setTimeout(r, 5));
+    await runSync();
+    expect((await getSyncConfig())?.oversized?.map((m) => m.id)).toEqual(['c']);
+  });
+});
+
+describe('служебные отметки обмена не затирают настройки', () => {
+  /** Человек меняет настройку ровно между чтением строки обменом и записью.
+   *  Возвращает то, что он выбрал последним (не читали — не успел). */
+  function changeThemeOnEveryRead() {
+    const chosen = { theme: 'dark' };
+    const read = db.settings.get.bind(db.settings) as (key: string) => Promise<unknown>;
+    vi.spyOn(db.settings, 'get').mockImplementation((async (key: string) => {
+      const row = await read(key);
+      await db.settings.update('app', { theme: 'light' });
+      chosen.theme = 'light';
+      return row;
+    }) as never);
+    return chosen;
+  }
+  const row = async () => (await db.settings.toArray())[0];
+
+  it('неудача', async () => {
+    await seedSync();
+    await db.settings.put({ ...DEFAULT_SETTINGS, theme: 'dark' });
+    mockFetch(() => jsonRes500());
+    const chosen = changeThemeOnEveryRead();
+    await expect(runSync()).rejects.toThrow();
+    expect(await row()).toMatchObject({ ...chosen, syncFailedReason: expect.any(String) });
+  });
+
+  it('снятие неудачи', async () => {
+    await seedSync();
+    await db.settings.put({ ...DEFAULT_SETTINGS, theme: 'dark', syncFailedAt: '2026-12-01T10:00:00.000Z' });
+    mockQuietNetwork();
+    const chosen = changeThemeOnEveryRead();
+    await runSync();
+    expect(await row()).toMatchObject({ ...chosen, syncFailedAt: null });
+  });
+});
+
+describe('причина неудачи — по-русски', () => {
+  it.each(['Load failed', 'Failed to fetch', 'The Internet connection appears to be offline.'])(
+    'нет сети, браузер говорит «%s» — «нет связи с сервером»',
+    async (said) => {
+      await seedSync();
+      await db.settings.put(DEFAULT_SETTINGS);
+      mockFetch(() => Promise.reject(new TypeError(said)));
+      await expect(runSync()).rejects.toThrow();
+      expect((await db.settings.get('app'))?.syncFailedReason).toBe('нет связи с сервером');
+    },
+  );
+});
+
+describe('курсор, записанный в тот же миг, не возвращает прежнее подключение', () => {
+  // Обмен читал строку конфига и клал её обратно целиком: «Отключить» или новый
+  // ключ, пришедшиеся между чтением и записью, пропадали.
+  it('отключили', async () => {
+    await seedSync();
+    await Promise.all([patchSyncConfig({ lastPullSeq: 5 }, 'acc-1'), clearSyncConfig()]);
+    expect(await getSyncConfig()).toBeUndefined();
+  });
+
+  it('перешли в другой аккаунт', async () => {
+    await seedSync();
+    const next = { ...(await getSyncConfig())!, accountId: 'acc-2', lastPullSeq: 0 };
+    await Promise.all([patchSyncConfig({ lastPullSeq: 5 }, 'acc-1'), saveSyncConfig(next)]);
+    expect(await getSyncConfig()).toMatchObject({ accountId: 'acc-2', lastPullSeq: 0 });
+  });
 });
 
 describe('перечитывание истории не теряет прогресс при обрыве', () => {
@@ -942,6 +1058,76 @@ describe('эхо: принятое с сервера не уезжает обр�
     await db.tasks.update('echo', { title: 'моя', updatedAt: new Date().toISOString() });
     await runSync();
     expect(sent.map((r) => r.id)).toContain('echo');
+  });
+});
+
+describe('перешли в другой аккаунт — принятое из прежнего уходит в новый', () => {
+  // Метка «пришло с сервера» не знала, с какого: в новый аккаунт запись не
+  // уезжала, курсор уходил вперёд, и там её не было, пока её не изменят.
+
+  /** Телефон в acc-1: своя задача и ещё одна с другого устройства; отправка в
+   *  acc-1 срывается. Возвращает переход в acc-2 и то, что туда ушло. */
+  async function phone(duringPull: (move: () => Promise<unknown>) => unknown = () => {}) {
+    const key = await seedSync();
+    const updatedAt = new Date().toISOString();
+    const row = { id: 'fromA', title: 'с другого устройства', updatedAt, deletedAt: null };
+    const records = [{ table: 'tasks', id: 'fromA', updatedAt, deletedAt: null, ciphertext: await encryptJSON(key, row) }];
+    await db.tasks.put({ id: 'mine', title: 'своя', updatedAt, deletedAt: null } as never);
+    const code = encodePairing({ v: 1, accountId: 'acc-2', authToken: 'tok-2', key: await exportKeyRaw(await generateKey()) });
+    const move = () => connectSync(code, async () => true);
+    const inNew: string[] = [];
+    mockFetch(async (url, init) => {
+      if (url.includes('/account/check')) return jsonRes({ exists: true, records: 0 });
+      const isNew = new Headers(init?.headers).get('X-Account') === 'acc-2';
+      if (url.includes('/sync/pull')) {
+        if (isNew) return jsonRes({ records: [], hasMore: false, nextAfter: 0 });
+        await duringPull(move);
+        return jsonRes({ records, hasMore: false, nextAfter: 1 });
+      }
+      if (!isNew) return jsonRes500();
+      inNew.push(...(JSON.parse(String(init?.body)) as { records: { id: string }[] }).records.map((r) => r.id));
+      return jsonRes({ ok: true });
+    });
+    return { move, inNew };
+  }
+
+  it('после обмена, в котором сорвалась отправка', async () => {
+    const { move, inNew } = await phone();
+    await expect(runSync()).rejects.toThrow();
+    expect(await unsentCount()).toBe(1); // в прежнем аккаунте чужая уже есть
+    await move();
+    expect(await unsentCount()).toBe(2); // а в новом — ещё нет
+    await runSync();
+    expect(inNew.sort()).toEqual(['fromA', 'mine']);
+  });
+
+  it('посреди идущего обмена', async () => {
+    const { inNew } = await phone((move) => move());
+    await runSync();
+    expect(inNew.sort()).toEqual(['fromA', 'mine']);
+  });
+});
+
+describe('сколько ждёт отправки', () => {
+  it('своё неотправленное — да; отправленное, принятое с сервера и куски снимков — нет', async () => {
+    const key = await seedSync();
+    const old = '2026-12-01T10:00:00.000Z';
+    await db.tasks.put({ id: 'sent', title: 'a', updatedAt: old, deletedAt: null } as never);
+    mockQuietNetwork();
+    await runSync();
+    expect(await unsentCount()).toBe(0);
+
+    // Чужая правка пришла, а отправка после неё сорвалась: метка у принятой
+    // записи свежее курсора, но отправлять её незачем.
+    const later = new Date(Date.now() + 1000).toISOString();
+    const theirs = { id: 'theirs', title: 'b', updatedAt: later, deletedAt: null };
+    const records = [{ table: 'tasks', id: 'theirs', updatedAt: later, deletedAt: null, ciphertext: await encryptJSON(key, theirs) }];
+    await db.tasks.put({ id: 'mine', title: 'c', updatedAt: new Date().toISOString(), deletedAt: null } as never);
+    await db.noteFiles.put({ id: 'n1:0', noteId: 'n1', updatedAt: new Date().toISOString(), deletedAt: null } as never);
+    mockFetch((url) => (url.includes('/sync/pull') ? jsonRes({ records, hasMore: false, nextAfter: 1 }) : jsonRes500()));
+    await expect(runSync()).rejects.toThrow();
+    expect((await db.tasks.get('theirs'))?.title).toBe('b');
+    expect(await unsentCount()).toBe(1);
   });
 });
 
