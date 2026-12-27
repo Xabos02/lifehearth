@@ -216,3 +216,31 @@ test('корзина стирает файлы удалённого навсег
     .poll(() => page.evaluate(async () => (await import('/src/db/db.ts')).db.noteFiles.toCollection().primaryKeys()))
     .toEqual(['alive', 'new']);
 });
+
+test('«Очистить корзину» спрашивает, сколько записей исчезнет, и убирает все, кроме восстановленной', async ({ page }) => {
+  await openApp(page, '/tasks');
+  await seed(page, true);
+  await page.goto('/more/trash');
+  const rows = page.locator('[data-testid^="trash-"]');
+  await expect(rows).toHaveCount(5);
+  const clear = page.getByRole('button', { name: 'Очистить корзину', exact: true });
+
+  await clear.click();
+  expect(await answerConfirm(page, false)).toMatch(/Удалить навсегда 5\u00A0записей\?[\s\S]*на всех ваших устройствах/);
+  await expect(rows).toHaveCount(5);
+
+  // Пока вопрос открыт, запись восстановили на другом устройстве.
+  await clear.click();
+  await page.evaluate(async () => {
+    const { db } = await import('/src/db/db.ts');
+    await db.tasks.update('t3', { deletedAt: null, updatedAt: new Date().toISOString() });
+  });
+  await answerConfirm(page, true);
+  await expect(page.getByText('Корзина пуста')).toBeVisible();
+  expect(
+    await page.evaluate(async () => {
+      const { db } = await import('/src/db/db.ts');
+      return (await db.tasks.toArray()).map((x) => x.title).sort();
+    }),
+  ).toEqual(['Помыть посуду', 'Удалено навсегда', 'Удалено навсегда', 'Удалено навсегда']);
+});

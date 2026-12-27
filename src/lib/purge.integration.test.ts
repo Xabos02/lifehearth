@@ -129,7 +129,7 @@ const inTrash = async (d: Device, id: string) => {
   const n = await note(d, id);
   return Boolean(n?.deletedAt) && !isPurged(n);
 };
-const purge = async (d: Device, id: string) => d.repo.purge('notes', id, (await note(d, id))!.deletedAt!);
+const purge = async (d: Device, id: string) => d.repo.purge([{ table: 'notes', id, deletedAt: (await note(d, id))!.deletedAt! }]);
 
 /** Строка, пришедшая на сервер с третьего устройства — другой версии. */
 async function fromElsewhere(table: string, row: BaseEntity & Record<string, unknown>) {
@@ -192,7 +192,7 @@ describe('удаление навсегда доезжает', () => {
     const id = await trashed();
     const { deletedAt } = (await note(a, id))!;
     await a.repo.restore(a.db.notes, id);
-    await a.repo.purge('notes', id, deletedAt!);
+    await a.repo.purge([{ table: 'notes', id, deletedAt: deletedAt! }]);
     expect(await note(a, id)).toMatchObject({ content: 'секрет', deletedAt: null });
   });
 
@@ -490,7 +490,7 @@ it('от содержимого не остаётся ничего — ни зд
     const t = a.db.table<BaseEntity, string>(table);
     const { id } = await a.repo.create(t, row as never);
     await a.repo.remove(t, id);
-    await a.repo.purge(table as never, id, (await t.get(id))!.deletedAt!);
+    await a.repo.purge([{ table: table as never, id, deletedAt: (await t.get(id))!.deletedAt! }]);
     expect(JSON.stringify(await t.get(id)), table).not.toMatch(/СЕКРЕТ|20:?31/);
   }
   await sync(a, b);

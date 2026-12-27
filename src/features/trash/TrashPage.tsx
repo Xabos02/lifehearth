@@ -7,6 +7,7 @@ import { GFaClock, GFaFolder, GFaRotateLeft, GFaTrashCan } from '../../component
 import type { LucideIcon } from 'lucide-react';
 import type { Table } from 'dexie';
 import { Screen } from '../../components/layout/Screen';
+import { Button } from '../../components/ui/Button';
 import { EmptyState } from '../../components/ui/EmptyState';
 import { HIT_SLOP_44 } from '../../components/ui/hitSlop';
 import { useToast } from '../../components/ui/toastContext';
@@ -15,7 +16,7 @@ import { isPurged, type PurgeTable } from '../../db/purge';
 import { dropPurgedParts, purge, update } from '../../db/repo';
 import { formatRu, toKey } from '../../lib/dates';
 import type { BaseEntity } from '../../db/types';
-import { t } from '../../lib/i18n';
+import { t, tPlural } from '../../lib/i18n';
 import { ICON } from '../../components/ui/icons';
 import { confirmAction } from '../../components/ui/confirmStore';
 
@@ -107,18 +108,21 @@ export function TrashPage() {
     }
   }
 
-  async function handlePurge(entry: TrashEntry) {
+  async function handlePurge(list: TrashEntry[]) {
     if (busyRef.current) return;
     if (
       !(await confirmAction({
-        title: t('Удалить навсегда?'),
+        title:
+          list.length === 1
+            ? t('Удалить навсегда?')
+            : t('Удалить навсегда {n}\u00A0{records}?', { n: list.length, records: tPlural(list.length, ['запись', 'записи', 'записей']) }),
         message: t('Содержимое исчезнет на всех ваших устройствах'),
       }))
     )
       return;
     busyRef.current = true;
     try {
-      await purge(entry.tableName, entry.id, entry.deletedAt);
+      await purge(list.map((e) => ({ table: e.tableName, id: e.id, deletedAt: e.deletedAt })));
       toast(t('Удалено навсегда'));
     } finally {
       busyRef.current = false;
@@ -178,7 +182,7 @@ export function TrashPage() {
                   <button
                     aria-label={t('Удалить навсегда')}
                     className={`flex size-9 shrink-0 items-center justify-center rounded-full text-danger active:opacity-60 ${HIT_SLOP_44}`}
-                    onClick={() => void handlePurge(entry)}
+                    onClick={() => void handlePurge([entry])}
                   >
                     <GFaTrashCan size={ICON.action} />
                   </button>
@@ -186,6 +190,9 @@ export function TrashPage() {
               );
             })}
           </div>
+          <Button variant="danger" className="w-full" onClick={() => void handlePurge(entries)}>
+            {t('Очистить корзину')}
+          </Button>
         </div>
       )}
     </Screen>

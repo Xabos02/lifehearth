@@ -1,5 +1,5 @@
 import type { Table, UpdateSpec } from 'dexie';
-import type { BaseEntity } from './types';
+import type { BaseEntity, SyncConfig } from './types';
 import { db } from './db';
 import { blankOf, isPurged, PARTS, type PurgeTable } from './purge';
 import { t } from '../lib/i18n';
@@ -116,27 +116,34 @@ export async function restore<T extends BaseEntity>(
   scheduleSyncSoon();
 }
 
-/** Удалить навсегда: содержимое и файлы стираются здесь, а пустая строка
- *  (db/purge.ts) уносит удаление на остальные устройства. Одной транзакцией:
- *  обрыв посередине не оставит ни записи без файлов, ни файлов без записи.
+/** Удалить навсегда: содержимое и файлы стираются здесь, а пустые строки
+ *  (db/purge.ts) уносят удаление на остальные устройства. Одной транзакцией:
+ *  обрыв посередине не оставит ни записи без файлов, ни файлов без записи, а
+ *  корзина из сотен записей не перерисовывает экран на каждой.
  *
  *  deletedAt — та, что человек видел в корзине: пока он отвечал на вопрос,
  *  запись могли восстановить, и живую стирать нельзя. */
-export async function purge(table: PurgeTable, id: string, deletedAt: string): Promise<void> {
-  const parts = PARTS.filter((p) => p.of === table);
-  await db.transaction('rw', [table, ...parts.map((p) => p.table), 'sync'], async () => {
-    const row = await db.table<BaseEntity>(table).get(id);
-    if (row?.deletedAt !== deletedAt || isPurged(row)) return;
-    let seen = row.updatedAt;
-    for (const p of parts) {
-      const own = db.table<BaseEntity>(p.table).where(p.key).equals(id);
-      await own.each((r) => void (seen = r.updatedAt > seen ? r.updatedAt : seen));
-      await own.delete();
+export async function purge(items: ReadonlyArray<{ table: PurgeTable; id: string; deletedAt: string }>): Promise<void> {
+  const used = new Set(items.map((i) => i.table));
+  const parts = PARTS.filter((p) => used.has(p.of));
+  await db.transaction('rw', [...used, ...parts.map((p) => p.table), 'sync'], async () => {
+    const sent: NonNullable<SyncConfig['resend']> = [];
+    for (const { table, id, deletedAt } of items) {
+      const row = await db.table<BaseEntity>(table).get(id);
+      if (row?.deletedAt !== deletedAt || isPurged(row)) continue;
+      let seen = row.updatedAt;
+      for (const p of parts) {
+        if (p.of !== table) continue;
+        const own = db.table<BaseEntity>(p.table).where(p.key).equals(id);
+        await own.each((r) => void (seen = r.updatedAt > seen ? r.updatedAt : seen));
+        await own.delete();
+      }
+      const blank = blankOf(table, row, t('Удалено навсегда'), seen);
+      await db.table(table).put(blank);
+      sent.push({ table, id, at: blank.updatedAt });
     }
-    const blank = blankOf(table, row, t('Удалено навсегда'), seen);
-    await db.table(table).put(blank);
     const c = await db.sync.get('config');
-    if (c) await db.sync.put({ ...c, resend: [...(c.resend ?? []), { table, id, at: blank.updatedAt }] });
+    if (c) await db.sync.put({ ...c, resend: [...(c.resend ?? []), ...sent] });
   });
   scheduleSyncSoon();
 }

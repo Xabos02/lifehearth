@@ -96,6 +96,7 @@ const EN_PLURALS: Record<string, [string, string]> = {
   строк: ['line', 'lines'],
   повторов: ['rep', 'reps'],
   подходов: ['set', 'sets'],
+  записей: ['record', 'records'],
 };
 
 /** Склонение с учётом языка: русские формы — как в plural(), английская пара
