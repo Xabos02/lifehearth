@@ -1013,6 +1013,36 @@ describe('сообщения, написанные без связи', () => {
   });
 });
 
+describe('история ещё читается', () => {
+  /** Долгая история: её расшифровка идёт дольше, чем сервер говорит ready. */
+  async function longHistory() {
+    const c = await cfg();
+    for (let i = 0; i < 400; i++) {
+      await room.ingest({ channel: 'msg', clientMsgId: `long-${i}`, ciphertext: await encFamily(c, { text: 'x'.repeat(2000), deletedAt: null }) }, 'bob');
+    }
+    PhoneWS.readyLag = 0;
+  }
+
+  it('очередь сообщений ждёт: дошедшее второй раз не уходит, удалённое тем временем — не возвращается', async () => {
+    await online();
+    await answerLost(async () => {
+      await chat.sendMessage(F, 'Код от сейфа 4815');
+      await sleep(3);
+      await chat.sendMessage(F, 'Записал?');
+      await until(async () => (await bob.feed()).length === 2, 'оба сообщения у Боба');
+    });
+    const code = (await db.familyMessages.where('familyId').equals(F).toArray()).find((m) => m.text.startsWith('Код'))!;
+    const deleted = await encFamily(await cfg(), { text: '', deletedAt: new Date().toISOString() });
+    await room.ingest({ channel: 'msg', clientMsgId: code.clientMsgId, edit: true, ciphertext: deleted }, (await cfg()).selfMemberId); // с другого моего устройства
+    await longHistory();
+    sent = [];
+    await online();
+    expect(sent.filter((f) => f.channel === 'msg')).toEqual([]);
+    expect((await db.familyMessages.get(code.clientMsgId))?.deletedAt).toBeTruthy();
+    expect((await bob.feed()).filter((x) => !x.startsWith('xxx'))).toEqual(['Записал?']);
+  });
+});
+
 describe('удалённое «у всех»', () => {
   it('уходит без содержимого — и сразу, и из очереди; на устройствах оно стирается', async () => {
     await online();

@@ -655,6 +655,9 @@ class FamilyEngine {
     if (!sock || sock.readyState !== WebSocket.OPEN) return;
     const c = await this.cfg();
     if (!c) return;
+    // Сначала — история: в ней бывает и само сообщение, уже дошедшее, и его
+    // удаление с другого моего устройства. Не применилась — шлём всё равно.
+    await this.applied.catch(() => {});
     try {
       await this.resendMessages(sock, c);
     } finally {
