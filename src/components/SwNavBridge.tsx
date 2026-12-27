@@ -11,7 +11,7 @@ const remindIn = (search: string) => new URLSearchParams(search).get('remind');
  *
  *  Напоминание о задаче (?remind=<id>, push-sw.js) — не экран, а карточка
  *  поверх того, что открыто: переход закрыл бы начатую форму. Список, а не одно
- *  значение: в девять утра приходит несколько, и второе не закрывает первое. */
+ *  значение: под новой карточкой может остаться форма, открытая из прежней. */
 export function SwNavBridge() {
   const navigate = useNavigate();
   const [cards, setCards] = useState(() => [remindIn(location.search)].filter((id) => id !== null));

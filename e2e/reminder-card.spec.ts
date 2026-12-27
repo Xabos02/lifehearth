@@ -113,26 +113,42 @@ test('карточка простояла через полночь: «Завт�
   expect(sent.at(-1)!.body.fireAt).toBe(new Date('2026-12-16T14:15:00').getTime());
 });
 
-test('два напоминания подряд: двойной тап по «Готово» отмечает только верхнюю задачу', async ({ page }) => {
-  await start(page);
-  await page.evaluate(async () => {
+test('«Вечером» на карточке, простоявшей до ночи, не притворяется отложенным', async ({ page }) => {
+  const sent = await start(page);
+  await tap(page, 'r1');
+  await expect(button(page, /^Вечером/)).toBeVisible();
+  await page.clock.setSystemTime(new Date('2026-12-14T19:05:00'));
+  await button(page, /^Вечером/).click();
+  await expect(button(page, /^Вечером/)).toHaveCount(0);
+  await expect(button(page, /^Через час/)).toContainText('20:05');
+  expect(sent).toEqual([]);
+});
+
+/** Вторая задача с таким же напоминанием. */
+const addSecond = (page: Page) =>
+  page.evaluate(async () => {
     const { db } = await import('/src/db/db.ts');
     await db.tasks.put({ ...(await db.tasks.get('r1'))!, id: 'r2', title: 'Полить цветы' });
   });
+
+test('два напоминания подряд: двойной тап по «Готово» отмечает только верхнюю задачу', async ({ page }) => {
+  // Без движения шторка не гасит второй тап — самый строгий случай.
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await start(page);
+  await addSecond(page);
   await tap(page, 'r1');
   await expect(card(page)).toBeVisible();
   await tap(page, 'r2');
   const flowers = card(page, 'Полить цветы');
   await expect(flowers).toBeVisible();
-  await expect(card(page)).toHaveCount(0);
+  await expect(page.getByRole('dialog')).toHaveCount(1);
   await flowers.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
   const { x, y, width, height } = (await flowers.getByRole('button', { name: /^Готово/ }).boundingBox())!;
   await page.touchscreen.tap(x + width / 2, y + height / 2);
   await page.waitForTimeout(150);
   await page.touchscreen.tap(x + width / 2, y + height / 2);
-  // Вторая ждёт своей очереди, нетронутая.
-  await expect(card(page)).toBeVisible();
-  expect((await row(page, 'tasks', 'r2')).completedAt).toBeTruthy();
+  await expect.poll(async () => (await row(page, 'tasks', 'r2')).completedAt).toBeTruthy();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
   expect((await row(page, 'tasks', 'r1')).completedAt).toBeNull();
 });
 
@@ -180,7 +196,15 @@ test('«Открыть задачу» — форма этой задачи', asy
   await start(page);
   await tap(page, 'r1');
   await button(page, /^Открыть задачу/).click();
-  await expect(page.getByRole('dialog').getByRole('textbox').first()).toHaveValue('Забрать документы');
+  const title = page.getByRole('dialog').getByRole('textbox').first();
+  await expect(title).toHaveValue('Забрать документы');
+  // Пришло следующее — набранное в форме под его карточкой цело.
+  await title.fill('Забрать документы и копии');
+  await addSecond(page);
+  await tap(page, 'r2');
+  await card(page, 'Полить цветы').getByRole('button', { name: 'Закрыть' }).click();
+  await expect(card(page, 'Полить цветы')).toHaveCount(0);
+  await expect(title).toHaveValue('Забрать документы и копии');
 });
 
 for (const [what, task, text] of [

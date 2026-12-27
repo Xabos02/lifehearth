@@ -21,12 +21,13 @@ import { TaskEditSheet } from './TaskEditSheet';
 import { toggleTask } from './taskActions';
 
 const time = (at: number) => format(at, 'HH:mm');
+const isPast = (at: number) => at <= Date.now();
 
 /** Карточка напоминания: тап по уведомлению открывает саму задачу — отметить
  *  или отложить в одно касание. Задача личная или семейная: id у напоминаний
- *  общий, таблицы разные. top — верхняя из нескольких: остальные ждут закрытыми
- *  и въезжают заново, иначе второй тап двойного касания по «Готово» отметил бы и
- *  задачу под ней. */
+ *  общий, таблицы разные. top — открыта последней: прежняя уступает ей место, а не
+ *  ждёт под ней — второй тап двойного касания по «Готово» отметил бы и ту
+ *  задачу. Остаётся только открытая из карточки форма: в ней могли печатать. */
 export function ReminderCard({ id, top, onClose }: { id: string; top: boolean; onClose: () => void }) {
   const task = useLiveQuery(async () => (await db.tasks.get(id)) ?? (await db.familyTasks.get(id)) ?? null, [id]);
   const [editing, setEditing] = useState<Task | null>(null);
@@ -52,14 +53,14 @@ export function ReminderCard({ id, top, onClose }: { id: string; top: boolean; o
         : 'frozenAt' in task && task.frozenAt
           ? t('Задача заморожена')
           : null;
+  const replaced = !top && !editing;
   useEffect(() => {
-    if (!over) return;
-    toast(over);
-    onClose();
-  }, [over, toast, onClose]);
+    if (over) toast(over);
+    if (over || replaced) onClose();
+  }, [over, replaced, toast, onClose]);
 
   if (editing) return <TaskEditSheet open task={editing} onClose={onClose} />;
-  if (!task || over) return null;
+  if (!task || over || replaced) return null;
 
   const family = 'familyId' in task ? task : null;
   const personal = 'familyId' in task ? null : task;
@@ -107,10 +108,12 @@ export function ReminderCard({ id, top, onClose }: { id: string; top: boolean; o
   const later = async (kind: Snooze) => {
     // Согласие отозвано — напоминание на сервер не уйдёт: сначала окно.
     if (!hasConsent() && !(await askConsent('push'))) return;
-    onClose();
     const dates = datesFor(kind);
     const next = { ...task, ...dates };
     const at = snoozeAt(kind, next);
+    // «Вечером» на простоявшей карточке уже прошло — перерисовать без него.
+    if (isPast(at)) return setNow(Date.now);
+    onClose();
     const sent = await snoozeReminder(
       next,
       at,
@@ -135,7 +138,7 @@ export function ReminderCard({ id, top, onClose }: { id: string; top: boolean; o
   const due = personal?.startDate && task.dueDate ? formatDueRange(personal.startDate, task.dueDate) : task.dueDate && formatDueDate(task.dueDate);
 
   return (
-    <Sheet open={top} onClose={onClose} title={task.title} subtitle={[family && t('Семья'), due, task.dueTime].filter(Boolean).join(' · ')}>
+    <Sheet open onClose={onClose} title={task.title} subtitle={[family && t('Семья'), due, task.dueTime].filter(Boolean).join(' · ')}>
       <div className="space-y-2">
         {task.notes && (
           <p className="mb-4 line-clamp-4 text-sm wrap-anywhere whitespace-pre-line text-lh-text-secondary">{task.notes}</p>
