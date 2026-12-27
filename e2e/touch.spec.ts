@@ -1,4 +1,4 @@
-import { test, expect, openApp, openFamilyCard, seedFamilyChats, seedReminder, openFoldersDrawer, openNoteFolder, folderRow, seedLiveWorkout, seedPast, TRAINING_A_ITEMS } from './fixtures';
+import { test, expect, openApp, openFamilyCard, seedFamilyChats, seedReminder, openFoldersDrawer, seedMeasures, openNoteFolder, folderRow, seedLiveWorkout, seedPast, TRAINING_A_ITEMS } from './fixtures';
 import type { Page } from '@playwright/test';
 
 // Зона касания меньше 44×44 — самый частый дефект мобильной вёрстки и
@@ -1046,4 +1046,52 @@ test('карточка напоминания на 320px: не меньше 44 �
   // Подписи — в одну строку: кнопки ряда одной высоты и без переноса «Через / час».
   const label = page.locator(SHEET).getByRole('button', { name: /^Через час/ });
   expect((await label.boundingBox())!.height).toBeLessThan(80); // с переносом — 94
+});
+
+// История замеров (telo-9): нажимается вся карточка, а «+ замер» лежит поверх
+// неё; список дней, цель и формы открываются только отсюда. На 320px ряды с
+// длинной подписью и числом спорят за ширину сильнее всего.
+test('замеры на 320px: карточки, история, замер, цель и свой показатель — не меньше 44 и не налезают', async ({ page }) => {
+  const bad: string[] = [];
+  const check = async (where: string, root?: string) => {
+    for (const b of await small(page, root)) bad.push(`${where}: ${b}`);
+    for (const o of await overlapsOn(page, root)) bad.push(`${where}: ${o}`);
+  };
+  const sheet = page.locator(SHEET).last();
+  const close = async () => {
+    const open = await page.locator(SHEET).count();
+    await sheet.getByRole('button', { name: 'Закрыть' }).click();
+    await expect(page.locator(SHEET)).toHaveCount(open - 1);
+  };
+  await page.setViewportSize({ width: 320, height: 660 });
+  await openApp(page, '/more/health');
+  await seedMeasures(page);
+  await page.getByRole('button', { name: 'Замеры' }).click();
+  await expect(page.getByTestId('own-measures')).toContainText('Талия');
+  // Большая карточка нажимается целиком, «+ замер» лежит внутри неё, поверх:
+  // это не промах. Поэтому у вкладки — только величина, налезание — у строк.
+  for (const b of await small(page)) bad.push(`вкладка: ${b}`);
+  await check('строки своих показателей', '[data-testid="own-measures"]');
+
+  await page.getByTestId('measure-weight').getByRole('button', { name: 'Вес', exact: true }).click();
+  await expect(page.getByTestId('measure-goal-line')).toHaveCount(1);
+  await check('история веса', SHEET);
+  await page.getByTestId('measure-point').click();
+  await expect(sheet.getByRole('button', { name: 'Удалить замер за этот день' })).toBeVisible();
+  await check('правка дня', SHEET);
+  await close();
+  await page.getByRole('button', { name: /^Цель/ }).click();
+  await expect(sheet.getByRole('button', { name: 'Убрать цель' })).toBeVisible();
+  await check('цель', SHEET);
+  await close();
+  await close();
+
+  await page.getByTestId('own-measures').getByRole('button', { name: /^Талия/ }).click();
+  await page.getByRole('button', { name: 'Название и единица' }).click();
+  await expect(sheet.getByRole('button', { name: 'Удалить показатель' })).toBeVisible();
+  await check('название и единица', SHEET);
+  await close();
+  await check('история своего', SHEET);
+
+  expect(bad, `мелких зон и перекрытий: ${bad.length}`).toEqual([]);
 });

@@ -580,20 +580,39 @@ test('масштаб «Месяц» переживает переход на «�
   await expect(page.getByTestId('workout-month')).toBeVisible();
 });
 
-test('сон временем: «7:30» — 7 ч 30 мин, «7,5» — то же самое, «7:» сохранить нельзя', async ({ page }) => {
+test('сон двумя полями: 7 и 30 — 7 ч 30 м, 60 минут сохранить нельзя', async ({ page }) => {
   await openApp(page, '/more/health');
   await page.getByRole('button', { name: 'Замеры' }).click();
   const card = page.getByTestId('measure-sleep');
   const open = () => card.getByRole('button', { name: '+ замер' }).click();
-  const field = page.getByPlaceholder('7', { exact: true });
+  const hours = page.getByLabel('Часы');
+  const minutes = page.getByLabel('Минуты');
   const save = page.getByRole('button', { name: 'Сохранить', exact: true });
   await open();
-  await field.fill('7:');
+  // На цифровой клавиатуре iPhone двоеточия нет — поля просят именно её.
+  await expect(hours).toHaveAttribute('inputmode', 'numeric');
+  await expect(minutes).toHaveAttribute('inputmode', 'numeric');
   await expect(save).toBeDisabled();
-  await field.fill('7:30');
+  await hours.fill('7');
+  await minutes.fill('60');
+  await expect(save).toBeDisabled();
+  await minutes.fill('30');
   await save.click();
-  await expect(field).toHaveCount(0);
+  await expect(hours).toHaveCount(0);
   await expect(card).toContainText('7 ч 30 м');
   await open();
-  await expect(field).toHaveValue('7,5');
+  await expect(hours).toHaveValue('7');
+  await expect(minutes).toHaveValue('30');
+
+  // На компьютере пишут и по-старому, одним полем: раньше так записывалось.
+  // Записанные минуты при этом уходят сами.
+  await hours.fill('6:45');
+  await expect(minutes).toHaveValue('');
+  await save.click();
+  await expect(card).toContainText('6 ч 45 м');
+  await open();
+  await expect(minutes).toHaveValue('45');
+  await hours.fill('1,5'); // не 15 часов
+  await save.click();
+  await expect(card).toContainText('1 ч 30 м');
 });

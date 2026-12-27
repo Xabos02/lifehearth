@@ -296,6 +296,26 @@ export async function answerConfirm(page: Page, accept: boolean): Promise<string
   return asked;
 }
 
+/** Замеры с историей и целью и свой показатель: шторки истории, цели и формы
+ *  открываются только с карточек, обход по адресам их не видит. */
+export async function seedMeasures(page: Page): Promise<void> {
+  await page.evaluate(async () => {
+    const m = await import('/src/features/health/measures.ts');
+    const { addDaysKey, todayKey } = await import('/src/lib/dates.ts');
+    const day = (n: number) => addDaysKey(todayKey(), -n);
+    for (const n of [40, 21, 14, 7, 0]) await m.logMeasure('weight', day(n), 78 + n / 10);
+    await m.setMeasureGoal('health:weight', { target: 75, atLeast: false });
+    for (const n of [20, 3]) {
+      await m.logMeasure('bpSys', day(n), 120 + n);
+      await m.logMeasure('bpDia', day(n), 80 + n);
+    }
+    await m.saveOwnMeasure(null, 'Талия', 'см');
+    const { db } = await import('/src/db/db.ts');
+    const [own] = m.ownMeasures(await db.metrics.toArray());
+    for (const n of [9, 2]) await m.logMeasure(own, day(n), 80 + n);
+  });
+}
+
 export function collectErrors(page: Page): string[] {
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(`pageerror: ${e.message}`));
