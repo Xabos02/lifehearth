@@ -1,4 +1,4 @@
-import { test, expect, openApp, openFamilyCard, seedFamilyChats, openFoldersDrawer, seedLiveWorkout, seedPast, TRAINING_A_ITEMS, TRAINING_A_SETS } from './fixtures';
+import { test, expect, openApp, openFamilyCard, seedFamilyChats, seedReminder, openFoldersDrawer, seedLiveWorkout, seedPast, TRAINING_A_ITEMS, TRAINING_A_SETS } from './fixtures';
 import type { Locator, Page } from '@playwright/test';
 
 // Контраст текста и иконок — по пикселям в живом браузере.
@@ -588,6 +588,14 @@ test('форма задачи: ряды, чипы, чеклист и подва�
   await page.getByRole('button', { name: /^Ещё/ }).last().click();
   await expect(page.getByRole('switch', { name: /Временная/ })).toBeVisible();
   const bad = await scanThemes(page, 'форма задачи');
+  expect(bad, `пар ниже порога: ${bad.length}`).toEqual([]);
+});
+
+test('карточка напоминания: кнопки, время и заметка — AA в обеих темах', async ({ page }) => {
+  await seedReminder(page);
+  await page.goto('/?remind=r1');
+  await expect(page.getByRole('dialog')).toBeVisible();
+  const bad = await scanThemes(page, 'карточка напоминания', page.getByRole('dialog'));
   expect(bad, `пар ниже порога: ${bad.length}`).toEqual([]);
 });
 

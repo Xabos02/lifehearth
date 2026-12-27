@@ -1,13 +1,22 @@
 // Клиент Web Push: запрос разрешения, подписка, постановка/снятие напоминаний
 // на Worker. Реальные пуши приходят только в установленном PWA на iOS 16.4+.
 
+import { differenceInCalendarDays } from 'date-fns';
 import { sealReminderText } from './reminderSeal';
 import type { Task } from '../db/types';
+import { addDaysKey, fromKey, toKey } from './dates';
 // Алиас: в этом файле t — общепринятое имя задачи в параметрах.
 import { getLang, t as tr } from './i18n';
 import { plural } from './plural';
 
-import { clearReminderRetry, pendingReminderRetries, queueReminderRetry } from './reminderQueue';
+import {
+  clearReminderRetry,
+  clearSnooze,
+  pendingReminderRetries,
+  queueReminderRetry,
+  setSnooze,
+  snoozedUntil,
+} from './reminderQueue';
 
 import { WORKER_URL } from './workerUrl';
 import { askConsent, hasConsent } from './consent';
@@ -206,6 +215,15 @@ function bodyFor(t: ReminderTask): string {
     : tr('Через {left}', { left });
 }
 
+/** Вторая строка отложенного: «Через 30 мин» считалось от срока, а придёт оно в
+ *  другое время. День срока уже позади — строки нет: «Сегодня» было бы неправдой. */
+function snoozedBody(t: ReminderTask, at: number): string {
+  const days = differenceInCalendarDays(fromKey(t.dueDate!), at);
+  if (days < 0) return '';
+  const left = t.dueTime ? Math.round((reminderFireAt({ ...t, remindBefore: 0 })! - at) / 60_000) : days * 1440;
+  return bodyFor({ ...t, remindBefore: Math.max(0, left) });
+}
+
 /** Единственная дверь в /schedule. Текст — только шифротекстом (reminderSeal.ts):
  *  сервер хранит его до срока и видеть не должен. Не вышло зашифровать — уходит
  *  пустым (уведомление придёт нейтральным «Напоминание», но не открытым), и
@@ -233,13 +251,18 @@ export async function scheduleReminder(t: ReminderTask): Promise<void> {
     if (!hasConsent() && localStorage.getItem(SUB_KEY)) queueReminderRetry(t.id);
     return; // пуши не включены — нечего ставить
   }
-  const fireAt = reminderFireAt(t);
+  const snoozed = snoozedUntil(t);
+  const fireAt = snoozed ?? reminderFireAt(t);
   if (fireAt == null || fireAt < Date.now()) {
     await cancelReminder(t.id);
     return;
   }
   // Тон уведомлений: без эмодзи, коротко и по делу (title — название задачи).
-  const body = bodyFor(t);
+  const body = snoozed ? snoozedBody(t, snoozed) : bodyFor(t);
+  // В очередь — до запроса, а не после неудачи: нажали «Через час» и убрали
+  // телефон — iOS замораживает приложение с запросом на полпути, и неудачи не
+  // увидел бы никто.
+  queueReminderRetry(t.id);
   try {
     const { res, sealed } = await postSchedule(t.id, fireAt, t.title, body);
     // Проверяем ответ, а не только отсутствие исключения: сервер мог ответить
@@ -250,12 +273,43 @@ export async function scheduleReminder(t: ReminderTask): Promise<void> {
     if (!sealed) throw new Error('schedule: not sealed');
     clearReminderRetry(t.id);
   } catch {
-    // Раньше здесь стояло молчание с обещанием «переедет при следующем
-    // сохранении» — но переезжать было некому: повтор случался, только если
-    // человек снова откроет эту же задачу и сохранит её. Напоминание,
+    // Осталась в очереди. Раньше здесь стояло молчание с обещанием «переедет при
+    // следующем сохранении» — но переезжать было некому: повтор случался, только
+    // если человек снова откроет эту же задачу и сохранит её. Напоминание,
     // заведённое в метро, не срабатывало никогда.
-    queueReminderRetry(t.id);
   }
+}
+
+/** Во сколько «Вечером» — как у «вечером» в быстром вводе (nlDate.ts). */
+const EVENING_REMIND_TIME = '19:00';
+
+export type Snooze = 'hour' | 'evening' | 'tomorrow';
+
+/** Когда напомнит кнопка карточки. t — задача уже с новым сроком, если кнопка
+ *  его переносит («Завтра» у сегодняшней и просроченной). */
+export function snoozeAt(kind: Snooze, t: ReminderTask, now = Date.now()): number {
+  if (kind === 'hour') return now + 3_600_000;
+  const today = toKey(new Date(now));
+  if (kind === 'evening') return new Date(`${today}T${EVENING_REMIND_TIME}:00`).getTime();
+  const tomorrow = addDaysKey(today, 1);
+  // Своё напоминание задачи, если оно и так завтра; иначе («за день», «за
+  // неделю») — утро, но не позже срока.
+  const own = reminderFireAt(t);
+  if (own != null && toKey(new Date(own)) === tomorrow) return own;
+  const early = t.dueDate === tomorrow && t.dueTime && t.dueTime < ALLDAY_REMIND_TIME ? t.dueTime : ALLDAY_REMIND_TIME;
+  return new Date(`${tomorrow}T${early}:00`).getTime();
+}
+
+/** Отложить напоминание. false — до сервера не дошло, ждёт повтора в очереди.
+ *  save — записать новый срок задачи, если кнопка его переносит: строго после
+ *  отметки «отложено» и до запроса. Семейная задача при записи сама ставит
+ *  напоминание (syncReminder), и без отметки сняла бы его как прошедшее. */
+export async function snoozeReminder(t: ReminderTask, at: number, save?: () => Promise<unknown>): Promise<boolean> {
+  setSnooze(t, at);
+  await save?.();
+  // Дольше пяти секунд с ответом человеку не тянем; сам запрос продолжается.
+  await Promise.race([scheduleReminder(t), new Promise((r) => setTimeout(r, 5000))]);
+  return !pendingReminderRetries().includes(t.id);
 }
 
 /** elsewhere — напоминание могло поставить ДРУГОЕ устройство: у задачи оно
@@ -269,6 +323,7 @@ export async function scheduleReminder(t: ReminderTask): Promise<void> {
  *  когда связь вернётся, раз задача уже не ждёт напоминания. */
 export async function cancelReminder(taskId: string, elsewhere = false): Promise<void> {
   clearReminderRetry(taskId);
+  clearSnooze(taskId);
   // Без согласия снятие не уходит (цена паузы, названная Владу: напомнит о
   // сделанном на паузе), но и не теряется: id — в очередь, и после
   // «Принимаю» повтор снимет напоминание задачи, которой больше нет. Иначе

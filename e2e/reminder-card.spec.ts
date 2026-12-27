@@ -1,0 +1,160 @@
+import type { Page } from '@playwright/test';
+import { expect, seedFamilyChats, seedReminder, test, WORKER_MATCH } from './fixtures';
+
+// Тап по напоминанию открывает саму задачу: отметить или отложить в одно
+// касание. Сервер подставной, время страницы — 14 декабря, 14:15 (seedReminder).
+
+const IN_HOUR = new Date('2026-12-14T15:15:20').getTime();
+
+type Sent = { path: string; body: { taskId: string; fireAt?: number } };
+
+/** Приложение с включёнными уведомлениями и задачей r1 на сегодня, 14:15.
+ *  Отдаёт то, что ушло на сервер. */
+async function start(page: Page, { task = {}, path = '/', net = true }: { task?: object; path?: string; net?: boolean } = {}) {
+  const sent: Sent[] = [];
+  await page.context().route(WORKER_MATCH, (route) => {
+    const { pathname } = new URL(route.request().url());
+    if (!net) return route.abort('internetdisconnected');
+    if (pathname === '/schedule' || pathname === '/cancel') sent.push({ path: pathname, body: route.request().postDataJSON() });
+    return route.fulfill({ json: { ok: true }, headers: { 'Access-Control-Allow-Origin': '*' } });
+  });
+  await seedReminder(page, task);
+  await page.goto(path);
+  // Мост слушает сервис-воркер только после первого рендера.
+  await expect(page.locator('#app-frame')).toBeVisible();
+  await page.waitForLoadState('networkidle');
+  return sent;
+}
+
+/** Тап по уведомлению при открытом приложении (push-sw.js). */
+const tap = (page: Page, id: string) =>
+  page.evaluate((id) => {
+    navigator.serviceWorker.dispatchEvent(new MessageEvent('message', { data: { type: 'open-url', url: `/?remind=${id}` } }));
+  }, id);
+const card = (page: Page, name = 'Забрать документы') => page.getByRole('dialog', { name });
+const button = (page: Page, name: RegExp) => card(page).getByRole('button', { name });
+const row = (page: Page, table: 'tasks' | 'familyTasks', id: string) =>
+  page.evaluate(async ([table, id]) => {
+    const { db } = await import('/src/db/db.ts');
+    return db.table(table).get(id);
+  }, [table, id] as const);
+
+test('приложение закрыто: тап открывает карточку задачи, «Готово» отмечает, «Вернуть» возвращает', async ({ page }) => {
+  await start(page, { path: '/?remind=r1' });
+  await expect(card(page)).toContainText('Сегодня · 14:15');
+  await expect(card(page)).toContainText('Окно 4, до шести');
+  // Адрес чистый: обновление страницы карточку не вернёт.
+  await expect.poll(() => page.evaluate(() => location.search)).toBe('');
+  await button(page, /^Готово/).click();
+  await expect(card(page)).toHaveCount(0);
+  await expect(page.getByText('Сделано', { exact: true })).toBeVisible();
+  expect((await row(page, 'tasks', 'r1')).completedAt).toBeTruthy();
+  await page.getByRole('button', { name: 'Вернуть' }).click();
+  await expect.poll(async () => (await row(page, 'tasks', 'r1')).completedAt).toBeNull();
+});
+
+test('приложение открыто: карточка встаёт поверх, начатая форма цела', async ({ page }) => {
+  await start(page, { path: '/tasks' });
+  await page.getByRole('button', { name: 'Добавить', exact: true }).click();
+  await page.getByRole('button', { name: 'Новая задача' }).click();
+  const title = page.getByRole('dialog').getByRole('textbox').first();
+  await title.fill('Недописанная');
+  await tap(page, 'r1');
+  await expect(card(page)).toBeVisible();
+  expect(await page.evaluate(() => location.pathname)).toBe('/tasks');
+  await card(page).getByRole('button', { name: 'Закрыть' }).click();
+  await expect(card(page)).toHaveCount(0);
+  await expect(title).toHaveValue('Недописанная');
+});
+
+test('«Через час»: напоминание через час, сама задача прежняя', async ({ page }) => {
+  const sent = await start(page);
+  await tap(page, 'r1');
+  const before = await row(page, 'tasks', 'r1');
+  await expect(button(page, /^Через час/)).toContainText('15:15');
+  await button(page, /^Через час/).click();
+  await expect(page.getByText('Отложено · сегодня в 15:15')).toBeVisible();
+  expect(sent).toHaveLength(1);
+  expect(sent[0]).toMatchObject({ path: '/schedule', body: { taskId: 'r1' } });
+  expect(Math.abs(sent[0].body.fireAt! - IN_HOUR)).toBeLessThan(60_000);
+  expect(await row(page, 'tasks', 'r1')).toEqual(before);
+});
+
+test('«Вечером» — в 19:00, а после шести вечера кнопки нет', async ({ page }) => {
+  const sent = await start(page);
+  await tap(page, 'r1');
+  await button(page, /^Вечером/).click();
+  await expect(page.getByText('Отложено · сегодня в 19:00')).toBeVisible();
+  expect(sent[0].body.fireAt).toBe(new Date('2026-12-14T19:00:00').getTime());
+  await page.clock.setSystemTime(new Date('2026-12-14T18:30:00'));
+  await tap(page, 'r1');
+  await expect(button(page, /^Через час/)).toBeVisible();
+  await expect(button(page, /^Вечером/)).toHaveCount(0);
+});
+
+test('«Завтра» переносит задачу вместе с напоминанием', async ({ page }) => {
+  const sent = await start(page);
+  await tap(page, 'r1');
+  await button(page, /^Завтра/).click();
+  await expect(page.getByText('Перенесено на завтра · напоминание в 14:15')).toBeVisible();
+  expect((await row(page, 'tasks', 'r1')).dueDate).toBe('2026-12-15');
+  expect(sent).toMatchObject([{ path: '/schedule', body: { fireAt: new Date('2026-12-15T14:15:00').getTime() } }]);
+});
+
+test('без сети — честно говорит об этом и ставит, когда связь вернулась', async ({ page }) => {
+  await start(page, { net: false });
+  await tap(page, 'r1');
+  await button(page, /^Через час/).click();
+  await expect(page.getByText(/^Нет связи\./)).toBeVisible();
+  const again = page.waitForRequest((r) => r.url().endsWith('/schedule'));
+  await page.evaluate(() => window.dispatchEvent(new Event('online')));
+  const { fireAt } = (await again).postDataJSON() as { fireAt: number };
+  expect(Math.abs(fireAt - IN_HOUR)).toBeLessThan(60_000);
+});
+
+test('семейная задача: «Завтра» переносит её у всех, «Открыть задачу» ведёт в общие задачи', async ({ page }) => {
+  const sent = await start(page);
+  await seedFamilyChats(page);
+  await page.evaluate(async () => {
+    const { db } = await import('/src/db/db.ts');
+    await db.familyTasks.update('t2', { dueDate: '2026-12-14', remindBefore: 1440 });
+  });
+  await tap(page, 't2');
+  const wheels = card(page, 'Забрать колёса');
+  await expect(wheels).toContainText('Семья · Сегодня');
+  await wheels.getByRole('button', { name: /^Завтра/ }).click();
+  await expect(page.getByText('Перенесено на завтра · напоминание в 09:00')).toBeVisible();
+  expect((await row(page, 'familyTasks', 't2')).dueDate).toBe('2026-12-15');
+  expect(new Set(sent.map((s) => `${s.path} ${s.body.fireAt}`))).toEqual(
+    new Set([`/schedule ${new Date('2026-12-15T09:00:00').getTime()}`]),
+  );
+  await tap(page, 't2');
+  await wheels.getByRole('button', { name: 'Открыть задачу' }).click();
+  await expect.poll(() => page.evaluate(() => location.pathname + location.search)).toBe('/more/family?g=f1&t=tasks');
+});
+
+test('«Открыть задачу» — форма этой задачи', async ({ page }) => {
+  await start(page);
+  await tap(page, 'r1');
+  await button(page, /^Открыть задачу/).click();
+  await expect(page.getByRole('dialog').getByRole('textbox').first()).toHaveValue('Забрать документы');
+});
+
+for (const [what, task, text] of [
+  ['удалена', { deletedAt: '2026-12-14T10:00:00.000Z' }, 'Этой задачи уже нет'],
+  ['уже сделана', { completedAt: '2026-12-14T10:00:00.000Z' }, 'Задача уже сделана'],
+  ['заморожена', { frozenAt: '2026-12-14T10:00:00.000Z' }, 'Задача заморожена'],
+] as const) {
+  test(`задача ${what} — короткое сообщение вместо карточки`, async ({ page }) => {
+    await start(page, { task, path: '/?remind=r1' });
+    await expect(page.getByText(text)).toBeVisible();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+  });
+}
+
+test('уведомления выключены или задачу перенесли вперёд — откладывать нечего', async ({ page }) => {
+  await start(page, { task: { dueDate: '2026-12-20' } });
+  await tap(page, 'r1');
+  await expect(button(page, /^Готово/)).toBeVisible();
+  await expect(button(page, /^Через час/)).toHaveCount(0);
+});

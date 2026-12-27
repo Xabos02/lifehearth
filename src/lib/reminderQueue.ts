@@ -10,6 +10,8 @@
 // уведомления своя у каждого устройства, и переносить эти записи на второе
 // незачем.
 
+import type { Task } from '../db/types';
+
 const KEY = 'life-hub-reminder-retry';
 
 function read(): string[] {
@@ -48,4 +50,52 @@ export function clearReminderRetry(taskId: string): void {
 
 export function pendingReminderRetries(): string[] {
   return read();
+}
+
+// Отложенные с карточки напоминания: задача → когда напомнить. Сама задача не
+// меняется: перенос её часа увёл бы за собой и все следующие повторы («каждый
+// день в 9» после «Через час» стало бы «каждый день в 10»). Здесь же, рядом с
+// очередью, по той же причине — напоминание ставит это устройство.
+//
+// Помнить нужно, чтобы повтор без сети и правка названия поставили отложенное
+// время, а не сняли напоминание как прошедшее. for — срок, при котором
+// откладывали: его сменили — отложенное больше не в счёт.
+
+const SNOOZE_KEY = 'life-hub-reminder-snooze';
+type Snoozes = Record<string, { at: number; for: string }>;
+type Dated = Pick<Task, 'id' | 'dueDate' | 'dueTime' | 'remindBefore'>;
+
+const termOf = (t: Dated) => `${t.dueDate} ${t.dueTime ?? ''} ${t.remindBefore}`;
+
+function readSnoozes(): Snoozes {
+  try {
+    const all = JSON.parse(localStorage.getItem(SNOOZE_KEY) ?? '{}') as Snoozes;
+    return Object.fromEntries(Object.entries(all).filter(([, s]) => s.at > Date.now()));
+  } catch {
+    return {};
+  }
+}
+
+function writeSnoozes(all: Snoozes) {
+  try {
+    localStorage.setItem(SNOOZE_KEY, JSON.stringify(all));
+  } catch {
+    /* приватный режим */
+  }
+}
+
+export function setSnooze(t: Dated, at: number): void {
+  writeSnoozes({ ...readSnoozes(), [t.id]: { at, for: termOf(t) } });
+}
+
+export function clearSnooze(taskId: string): void {
+  const { [taskId]: gone, ...rest } = readSnoozes();
+  if (gone) writeSnoozes(rest);
+}
+
+/** Когда напомнить об отложенной задаче; null — не откладывали, время прошло
+ *  или у задачи с тех пор сменили срок. */
+export function snoozedUntil(t: Dated): number | null {
+  const s = readSnoozes()[t.id];
+  return s?.for === termOf(t) ? s.at : null;
 }

@@ -1,0 +1,163 @@
+import { useEffect, useState } from 'react';
+import { useNavigate } from 'react-router';
+import { useLiveQuery } from 'dexie-react-hooks';
+import { format } from 'date-fns';
+import { Sheet } from '../../components/ui/Sheet';
+import { Button } from '../../components/ui/Button';
+import { Haptic } from '../../components/ui/Haptic';
+import { GFaCheck } from '../../components/ui/glyphs';
+import { ICON } from '../../components/ui/icons';
+import { useToast } from '../../components/ui/toastContext';
+import { db } from '../../db/db';
+import { update } from '../../db/repo';
+import type { Task } from '../../db/types';
+import { askConsent, hasConsent } from '../../lib/consent';
+import { dayInPhrase, formatDueDate, toKey, todayKey } from '../../lib/dates';
+import { toggleFamilyTask, updateFamilyTask } from '../../lib/family/familyRepo';
+import { t } from '../../lib/i18n';
+import { pushEndpoint, reminderFireAt, snoozeAt, snoozeReminder, type Snooze } from '../../lib/push';
+import { formatDueRange, toTomorrow } from '../../lib/taskDates';
+import { TaskEditSheet } from './TaskEditSheet';
+import { toggleTask } from './taskActions';
+
+const time = (at: number) => format(at, 'HH:mm');
+
+/** Карточка напоминания: тап по уведомлению открывает саму задачу — отметить
+ *  или отложить в одно касание. Задача личная или семейная: id у напоминаний
+ *  общий, таблицы разные. */
+export function ReminderCard({ id, onClose }: { id: string; onClose: () => void }) {
+  const task = useLiveQuery(async () => (await db.tasks.get(id)) ?? (await db.familyTasks.get(id)) ?? null, [id]);
+  const [editing, setEditing] = useState<Task | null>(null);
+  const [now, setNow] = useState(Date.now);
+  const toast = useToast();
+  const navigate = useNavigate();
+
+  // Время на кнопках — от нынешней минуты: карточку могли оставить открытой.
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 15_000);
+    return () => clearInterval(timer);
+  }, []);
+
+  // Уведомление живёт в центре дольше задачи: её могли удалить, отметить на
+  // другом устройстве или заморозить. Открытую форму это не закрывает.
+  const over = editing || task === undefined
+    ? null
+    : !task || task.deletedAt
+      ? t('Этой задачи уже нет')
+      : task.completedAt
+        ? t('Задача уже сделана')
+        : 'frozenAt' in task && task.frozenAt
+          ? t('Задача заморожена')
+          : null;
+  useEffect(() => {
+    if (!over) return;
+    toast(over);
+    onClose();
+  }, [over, toast, onClose]);
+
+  if (editing) return <TaskEditSheet open task={editing} onClose={onClose} />;
+  if (!task || over) return null;
+
+  const family = 'familyId' in task ? task : null;
+  const personal = 'familyId' in task ? null : task;
+
+  // «Завтра» у сегодняшней и просроченной задачи переносит и сам срок, как
+  // свайп в списке. Срок ещё впереди («за неделю») — только напоминание.
+  const moved = task.dueDate && task.dueDate <= todayKey() ? toTomorrow(personal ?? {}) : null;
+  const laterAt = (kind: Snooze) => snoozeAt(kind, kind === 'tomorrow' ? { ...task, ...moved } : task, now);
+  // Откладывать есть что, только если на этом телефоне включены уведомления и
+  // напоминание уже пришло: у задачи, которую с тех пор перенесли вперёд, стоит
+  // новое. Минута запаса — сервер шлёт чуть раньше срока.
+  const fired = reminderFireAt(task);
+  const kinds: Snooze[] =
+    pushEndpoint() && fired != null && fired <= now + 60_000
+      ? // «Вечером» — пока оно позже, чем «Через час».
+        laterAt('evening') > laterAt('hour') ? ['hour', 'evening', 'tomorrow'] : ['hour', 'tomorrow']
+      : [];
+  const label = { hour: t('Через час'), evening: t('Вечером'), tomorrow: t('Завтра') };
+
+  const finish = async () => {
+    onClose();
+    const next = personal && (await toggleTask(personal));
+    if (family) await toggleFamilyTask(family.familyId, family);
+    toast(next ? t('Повторится {date}', { date: dayInPhrase(next) }) : t('Сделано'), {
+      tone: 'success',
+      // Строки с галочкой на экране нет — промах по большой кнопке вернуть больше нечем.
+      action: {
+        label: t('Вернуть'),
+        onClick: () =>
+          void (async () => {
+            const [mine, shared] = await Promise.all([db.tasks.get(id), db.familyTasks.get(id)]);
+            if (mine?.completedAt) await toggleTask(mine);
+            else if (shared?.completedAt) await toggleFamilyTask(shared.familyId, shared);
+          })(),
+      },
+    });
+  };
+
+  const later = async (kind: Snooze) => {
+    // Согласие отозвано — напоминание на сервер не уйдёт: сначала окно.
+    if (!hasConsent() && !(await askConsent('push'))) return;
+    onClose();
+    const dates = kind === 'tomorrow' ? moved : null;
+    const next = { ...task, ...dates };
+    const at = snoozeAt(kind, next);
+    const sent = await snoozeReminder(
+      next,
+      at,
+      dates
+        ? () =>
+            family
+              ? updateFamilyTask(family.familyId, id, { dueDate: dates.dueDate })
+              : update(db.tasks, id, dates)
+        : undefined,
+    );
+    toast(
+      !sent
+        ? t('Нет связи. Откройте приложение с интернетом, чтобы напоминание встало')
+        : dates
+          ? t('Перенесено на завтра · напоминание в {time}', { time: time(at) })
+          : t('Отложено · {day} в {time}', { day: dayInPhrase(toKey(new Date(at))), time: time(at) }),
+    );
+  };
+
+  const due = personal?.startDate && task.dueDate ? formatDueRange(personal.startDate, task.dueDate) : task.dueDate && formatDueDate(task.dueDate);
+
+  return (
+    <Sheet open onClose={onClose} title={task.title} subtitle={[family && t('Семья'), due, task.dueTime].filter(Boolean).join(' · ')}>
+      <div className="space-y-2">
+        {task.notes && (
+          <p className="mb-4 line-clamp-4 text-sm wrap-anywhere whitespace-pre-line text-lh-text-secondary">{task.notes}</p>
+        )}
+        {/* setTimeout — ради щелчка: он звучит после обработчика, а карточка
+            закрывается им же (Haptic.tsx). */}
+        <Button className="min-h-14 w-full" onClick={() => setTimeout(() => void finish())}>
+          <GFaCheck size={ICON.action} />
+          {t('Готово')}
+          <Haptic />
+        </Button>
+        {kinds.length > 0 && (
+          <div className="grid auto-cols-fr grid-flow-col gap-2">
+            {kinds.map((kind) => (
+              <Button key={kind} variant="secondary" className="min-h-14 flex-col gap-0! px-1! max-[359px]:text-sm" onClick={() => void later(kind)}>
+                {label[kind]}
+                <span className="text-xs font-normal text-lh-text-secondary tabular-nums">{time(laterAt(kind))}</span>
+              </Button>
+            ))}
+          </div>
+        )}
+        <button
+          type="button"
+          onClick={() => {
+            if (personal) return setEditing(personal);
+            onClose();
+            navigate(`/more/family?g=${family!.familyId}&t=tasks`);
+          }}
+          className="min-h-11 w-full text-sm font-medium text-lh-accent active:opacity-60"
+        >
+          {t('Открыть задачу')}
+        </button>
+      </div>
+    </Sheet>
+  );
+}
