@@ -453,6 +453,67 @@ describe('восстановление из копии', () => {
   });
 });
 
+// Правила приёма разобраны выше поодиночке, а теряются данные на их сочетаниях.
+// Зерно задано: упавший прогон повторяется шаг в шаг.
+describe('200 случайных шагов двух устройств', () => {
+  it.each([1000, 8919, 16838, 24757, 32676])('зерно %i: базы сходятся, а последняя правка, восстановление и файл целы', async (seed) => {
+    let x = seed;
+    const rnd = (n: number) => {
+      x = (x * 48271) % 2147483647;
+      return x % n;
+    };
+    const { isPurged } = await import('../db/purge');
+    const last = new Map<string, string>();
+    const owner = new Map<string, string>();
+    const log: string[] = [];
+    const round = (d: Device) => d.sync.runSync().catch(() => {});
+    const ids: string[] = [];
+    for (let i = 0; i < 4; i++) {
+      ids.push((await a.repo.create(a.db.notes, { title: `n${i}`, content: 'начало', tags: [], pinned: false, folderId: null })).id);
+    }
+    await sync(a, b);
+
+    for (let step = 0; step < 200; step++) {
+      const d = devices[rnd(2)];
+      const id = ids[rnd(ids.length)];
+      const n = (await note(d, id))!;
+      const act = ['правка', 'файл', 'в корзину', 'навсегда', 'навсегда', 'вернуть', 'обмен', 'обмен', 'обмен', 'сеть', 'перечитать'][rnd(11)];
+      if (act === 'правка') await d.repo.update(d.db.notes, id, { content: `шаг ${step}`, deletedAt: null });
+      else if (act === 'файл' && !n.deletedAt) owner.set((await addFile(d, id, `ф${step}`)).id, id);
+      else if (act === 'в корзину' && !n.deletedAt) await d.repo.remove(d.db.notes, id);
+      else if (act === 'навсегда' && n.deletedAt && !isPurged(n)) await purge(d, id);
+      else if (act === 'вернуть' && n.deletedAt && !isPurged(n)) await d.repo.restore(d.db.notes, id);
+      else {
+        if (act === 'обмен') await round(d);
+        if (act === 'сеть') d.on = !d.on;
+        if (act === 'перечитать') await d.sync.requestFullResync();
+        log.push(`${step} ${d.host[0]} ${act}`);
+        await sleep(2);
+        continue;
+      }
+      last.set(id, act);
+      log.push(`${step} ${d.host[0]} ${act} n${ids.indexOf(id)}`);
+      await sleep(2);
+    }
+
+    for (const d of devices) d.on = true;
+    await sync(a, b, a, b, a, b);
+    for (const id of ids) {
+      const trail = log.filter((l) => !/ n\d$/.test(l) || l.endsWith(`n${ids.indexOf(id)}`)).slice(-25).join('\n');
+      const [na, nb] = [(await note(a, id))!, (await note(b, id))!];
+      expect(na, trail).toEqual(nb);
+      // Файлы никто не убирал: у видимой записи — все, что дошли до сервера.
+      const stored = isPurged(na) ? [] : [...owner.keys()].filter((f) => owner.get(f) === id && server.has(`noteFiles:${f}`)).sort();
+      for (const d of devices) {
+        expect((await d.db.noteFiles.where('noteId').equals(id).primaryKeys()).sort(), trail).toEqual(stored);
+      }
+      const act = last.get(id);
+      if (act === 'правка' || act === 'вернуть') expect(na.deletedAt, trail).toBeNull();
+      if (act === 'файл') expect(isPurged(na), trail).toBe(false);
+    }
+  }, 60_000);
+});
+
 const MARK = 'СЕКРЕТ';
 /** Все поля записей корзины заполнены: строки и суммы — меткой. */
 const FULL: Record<string, Record<string, unknown>> = {
