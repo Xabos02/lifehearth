@@ -1233,6 +1233,7 @@ class FamilyEngine {
     if (!c) return;
     await patchFamilyConfig(this.familyId, { familyName: trimmed, unsentName: trimmed }); // оптимистично
     this.trySendFrame({ type: 'rename', name: trimmed });
+    if (trimmed !== c.familyName) await this.sendSystemMessage({ kind: 'rename', name: trimmed });
     if (!this.ws || this.ws.readyState !== WebSocket.OPEN) void this.connect();
   }
 

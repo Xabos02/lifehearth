@@ -199,6 +199,7 @@ export const EN: Record<string, string> = {
   'Двойное касание — быстрое ❤️': 'Double-tap for a quick ❤️',
   'Касание или удержание — меню: реакции, копировать, править': 'Tap or hold for the menu: reactions, copy, edit',
   '{name} теперь в группе': '{name} is now in the group',
+  'Группа теперь называется «{name}»': 'The group is now called “{name}”',
   'Задача «{title}» осталась: её изменил другой участник': 'The task “{title}” is still here: someone else changed it',
   'Голосовое сообщение': 'Voice message',
   'Сообщение': 'Message',

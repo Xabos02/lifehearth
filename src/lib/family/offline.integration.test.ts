@@ -640,6 +640,19 @@ describe('название группы, введённое без связи', 
     expect(names()).toEqual([]);
   });
 
+  it('о новом названии говорит строка в ленте — и без связи; то же название строки не добавляет', async () => {
+    await online();
+    offline();
+    await chat.renameFamily(F, 'Дача 2027');
+    await chat.renameFamily(F, 'Дача 2027 ');
+    await online();
+    const lines = (await db.familyMessages.where('familyId').equals(F).toArray()).filter((m) => m.system);
+    expect(lines.map((m) => [m.sys, m.text])).toEqual([[{ kind: 'rename', name: 'Дача 2027' }, 'Группа теперь называется «Дача 2027»']]);
+    // Прежняя версия вида «rename» не знает и показывает text как есть.
+    const got = bob.items.filter((i) => i.channel === 'msg').at(-1)!;
+    expect(await decFamily(await cfg(), got.ciphertext)).toMatchObject({ system: true, text: 'Группа теперь называется «Дача 2027»' });
+  });
+
   it('чужое, разминувшееся с моим в пути, моё не перебивает; следующее чужое — принимается', async () => {
     await online();
     PhoneWS.onTheWay = (fr) => {
