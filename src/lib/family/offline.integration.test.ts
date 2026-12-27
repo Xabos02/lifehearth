@@ -547,6 +547,67 @@ describe('общее дело: правка дошла, ответ сервер�
   });
 });
 
+describe('общее дело: правка дошла, ответ потерялся, а другой вернул как было', () => {
+  it('его «не сделано» остаётся и после перезапуска, пуш «выполнена» второй раз не уходит', async () => {
+    const id = await shared();
+    await answerLost(async () => toggleFamilyTask(F, (await mine(id))!));
+    await sleep(5);
+    await bob.edit(id, { completedAt: null, completedBy: null });
+    chat.disconnectFamily(F); // приложение закрыли и открыли снова
+    sent = [];
+    await online();
+    expect(await mine(id)).toMatchObject({ completedAt: null, completedBy: null });
+    expect((await bob.task(id)).completedAt).toBeNull();
+    expect(taskFrames(id)).toEqual([]);
+  });
+
+  it('возвращённый срок остаётся, а правка, которой он не видел, — тоже', async () => {
+    const id = await shared({ dueDate: '2099-01-10' });
+    await answerLost(() => updateFamilyTask(F, id, { dueDate: '2099-01-20' }));
+    await updateFamilyTask(F, id, { notes: 'моя заметка' });
+    await sleep(5);
+    await bob.edit(id, { dueDate: '2099-01-10' });
+    await online();
+    const want = { dueDate: '2099-01-10', notes: 'моя заметка' };
+    expect(await mine(id)).toMatchObject(want);
+    expect(await bob.task(id)).toMatchObject(want);
+  });
+
+  it('сохранил форму, ничего не изменив, пока моя правка в пути: она остаётся', async () => {
+    const id = await shared();
+    PhoneWS.onTheWay = () => {
+      PhoneWS.onTheWay = null;
+      return sleep(5).then(() => bob.edit(id, {}));
+    };
+    await updateFamilyTask(F, id, { title: 'Моё' });
+    await settled();
+    await settled();
+    expect((await mine(id))?.title).toBe('Моё');
+    expect((await bob.task(id)).title).toBe('Моё');
+  });
+
+  it('правка до него не дошла: его версия её не отменяет', async () => {
+    const id = await shared();
+    // Название — в мёртвый сокет: кадр ушёл, на сервере его нет.
+    PhoneWS.last!.dead = true;
+    await updateFamilyTask(F, id, { title: 'Моё' });
+    offline();
+    await sleep(5);
+    await bob.edit(id, { notes: 'от Боба' });
+    await online();
+    expect(await bob.task(id)).toMatchObject({ title: 'Моё', notes: 'от Боба' });
+    // Без связи, а он поставил отметку и снял: похоже на «вернул как было», но кадра не было вовсе.
+    offline();
+    await updateFamilyTask(F, id, { title: 'Моё второе' });
+    await sleep(5);
+    await bob.edit(id, { completedAt: '2026-12-27T10:00:00.000Z', completedBy: 'bob' });
+    await bob.edit(id, { completedAt: null, completedBy: null });
+    await online();
+    expect((await mine(id))?.title).toBe('Моё второе');
+    expect((await bob.task(id)).title).toBe('Моё второе');
+  });
+});
+
 describe('общее дело: один удалил, другой изменил', () => {
   function kept() {
     const seen: string[] = [];

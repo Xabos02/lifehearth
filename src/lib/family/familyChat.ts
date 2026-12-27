@@ -512,7 +512,7 @@ class FamilyEngine {
             const key = (f: string, v: unknown) => JSON.stringify([it.itemId, f, v ?? null]);
             row = confirmTask(local, row, it.createdAt, (f, v) => Date.now() - (this.replaced.get(key(f, v)) ?? 0) < OVERLAP_MS);
             for (const [f, u] of Object.entries(local.unsent ?? {})) for (const v of [u!.was, ...(u!.own ?? [])]) this.replaced.set(key(f, v), Date.now());
-          } else if (local?.seq === 0 && local.unsent) row = mergeTask(local, row, { at: it.createdAt, self: it.senderMemberId === c.selfMemberId });
+          } else if (local?.seq === 0 && local.unsent) row = mergeTask(local, row, { at: it.createdAt, self: it.senderMemberId === c.selfMemberId, inFlight: this.isTaskInFlight(it.itemId) });
           if (row.unsent) unsentTasks.add(row.id);
           if (local?.deletedAt && !row.deletedAt && it.senderMemberId !== c.selfMemberId) kept.push(row);
           await db.familyTasks.put(row);
@@ -1291,7 +1291,15 @@ class FamilyEngine {
     // он узнаёт; ни названия задачи, ни имени в нём нет.
     const ciphertext = await encFamily(c, payload);
     const sent = this.trySendFrame({ type: 'send', channel, itemId, senderMemberId: c.selfMemberId, ...(createdAt ? { createdAt } : {}), ...(notify ? { notify } : {}), ciphertext });
-    if (sent && channel === 'task') this.tasksInFlight.set(ciphertext, itemId);
+    if (sent && channel === 'task') {
+      this.tasksInFlight.set(ciphertext, itemId);
+      // Помним и после перезапуска: ответа ещё нет, а кадр мог дойти (mergeTask).
+      await db.familyTasks.update(itemId, (row) => {
+        const gone = Object.values(row.unsent ?? {}).filter((u) => !u!.sent && createdAt && u!.at <= createdAt);
+        for (const u of gone) u!.sent = true;
+        return gone.length > 0;
+      });
+    }
     if (!sent) void this.connect();
     return sent;
   }

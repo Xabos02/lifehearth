@@ -56,17 +56,25 @@ function withMine(theirs: FamilyTask, mine: FamilyTask, unsent: Unsent): FamilyT
  *  изменил содержание — дело остаётся, иначе правка пропала бы молча; отметка
  *  «выполнено» и перенос удаления не отменяют.
  *  from.self — версия моя же: с другого моего устройства или эхо, которое это
- *  устройство уже не узнаёт (перезапуск). */
-export function mergeTask(mine: FamilyTask, theirs: FamilyTask, from: { at: string; self: boolean }): FamilyTask {
+ *  устройство уже не узнаёт (перезапуск).
+ *  from.inFlight — моя отправка ещё в пути: пришедшая версия опередила её на
+ *  сервере, и моей правки в ней быть не могло. */
+export function mergeTask(mine: FamilyTask, theirs: FamilyTask, from: { at: string; self: boolean; inFlight: boolean }): FamilyTask {
   // Моё же прежнее значение в чужой версии — не чужая правка: кадр дошёл, а
   // ответ потерялся, и другой правил дело уже поверх него.
   const theirsChanged = (f: Field) => {
     const u = mine.unsent?.[f];
     return ![u ? u.was : mine[f], ...(u?.own ?? [])].some((v) => same(v, theirs[f]));
   };
+  // Версия целиком такая, какой дело было до моих правок. Те из них, что ушли в
+  // сокет раньше неё, другой, значит, видел и вернул как было: решение за ним.
+  // ponytail: вернул одно и заодно изменил другое — не отличить от «моей правки
+  // не видел», остаётся моя. Точно — только время каждого поля в самой записи.
+  const undone = !from.inFlight && FIELDS.every((f) => same(theirs[f], mine.unsent?.[f] ? mine.unsent[f].was : mine[f]));
   const unsent: Unsent = {};
   for (const [f, u] of Object.entries(mine.unsent ?? {}) as [Field, NonNullable<Unsent[string]>][]) {
     if (same(mine[f], theirs[f])) continue; // уже у всех
+    if (undone && u.sent && from.at > u.at && f !== 'deletedAt') continue; // удалённое вернуть нельзя
     if (theirsChanged(f) && (from.at > u.at || (!from.self && same(mine[f], u.was)))) continue;
     unsent[f] = { ...u, was: theirs[f] };
   }

@@ -813,8 +813,9 @@ export interface FamilyTask {
   // Что изменено здесь и ещё не подтверждено сервером: каким поле было у всех и
   // когда его правили. По этому сводится чужая правка того же дела (taskMerge).
   // own — мои же промежуточные значения с тех пор: любое могло дойти без ответа.
+  // sent — правка уходила в сокет: могла и дойти, и пропасть.
   // Поле локальное, наружу не уходит: stripMeta его вырезает.
-  unsent?: Partial<Record<string, { was: unknown; own?: unknown[]; at: string }>>;
+  unsent?: Partial<Record<string, { was: unknown; own?: unknown[]; at: string; sent?: boolean }>>;
 }
 
 // Типизированное системное событие чата: смысл (kind + params) вместо готовой
