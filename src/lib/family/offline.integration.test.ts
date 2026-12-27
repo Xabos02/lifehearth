@@ -496,6 +496,28 @@ describe('общее дело, изменённое без связи', () => {
     expect(await bob.task(id)).toMatchObject(want);
   });
 
+  it('другой отметил по ошибке и сразу снял, оба раза разминувшись с моими правками: отметка снята', async () => {
+    const id = await shared();
+    const crossing = (changes: Partial<FamilyTask>) => {
+      PhoneWS.onTheWay = () => {
+        PhoneWS.onTheWay = null;
+        return bob.edit(id, changes);
+      };
+    };
+    crossing({ completedAt: '2026-12-27T10:00:00.000Z', completedBy: 'bob' });
+    await updateFamilyTask(F, id, { notes: 'раз' });
+    await settled();
+    await settled();
+    expect(await bob.task(id)).toMatchObject({ notes: 'раз', completedBy: 'bob' }); // мой телефон дослал его отметку
+    crossing({ completedAt: null, completedBy: null });
+    await updateFamilyTask(F, id, { notes: 'два' });
+    await settled();
+    await settled();
+    const want = { notes: 'два', completedAt: null, completedBy: null };
+    expect(await mine(id)).toMatchObject(want);
+    expect(await bob.task(id)).toMatchObject(want);
+  });
+
   it('пометка о неотправленном наружу не едет, а приехавшая (телефон после отката) отбрасывается', async () => {
     const id = await shared();
     await updateFamilyTask(F, id, { title: 'Моё' });

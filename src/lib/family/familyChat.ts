@@ -511,7 +511,7 @@ class FamilyEngine {
           const key = (f: string, v: unknown) => JSON.stringify([it.itemId, f, v ?? null]);
           if (local && echo) {
             row = confirmTask(local, row, it.createdAt);
-            for (const [f, u] of Object.entries(local.unsent ?? {})) for (const v of [u!.was, ...(u!.own ?? [])]) this.replaced.set(key(f, v), Date.now());
+            for (const [f, u] of Object.entries(local.unsent ?? {})) for (const v of u!.own ? [u!.was, ...u!.own] : []) this.replaced.set(key(f, v), Date.now());
           } else if (local?.seq === 0 && local.unsent) {
             row = mergeTask(local, row, {
               at: it.createdAt,

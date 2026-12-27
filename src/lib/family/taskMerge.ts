@@ -21,7 +21,7 @@ export function noteUnsent(local: FamilyTask, changes: Partial<FamilyTask>, at: 
   for (const f of FIELDS) {
     if (f in changes && !same(changes[f], local[f])) {
       const before = unsent[f];
-      unsent[f] = before ? { ...before, own: [...(before.own ?? []), local[f]], at } : { was: local[f], seq: local.seq, at };
+      unsent[f] = before ? { ...before, own: [...(before.own ?? []), local[f]], at } : { was: local[f], seq: local.seq, own: [], at };
     }
   }
   return unsent;
@@ -106,7 +106,8 @@ export function mergeTask(
 export function confirmTask(mine: FamilyTask, echo: FamilyTask, at: string): FamilyTask {
   const unsent: Unsent = {};
   for (const f of FIELDS) {
-    if (!same(mine[f], echo[f])) unsent[f] = { was: echo[f], seq: echo.seq, at: mine.unsent?.[f]?.at ?? at };
+    const u = mine.unsent?.[f];
+    if (!same(mine[f], echo[f])) unsent[f] = { was: echo[f], seq: echo.seq, own: u?.own, at: u?.at ?? at };
   }
   return withMine(echo, mine, unsent);
 }
