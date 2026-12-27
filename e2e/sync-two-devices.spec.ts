@@ -687,3 +687,154 @@ test('задачу удалили навсегда, пока её форма о�
   await ctxA.close();
   await ctxB.close();
 });
+
+/** Снимки, которые весят как настоящие с камеры: после сжатия приложением —
+ *  сотни килобайт каждый, и десятка на одну запись сервера не хватает. */
+async function cameraShots(page: Page, n: number) {
+  const urls = await page.evaluate((n) => {
+    const noise = document.createElement('canvas');
+    noise.width = 340;
+    noise.height = 255;
+    const big = document.createElement('canvas');
+    big.width = 1360;
+    big.height = 1020;
+    return Array.from({ length: n }, (_, i) => {
+      const g = noise.getContext('2d')!;
+      const px = g.createImageData(noise.width, noise.height);
+      for (let k = 0; k < px.data.length; k++) px.data[k] = k % 4 === 3 ? 255 : Math.random() * 200 + (k % 4 === i % 3 ? 55 : 0);
+      g.putImageData(px, 0, 0);
+      big.getContext('2d')!.drawImage(noise, 0, 0, big.width, big.height);
+      return big.toDataURL('image/jpeg', 0.9);
+    });
+  }, n);
+  return urls.map((u, i) => ({ name: `IMG_${i}.jpg`, mimeType: 'image/jpeg', buffer: Buffer.from(u.split(',')[1], 'base64') }));
+}
+
+const CLIP = 'input[type="file"]:not([accept])';
+/** Вставить снимки через скрепку, по одному, как с телефона. */
+async function insertPhotos(page: Page, shots: Awaited<ReturnType<typeof cameraShots>>) {
+  const imgs = page.locator('.note-editor img');
+  for (const shot of shots) {
+    const was = await imgs.count();
+    await page.locator('.note-editor').press('ControlOrMeta+End');
+    await page.locator(CLIP).setInputFiles(shot);
+    await expect(imgs).toHaveCount(was + 1);
+  }
+}
+
+/** Заметка глазами человека: что за снимок на месте каждого фото (отпечаток
+ *  того, что показано, и ширина) и текст. */
+const seen = (page: Page) =>
+  page.locator('.note-editor').evaluate(async (el) => {
+    const photos: string[] = [];
+    for (const img of el.querySelectorAll('img')) {
+      await img.decode();
+      const sum = await crypto.subtle.digest('SHA-256', await (await fetch(img.currentSrc)).arrayBuffer());
+      photos.push(`${img.naturalWidth}:${[...new Uint8Array(sum)].slice(0, 8).join('.')}`);
+    }
+    return { photos, text: (el as HTMLElement).innerText.split('\n').filter((l) => l.trim()) };
+  });
+const saved = (page: Page) => expect(page.getByText('Сохранено', { exact: true })).toHaveClass(/opacity-100/);
+
+test('заметка с десятью фото и строкой после них одинакова на двух устройствах', async ({ browser }) => {
+  // С пятым-шестым фото заметка переставала помещаться в запись сервера: на
+  // втором устройстве оставалась прежней — без фото и без дописанного потом.
+  const server = makeServer();
+  const rawKey = randomRawKey();
+  const ctxA = await browser.newContext();
+  const ctxB = await browser.newContext();
+  const phone = await device(ctxA, server, rawKey);
+  const mac = await device(ctxB, server, rawKey);
+  await phone.goto('/notes/new');
+  await phone.locator('.note-editor').click();
+  await phone.keyboard.type('Ремонт на даче');
+  await phone.keyboard.press('Enter');
+  await insertPhotos(phone, await cameraShots(phone, 10));
+  await phone.locator('.note-editor').press('ControlOrMeta+End');
+  await phone.keyboard.type('Крышу смотреть весной');
+  await saved(phone);
+  const made = await seen(phone);
+  expect(made.photos).toHaveLength(10);
+  expect(new Set(made.photos).size, 'все снимки разные').toBe(10);
+  expect(made.photos.every((p) => p.startsWith('1024:')), 'на экране полные снимки, а не превью').toBe(true);
+
+  const id = phone.url().split('/').pop()!;
+  await sync(phone);
+  await sync(mac);
+  await mac.goto(`/notes/${id}`);
+  await expect.poll(() => seen(mac)).toEqual(made);
+  expect(made.text).toEqual(['Ремонт на даче', 'Крышу смотреть весной']);
+  await expect(mac.getByText(/^Фото \d+\.jpg$/), 'фото из текста карточками не повторяем').toHaveCount(0);
+
+  // Следующая правка несёт только текст: снимки в редакторе уже подменены, иначе
+  // каждое автосохранение переводило и отправляло бы их заново.
+  await sync(phone);
+  await phone.locator('.note-editor').press('ControlOrMeta+End');
+  await phone.keyboard.type(' и летом');
+  await expect(phone.getByText('Сохранено', { exact: true })).toHaveClass(/opacity-0/);
+  await saved(phone);
+  expect((await sync(phone))?.pushed).toBe(1);
+  await sync(mac);
+  await expect.poll(async () => (await seen(mac)).text.at(-1)).toBe('Крышу смотреть весной и летом');
+  expect((await seen(mac)).photos).toEqual(made.photos);
+
+  await ctxA.close();
+  await ctxB.close();
+});
+
+/** Тяжёлая заметка с фото, как она лежала до перехода на куски: снимки прямо в
+ *  тексте. Записана в базу, а не набрана в редакторе. */
+async function oldHeavyNote(page: Page, n: number) {
+  const shots = (await cameraShots(page, n)).map((f) => f.buffer.toString('base64'));
+  return page.evaluate(async (shots) => {
+    const [{ db }, { create }, { compressImage }] = await Promise.all([
+      import('/src/db/db.ts'),
+      import('/src/db/repo.ts'),
+      import('/src/lib/image.ts'),
+    ]);
+    let content = 'Старая дача';
+    for (const [i, b64] of shots.entries()) {
+      const blob = new File([Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))], 'a.jpg', { type: 'image/jpeg' });
+      content += `<div>фото ${i}</div><img src="${await compressImage(blob)}" alt="">`;
+    }
+    return (await create(db.notes, { title: 'Старая дача', content, tags: [], pinned: false, folderId: null })).id;
+  }, shots);
+}
+/** Что лежит в базе: ссылки в тексте и живые фото-куски. */
+const stored = (page: Page, id: string) =>
+  page.evaluate(async (id) => {
+    const [{ db }, { photoLinks }] = await Promise.all([import('/src/db/db.ts'), import('/src/lib/notePhotos.ts')]);
+    const content = (await db.notes.get(id))!.content;
+    const files = await db.noteFiles.where('noteId').equals(id).toArray();
+    return {
+      bytes: content.length,
+      links: photoLinks(content).size,
+      live: new Set(files.filter((f) => !f.deletedAt).map((f) => f.fileId)).size,
+    };
+  }, id);
+
+test('старую тяжёлую заметку просто открыли — фото те же, и она наконец уходит на второе устройство', async ({ browser }) => {
+  const server = makeServer();
+  const rawKey = randomRawKey();
+  const ctxA = await browser.newContext();
+  const ctxB = await browser.newContext();
+  const phone = await device(ctxA, server, rawKey);
+  const mac = await device(ctxB, server, rawKey);
+  const id = await oldHeavyNote(phone, 8);
+  await sync(phone);
+  await sync(mac);
+  expect(await mac.evaluate(async (id) => (await import('/src/db/db.ts')).db.notes.get(id), id)).toBeUndefined();
+
+  await phone.goto(`/notes/${id}`);
+  await expect.poll(() => stored(phone, id)).toMatchObject({ links: 8, live: 8 });
+  const made = await seen(phone);
+  expect(made.photos).toHaveLength(8);
+  expect(made.photos.every((p) => p.startsWith('1024:'))).toBe(true);
+  await sync(phone);
+  await sync(mac);
+  await mac.goto(`/notes/${id}`);
+  await expect.poll(() => seen(mac)).toEqual(made);
+
+  await ctxA.close();
+  await ctxB.close();
+});

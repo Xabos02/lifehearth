@@ -2,6 +2,7 @@ import {
   useCallback,
   useEffect,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   type KeyboardEvent,
@@ -56,7 +57,15 @@ import { clipboardHtmlToNoteHtml, plainTextToNoteHtml } from './pasteHtml';
 import { NoteAttachments } from './NoteAttachments';
 import { NoteHistory } from './noteHistory';
 import { dropUnsaved, keepUnsaved, recoverUnsaved } from './unsavedNote';
-import { MAX_FILE_BYTES, formatFileSize, groupNoteAttachments, planNoteFileChunks } from '../../lib/noteFiles';
+import { MAX_FILE_BYTES, formatFileSize, groupNoteAttachments, planNoteFileChunks, type NoteAttachment } from '../../lib/noteFiles';
+import {
+  assembleNotePhotos,
+  dataUrlToBlob,
+  lightenHtml,
+  lightenNote,
+  photoLinks,
+  type MovedPhoto,
+} from '../../lib/notePhotos';
 import { ImageTooLargeError, MAX_INPUT_BYTES, compressImage } from '../../lib/image';
 import { useToast } from '../../components/ui/toastContext';
 import { create, remove, restore, uid, update } from '../../db/repo';
@@ -71,6 +80,7 @@ import { saveBeforeReload } from '../../lib/updateReload';
 import { noteSearch } from './noteSearch';
 
 const AUTOSAVE_MS = 600;
+const NO_FILES = { cards: [] as NoteAttachment[], photos: new Map<string, string>() };
 
 /** Команды, которые пересобирают блок вокруг каретки, а не красят выделение. */
 const BLOCK_COMMANDS = new Set(['insertUnorderedList', 'insertOrderedList', 'formatBlock']);
@@ -240,6 +250,11 @@ export function NoteEditorPage() {
   // Последняя автозаглавная — чтобы человек мог её отменить (см. autocapitalize.ts).
   const capMemo = useRef<CapitalizeMemo | null>(null);
 
+  // Фото тяжёлой заметки лежат кусками (lib/notePhotos), в её тексте — превью.
+  // Полный снимок показываем поверх него, в srcset: в заметку он не попадает
+  // (sanitize выбрасывает), а src остаётся тем, что ляжет в базу.
+  const photoUrlsRef = useRef(new Map<string, string>());
+
   const [pinned, setPinned] = useState(false);
   const [saved, setSaved] = useState(false);
   // Дата изменения под шапкой — как в Apple Notes. null, пока существующая
@@ -382,6 +397,60 @@ export function NoteEditorPage() {
     pinnedRef.current = pinned;
   }, [pinned]);
 
+  /** Полные снимки — на свои превью. Зовётся на каждую смену содержимого:
+   *  загрузка, чужая правка, отмена и вставка приносят превью без них. */
+  const showPhotos = useCallback(() => {
+    for (const img of editorRef.current?.querySelectorAll<HTMLImageElement>('img[data-photo]') ?? []) {
+      const url = photoUrlsRef.current.get(img.dataset.photo!);
+      if (url && !img.hasAttribute('srcset')) img.setAttribute('srcset', url);
+    }
+  }, []);
+  useEffect(() => {
+    const el = editorRef.current;
+    if (!el) return;
+    const urls = photoUrlsRef.current;
+    const observer = new MutationObserver(showPhotos);
+    observer.observe(el, { childList: true, subtree: true });
+    return () => {
+      observer.disconnect();
+      for (const url of urls.values()) URL.revokeObjectURL(url);
+      urls.clear();
+    };
+  }, [showPhotos]);
+
+  /** Фото — в куски, если записанный текст тяжёлый.
+   *
+   *  Снимки, переехавшие в куски, подменяем и в редакторе, и в истории отмен:
+   *  иначе каждое автосохранение несло бы их в тексте и переводило заново. */
+  const settlePhotos = useCallback(
+    async () => {
+      const id = savedIdRef.current;
+      const at = knownAtRef.current;
+      if (!id || !at) return;
+      try {
+        const moved = await lightenNote(id, at);
+        if (knownAtRef.current !== at) return; // пока переводили, подхватили чужую правку
+        if (moved) {
+          knownAtRef.current = moved.at;
+          const bySrc = new Map(moved.photos.map((p): [string, MovedPhoto] => [p.full, p]));
+          const el = editorRef.current;
+          for (const img of el ? [...el.querySelectorAll('img'), ...history.images()] : []) {
+            const p = bySrc.get(img.getAttribute('src') ?? '');
+            if (!p) continue;
+            if (!photoUrlsRef.current.has(p.id)) photoUrlsRef.current.set(p.id, URL.createObjectURL(dataUrlToBlob(p.full)));
+            img.dataset.photo = p.id;
+            img.setAttribute('srcset', photoUrlsRef.current.get(p.id)!);
+            img.setAttribute('src', p.preview);
+          }
+        }
+      } catch {
+        // Заметка уже записана, какой была: кончилось место — останется тяжёлой,
+        // и об этом скажет «Главная». Следующее сохранение попробует снова.
+      }
+    },
+    [history],
+  );
+
   // Одноразовая загрузка в редактор: live-binding вреден — автосейв перетёр бы
   // поле под руками. Удалённую по URL заметку трактуем как ненайденную.
   useEffect(() => {
@@ -425,12 +494,15 @@ export function NoteEditorPage() {
           editorRef.current.innerHTML = sanitizeNoteHtml(marked.parse(raw, { async: false }) as string);
           dirtyRef.current = true;
         }
+        // Старая тяжёлая заметка переезжает при открытии — в очереди записей,
+        // чтобы не разойтись с первым же сохранением.
+        savingRef.current = savingRef.current.then(settlePhotos);
       }
     });
     return () => {
       cancelled = true;
     };
-  }, [routeId, isNew, navigate]);
+  }, [routeId, isNew, navigate, settlePhotos]);
 
   const toast = useToast();
 
@@ -453,7 +525,9 @@ export function NoteEditorPage() {
   );
   useEffect(() => {
     if (!liveNote || liveNote.deletedAt || !initializedRef.current) return;
-    if (!liveNote.updatedAt || liveNote.updatedAt === knownAtRef.current) return;
+    // Не позже показанной — своя: запрос отвечает с опозданием, а запись и перевод
+    // фото меняют время дважды подряд.
+    if (!liveNote.updatedAt || liveNote.updatedAt <= (knownAtRef.current ?? '')) return;
     const el = editorRef.current;
     if (!el) return;
     const typing = dirtyRef.current || document.activeElement === el;
@@ -531,6 +605,7 @@ export function NoteEditorPage() {
           dropUnsaved();
           setSaved(true);
         }
+        await settlePhotos();
       } catch {
         // Не молчим: на экране текст цел, и человек должен знать, что его надо
         // сохранить ещё раз (или освободить место), а не закрывать заметку.
@@ -547,7 +622,7 @@ export function NoteEditorPage() {
     const next = savingRef.current.then(write);
     savingRef.current = next;
     return next;
-  }, [navigate, toast]);
+  }, [navigate, toast, settlePhotos]);
 
   const touch = useCallback(() => {
     editsRef.current += 1;
@@ -578,14 +653,27 @@ export function NoteEditorPage() {
   // реактивен, а после первого сохранения новая заметка получает настоящий
   // адрес через navigate(replace) — и запрос оживает сам.
   const noteId = isNew ? null : (routeId ?? null);
-  const attachments = useLiveQuery(
+  const files = useLiveQuery(
     async () => {
-      if (!noteId) return [];
-      return groupNoteAttachments(await db.noteFiles.where('noteId').equals(noteId).toArray());
+      if (!noteId) return NO_FILES;
+      const rows = await db.noteFiles.where('noteId').equals(noteId).toArray();
+      return { cards: groupNoteAttachments(rows), photos: assembleNotePhotos(rows) };
     },
     [noteId],
-    [],
+    NO_FILES,
   );
+  useEffect(() => {
+    const urls = photoUrlsRef.current;
+    for (const [id, full] of files.photos) if (!urls.has(id)) urls.set(id, URL.createObjectURL(dataUrlToBlob(full)));
+    showPhotos();
+  }, [files, showPhotos]);
+  // Фото, которое стоит в тексте, карточкой не повторяем. Ссылку потеряли (на
+  // прежней версии фото вырезали и вставили) — карточка его и сохранит. До
+  // загрузки заметки не знаем, что в тексте, — и не мигаем десятком карточек.
+  const attachments = useMemo(() => {
+    const inText = photoLinks(liveNote?.content ?? '');
+    return liveNote ? files.cards.filter((f) => !inText.has(f.fileId)) : [];
+  }, [files, liveNote]);
 
   /** id заметки, создав запись при необходимости: вложению нужен носитель.
    *  Сначала обычный flush (он же создаст заметку с текстом), а пустую под
@@ -632,12 +720,15 @@ export function NoteEditorPage() {
         return;
       }
       const img = `<img src="${dataUrl}" alt="">`;
-      // Фото лежит в тексте, а заметку сервер берёт только целиком: с лишним
-      // снимком она перестала бы уходить на другие устройства вовсе.
+      // Фото тяжёлой заметки переезжают в куски, но превью остаются в тексте, а его
+      // сервер берёт только целиком: не помещаются и они — с этим снимком заметка
+      // перестала бы уходить на другие устройства вовсе.
       if ((await getSyncConfig())?.enabled) {
         const note = savedIdRef.current && (await db.notes.get(savedIdRef.current));
+        const heavy = readEditor(el).content + img;
         if (
-          !fitsServer({ ...(note || {}), content: readEditor(el).content + img }) &&
+          !fitsServer({ ...(note || {}), content: heavy }) &&
+          !fitsServer({ ...(note || {}), content: (await lightenHtml('', heavy)).content }) &&
           // Главная кнопка — не вставлять; закрыли мимо кнопок — тоже нет.
           (await chooseAction({
             title: t('Заметка станет слишком тяжёлой'),
