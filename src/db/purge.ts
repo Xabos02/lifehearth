@@ -110,3 +110,12 @@ export const PARTS = [
   { of: 'learningItems', table: 'learningLogs', key: 'itemId' },
   { of: 'learningItems', table: 'learningParts', key: 'itemId' },
 ] as const;
+
+/** Файл, приложенный к записи, снимок из неё самой или отметка. Снимок рядом с
+ *  записью кладёт и простой просмотр (notePhotos.ts, taskPhotos.ts), а когда его
+ *  добавил человек, изменилась и запись, — поэтому судьбу снимка решает она. */
+export function partKind(part: object): 'file' | 'photo' | 'mark' {
+  const { fileId, photoId } = part as { fileId?: string; photoId?: string };
+  if (photoId || fileId?.startsWith('p-')) return 'photo';
+  return fileId ? 'file' : 'mark';
+}

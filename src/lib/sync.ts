@@ -10,7 +10,7 @@
 
 import type { IndexableType, Table } from 'dexie';
 import { db } from '../db/db';
-import { isHollow, isPurged, later, PARTS, writtenAt } from '../db/purge';
+import { isHollow, isPurged, later, partKind, PARTS, writtenAt } from '../db/purge';
 import type { BaseEntity, SyncConfig } from '../db/types';
 import {
   encryptJSON,
@@ -430,7 +430,7 @@ async function hasUnsent(c: SyncConfig, name: string, local: Row | undefined, pu
       .table<Row>(p.table)
       .where(p.key)
       .equals(purged.id)
-      .filter((r) => !r.deletedAt && (r.updatedAt > purged.updatedAt || unsent(p.table, r)))
+      .filter((r) => !r.deletedAt && partKind(r) !== 'photo' && (r.updatedAt > purged.updatedAt || unsent(p.table, r)))
       .first();
     if (held) return true;
   }
@@ -555,10 +555,11 @@ async function pullPage(
         const part = PARTS.find((p) => p.table === name);
         const owner = part && gone.get(`${part.of}:${String(obj[part.key])}`);
         if (owner) {
-          if (obj.deletedAt || obj.updatedAt <= owner.updatedAt) continue;
+          const kind = partKind(obj);
+          if (obj.deletedAt || obj.updatedAt <= owner.updatedAt || kind === 'photo') continue;
           // Запоздалая отметка — не файл: пустую запись ради неё не заводим. Цела
           // запись там, где отметили, — придёт она, и отметки дочитаются.
-          if (!CHUNK_TABLES.includes(name) && !(await unsentPurge(owner))) continue;
+          if (kind === 'mark' && !(await unsentPurge(owner))) continue;
           await revive(part.of, owner);
           reread = true;
         }

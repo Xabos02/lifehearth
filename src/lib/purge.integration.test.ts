@@ -773,6 +773,52 @@ describe('фото тяжёлой заметки — кусками', () => {
     }
   });
 
+  const purged = async (d: Device, id: string) => {
+    expect(await note(d, id)).toMatchObject({ content: '', purgedAt: (await note(d, id))!.updatedAt });
+    expect(await files(d, id)).toEqual([]);
+  };
+
+  it.each(['до удаления', 'после удаления'])('просмотр тяжёлой заметки (%s) не возвращает удалённую навсегда', async (when) => {
+    for (const first of ['приём', 'отправка', 'приём, а удаление ещё не ушло']) {
+      const id = await make(a, heavy(3));
+      await sync(a, b);
+      const look = async () => expect(await b.photos.lightenNote(id, (await note(b, id))!.updatedAt)).not.toBeNull();
+      if (when === 'до удаления') await look();
+      await sleep(3);
+      await a.repo.remove(a.db.notes, id);
+      await purge(a, id);
+      if (!first.endsWith('не ушло')) await sync(a);
+      if (when === 'после удаления') await look();
+      await sleep(3);
+      await b.sync.runSync({ pushFirst: first === 'отправка' });
+      await sync(a, b, a, b);
+      for (const d of [a, b]) await purged(d, id);
+    }
+  });
+
+  it('фоновый перенос снимков задачи не возвращает удалённую навсегда', async () => {
+    const { migrateTaskPhotos } = await import('./taskPhotos'); // отдаёт модули b
+    const task = {
+      title: 'Дача', notes: '', projectId: null, goalId: null, priority: 0 as const, dueDate: null, dueTime: null, duration: null,
+      remindBefore: null, completedAt: null, checklist: [], recurrence: null, tags: [], sortOrder: 1, photos: [shot('f0')],
+    };
+    for (const pushFirst of [false, true]) {
+      const { id } = await a.repo.create(a.db.tasks, task);
+      await sync(a, b);
+      await a.repo.remove(a.db.tasks, id);
+      await a.repo.purge([{ table: 'tasks', id, deletedAt: (await a.db.tasks.get(id))!.deletedAt! }]);
+      await sync(a);
+      expect(await migrateTaskPhotos()).toBe(1);
+      await sleep(3);
+      await b.sync.runSync({ pushFirst });
+      await sync(a, b, a, b);
+      for (const d of [a, b]) {
+        expect(await d.db.tasks.get(id)).toMatchObject({ title: 'Удалено навсегда', deletedAt: expect.any(String) });
+        expect(await d.db.taskPhotos.where('taskId').equals(id).count()).toBe(0);
+      }
+    }
+  });
+
   it('открыли застрявшую — она уходит, и ждать отправки больше нечему', async () => {
     const id = await make(a, heavy(10));
     await sync(a, b);
