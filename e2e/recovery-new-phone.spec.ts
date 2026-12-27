@@ -244,7 +244,7 @@ test.describe('переезд на новый телефон', () => {
     await expect(page.getByRole('paragraph').filter({ hasText: 'Ключ сохранён и проверен' })).toHaveCount(0);
   });
 
-  test('ключ другого аккаунта при включённом обмене — вопрос, и «Отмена» оставляет всё как было', async ({ page }) => {
+  test('ключ другого аккаунта — вопрос и при включённом обмене, и после «Отключить»; «Отмена» оставляет всё как было', async ({ page }) => {
     // Приложение подключалось молча: записи двух людей смешивались, а прежний
     // ключ с телефона исчезал.
     await page.route(WORKER_MATCH, makeServer().handle);
@@ -273,6 +273,17 @@ test.describe('переезд на новый телефон', () => {
     expect(asked, 'нынешний ключ не сохранён — об этом сказано').toContain('НЕ сохранён');
     await expect(page.getByRole('dialog')).toHaveCount(0);
     expect(await keyOf(page)).toBe(own);
+
+    // «Отключить» и подключить тот же ключ начисто не выходит: записи на
+    // телефоне остались. Вопрос тот же, но не про ключ — его здесь уже нет.
+    await page.getByRole('button', { name: 'Отключить синхронизацию' }).click();
+    await answerConfirm(page, true);
+    await connect();
+    const again = await answerConfirm(page, false);
+    expect(again).toContain('Перейти и объединить записи?');
+    expect(again).toContain('разделить их будет нельзя');
+    expect(again).not.toMatch(/ключ/i);
+    expect(await keyOf(page)).toBe('');
 
     await connect();
     await answerConfirm(page, true);

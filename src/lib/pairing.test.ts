@@ -244,6 +244,40 @@ describe('на телефоне уже есть обмен', () => {
   });
 });
 
+describe('обмен на телефоне отключён', () => {
+  /** Чужой ключ — и телефон, на котором свой аккаунт отключили. */
+  async function disabledPhone() {
+    await db.settings.put({ id: 'app' } as never);
+    await createSyncAccount();
+    const foreign = (await getBackupCode())!;
+    await createSyncAccount();
+    const own = (await getBackupCode())!;
+    await disableSync();
+    return { foreign, own };
+  }
+
+  it('чужой ключ — тот же вопрос: записи прежнего аккаунта на телефоне остались', async () => {
+    const { foreign, own } = await disabledPhone();
+    const ask = vi.fn(async () => false);
+
+    expect(await connectSync(foreign, ask)).toBeNull();
+    expect(ask).toHaveBeenCalledWith(false); // ключа на телефоне уже нет — стирать нечего
+    expect(await db.sync.get('config')).toBeUndefined();
+
+    await connectSync(own, ask); // свой — без вопроса
+    expect(ask).toHaveBeenCalledTimes(1);
+    expect((await db.sync.get('config'))?.accountId).toBe(decodePairing(own).accountId);
+  });
+
+  it('на новом телефоне вопроса нет', async () => {
+    const { foreign } = await disabledPhone();
+    await db.settings.put({ id: 'app' } as never);
+    const ask = vi.fn(async () => false);
+    expect(await connectSync(foreign, ask)).toEqual({ records: 0 });
+    expect(ask).not.toHaveBeenCalled();
+  });
+});
+
 describe('отметка «ключ сохранён»', () => {
   const saved = async () =>
     keySavedFor((await db.settings.get('app'))!, (await db.sync.get('config'))!.accountId);
@@ -260,7 +294,7 @@ describe('отметка «ключ сохранён»', () => {
     expect(await saved()).toBe(false);
 
     await disableSync();
-    await connectSync(code);
+    await connectSync(code, async () => true);
     expect(await saved()).toBe(true);
   });
 

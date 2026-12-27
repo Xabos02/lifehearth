@@ -1135,12 +1135,13 @@ async function claimPairing(meet: { pairId: string; pub: string }): Promise<Pair
  *  сохранённой резервной копии доступа.
  *
  *  confirmSwitch — вопрос перед переходом в ДРУГОЙ аккаунт: записи двух людей
- *  смешаются, а прежний ключ с телефона исчезнет. Спрашивает здесь, а не на
+ *  смешаются, а прежний ключ с телефона исчезнет (hasKey: если обмен отключили
+ *  раньше, ключа уже нет, а записи остались). Спрашивает здесь, а не на
  *  экране: у кода встречи аккаунт виден только из конверта. Отказ (и некому
  *  спросить) — null, на телефоне всё как было. */
 export async function connectSync(
   code: string,
-  confirmSwitch?: () => Promise<boolean>,
+  confirmSwitch?: (hasKey: boolean) => Promise<boolean>,
 ): Promise<{ records: number | null } | null> {
   // Код встречи (v:3) — не секрет: отвечаем своим одноразовым ключом и ждём
   // конверт с секретами. Старый пакет (v:1) остаётся рабочим: это резервная
@@ -1175,7 +1176,8 @@ export async function connectSync(
   }
   const key = await importKeyRaw(p.key);
   const before = await getSyncConfig();
-  if (before && before.accountId !== p.accountId && !(await confirmSwitch?.())) return null;
+  const owner = before?.accountId ?? (await db.settings.get('app'))?.leftAccountId;
+  if (owner && owner !== p.accountId && !(await confirmSwitch?.(Boolean(before)))) return null;
   await saveSyncConfig({
     id: 'config',
     accountId: p.accountId,
@@ -1303,7 +1305,10 @@ export async function awaitPairing(
   return false;
 }
 
-/** Полностью отключить синхронизацию на этом устройстве (локальные данные целы). */
+/** Полностью отключить синхронизацию на этом устройстве (локальные данные целы).
+ *  Чьи они, телефон помнит — для вопроса при подключении чужого ключа. */
 export async function disableSync(): Promise<void> {
+  const c = await getSyncConfig();
+  if (c) await db.settings.update('app', { leftAccountId: c.accountId });
   await clearSyncConfig();
 }

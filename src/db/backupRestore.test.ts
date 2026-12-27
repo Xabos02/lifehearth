@@ -56,6 +56,13 @@ describe('восстановление из копии и синхронизац
     expect(c?.enabled).toBe(true);
   });
 
+  it('телефон помнит аккаунт, от которого его отключили', async () => {
+    const backup = await exportBackup();
+    await db.settings.put({ id: 'app', leftAccountId: 'acc-1' } as never);
+    await importBackup({ ...backup, data: { ...backup.data, settings: [{ id: 'app' }] } });
+    expect((await db.settings.get('app'))?.leftAccountId).toBe('acc-1');
+  });
+
   it('без настроенной синхронизации восстановление проходит как обычно', async () => {
     const backup = await exportBackup();
     await expect(importBackup(backup)).resolves.toBeUndefined();

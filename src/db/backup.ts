@@ -251,6 +251,7 @@ export async function importBackup(b: BackupFile): Promise<void> {
             row.recoveryKeySavedAt = here?.recoveryKeySavedAt;
             row.recoveryKeySavedFor = here?.recoveryKeySavedFor;
           }
+          row.leftAccountId ??= here?.leftAccountId;
           // Копия до v25 несёт «Женские дни» спрятанными старым умолчанием —
           // та же правка, что апгрейд v25 сделал на этом телефоне.
           if (b.schemaVersion < 25) showCycleForFemale(row);
