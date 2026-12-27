@@ -74,6 +74,9 @@ function stripMeta<T extends { id: string; seq: number; familyId?: string; pendi
 
 /** E2E-payload сообщения из строки Dexie — отправляющий конец провода. */
 export function msgPayload(m: FamilyMessage): object {
+  // Удалённое «у всех» — без содержимого: иначе текст, фото и цитата так и
+  // лежали бы на сервере и у каждого участника, только спрятанные.
+  if (m.deletedAt) return { text: '', deletedAt: m.deletedAt };
   return {
     text: m.text,
     deletedAt: m.deletedAt ?? null,
@@ -151,7 +154,7 @@ export function msgRowFromWire(
     deletedAt: (p.deletedAt as string | null) ?? null,
     file: (p.file as FamilyMessage['file']) ?? null,
     fileChunk: (p.fileChunk as FamilyMessage['fileChunk']) ?? null,
-    fileData: localFileData,
+    fileData: p.deletedAt ? null : localFileData,
   };
 }
 

@@ -309,3 +309,32 @@ describe('сообщения, написанные без связи', () => {
     expect(await bob.feed()).toEqual([]);
   });
 });
+
+describe('удалённое «у всех»', () => {
+  it('уходит без содержимого — и сразу, и из очереди; на устройствах оно стирается', async () => {
+    await online();
+    const seenText = async () => {
+      const c = await cfg();
+      const out: string[] = [];
+      for (const i of bob.items.filter((x) => x.channel === 'msg')) out.push(JSON.stringify(await decFamily(c, i.ciphertext)));
+      return out;
+    };
+    await chat.sendMessage(F, 'Код от сейфа 4815');
+    await chat.sendImage(F, 'data:image/jpeg;base64,AAAA');
+    await settled();
+    const [a, b] = (await db.familyMessages.where('familyId').equals(F).toArray()).sort((x, y) => x.seq! - y.seq!);
+    bob.items.length = 0;
+    await chat.deleteMessage(F, a.clientMsgId);
+    await settled();
+    offline();
+    await chat.deleteMessage(F, b.clientMsgId);
+    await online();
+    const wire = await seenText();
+    expect(wire).toHaveLength(2);
+    for (const p of wire) expect(p).not.toMatch(/4815|base64/);
+    for (const id of [a.clientMsgId, b.clientMsgId]) {
+      expect(await db.familyMessages.get(id)).toMatchObject({ text: '', deletedAt: expect.any(String) });
+      expect((await db.familyMessages.get(id))?.image ?? null).toBeNull();
+    }
+  });
+});
