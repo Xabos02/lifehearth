@@ -66,6 +66,41 @@ test('«Главная» зовёт сделать копию, только ко
   await expectCalm();
 });
 
+test('копия в облаке — тоже копия: «Главная» и настройки не зовут делать её заново', async ({ page }) => {
+  // Облачная копия снята вчера, а «Главная» горела оранжевым «Резервную копию
+  // ещё не делали»: считалась только копия файлом.
+  const yesterday = new Date(Date.now() - 86_400_000).toISOString();
+  await openApp(page, '/home', { profile: { name: 'Влад' }, lastCloudBackupAt: yesterday });
+  await page.evaluate(async () => {
+    const { db } = await import('/src/db/db.ts');
+    const { generateKey } = await import('/src/lib/crypto.ts');
+    await db.sync.put({
+      id: 'config', accountId: 'acc', authToken: 'tok', key: await generateKey(), enabled: true,
+      lastPullAt: '', lastPushAt: '', lastSyncedAt: '',
+    } as never);
+  });
+  const day = await page.evaluate(async (iso) => {
+    const { formatRu, toKey } = await import('/src/lib/dates.ts');
+    return formatRu(toKey(new Date(iso)));
+  }, yesterday);
+
+  await expect(page.getByText(`Копия: ${day}`, { exact: true })).toBeVisible();
+  await expect(page.getByText('Пора сделать резервную копию')).toHaveCount(0);
+  await expect(page.getByRole('navigation').getByRole('link', { name: 'Ещё', exact: true })).toBeVisible();
+  await page.goto('/more/settings');
+  await expect(page.getByText(day, { exact: true })).toBeVisible();
+  await expect(page.getByText('нет копии', { exact: true })).toHaveCount(0);
+
+  // Обмен отключён — ключа на телефоне нет, копию отсюда не открыть: снова зовём.
+  await page.evaluate(async () => {
+    const { db } = await import('/src/db/db.ts');
+    await db.sync.clear();
+  });
+  await expect(page.getByText('нет копии', { exact: true })).toBeVisible();
+  await page.goto('/home');
+  await expect(page.getByText('Резервную копию ещё не делали', { exact: true })).toHaveClass(/(^|\s)text-warning(\s|$)/);
+});
+
 test('«Скрыть» у строки защиты данных держится до следующего запуска, а не до смены вкладки', async ({ page }) => {
   // Прогон 13–17.09 и §12 протокола: «Скрыть» — до следующего запуска. Строка
   // «Данные только на этом устройстве» (теперь «Нет синхронизации и облачной

@@ -274,3 +274,18 @@ describe('отметка «ключ сохранён»', () => {
     expect(await saved()).toBe(false);
   });
 });
+
+describe('отметка об облачной копии', () => {
+  it('новому аккаунту не достаётся: копия осталась под прежним ключом', async () => {
+    await createSyncAccount();
+    const code = (await getBackupCode())!;
+    const at = new Date().toISOString();
+    await db.settings.put({ id: 'app', lastCloudBackupAt: at } as never);
+    await connectSync(code); // тот же аккаунт — копия на месте
+    expect((await db.settings.get('app'))?.lastCloudBackupAt).toBe(at);
+
+    await disableSync();
+    await createSyncAccount();
+    expect((await db.settings.get('app'))?.lastCloudBackupAt).toBeNull();
+  });
+});

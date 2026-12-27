@@ -12,7 +12,7 @@ import type { LucideIcon } from 'lucide-react';
 import { Link } from 'react-router';
 import { Screen } from '../../components/layout/Screen';
 import { db } from '../../db/db';
-import { isBackupDue } from '../../db/backup';
+import { isBackupDue, lastCopyAt } from '../../db/backup';
 import { alive } from '../../db/repo';
 import { useNavLayout } from '../../hooks/useNavLayout';
 import { updateSettings } from '../../hooks/useSettings';
@@ -199,8 +199,7 @@ function DataStatusCard() {
   // молчала (прогон 13–17.09). В запросе, а не в рендере: после копии строка
   // гаснет сразу.
   const status = useLiveQuery(async () => {
-    const s = await db.settings.get('app');
-    return { last: s?.lastBackupAt ?? null, due: await isBackupDue() };
+    return { last: await lastCopyAt(), due: await isBackupDue() };
   }, []);
   // Синк включён, но без согласия на внешнее стоит на паузе (задача 34) —
   // «Данные синхронизируются» было бы неправдой.

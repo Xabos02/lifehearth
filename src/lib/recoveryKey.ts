@@ -16,7 +16,7 @@ import { decodeMeet, decodePairing } from './crypto';
 import { getLang, t } from './i18n';
 
 /** Сохранён ли ключ ИМЕННО ЭТОГО аккаунта. Отметке прежней версии (без
- *  аккаунта) верим: при смене ключа её снимает sync.ts, dropUnboundKeyMark. */
+ *  аккаунта) верим: при смене ключа её снимает sync.ts, dropOldAccountMarks. */
 export function keySavedFor(s: Settings | undefined, accountId: string | undefined): boolean {
   return Boolean(s?.recoveryKeySavedAt) && (s?.recoveryKeySavedFor ?? accountId) === accountId;
 }

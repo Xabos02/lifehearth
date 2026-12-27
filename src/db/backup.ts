@@ -154,6 +154,15 @@ const NOT_DATA: readonly TableName[] = ['settings', ...CYCLE_CONFIG_TABLES];
 
 const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
 
+/** Когда снята последняя копия — файлом или в облако; null — копии нет.
+ *  Облачная в счёт, пока телефон в аккаунте: ключ, которым она закрыта, лежит
+ *  в его настройках, и без него копию отсюда не открыть. */
+export async function lastCopyAt(): Promise<string | null> {
+  const s = await db.settings.get('app');
+  const cloud = (await db.sync.get('config')) && s?.lastCloudBackupAt;
+  return [s?.lastBackupAt, cloud].filter((at) => at != null).sort().at(-1) ?? null;
+}
+
 /** Пора ли звать сделать копию — точка на вкладке «Главная», «Пора сделать
  *  резервную копию» на карточке настроек и оранжевый цвет строки о копии в
  *  «Состоянии данных». Копии нет или она старше недели — и при этом есть что
@@ -166,8 +175,9 @@ const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
  *  их. Таблицы смотрим до первой непустой и читаем один ключ, а не строки:
  *  зовётся из живого запроса таб-бара, который открыт всегда. */
 export async function isBackupDue(): Promise<boolean> {
+  const last = await lastCopyAt();
+  if (last && Date.now() - new Date(last).getTime() <= WEEK_MS) return false;
   const s = await db.settings.get('app');
-  if (s?.lastBackupAt && Date.now() - new Date(s.lastBackupAt).getTime() <= WEEK_MS) return false;
   if (Object.values(s?.profile ?? {}).some(Boolean)) return true;
   for (const name of TABLES) {
     if (NOT_DATA.includes(name)) continue;
