@@ -49,6 +49,38 @@ test('с «Сегодня» приложение говорит, на какой
   await expect(page.getByText('Задача добавлена: завтра · в 10:00')).toBeVisible();
 });
 
+test('«каждый понедельник» — повтор виден до сохранения, а после галочки дело встаёт на следующий', async ({ page }) => {
+  const tasks = () =>
+    page.evaluate(async () => {
+      const { db } = await import('/src/db/db.ts');
+      return (await db.tasks.toArray())
+        .sort((a, b) => a.dueDate!.localeCompare(b.dueDate!))
+        .map((t) => ({ title: t.title, due: t.dueDate!, done: !!t.completedAt, recurrence: t.recurrence }));
+    });
+  const weekly = { type: 'weekly', interval: 1, weekdays: [1] };
+
+  await openApp(page, '/tasks');
+  await field(page).fill('Каждый раз забываю ключи');
+  await expect(page.getByText('каждую неделю')).toHaveCount(0);
+  await field(page).fill('Каждый понедельник вынести мусор');
+  await expect(page.getByText(/, пн · каждую неделю$/)).toBeVisible();
+  await field(page).press('Enter');
+  const row = page.locator('[data-task-id]', { hasText: 'Вынести мусор' });
+  await row.getByRole('button', { name: 'Выполнить' }).click();
+  await expect.poll(async () => (await tasks()).length).toBe(2);
+  const [first, next] = await tasks();
+  expect(first).toMatchObject({ title: 'Вынести мусор', done: true });
+  expect(next).toMatchObject({ title: 'Вынести мусор', done: false, recurrence: weekly });
+  expect((Date.parse(next.due) - Date.parse(first.due)) / 864e5).toBe(7);
+
+  // «Захват» разбирает так же — и тоже говорит о повторе заранее.
+  await page.goto('/share?text=' + encodeURIComponent('каждый понедельник полить цветы'));
+  await expect(page.getByText(/, пн · каждую неделю$/)).toBeVisible();
+  await page.getByRole('button', { name: 'В задачи' }).click();
+  await expect(page).toHaveURL(/\/tasks$/);
+  expect(await tasks()).toContainEqual({ title: 'полить цветы', due: first.due, done: false, recurrence: weekly });
+});
+
 test('недописанное в «Задачах» и в «Захвате» переживает уход и перезагрузку, у каждого своё', async ({ page }) => {
   await openApp(page, '/tasks');
   await field(page).fill('Недописанная');
