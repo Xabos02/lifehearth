@@ -15,12 +15,17 @@ export async function saveSyncConfig(c: SyncConfig): Promise<void> {
 
 /** forAccount — курсоры круга обмена пишутся только в конфиг ТОГО аккаунта,
  *  с которым круг шёл: отключили обмен и подключили другой, пока круг ещё
- *  шёл, — его курсоры чужому конфигу не достаются. */
+ *  шёл, — его курсоры чужому конфигу не достаются.
+ *
+ *  Чтение и запись — одной транзакцией: «Отключить» или новый ключ,
+ *  попавшие между ними, put прочитанной строки отменил бы. */
 export async function patchSyncConfig(p: Partial<Omit<SyncConfig, 'id'>>, forAccount?: string): Promise<void> {
-  const cur = await getSyncConfig();
-  if (!cur) return;
-  if (forAccount && cur.accountId !== forAccount) return;
-  await db.sync.put({ ...cur, ...p });
+  await db.transaction('rw', db.sync, async () => {
+    const cur = await getSyncConfig();
+    if (!cur) return;
+    if (forAccount && cur.accountId !== forAccount) return;
+    await db.sync.put({ ...cur, ...p });
+  });
 }
 
 export async function clearSyncConfig(): Promise<void> {

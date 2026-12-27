@@ -19,6 +19,7 @@ function validated(sys: unknown): FamilySystemEvent | null {
     const name = typeof s.name === 'string' ? s.name.trim() : '';
     return name ? { kind: 'join', name } : { kind: 'join' };
   }
+  if (s.kind === 'rename' && typeof s.name === 'string' && s.name.trim()) return { kind: 'rename', name: s.name.trim() };
   if (s.kind === 'call' && typeof s.sec === 'number' && Number.isFinite(s.sec)) {
     // Floor ДО проверки: sec 0.5 — это «0:00», такому событию нечего показывать.
     const sec = Math.floor(s.sec);
@@ -33,6 +34,8 @@ export function systemEventText(sys: FamilySystemEvent): string {
   switch (sys.kind) {
     case 'join':
       return t('{name} теперь в группе', { name: sys.name ?? t('Участник') });
+    case 'rename':
+      return t('Группа теперь называется «{name}»', { name: sys.name });
     case 'call':
       return t('📞 Аудиозвонок · {dur}', { dur: formatCallDuration(sys.sec) });
     case 'callMissed':
