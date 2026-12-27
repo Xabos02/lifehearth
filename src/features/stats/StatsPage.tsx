@@ -254,16 +254,20 @@ export function StatsPage() {
   const [moreOpen, setMoreOpen] = useState(false);
 
   async function handleShareReport() {
-    const { text, measures } = await buildReport();
+    const { text, measures, money } = await buildReport();
     const file = new File([text], reportFilename(), { type: 'text/markdown' });
-    // Замеры здоровья — личное: что внутри, говорим до отправки. Файл уже
-    // собран: iPhone открывает «Поделиться» только сразу после касания.
+    // Замеры здоровья и деньги — личное: что внутри, говорим до отправки. Файл
+    // уже собран: iPhone открывает «Поделиться» только сразу после касания.
+    const personal = [
+      measures.length > 0 && t('замеры здоровья — {list}', { list: measures.join(', ').toLowerCase() }),
+      money.length > 0 && t('деньги — {list}', { list: money.join(', ').toLowerCase() }),
+    ].filter(Boolean);
     if (
-      measures.length > 0 &&
+      personal.length > 0 &&
       !(await confirmAction({
         title: t('Поделиться отчётом?'),
-        message: t('Внутри замеры здоровья: {list}. Файл не зашифрован: его прочитает каждый, к кому он попадёт.', {
-          list: measures.join(', ').toLowerCase(),
+        message: t('Внутри личное: {list}. Файл не зашифрован: его прочитает каждый, к кому он попадёт.', {
+          list: personal.join('; '),
         }),
         confirmLabel: t('Поделиться'),
         danger: false,
@@ -440,7 +444,7 @@ export function StatsPage() {
               )}
               {uncounted.length > 0 && (
                 <p className="mt-1.5 text-xs text-lh-text-secondary tabular-nums">
-                  {t('Не считаются: {list}', { list: uncounted.join(', ') })}
+                  {t('Не считаются открытые: {list}', { list: uncounted.join(', ') })}
                 </p>
               )}
             </div>

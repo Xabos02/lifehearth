@@ -3,7 +3,7 @@ import type { Page } from '@playwright/test';
 import { test, expect, openApp } from './fixtures';
 
 // «Статистика» не врёт (den-10). Было: три дела, два из них на завтра, —
-// «0 из 3»; отчёт уходил, не предупредив, что внутри замеры здоровья.
+// «0 из 3»; отчёт уходил, не предупредив, что внутри замеры здоровья и деньги.
 
 async function seedTasks(page: Page, tasks: { id: string; dueIn?: number; done?: boolean }[]) {
   await page.evaluate(async (tasks) => {
@@ -27,13 +27,23 @@ const logWeight = (page: Page) =>
     await logMeasure('weight', todayKey(), 78.4);
   });
 
+const addExpense = (page: Page) =>
+  page.evaluate(async () => {
+    const { db } = await import('/src/db/db.ts');
+    const now = new Date().toISOString();
+    await db.expenseItems.put({
+      id: 'e', createdAt: now, updatedAt: now, deletedAt: null, title: 'Интернет', amount: 500, kind: 'expense', category: 'Связь',
+      recurrence: 'monthly', dayOfMonth: null, notes: '', active: true, sortOrder: 1,
+    });
+  });
+
 test('одно дело сделано, два на завтра — 100 %, а будущие стоят отдельным числом', async ({ page }) => {
   await openApp(page, '/stats');
   await seedTasks(page, [{ id: 'a', done: true }, { id: 'b', dueIn: 1 }, { id: 'c', dueIn: 1 }]);
   const card = page.locator('section[aria-labelledby="stats-eff"]');
   await expect(card.getByText('100%', { exact: true })).toBeVisible();
   await expect(card.getByText('Сделано 1 из 1 за 30 дней', { exact: true })).toBeVisible();
-  await expect(card.getByText('Не считаются: на будущее — 2', { exact: true })).toBeVisible();
+  await expect(card.getByText('Не считаются открытые: на будущее — 2', { exact: true })).toBeVisible();
 });
 
 test('сроков ещё не было — прочерк, а не ноль процентов', async ({ page }) => {
@@ -54,7 +64,7 @@ test('в отчёте замеры — спрашиваем до отправк�
   const ask = page.getByTestId('confirm-sheet');
 
   await share.click();
-  await expect(ask).toContainText('Внутри замеры здоровья: вес.');
+  await expect(ask).toContainText('Внутри личное: замеры здоровья — вес. Файл');
   await ask.getByRole('button', { name: 'Не сейчас' }).click();
   await expect(ask).toHaveCount(0);
   expect(downloads).toBe(0);
@@ -68,7 +78,30 @@ test('в отчёте замеры — спрашиваем до отправк�
   await expect(page.getByText('Отчёт готов')).toBeVisible();
 });
 
-test('замеров нет — отчёт уходит без вопроса', async ({ page }) => {
+test('замеров нет, а деньги есть — спрашиваем и о них', async ({ page }) => {
+  await openApp(page, '/stats');
+  await addExpense(page);
+  await expect(page.getByText('Отчёт по всем разделам')).toBeVisible();
+  let downloads = 0;
+  page.on('download', () => downloads++);
+  await page.getByRole('button', { name: 'Поделиться', exact: true }).click();
+  const ask = page.getByTestId('confirm-sheet');
+  await expect(ask).toContainText('Внутри личное: деньги — расходы, баланс. Файл');
+  expect(downloads).toBe(0);
+  await Promise.all([page.waitForEvent('download'), ask.getByRole('button', { name: 'Поделиться', exact: true }).click()]);
+});
+
+test('и замеры, и деньги — вопрос называет оба', async ({ page }) => {
+  await openApp(page, '/stats');
+  await logWeight(page);
+  await addExpense(page);
+  await page.getByRole('button', { name: 'Поделиться отчётом', exact: true }).click();
+  await expect(page.getByTestId('confirm-sheet')).toContainText(
+    'Внутри личное: замеры здоровья — вес; деньги — расходы, баланс. Файл',
+  );
+});
+
+test('ни замеров, ни денег — отчёт уходит без вопроса', async ({ page }) => {
   await openApp(page, '/stats');
   await seedTasks(page, [{ id: 'a', done: true }]);
   await expect(page.getByText('Отчёт по всем разделам')).toBeVisible();

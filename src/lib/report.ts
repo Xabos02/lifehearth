@@ -39,8 +39,9 @@ function habitDays(habit: Habit, done: Set<string>, window: string[], today: str
 
 export interface Report {
   text: string;
-  /** Какие замеры здоровья попали в файл: о них экран говорит до отправки. */
-  measures: string[];
+  // Личное, что попало в файл, поимённо: о нём экран говорит до отправки.
+  measures: string[]; // замеры здоровья
+  money: string[]; // суммы
 }
 
 export async function buildReport(): Promise<Report> {
@@ -160,8 +161,10 @@ export async function buildReport(): Promise<Report> {
     L.push('');
   }
 
+  const money: string[] = [];
   if (expenses.length) {
     const s = financeSummary(expenses);
+    money.push(t('Расходы'), ...(s.income > 0 ? [t('Доходы')] : []), t('Баланс'));
     L.push(`## ${t('Финансы (в месяц)')}`);
     L.push(`- ${t('Расходы')}: **${formatRub(s.expense)}**`);
     if (s.income > 0) L.push(`- ${t('Доходы')}: **${formatRub(s.income)}**`);
@@ -187,13 +190,16 @@ export async function buildReport(): Promise<Report> {
   if (energy.length || places.length || notes > 0 || savings.length) {
     L.push(`## ${t('Прочее')}`);
     if (notes > 0) L.push(`- ${t('Заметок')}: ${notes}`);
-    if (savings.length) L.push(`- ${t('Всего накоплено')}: ${formatRub(savings.reduce((sum, g) => sum + goalSaved(g.id, deposits), 0))}`);
+    if (savings.length) {
+      money.push(t('Накопления'));
+      L.push(`- ${t('Всего накоплено')}: ${formatRub(savings.reduce((sum, g) => sum + goalSaved(g.id, deposits), 0))}`);
+    }
     if (energy.length) L.push(`- ${t('Способов восстановления энергии')}: ${energy.length}`);
     if (places.length) L.push(`- ${t('Мест и рекомендаций')}: ${places.length}`);
     L.push('');
   }
 
-  return { text: L.join('\n'), measures };
+  return { text: L.join('\n'), measures, money };
 }
 
 /** «78,4 кг», «120 / 80 мм рт. ст.»; сон — часами и минутами, а не «7,50 ч». */

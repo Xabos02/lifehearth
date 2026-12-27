@@ -112,8 +112,9 @@ describe('отчёт по всем разделам', () => {
       '- Сон: **7\u00A0ч 30\u00A0мин** (27\u00A0декабря\u00A02026)',
       '- Давление: **120 / 80 мм рт. ст.** (1\u00A0августа\u00A02026)',
     ]);
-    // По этому списку экран говорит, что внутри, до отправки.
+    // По этим спискам экран говорит, что внутри, до отправки.
     expect(report.measures).toEqual(['Вес', 'Сон', 'Давление']);
+    expect(report.money).toEqual([]);
   });
 
   it('силы: среднее по отметкам за 30 дней, день без отметки — не ноль', async () => {
@@ -150,12 +151,22 @@ describe('отчёт по всем разделам', () => {
     await db.notes.bulkPut([{ ...base('n1') }, { ...base('n2'), deletedAt: '2026-12-01T09:00:00.000Z' }] as never[]);
     await db.savingsGoals.bulkPut([goal('g1'), goal('g2', { archivedAt: '2026-12-01T09:00:00.000Z' })] as never[]);
     await db.savingsDeposits.bulkPut([deposit('g1', 700), deposit('g1', -200), deposit('g2', 9000)] as never[]);
-    expect(section((await buildReport()).text, 'Прочее')).toEqual(['- Заметок: 1', '- Всего накоплено: 500\u00A0₽']);
+    const report = await buildReport();
+    expect(section(report.text, 'Прочее')).toEqual(['- Заметок: 1', '- Всего накоплено: 500\u00A0₽']);
+    expect(report.money).toEqual(['Накопления']);
+  });
+
+  it('деньги в файле названы поимённо: доходы — только когда они есть', async () => {
+    const item = (id: string, kind: string) => ({ ...base(id), title: id, amount: 100, kind, category: '', recurrence: 'monthly', dayOfMonth: null, notes: '', active: true, sortOrder: 0 });
+    await db.expenseItems.put(item('аренда', 'expense') as never);
+    expect((await buildReport()).money).toEqual(['Расходы', 'Баланс']);
+    await db.expenseItems.put(item('зарплата', 'income') as never);
+    expect((await buildReport()).money).toEqual(['Расходы', 'Доходы', 'Баланс']);
   });
 
   it('пустых разделов в отчёте нет, и предупреждать не о чем', async () => {
     const report = await buildReport();
-    expect(report.measures).toEqual([]);
+    expect(report).toMatchObject({ measures: [], money: [] });
     expect(report.text.match(/^## .*/gm)).toEqual(['## Задачи']);
   });
 
