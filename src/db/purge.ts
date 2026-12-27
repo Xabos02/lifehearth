@@ -92,12 +92,14 @@ const BLANK = {
 export type PurgeTable = keyof typeof BLANK;
 
 /** Пустая строка на место удаляемой навсегда. seen — самое позднее время, что
- *  здесь видели у самой записи и её файлов. */
-export function blankOf(table: PurgeTable, row: BaseEntity, name: string, seen: string): BaseEntity {
+ *  здесь видели у самой записи и её файлов, files — куски этих файлов: по ним и
+ *  по prior остальные узнают, чего удаливший не видел (hasUnseen в sync.ts). */
+export function blankOf(table: PurgeTable, row: BaseEntity, name: string, seen: string, files: string[]): BaseEntity {
   const at = later(seen);
   return {
     ...BLANK[table](row as never, name),
     id: row.id, createdAt: row.createdAt, updatedAt: at, deletedAt: row.deletedAt, purgedAt: at,
+    ...(row.prior && { prior: { ...row.prior, files } }),
   };
 }
 

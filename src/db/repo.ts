@@ -1,7 +1,7 @@
 import type { Table, UpdateSpec } from 'dexie';
 import type { BaseEntity, SyncConfig } from './types';
 import { db } from './db';
-import { blankOf, isPurged, later, PARTS, type PurgeTable } from './purge';
+import { blankOf, isPurged, later, partKind, PARTS, writtenAt, type PurgeTable } from './purge';
 import { t } from '../lib/i18n';
 import { scheduleSyncSoon } from '../lib/sync';
 
@@ -113,18 +113,21 @@ export async function rewrite<T extends BaseEntity>(
   changes: Partial<Omit<T, 'id' | 'createdAt'>>,
 ): Promise<string> {
   const at = later(row.updatedAt);
-  await table.update(row.id, { ...changes, updatedAt: at } as UpdateSpec<T>);
+  await table.update(row.id, { ...changes, updatedAt: at, prior: { at, was: writtenAt(row) } } as UpdateSpec<T>);
   await resendLater([{ table: table.name, id: row.id, at }]);
   scheduleSyncSoon();
   return at;
 }
 
-/** Мягкое удаление: запись скрывается из UI, но остаётся для будущего синка. */
+/** Мягкое удаление: запись скрывается из UI, но остаётся для будущего синка.
+ *  Какую правку удалили, строка помнит (prior): «Удалить навсегда» не должно
+ *  стереть на другом устройстве ту, которой здесь не видели. */
 export async function remove<T extends BaseEntity>(
   table: Table<T, string>,
   id: string,
 ): Promise<void> {
-  await table.update(id, { deletedAt: now(), updatedAt: now() } as unknown as UpdateSpec<T>);
+  const at = now();
+  await table.update(id, (row: T) => void Object.assign(row, { deletedAt: at, updatedAt: at, prior: { at, was: writtenAt(row) } }));
   scheduleSyncSoon();
 }
 
@@ -154,13 +157,17 @@ export async function purge(items: ReadonlyArray<{ table: PurgeTable; id: string
       const row = await db.table<BaseEntity>(table).get(id);
       if (row?.deletedAt !== deletedAt || isPurged(row)) continue;
       let seen = row.updatedAt;
+      const files: string[] = [];
       for (const p of parts) {
         if (p.of !== table) continue;
         const own = db.table<BaseEntity>(p.table).where(p.key).equals(id);
-        await own.each((r) => void (seen = r.updatedAt > seen ? r.updatedAt : seen));
+        await own.each((r) => {
+          if (r.updatedAt > seen) seen = r.updatedAt;
+          if (partKind(r) === 'file') files.push(r.id);
+        });
         await own.delete();
       }
-      const blank = blankOf(table, row, t('Удалено навсегда'), seen);
+      const blank = blankOf(table, row, t('Удалено навсегда'), seen, files);
       await db.table(table).put(blank);
       sent.push({ table, id, at: blank.updatedAt });
     }

@@ -24,6 +24,7 @@ let seq = 0;
 interface Device {
   host: string;
   on: boolean;
+  idb: IDBFactory;
   db: typeof import('../db/db').db;
   repo: typeof import('../db/repo');
   sync: typeof import('./sync');
@@ -35,6 +36,8 @@ const devices: Device[] = [];
 /** Что сделать, пока запрос «в пути»: правки посреди обмена, обрывы. */
 let onPush: (() => Promise<unknown>) | null = null;
 let onPull: (() => Promise<unknown>) | null = null;
+/** Сколько записей сервер отдаёт за раз. */
+let limit = Infinity;
 
 async function answer(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
   const url = new URL(String(input));
@@ -51,34 +54,43 @@ async function answer(input: RequestInfo | URL, init?: RequestInit): Promise<Res
   if (url.pathname === '/sync/pull') {
     await onPull?.();
     const after = Number(url.searchParams.get('after'));
-    const page = [...server.values()].filter((r) => r.seq > after).sort((x, y) => x.seq - y.seq);
+    const rest = [...server.values()].filter((r) => r.seq > after).sort((x, y) => x.seq - y.seq);
+    const page = rest.slice(0, limit);
     return Response.json({
       records: page.filter((r) => r.device !== url.searchParams.get('device')),
-      hasMore: false,
+      hasMore: rest.length > limit,
       nextAfter: page.at(-1)?.seq ?? after,
     });
   }
   return new Response('{}', { status: 404 });
 }
 
+/** Запустить приложение на устройстве: память чистая, база — какая была. */
+async function start(d: Device): Promise<void> {
+  vi.resetModules();
+  vi.stubEnv('VITE_WORKER_URL', `https://${d.host}`);
+  Dexie.dependencies.indexedDB = d.idb as never;
+  d.db = (await import('../db/db')).db;
+  d.repo = await import('../db/repo');
+  d.sync = await import('./sync');
+  d.backup = await import('../db/backup');
+  d.photos = await import('./notePhotos');
+  await d.db.open();
+  vi.unstubAllEnvs();
+}
+
 /** Устройство со своей базой и своими модулями. */
 async function load(name: string): Promise<Device> {
-  vi.resetModules();
-  const host = `${name}.test`;
-  vi.stubEnv('VITE_WORKER_URL', `https://${host}`);
-  Dexie.dependencies.indexedDB = new IDBFactory() as never;
-  const d: Device = {
-    host,
-    on: true,
-    db: (await import('../db/db')).db,
-    repo: await import('../db/repo'),
-    sync: await import('./sync'),
-    backup: await import('../db/backup'),
-    photos: await import('./notePhotos'),
-  };
-  await d.db.open();
+  const d = { host: `${name}.test`, on: true, idb: new IDBFactory() } as Device;
+  await start(d);
   devices.push(d);
   return d;
+}
+
+/** Приложение закрыли и открыли. Только у b — он загружен последним. */
+async function reopen(d: Device): Promise<void> {
+  d.db.close();
+  await start(d);
 }
 
 let a: Device;
@@ -89,7 +101,6 @@ beforeAll(async () => {
   a = await load('a');
   c = await load('c');
   b = await load('b'); // последним: см. «восстановление из копии»
-  vi.unstubAllEnvs();
 }, 30_000);
 
 const connect = async (d: Device, key: CryptoKey) =>
@@ -105,6 +116,7 @@ beforeEach(async () => {
   seq = 0;
   onPush = null;
   onPull = null;
+  limit = Infinity;
   vi.stubGlobal('fetch', vi.fn(answer));
   // Обмен через 800 мс после правки выключен: круги здесь зовёт сам тест.
   vi.stubGlobal('setTimeout', ((f: () => void, ms?: number) => (ms === 800 ? 0 : realSetTimeout(f, ms))) as typeof setTimeout);
@@ -140,6 +152,9 @@ const inTrash = async (d: Device, id: string) => {
   return Boolean(n?.deletedAt) && !isPurged(n);
 };
 const purge = async (d: Device, id: string) => d.repo.purge([{ table: 'notes', id, deletedAt: (await note(d, id))!.deletedAt! }]);
+
+/** «В корзину» на прежней версии: больше она в строке ничего не меняет. */
+const trashByOld = (d: Device, id: string) => d.db.notes.update(id, { deletedAt: d.repo.now(), updatedAt: d.repo.now() });
 
 /** Строка, пришедшая на сервер с третьего устройства — другой версии. */
 async function fromElsewhere(table: string, row: BaseEntity & Record<string, unknown>) {
@@ -548,6 +563,83 @@ describe('чужое удаление навсегда не стирает то�
     }
   });
 
+  // Уход в фон отправляет раньше, чем читает: сервер старую правку молча
+  // отвергает, и к приходу удаления она выглядит отправленной.
+  it.each([
+    ['правка и файл', 'прочитано в том же круге'],
+    ['правка и файл', 'приём оборвался, приложение открыли заново'],
+    ['правка', 'прочитано в том же круге'],
+    ['правка', 'приём оборвался, приложение открыли заново'],
+    ['файл', 'прочитано в том же круге'],
+    ['файл', 'приём оборвался, приложение открыли заново'],
+  ])('без связи: %s, а первым после неё ушли в фон (%s) — запись остаётся у обоих', async (what, when) => {
+    const id = await shared();
+    if (what.startsWith('правка')) await b.repo.update(b.db.notes, id, { content: 'дописано' });
+    if (what.endsWith('файл')) await addFile(b, id, 'новый');
+    await sleep(3);
+    await kill(id);
+    if (when.startsWith('приём')) onPull = () => Promise.reject(new TypeError('Failed to fetch'));
+    await b.sync.runSync({ pushFirst: true }).catch(() => {});
+    onPull = null;
+    if (when.startsWith('приём')) await reopen(b);
+    await sync(b, b, a);
+    for (const d of [a, b]) {
+      expect(await note(d, id)).toMatchObject({ content: what === 'файл' ? 'было' : 'дописано', deletedAt: null });
+      expect(await files(d, id)).toEqual(what === 'правка' ? ['скан'] : ['новый', 'скан']);
+    }
+  });
+
+  it.each(['правка', 'файл'])('на сервер всё дошло (%s), но удаливший этого не видел — запись остаётся у обоих', async (what) => {
+    const id = await shared();
+    if (what === 'правка') await b.repo.update(b.db.notes, id, { content: 'дописано' });
+    else await addFile(b, id, 'новый');
+    await sync(b);
+    await kill(id);
+    await sync(b, a);
+    for (const d of [a, b]) {
+      expect(await note(d, id)).toMatchObject({ content: what === 'файл' ? 'было' : 'дописано', deletedAt: null });
+      expect(await files(d, id)).toEqual(what === 'правка' ? ['скан'] : ['новый', 'скан']);
+    }
+  });
+
+  it('большой файл доехал до удалившего не весь — он и запись остаются у обоих', async () => {
+    const id = await shared();
+    const chunk = { noteId: id, fileId: 'большой', total: 2, name: 'x', mime: 'x', size: 6, data: 'data:,x' };
+    await b.repo.create(b.db.noteFiles, { ...chunk, idx: 0 });
+    await sync(b, a);
+    await b.repo.create(b.db.noteFiles, { ...chunk, idx: 1 });
+    await sleep(3);
+    await kill(id);
+    await sync(b, b, a);
+    for (const d of [a, b]) {
+      expect(await note(d, id)).toMatchObject({ content: 'было', deletedAt: null });
+      expect(await files(d, id)).toEqual(['большой', 'большой', 'скан']);
+    }
+  });
+
+  // Удалить мог тот, кто правил позже: по времени такая правка и так проиграла
+  // бы, но удаливший её не видел, а сервер — тем более.
+  it('правка без связи старше версии, которую удалили, — запись остаётся у обоих с ней', async () => {
+    const id = await shared();
+    await b.repo.update(b.db.notes, id, { content: 'дописано' });
+    await sleep(3);
+    await a.repo.update(a.db.notes, id, { content: 'правка a' });
+    await kill(id);
+    await sync(b, b, a);
+    for (const d of [a, b]) expect(await note(d, id)).toMatchObject({ content: 'дописано', deletedAt: null });
+  });
+
+  // «В корзину» нажали на прежней версии: какую правку там видели, неизвестно.
+  it('в корзину положила прежняя версия — неотправленная правка остаётся у обоих', async () => {
+    const id = await shared();
+    await b.repo.update(b.db.notes, id, { content: 'дописано' });
+    await sleep(3);
+    await trashByOld(a, id);
+    await purge(a, id);
+    await sync(a, b, b, a);
+    for (const d of [a, b]) expect(await note(d, id)).toMatchObject({ content: 'дописано', deletedAt: null });
+  });
+
   it('давно не включавшийся телефон, подключённый по ключу, удалённое не воскрешает', async () => {
     const id = await shared();
     await kill(id);
@@ -558,6 +650,85 @@ describe('чужое удаление навсегда не стирает то�
       expect(await inTrash(d, id)).toBe(false);
       expect(await files(d, id)).toEqual([]);
     }
+  });
+});
+
+// Что из лежащего здесь своё неотправленное, а что принято с сервера, обмен
+// помнит до перезапуска, а курсор отправки отстаёт, пока она не пройдёт.
+describe('удаливший видел всё, что здесь есть, — удалённое не возвращается', () => {
+  const failed = () => Promise.reject(new TypeError('Failed to fetch'));
+  const kill = async (id: string) => {
+    await sleep(3);
+    await a.repo.remove(a.db.notes, id);
+    await purge(a, id);
+    await sync(a, b, a);
+  };
+  const erased = async (id: string) => {
+    for (const d of [a, b]) {
+      expect(await note(d, id)).toMatchObject({ content: '', purgedAt: (await note(d, id))!.updatedAt });
+      expect(await files(d, id)).toEqual([]);
+    }
+  };
+  async function shared(): Promise<string> {
+    const { id } = await a.repo.create(a.db.notes, { title: 'Дача', content: 'было', tags: [], pinned: false, folderId: null });
+    await sync(a, b);
+    return id;
+  }
+
+  it.each(['своя отправка сорвалась', 'обмен оборвался между страницами', 'часы отстают'])('приняли правку и файл, %s, приложение открыли заново', async (why) => {
+    const id = await shared();
+    const before = (await b.db.sync.get('config'))!.lastPushAt;
+    await a.repo.update(a.db.notes, id, { content: 'дописал a' });
+    await addFile(a, id, 'новый');
+    await sync(a);
+    if (why.startsWith('своя')) {
+      await b.repo.create(b.db.notes, { title: 'Своё', content: '', tags: [], pinned: false, folderId: null });
+      onPush = failed;
+    }
+    if (why.startsWith('обмен')) {
+      await a.repo.create(a.db.notes, { title: 'Ещё', content: '', tags: [], pinned: false, folderId: null });
+      await sync(a);
+      limit = 1;
+      let pages = 0;
+      onPull = async () => void (++pages > 2 && (await failed())); // файл, заметка — и обрыв
+    }
+    await b.sync.runSync().catch(() => {});
+    [onPush, onPull, limit] = [null, null, Infinity];
+    if (why.startsWith('часы')) await b.db.sync.update('config', { lastPushAt: before });
+    expect(await note(b, id)).toMatchObject({ content: 'дописал a' });
+    await reopen(b);
+    await kill(id);
+    await erased(id);
+  });
+
+  it('правку и файл отправили отсюда, но закрылись раньше, чем это записали', async () => {
+    const id = await shared();
+    const before = (await b.db.sync.get('config'))!.lastPushAt;
+    await b.repo.update(b.db.notes, id, { content: 'дописал b' });
+    await addFile(b, id, 'новый');
+    await sync(b);
+    await b.db.sync.update('config', { lastPushAt: before });
+    await reopen(b);
+    await sync(a);
+    expect(await note(a, id)).toMatchObject({ content: 'дописал b' });
+    await kill(id);
+    await erased(id);
+  });
+
+  // Прежняя версия возвращает запись и кладёт её в корзину, не трогая того, что
+  // записала про корзину новая: верить этому уже нельзя.
+  it('вернули и снова удалили в корзину на прежней версии — о виденном судим не по прошлому разу', async () => {
+    const id = await shared();
+    await a.repo.remove(a.db.notes, id);
+    await a.db.notes.update(id, { deletedAt: null, updatedAt: a.repo.now() });
+    await sleep(3);
+    await a.db.notes.update(id, { content: 'дописано', updatedAt: a.repo.now() });
+    await sync(a, b);
+    expect(await note(b, id)).toMatchObject({ content: 'дописано', deletedAt: null });
+    await trashByOld(a, id);
+    await purge(a, id);
+    await sync(a, b, a);
+    await erased(id);
   });
 });
 
@@ -794,6 +965,19 @@ describe('фото тяжёлой заметки — кусками', () => {
       await sync(a, b, a, b);
       for (const d of [a, b]) await purged(d, id);
     }
+  });
+
+  it.each([false, true])('в тяжёлую заметку без связи вставили фото, а её удалили навсегда — остаётся с ним у обоих (сначала отправка: %s)', async (pushFirst) => {
+    const id = await make(a, heavy(3));
+    await sync(a, b);
+    await edit(b, id, (html) => html + imgOf(shot('f3')));
+    await sleep(3);
+    await a.repo.remove(a.db.notes, id);
+    await purge(a, id);
+    await sync(a);
+    await b.sync.runSync({ pushFirst });
+    await sync(b, a, b);
+    for (const d of [a, b]) expect(await shown(d, id)).toEqual({ text: ['f0', 'f1', 'f2', 'f3'], cards: [] });
   });
 
   it('фоновый перенос снимков задачи не возвращает удалённую навсегда', async () => {

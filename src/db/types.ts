@@ -11,8 +11,9 @@ export interface BaseEntity {
   purgedAt?: string;
   // Время строки сдвинули, а содержимого не трогали: at — новое время, was —
   // когда содержимое правили. updatedAt уже не at — строку с тех пор правили,
-  // поле устарело. Спрашивать через writtenAt (db/purge.ts).
-  prior?: { at: string; was: string };
+  // поле устарело. Спрашивать через writtenAt (db/purge.ts). files — у пустой
+  // строки: куски файлов, стёртых вместе с записью.
+  prior?: { at: string; was: string; files?: string[] };
 }
 
 export type Priority = 0 | 1 | 2 | 3; // нет | низкий | средний | высокий
