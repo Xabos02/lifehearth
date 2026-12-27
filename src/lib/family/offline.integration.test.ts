@@ -667,6 +667,19 @@ describe('общее дело: правка дошла, ответ потеря�
   });
 });
 
+describe('общее дело: пустое «Сохранить»', () => {
+  it('ничего не изменил — никому ничего не уходит, чужую неотправленную правку оно не отменит', async () => {
+    const id = await shared();
+    const t = (await mine(id))!;
+    sent = [];
+    await updateFamilyTask(F, id, {});
+    await updateFamilyTask(F, id, { title: t.title, dueDate: null });
+    await sleep(20);
+    expect(taskFrames(id)).toEqual([]);
+    expect(await mine(id)).toEqual(t);
+  });
+});
+
 describe('общее дело: один удалил, другой изменил', () => {
   function kept() {
     const seen: string[] = [];

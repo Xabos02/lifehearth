@@ -7,7 +7,7 @@ import type { FamilyTask, FamilyMember, Priority } from '../../db/types';
 import { PRESET_COLORS } from '../colors';
 import { getFamilyConfig } from './familyState';
 import { sendItem } from './familyChat';
-import { noteUnsent } from './taskMerge';
+import { noteUnsent, same } from './taskMerge';
 import { cancelReminder, scheduleReminder, type ReminderTask } from '../push';
 import { t } from '../i18n';
 import { orderUnderHigh, renumberUnderHigh } from '../taskOrder';
@@ -173,6 +173,9 @@ export async function updateFamilyTask(
   // Чтение и запись — одной операцией: иначе версия с сервера, пришедшая между
   // ними, пропала бы под строкой, посчитанной без неё.
   await db.familyTasks.update(id, (local, ctx) => {
+    // «Сохранить», ничего не изменив, — не правка. Копия дела с нынешним временем
+    // отменила бы чужую правку, которая ещё не дошла.
+    if (!notify && (Object.keys(changes) as (keyof FamilyTask)[]).every((f) => same(changes[f], local[f]))) return false;
     // Флаг повтора пуша «выполнена» ставится ДО отправки, а снимает его эхо
     // сервера (applyBatch заменяет строку целиком, в шифротекст флаг не едет).
     // Раньше он ставился, только если кадр не ушёл, — а кадр, ушедший в

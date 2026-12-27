@@ -13,7 +13,7 @@ type Unsent = NonNullable<FamilyTask['unsent']>;
 const CONTENT: Field[] = ['title', 'notes', 'priority', 'dueDate', 'dueTime', 'remindBefore', 'color', 'assigneeId'];
 const FIELDS: Field[] = [...CONTENT, 'completedAt', 'completedBy', 'sortOrder', 'deletedAt'];
 
-const same = (a: unknown, b: unknown) => (a ?? null) === (b ?? null);
+export const same = (a: unknown, b: unknown) => (a ?? null) === (b ?? null);
 
 /** Что изменено здесь и ещё не подтверждено — с учётом новой правки. */
 export function noteUnsent(local: FamilyTask, changes: Partial<FamilyTask>, at: string): Unsent {
