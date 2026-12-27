@@ -444,6 +444,35 @@ describe('чужое удаление навсегда не стирает то�
     }
   });
 
+  it.each(['на прежней версии', 'на новой'])('стёртую привычку отметили без связи %s — пустой она не оживает', async (where) => {
+    const { id } = await a.repo.create(a.db.habits, {
+      name: 'Таблетки', emoji: '', color: '#5b7cfa', schedule: { type: 'daily' }, target: 2, unit: 'шт', goalId: null, archivedAt: null, sortOrder: 1,
+    });
+    await sync(a, b);
+    await a.repo.remove(a.db.habits, id);
+    await a.repo.purge([{ table: 'habits', id, deletedAt: (await a.db.habits.get(id))!.deletedAt! }]);
+    await sync(a);
+    const log = { habitId: id, date: '2026-12-27', value: 1 };
+    const at = new Date().toISOString();
+    if (where === 'на новой') await b.repo.create(b.db.habitLogs, log);
+    else await fromElsewhere('habitLogs', { ...log, id: 'old', createdAt: at, updatedAt: at, deletedAt: null });
+    await sleep(3);
+    // Отметка доходит раньше, чем b узнал об удалении.
+    onPull = () => Promise.reject(new TypeError('Failed to fetch'));
+    await b.sync.runSync({ pushFirst: true }).catch(() => {});
+    onPull = null;
+    await sync(a);
+    expect(await a.db.habits.get(id)).toMatchObject({ deletedAt: expect.any(String) });
+    await sync(b, a);
+    for (const d of [a, b]) {
+      // На новой версии привычка у b цела — вернётся она, вместе с отметкой.
+      expect(await d.db.habits.get(id)).toMatchObject(
+        where === 'на новой' ? { name: 'Таблетки', target: 2, deletedAt: null } : { name: 'Удалено навсегда', deletedAt: expect.any(String) },
+      );
+      expect(await d.db.habitLogs.count()).toBe(where === 'на новой' ? 1 : 0);
+    }
+  });
+
   // Стирать файлы и на сервере будет следующий выпуск — пустыми кусками. К нему
   // эта версия должна быть готова заранее: она ещё будет на чьём-то телефоне.
   it('пустой кусок не стирает файл записи, которая здесь жива, — файл возвращается всем', async () => {

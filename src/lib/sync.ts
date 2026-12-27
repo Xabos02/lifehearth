@@ -525,6 +525,9 @@ async function pullPage(
         await db.table<Row>(name).put({ ...row, updatedAt: at });
         resend.push({ table: name, id: row.id, at });
       };
+      /** Это удаление отсюда ещё не ушло — на сервере запись цела. */
+      const unsentPurge = async (purged: Row) =>
+        Boolean((await getSyncConfig())?.resend?.some((m) => m.id === purged.id && m.at === purged.updatedAt));
       // Файл приложили уже после удаления — на устройстве, которое о нём не
       // знало. Стирать его нельзя, а без записи его не увидеть: пустая строка
       // снова живая. Время — сразу за удалением, а не «сейчас»: запись с
@@ -532,9 +535,8 @@ async function pullPage(
       // остаётся: по ней там и узнают, что эта — пустая (isHollow).
       const revive = async (name: string, purged: Row) => {
         gone.delete(`${name}:${purged.id}`);
-        // Удаление отсюда ещё не ушло — на сервере запись цела: пустую убираем,
-        // чтобы она не легла поверх, и читаем целую.
-        if ((await getSyncConfig())?.resend?.some((m) => m.id === purged.id && m.at === purged.updatedAt)) {
+        // Пустую убираем, чтобы она не легла поверх целой, и читаем целую.
+        if (await unsentPurge(purged)) {
           await db.table(name).delete(purged.id);
           reread = true;
           return;
@@ -554,6 +556,9 @@ async function pullPage(
         const owner = part && gone.get(`${part.of}:${String(obj[part.key])}`);
         if (owner) {
           if (obj.deletedAt || obj.updatedAt <= owner.updatedAt) continue;
+          // Запоздалая отметка — не файл: пустую запись ради неё не заводим. Цела
+          // запись там, где отметили, — придёт она, и отметки дочитаются.
+          if (!CHUNK_TABLES.includes(name) && !(await unsentPurge(owner))) continue;
           await revive(part.of, owner);
           reread = true;
         }
