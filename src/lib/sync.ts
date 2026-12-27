@@ -962,7 +962,7 @@ async function noteOversized(count: number): Promise<void> {
  *  токен протух, лечится переподключением; отказ сети — ждать связи; 5xx —
  *  сервер, ждать. Раньше всё это выглядело одинаково: «последняя попытка не
  *  удалась». */
-function humanReason(e: unknown): string {
+export function humanReason(e: unknown): string {
   const s = String(e);
   const code = /\b(pull|push)\s+(\d{3})/.exec(s);
   if (code) {
@@ -973,7 +973,8 @@ function humanReason(e: unknown): string {
     if (status >= 500) return t('сервер отвечает ошибкой — попробуйте позже');
     return t('сервер ответил отказом ({status})', { status });
   }
-  if (/Failed to fetch|NetworkError|network|TimeoutError|AbortError/i.test(s)) return t('нет связи с сервером');
+  // «Load failed» и «…offline» — так об обрыве говорит Safari.
+  if (/Failed to fetch|Load failed|NetworkError|network|offline|TimeoutError|AbortError/i.test(s)) return t('нет связи с сервером');
   return s.replace(/^Error:\s*/, '');
 }
 

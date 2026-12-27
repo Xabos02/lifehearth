@@ -155,6 +155,24 @@ test.describe('переезд на новый телефон', () => {
     }
   });
 
+  test('код встречи без сети — причина по-русски, а не фраза браузера', async ({ page }) => {
+    await page.route(WORKER_MATCH, (route) => route.abort());
+    await openApp(page, '/more/settings');
+    // Как говорит Safari: в тестах движок Chromium, у него фраза своя.
+    const meet = await page.evaluate(async () => {
+      const real = window.fetch;
+      window.fetch = (...a) => real(...a).catch(() => Promise.reject(new TypeError('Load failed')));
+      const { encodeMeet, exportBoxPublic, generateBoxKeyPair } = await import('/src/lib/crypto.ts');
+      return encodeMeet({ v: 3, pairId: 'p-1', pub: await exportBoxPublic((await generateBoxKeyPair()).publicKey) });
+    });
+    await page.getByRole('button', { name: 'У меня уже есть данные — подключить по ключу' }).click();
+    await page.getByText('Вставить ключ').click();
+    await page.getByPlaceholder('Вставьте ключ восстановления или код с другого устройства').fill(meet);
+    await page.getByRole('button', { name: 'Подключить', exact: true }).click();
+    await expect(page.getByText('нет связи с сервером')).toBeVisible();
+    await expect(page.getByText('Load failed')).toHaveCount(0);
+  });
+
   // Любой сбой назывался «Проверьте связь» — и человек искал причину не там.
   test('восстановление из облака называет настоящую причину', async ({ page }) => {
     const server = makeServer();

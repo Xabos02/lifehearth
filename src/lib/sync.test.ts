@@ -668,6 +668,19 @@ describe('служебные отметки обмена не затирают �
   });
 });
 
+describe('причина неудачи — по-русски', () => {
+  it.each(['Load failed', 'Failed to fetch', 'The Internet connection appears to be offline.'])(
+    'нет сети, браузер говорит «%s» — «нет связи с сервером»',
+    async (said) => {
+      await seedSync();
+      await db.settings.put(DEFAULT_SETTINGS);
+      mockFetch(() => Promise.reject(new TypeError(said)));
+      await expect(runSync()).rejects.toThrow();
+      expect((await db.settings.get('app'))?.syncFailedReason).toBe('нет связи с сервером');
+    },
+  );
+});
+
 describe('перечитывание истории не теряет прогресс при обрыве', () => {
   it('курсор двигается после каждой страницы, а не только в конце', async () => {
     // Полное перечитывание случается после каждого релиза, добавившего таблицу

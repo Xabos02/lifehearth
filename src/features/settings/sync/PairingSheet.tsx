@@ -5,7 +5,7 @@ import { GFaCheck, GFaCopy } from '../../../components/ui/glyphs';
 import { Sheet } from '../../../components/ui/Sheet';
 import { Button } from '../../../components/ui/Button';
 import { SegmentedControl } from '../../../components/ui/SegmentedControl';
-import { startPairing, awaitPairing, connectSync, runSync } from '../../../lib/sync';
+import { startPairing, awaitPairing, connectSync, humanReason, runSync } from '../../../lib/sync';
 import { decodeMeet, decodePairing } from '../../../lib/crypto';
 import { extractRecoveryCode } from '../../../lib/recoveryKey';
 import { t } from '../../../lib/i18n';
@@ -92,7 +92,9 @@ export function PairingSheet({ open, mode, keySaved, onClose, onConnected }: Pro
           // Движок различает «код использован», «код устарел», «нет связи» и
           // «аккаунт не найден» — и все эти тексты схлопывались в один общий,
           // после которого человек по кругу пересканировал мёртвый QR.
-          const why = e instanceof Error && e.message ? e.message : '';
+          // Обрыв сети и отказ сервера переводит humanReason: иначе здесь стояла
+          // фраза браузера по-английски.
+          const why = e instanceof Error && e.message ? humanReason(e) : '';
           setError(why || t('Не удалось подключить. Проверьте код и попробуйте снова.'));
           setBusy(false);
         });
@@ -250,7 +252,7 @@ export function PairingSheet({ open, mode, keySaved, onClose, onConnected }: Pro
               </Button>
             </div>
           )}
-          {error && <p className="text-sm text-danger">{error}</p>}
+          {error && <p className="text-sm text-danger first-letter:uppercase">{error}</p>}
         </div>
       )}
     </Sheet>
