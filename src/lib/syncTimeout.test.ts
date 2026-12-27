@@ -35,10 +35,16 @@ describe('срок ожидания у запросов обмена', () => {
     await Promise.all(db.tables.map((t) => t.clear()));
   });
 
-  /** Прокрутить минуты, давая настоящим ожиданиям (база, шифр) дойти. */
-  async function pass(ms: number) {
-    for (let at = 0; at < ms; at += 5_000) {
-      await vi.advanceTimersByTimeAsync(5_000);
+  /** Крутить часы, пока обмен не кончится, но не дольше ms. Часы идут, только
+   *  когда обмен ждёт именно их: иначе на медленной машине они убегали вперёд
+   *  настоящей работы (база, шифр), и тест падал через раз. */
+  async function pass(ms: number, finished: () => boolean) {
+    const giveUp = performance.now() + 4_000;
+    for (let at = 0; at < ms && !finished() && performance.now() < giveUp; ) {
+      if (vi.getTimerCount()) {
+        await vi.advanceTimersByTimeAsync(5_000);
+        at += 5_000;
+      }
       await new Promise((r) => setImmediate(r));
     }
   }
@@ -58,7 +64,7 @@ describe('срок ожидания у запросов обмена', () => {
     mockFetch((_, init) => later(3_600_000, init, () => jsonRes({})));
     let failed = '';
     void runSync().catch((e: unknown) => (failed = String(e)));
-    await pass(90_000);
+    await pass(90_000, () => failed !== '');
     expect(failed).not.toBe('');
     expect((await db.settings.get('app'))?.syncFailedReason).toBe('нет связи с сервером');
 
@@ -91,7 +97,7 @@ describe('срок ожидания у запросов обмена', () => {
     });
     let done: unknown = null;
     void runSync().then((r) => (done = r));
-    await pass(8 * 60_000);
+    await pass(8 * 60_000, () => done !== null);
     expect(done).toMatchObject({ pulled: 1 });
     expect((await db.tasks.get('t-slow'))?.title).toBe('Доехала');
   });
@@ -110,7 +116,7 @@ describe('срок ожидания у запросов обмена', () => {
     );
     let failed = '';
     void runSync().catch((e: unknown) => (failed = String(e)));
-    await pass(90_000);
+    await pass(90_000, () => failed !== '');
     expect(failed).not.toBe('');
   });
 
@@ -126,7 +132,7 @@ describe('срок ожидания у запросов обмена', () => {
     });
     let done: unknown = null;
     void runSync().then((r) => (done = r), (e: unknown) => (done = e));
-    await pass(5 * 60_000);
+    await pass(5 * 60_000, () => done !== null);
     expect(sent, 'снимок и правда большой').toBeGreaterThan(1_400_000);
     expect(done).toMatchObject({ pushed: 1 });
   });
