@@ -196,6 +196,20 @@ describe('удаление навсегда доезжает', () => {
     expect(await note(a, id)).toMatchObject({ content: 'секрет', deletedAt: null });
   });
 
+  it('файл пришёл, когда запись уже лежала в корзине, — удаление навсегда новее и его', async () => {
+    const id = await trashed();
+    await addFile(b, id, 'позже');
+    await sync(b, a);
+    await purge(a, id);
+    await sync(a, b);
+    for (const d of [a, b]) {
+      await d.sync.requestFullResync();
+      await sync(d);
+      expect(await note(d, id)).toMatchObject({ content: '', deletedAt: expect.any(String) });
+      expect(await files(d, id)).toEqual([]);
+    }
+  });
+
   it('сбой посреди удаления — запись и файлы на месте', async () => {
     const id = await trashed();
     const fail = () => { throw new Error('нет места'); };

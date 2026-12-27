@@ -126,9 +126,14 @@ export async function purge(table: PurgeTable, id: string, deletedAt: string): P
   await db.transaction('rw', [table, ...parts.map((p) => p.table), 'sync'], async () => {
     const row = await db.table<BaseEntity>(table).get(id);
     if (row?.deletedAt !== deletedAt || isPurged(row)) return;
-    const blank = blankOf(table, row, t('Удалено навсегда'));
+    let seen = row.updatedAt;
+    for (const p of parts) {
+      const own = db.table<BaseEntity>(p.table).where(p.key).equals(id);
+      await own.each((r) => void (seen = r.updatedAt > seen ? r.updatedAt : seen));
+      await own.delete();
+    }
+    const blank = blankOf(table, row, t('Удалено навсегда'), seen);
     await db.table(table).put(blank);
-    for (const p of parts) await db.table(p.table).where(p.key).equals(id).delete();
     const c = await db.sync.get('config');
     if (c) await db.sync.put({ ...c, resend: [...(c.resend ?? []), { table, id, at: blank.updatedAt }] });
   });

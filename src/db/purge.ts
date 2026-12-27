@@ -79,9 +79,10 @@ const BLANK = {
 
 export type PurgeTable = keyof typeof BLANK;
 
-/** Пустая строка на место удаляемой навсегда. */
-export function blankOf(table: PurgeTable, row: BaseEntity, name: string): BaseEntity {
-  const at = later(row.updatedAt);
+/** Пустая строка на место удаляемой навсегда. seen — самое позднее время, что
+ *  здесь видели у самой записи и её файлов. */
+export function blankOf(table: PurgeTable, row: BaseEntity, name: string, seen: string): BaseEntity {
+  const at = later(seen);
   return {
     ...BLANK[table](row as never, name),
     id: row.id, createdAt: row.createdAt, updatedAt: at, deletedAt: row.deletedAt, purgedAt: at,
