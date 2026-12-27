@@ -9,7 +9,7 @@ import { db } from '../../db/db';
 import { create } from '../../db/repo';
 import { newTaskSortOrder } from '../tasks/taskActions';
 import { loadDraft, saveDraft } from '../../lib/family/draft';
-import { parseQuickTask } from '../../lib/nlDate';
+import { describeParsed, parseQuickTask } from '../../lib/nlDate';
 // Тот же разбор, что у вставки в редакторе заметок: своя копия здесь не знала
 // про переносы Windows (\r\n), табуляцию между колонками и отступы — текст,
 // пойманный на iPhone «Вставить из буфера», приезжал слипшимся.
@@ -55,6 +55,8 @@ export function SharePage() {
   }, [value]);
   const [busy, setBusy] = useState(false);
   const canCreate = value.trim().length > 0;
+  // Повтор виден до сохранения: лишний вернулся бы через неделю сам.
+  const parsed = parseQuickTask(value);
   const lineCount = value.split('\n').filter((l) => l.trim()).length;
 
   // Последние три записи — задачи и заметки вместе, по времени создания.
@@ -105,7 +107,7 @@ export function SharePage() {
         remindBefore: null,
         completedAt: null,
         checklist: [],
-        recurrence: null,
+        recurrence: p.recurrence,
         tags: p.tags,
         sortOrder: await newTaskSortOrder(null, p.priority),
       });
@@ -163,6 +165,7 @@ export function SharePage() {
             className="min-h-[9rem] !border-0 !bg-transparent !p-0 text-base leading-relaxed focus:!ring-0"
             autoFocus={!initial}
           />
+          {parsed.recurrence && <p className="pt-0.5 text-xs text-lh-accent">{describeParsed(parsed)}</p>}
           <div className="mt-3 flex items-center justify-between gap-3 border-t border-lh-border pt-3">
             <button
               type="button"
