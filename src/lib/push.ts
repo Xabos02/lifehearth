@@ -221,7 +221,25 @@ function snoozedBody(t: ReminderTask, at: number): string {
   const days = differenceInCalendarDays(fromKey(t.dueDate!), at);
   if (days < 0) return '';
   const left = t.dueTime ? Math.round((reminderFireAt({ ...t, remindBefore: 0 })! - at) / 60_000) : days * 1440;
-  return bodyFor({ ...t, remindBefore: Math.max(0, left) });
+  // От суток — дни по календарю: до завтрашнего вечера бывает и 37 часов, но это
+  // «1 день», а не «2».
+  return bodyFor({ ...t, remindBefore: left < 1440 ? Math.max(0, left) : days * 1440 });
+}
+
+/** Отложенное с карточки, если оно ещё в силе (reminderQueue.ts). */
+function snoozeOf(t: ReminderTask): number | null {
+  const own = reminderFireAt(t);
+  return own == null ? null : snoozedUntil(t, own < Date.now());
+}
+
+/** Последний запрос по каждой задаче. Правок подряд бывает две, а очередь
+ *  повтора помнит только задачу: ответ на первый запрос снимал бы с неё и
+ *  второй, который ещё в пути или не дошёл. */
+const lastRequest = new Map<string, symbol>();
+function startRequest(id: string): symbol {
+  const mine = Symbol();
+  lastRequest.set(id, mine);
+  return mine;
 }
 
 /** Единственная дверь в /schedule. Текст — только шифротекстом (reminderSeal.ts):
@@ -246,13 +264,16 @@ async function postSchedule(
 /** Ставит/обновляет напоминание задачи на Worker (или снимает, если не годится).
  *  true — сервер его принял. */
 export async function scheduleReminder(t: ReminderTask): Promise<boolean> {
+  const snoozed = snoozeOf(t);
+  // Новый срок отменил отложенное — забыть и его время: когда пройдёт и новый
+  // срок, правка названия иначе вернула бы отменённое.
+  if (snoozed == null) clearSnooze(t.id);
   if (!storedSub()) {
     // На паузе без согласия — в очередь повтора: после «Принимаю» SyncRunner
     // поставит то, что человек успел завести или передвинуть.
     if (!hasConsent() && localStorage.getItem(SUB_KEY)) queueReminderRetry(t.id);
     return false; // пуши не включены — нечего ставить
   }
-  const snoozed = snoozedUntil(t);
   const fireAt = snoozed ?? reminderFireAt(t);
   if (fireAt == null || fireAt < Date.now()) {
     await cancelReminder(t.id);
@@ -264,6 +285,7 @@ export async function scheduleReminder(t: ReminderTask): Promise<boolean> {
   // телефон — iOS замораживает приложение с запросом на полпути, и неудачи не
   // увидел бы никто.
   queueReminderRetry(t.id);
+  const mine = startRequest(t.id);
   try {
     const { res, sealed } = await postSchedule(t.id, fireAt, t.title, body);
     // Проверяем ответ, а не только отсутствие исключения: сервер мог ответить
@@ -272,7 +294,7 @@ export async function scheduleReminder(t: ReminderTask): Promise<boolean> {
     // Ушло без текста (сбой базы ключа) — стоит, но нейтральное; повтор
     // запечатает название, когда база оживёт.
     if (!sealed) throw new Error('schedule: not sealed');
-    clearReminderRetry(t.id);
+    if (lastRequest.get(t.id) === mine) clearReminderRetry(t.id);
     return true;
   } catch {
     // Осталась в очереди. Раньше здесь стояло молчание с обещанием «переедет при
@@ -327,6 +349,7 @@ export async function snoozeReminder(t: ReminderTask, at: number, save?: () => P
  *  Не дошло (нет сети) — в очередь повтора: retryPendingReminders снимет,
  *  когда связь вернётся, раз задача уже не ждёт напоминания. */
 export async function cancelReminder(taskId: string, elsewhere = false): Promise<void> {
+  startRequest(taskId);
   clearReminderRetry(taskId);
   clearSnooze(taskId);
   // Без согласия снятие не уходит (цена паузы, названная Владу: напомнит о
@@ -376,9 +399,10 @@ export async function reconcileIncomingReminder(before: SyncedTask | undefined, 
     before!.remindBefore === after.remindBefore;
   // Время прошло и до правки, и после — своего напоминания на сервере уже нет.
   // Лежать там может только отложенное с другого телефона («Завтра» у дела с
-  // напоминанием «за день»), и снять его значило бы потерять.
+  // напоминанием «за день»), и снять его значило бы потерять. Своё отложенное
+  // ставим заново: в нём срок словами, а срок сменился.
   const past = (x: SyncedTask | undefined) => ((x && reminderFireAt(x)) ?? 0) < Date.now();
-  if (same || (past(before) && past(after) && !snoozedUntil(after))) return;
+  if (same || (past(before) && past(after) && !snoozeOf(after))) return;
   await scheduleReminder(after);
 }
 
@@ -419,21 +443,21 @@ export async function retryPendingReminders(
   // постановок (storedSub без согласия пуст — иначе живые задачи ушли бы из
   // очереди как «без подписки»).
   if (!ids.length || !hasConsent()) return 0;
-  const tasks = await load(ids);
-  const known = new Set(tasks.map((t) => t.id));
-  // Задачи, которые напоминания больше не ждут (удалили, выполнили, пока не
-  // было сети), — снять и на сервере: отмена могла не дойти. Удалось — сама
-  // уходит из очереди; нет — останется до следующего раза.
-  for (const id of ids) if (!known.has(id)) await cancelReminder(id, true);
-  // Без своей подписки ставить нечего — живые задачи из очереди убираем.
-  if (!storedSub()) {
-    for (const t of tasks) clearReminderRetry(t.id);
-    return 0;
-  }
   let done = 0;
-  for (const t of tasks) {
-    await scheduleReminder(t);
-    if (!pendingReminderRetries().includes(t.id)) done++;
+  for (const id of ids) {
+    // По одной и перед самой постановкой: на медленной сети очередь идёт секунды,
+    // и задачу за это время успевают перенести или отложить.
+    const t = (await load([id])).find((x) => x.id === id);
+    // Задачу, которая напоминания больше не ждёт (удалили, выполнили, пока не
+    // было сети), — снять и на сервере: отмена могла не дойти. Удалось — сама
+    // уходит из очереди; нет — останется до следующего раза.
+    if (!t) await cancelReminder(id, true);
+    // Без своей подписки ставить нечего — живую задачу из очереди убираем.
+    else if (!storedSub()) clearReminderRetry(id);
+    else {
+      await scheduleReminder(t);
+      if (!pendingReminderRetries().includes(id)) done++;
+    }
   }
   return done;
 }

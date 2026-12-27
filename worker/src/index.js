@@ -495,8 +495,6 @@ export default {
         if (!isJsonBody(request)) return json({ error: 'unsupported media type' }, 415, origin);
         const { taskId, fireAt, title, body, subscription } = await readJsonCapped(request, SCHEDULE_MAX_BYTES, origin);
         const sub = pushSubscriptionOf(subscription);
-        // Только строка: число 1e400 доезжает до D1 как NULL, а такую строку не
-        // снять ни /cancel, ни крону — двадцать их заняли бы всю очередь.
         if (typeof taskId !== 'string' || !taskId || typeof fireAt !== 'number' || fireAt < Date.now() - FIRE_AT_SLACK_MS || !sub) {
           return json({ error: 'bad request' }, 400, origin);
         }
@@ -1330,7 +1328,7 @@ async function sendDue(env) {
   // Сначала те, кого ещё не пробовали: пока одна push-служба лежит, повторы к ней
   // не должны занимать всю минуту и держать остальных.
   const due = await env.DB.prepare(
-    'SELECT task_id, fire_at, title, body, subscription, attempts FROM reminders WHERE fire_at <= ? ORDER BY attempts, fire_at LIMIT ?',
+    'SELECT hex(task_id) AS task_key, task_id, fire_at, title, body, subscription, attempts FROM reminders WHERE fire_at <= ? ORDER BY attempts, fire_at LIMIT ?',
   )
     .bind(Date.now() + 30_000, SEND_LIMIT)
     .all();
@@ -1339,7 +1337,7 @@ async function sendDue(env) {
     // Молчащая служба держит каждую строку до PUSH_TIMEOUT_MS. Не успели за
     // минуту — остаток следующему запуску: иначе оба отправили бы одно и то же.
     if (Date.now() - started >= 60_000 - PUSH_TIMEOUT_MS) break;
-    const timer = String(r.task_id).includes(':'); // NULL могла оставить прежняя версия
+    const timer = String(r.task_id).includes(':'); // id мог остаться и пустым — от прежней версии
     let settled = false;
     try {
       const { endpoint, headers, body } = await buildPushRequest({
@@ -1357,14 +1355,16 @@ async function sendDue(env) {
     }
     // Снимаем ПОСЛЕ отправки: при обрыве самого запуска крона напоминание уйдёт в
     // следующую минуту. fire_at в условии — пока шёл ответ, напоминание могли
-    // отложить, и новую строку той же задачи трогать нельзя.
+    // отложить, и новую строку той же задачи трогать нельзя. hex, а не сам
+    // task_id: снять нужно любую строку, с каким бы id её ни приняла прежняя версия.
+    // Поиск идёт по индексу fire_at.
     const last = settled || timer || r.attempts + 1 >= SEND_ATTEMPTS;
     await env.DB.prepare(
       last
-        ? 'DELETE FROM reminders WHERE task_id = ? AND fire_at = ?'
-        : 'UPDATE reminders SET attempts = attempts + 1 WHERE task_id = ? AND fire_at = ?',
+        ? 'DELETE FROM reminders WHERE hex(task_id) = ? AND fire_at = ?'
+        : 'UPDATE reminders SET attempts = attempts + 1 WHERE hex(task_id) = ? AND fire_at = ?',
     )
-      .bind(r.task_id, r.fire_at)
+      .bind(r.task_key, r.fire_at)
       .run();
   }
 }

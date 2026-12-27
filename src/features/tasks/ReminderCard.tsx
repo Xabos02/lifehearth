@@ -83,10 +83,6 @@ export function ReminderCard({ id, top, onClose }: { id: string; top: boolean; o
   const label = { hour: t('Через час'), evening: t('Вечером'), tomorrow: t('Завтра') };
 
   const finish = async () => {
-    // Приложение только проснулось и занято — два касания доходят разом, и
-    // повторяющаяся задача завела бы два следующих круга.
-    if (finished.current) return;
-    finished.current = true;
     onClose();
     const next = personal && (await toggleTask(personal));
     if (family) await toggleFamilyTask(family.familyId, family);
@@ -106,6 +102,7 @@ export function ReminderCard({ id, top, onClose }: { id: string; top: boolean; o
   };
 
   const later = async (kind: Snooze) => {
+    if (finished.current) return;
     // Согласие отозвано — напоминание на сервер не уйдёт: сначала окно.
     if (!hasConsent() && !(await askConsent('push'))) return;
     const dates = datesFor(kind);
@@ -139,13 +136,23 @@ export function ReminderCard({ id, top, onClose }: { id: string; top: boolean; o
 
   return (
     <Sheet open onClose={onClose} title={task.title} subtitle={[family && t('Семья'), due, task.dueTime].filter(Boolean).join(' · ')}>
-      <div className="space-y-2">
+      <div data-over-toast className="space-y-2">
         {task.notes && (
           <p className="mb-4 line-clamp-4 text-sm wrap-anywhere whitespace-pre-line text-lh-text-secondary">{task.notes}</p>
         )}
-        {/* setTimeout — ради щелчка: он звучит после обработчика, а карточка
-            закрывается им же (Haptic.tsx). */}
-        <Button className="min-h-14 w-full" onClick={() => setTimeout(() => void finish())}>
+        <Button
+          className="min-h-14 w-full"
+          onClick={() => {
+            // Приложение только проснулось и занято — касания доходят разом: второе
+            // «Готово» завело бы повторяющейся два следующих круга, а «Через час» —
+            // напоминание о сделанном.
+            if (finished.current) return;
+            finished.current = true;
+            // setTimeout — ради щелчка: он звучит после обработчика, а карточка
+            // закрывается им же (Haptic.tsx).
+            setTimeout(() => void finish());
+          }}
+        >
           <GFaCheck size={ICON.action} />
           {t('Готово')}
           <Haptic />

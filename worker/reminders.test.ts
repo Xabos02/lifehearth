@@ -244,7 +244,7 @@ describe('/schedule: адрес только настоящей push-служб�
     expect(await post(env, '/schedule', { taskId: 'c', fireAt: Date.now() - 5 * 60_000, subscription: subscriptionOk })).toBe(200);
   });
 
-  it('taskId не строкой — 400: D1 положила бы NULL, а такую строку не снять', async () => {
+  it('taskId не строкой — 400, строка не пишется', async () => {
     const { db, env } = await sqliteEnv();
     const rest = { fireAt: Date.now(), subscription: await subscription(REAL_ENDPOINTS[0]) };
     for (const taskId of [5, true, {}, ['a'], '', null]) expect(await post(env, '/schedule', { taskId, ...rest }), String(taskId)).toBe(400);
@@ -293,14 +293,25 @@ describe('крон: напоминание не пропадает при оши
     expect(sent, 'доставленное второй раз не шлём').toHaveLength(2);
   });
 
-  it('строка без id (прежняя версия такую принимала) не останавливает остальных', async () => {
-    const sent = pushService(201);
+  it.each([
+    ['пустым', () => 'NULL'],
+    ['нечитаемым', (i: number) => `CAST(x'ff${(65 + i).toString(16)}' AS TEXT)`],
+  ])('строки с %s id (прежняя версия такие принимала) уходят из очереди, как любые другие', async (_, badId) => {
     const { db, env } = await sqliteEnv();
-    await addReminder(db, 'broken', 1);
-    db.exec("UPDATE reminders SET task_id = NULL");
-    await addReminder(db, 'task', 2);
-    await tick(env);
-    expect(sent.at(-1)?.url).toBe('https://web.push.apple.com/task');
+    for (const status of [201, 500]) {
+      const sent = pushService(status);
+      // Ровно столько, сколько крон берёт за раз: настоящая — уже вторая очередь.
+      for (let i = 0; i < 20; i++) {
+        await addReminder(db, 'broken', i);
+        db.exec(`UPDATE reminders SET task_id = ${badId(i)} WHERE task_id = 'broken'`);
+      }
+      await addReminder(db, 'task', 100);
+      await tick(env);
+      await tick(env);
+      expect(sent.map((s) => s.url), String(status)).toContain('https://web.push.apple.com/task');
+      for (let i = 0; i < 31; i++) await tick(env);
+      expect(left(db), String(status)).toEqual([]);
+    }
   });
 
   it('обрыв связи и 429 — тоже повтор; «адрес мёртв» (404, 410) — снято сразу', async () => {
@@ -326,23 +337,26 @@ describe('крон: напоминание не пропадает при оши
     expect(sent).toHaveLength(30);
   });
 
-  it('пока шёл ответ, напоминание отложили — новое цело и при успехе, и при ошибке', async () => {
+  const due = Date.now();
+  const later = due + 3_600_000;
+  it.each([
+    ['отложили', [['/schedule', 'task', later]], { task_id: 'task', fire_at: later }],
+    ['отменили и поставили заново', [['/cancel', 'task'], ['/schedule', 'task', later]], { task_id: 'task', fire_at: later }],
+    ['отменили, а на то же время встала другая задача', [['/cancel', 'task'], ['/schedule', 'other', due]], { task_id: 'other', fire_at: due }],
+  ] as const)('пока шёл ответ, напоминание %s — новое цело и при успехе, и при ошибке', async (_, steps, row) => {
     const { db, env } = await sqliteEnv();
-    const later = Date.now() + 3_600_000;
     for (const status of [201, 500]) {
       db.exec('DELETE FROM reminders');
-      await addReminder(db, 'task', 1);
+      await addReminder(db, 'task', due);
       const sub = await subscription('https://web.push.apple.com/task');
       vi.stubGlobal('fetch', async (input: RequestInfo | URL) => {
         if (String(input).startsWith(ORIGIN)) return new Response(null, { status: 404 });
-        // Уведомление уже на телефоне, ответ службы ещё в пути: «Через час».
-        expect(await post(env, '/schedule', { taskId: 'task', fireAt: later, subscription: sub })).toBe(200);
+        // Уведомление уже на телефоне, ответ службы ещё в пути.
+        for (const [path, taskId, fireAt] of steps) expect(await post(env, path, { taskId, fireAt, subscription: sub })).toBe(200);
         return new Response(null, { status });
       });
       await tick(env);
-      expect(db.prepare('SELECT task_id, fire_at, attempts FROM reminders').all(), String(status)).toEqual([
-        { task_id: 'task', fire_at: later, attempts: 0 },
-      ]);
+      expect(db.prepare('SELECT task_id, fire_at, attempts FROM reminders').all(), String(status)).toEqual([{ ...row, attempts: 0 }]);
     }
   });
 

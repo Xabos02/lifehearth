@@ -59,7 +59,7 @@ export function pendingReminderRetries(): string[] {
 //
 // Помнить нужно, чтобы повтор без сети и правка названия поставили отложенное
 // время, а не сняли напоминание как прошедшее. for — срок, при котором
-// откладывали: его сменили — отложенное больше не в счёт.
+// откладывали: его сменили — отложенное больше не в счёт (кроме stale ниже).
 
 const SNOOZE_KEY = 'life-hub-reminder-snooze';
 type Snoozes = Record<string, { at: number; for: string }>;
@@ -94,8 +94,9 @@ export function clearSnooze(taskId: string): void {
 }
 
 /** Когда напомнить об отложенной задаче; null — не откладывали, время прошло
- *  или у задачи с тех пор сменили срок. */
-export function snoozedUntil(t: Dated): number | null {
+ *  или у задачи с тех пор сменили срок. stale — напоминать по её сроку уже
+ *  поздно: другого напоминания не будет, и отложенное в силе при любом сроке. */
+export function snoozedUntil(t: Dated, stale: boolean): number | null {
   const s = readSnoozes()[t.id];
-  return s?.for === termOf(t) ? s.at : null;
+  return s && (stale || s.for === termOf(t)) ? s.at : null;
 }
