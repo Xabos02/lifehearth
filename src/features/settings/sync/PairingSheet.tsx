@@ -5,16 +5,19 @@ import { GFaCheck, GFaCopy } from '../../../components/ui/glyphs';
 import { Sheet } from '../../../components/ui/Sheet';
 import { Button } from '../../../components/ui/Button';
 import { SegmentedControl } from '../../../components/ui/SegmentedControl';
-import { startPairing, awaitPairing, connectSync, runSync } from '../../../lib/sync';
+import { startPairing, awaitPairing, connectSync, humanReason, runSync } from '../../../lib/sync';
 import { decodeMeet, decodePairing } from '../../../lib/crypto';
 import { extractRecoveryCode } from '../../../lib/recoveryKey';
 import { t } from '../../../lib/i18n';
 import { ICON } from '../../../components/ui/icons';
 import { Haptic } from '../../../components/ui/Haptic';
+import { confirmAction } from '../../../components/ui/confirmStore';
 
 interface Props {
   open: boolean;
   mode: 'show' | 'connect';
+  /** Сохранён ли ключ нынешнего аккаунта — для вопроса о переходе в другой. */
+  keySaved?: boolean;
   onClose: () => void;
   onConnected?: () => void;
 }
@@ -26,7 +29,7 @@ const SCAN_TABS = [
 
 /** Диалог сопряжения устройств: показать свой QR/код (mode='show') либо
  *  подключиться к существующему аккаунту сканом/вводом (mode='connect'). */
-export function PairingSheet({ open, mode, onClose, onConnected }: Props) {
+export function PairingSheet({ open, mode, keySaved, onClose, onConnected }: Props) {
   // --- show ---
   // code — код ВСТРЕЧИ для QR: секретов не содержит, живёт 15 минут и гаснет
   // после первого получения. Ключ восстановления здесь больше не показывается
@@ -65,9 +68,26 @@ export function PairingSheet({ open, mode, onClose, onConnected }: Props) {
       // extractRecoveryCode: человек вставляет то, что у него в руках, — а в
       // руках у него файл ключа целиком, с шапкой и переносами. Раньше поле
       // принимало только голый код и на всё отвечало «проверьте код».
-      void connectSync(code)
-        .then(() => runSync())
-        .then(() => {
+      void connectSync(code, (hasKey) =>
+        confirmAction({
+          title: t('Это другой аккаунт. Перейти и объединить записи?'),
+          message: !hasKey
+            ? t('Записи двух аккаунтов смешаются, разделить их будет нельзя.')
+            : keySaved
+              ? t('Записи двух аккаунтов смешаются, разделить их будет нельзя. Нынешний ключ сотрётся с устройства — вернуться можно будет только по сохранённому.')
+              : t('Записи двух аккаунтов смешаются, разделить их будет нельзя. Нынешний ключ сотрётся с устройства, а он НЕ сохранён: нажмите «Отмена» и сначала сохраните его.'),
+          confirmLabel: t('Перейти и объединить'),
+          cancelLabel: t('Отмена'),
+        }),
+      )
+        .then(async (joined) => {
+          if (!joined) {
+            onClose();
+            return;
+          }
+          // Ключ уже сменился: сорвавшийся первый обмен — не «не вышло». О нём
+          // скажут «Главная» и строка под «Включена».
+          await runSync().catch(() => {});
           onConnected?.();
           onClose();
         })
@@ -75,10 +95,14 @@ export function PairingSheet({ open, mode, onClose, onConnected }: Props) {
           // Движок различает «код использован», «код устарел», «нет связи» и
           // «аккаунт не найден» — и все эти тексты схлопывались в один общий,
           // после которого человек по кругу пересканировал мёртвый QR.
-          const why = e instanceof Error && e.message ? e.message : '';
+          // Обрыв сети и отказ сервера переводит humanReason: иначе здесь стояла
+          // фраза браузера по-английски.
+          const why = e instanceof Error && e.message ? humanReason(e) : '';
           setError(why || t('Не удалось подключить. Проверьте код и попробуйте снова.'));
-          setBusy(false);
-        });
+        })
+        // И после удачи: окно не размонтируется, и второе подключение
+        // навсегда осталось бы на «Подключаю…».
+        .finally(() => setBusy(false));
     };
   });
 
@@ -218,6 +242,10 @@ export function PairingSheet({ open, mode, onClose, onConnected }: Props) {
                 onChange={(e) => setPasteVal(e.target.value)}
                 placeholder={t('Вставьте ключ восстановления или код с другого устройства')}
                 rows={4}
+                // Как в RecoveryKeySheet: ключ набирают и руками.
+                autoCapitalize="none"
+                autoCorrect="off"
+                spellCheck={false}
                 className="w-full rounded-xl border border-lh-border-strong bg-lh-surface p-3 font-mono text-xs"
               />
               <Button
@@ -229,7 +257,7 @@ export function PairingSheet({ open, mode, onClose, onConnected }: Props) {
               </Button>
             </div>
           )}
-          {error && <p className="text-sm text-danger">{error}</p>}
+          {error && <p className="text-sm text-danger first-letter:uppercase">{error}</p>}
         </div>
       )}
     </Sheet>

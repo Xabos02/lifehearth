@@ -11,7 +11,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const { db } = await import('../db/db');
 const { generateKey, exportKeyRaw, decodeMeet, decodePairing } = await import('./crypto');
-const { getBackupCode, startPairing, awaitPairing, connectSync } = await import('./sync');
+const { getBackupCode, startPairing, awaitPairing, connectSync, createSyncAccount, disableSync } = await import('./sync');
+const { keySavedFor } = await import('./recoveryKey');
 
 const realFetch = globalThis.fetch;
 
@@ -154,7 +155,7 @@ describe('резервная копия доступа', () => {
     const r = await connectSync(backup!);
     expect((await db.sync.get('config'))?.accountId).toBe('acc-1');
     // Сервер сказал, сколько записей нашлось, — это увидит человек.
-    expect(r.records).toBe(0);
+    expect(r?.records).toBe(0);
   });
 
   it('сервер старой версии (404 на проверку) — восстановление всё равно проходит', async () => {
@@ -193,5 +194,153 @@ describe('резервная копия доступа', () => {
     await expect(connectSync(backup!)).rejects.toThrow(/аккаунта с этим ключом/i);
     // И конфиг не сохранён: устройство не считает себя подключённым.
     expect(await db.sync.get('config')).toBeUndefined();
+  });
+});
+
+describe('на телефоне уже есть обмен', () => {
+  /** Ключ другого аккаунта: заводим его и возвращаем телефон в свой. */
+  async function foreignCode() {
+    await createSyncAccount();
+    const code = (await getBackupCode())!;
+    await seedAccount();
+    await db.sync.update('config', { lastPullSeq: 41, lastPushAt: '2026-12-01T10:00:00.000Z' });
+    return code;
+  }
+
+  it('чужой ключ — вопрос; отказ не меняет ничего, без вопроса — тоже', async () => {
+    const code = await foreignCode();
+    const before = await db.sync.get('config');
+    const ask = vi.fn(async () => false);
+
+    expect(await connectSync(code, ask)).toBeNull();
+    expect(ask).toHaveBeenCalledTimes(1);
+    expect(await connectSync(code)).toBeNull();
+    expect(await db.sync.get('config')).toEqual(before);
+  });
+
+  it('код встречи с чужого телефона — тот же вопрос, хотя аккаунт виден только из конверта', async () => {
+    await createSyncAccount();
+    const meet = await startPairing();
+    const waiting = awaitPairing(meet!.pairId, meet!.priv);
+    await new Promise((r) => setTimeout(r, 50)); // первый телефон прочитал свой конфиг
+    await seedAccount();
+
+    expect(await connectSync(meet!.code, async () => false)).toBeNull();
+    expect((await db.sync.get('config'))?.accountId).toBe('acc-1');
+    await waiting;
+  });
+
+  it('согласие переводит в другой аккаунт; свой ключ вопроса не задаёт', async () => {
+    const code = await foreignCode();
+    const own = (await getBackupCode())!;
+    const ask = vi.fn(async () => true);
+
+    await connectSync(own, ask);
+    expect(ask).not.toHaveBeenCalled();
+
+    await connectSync(code, ask);
+    expect(ask).toHaveBeenCalledTimes(1);
+    expect((await db.sync.get('config'))?.accountId).toBe(decodePairing(code).accountId);
+  });
+});
+
+describe('обмен на телефоне отключён', () => {
+  /** Чужой ключ — и телефон, на котором свой аккаунт отключили. */
+  async function disabledPhone() {
+    await db.settings.put({ id: 'app' } as never);
+    await createSyncAccount();
+    const foreign = (await getBackupCode())!;
+    await createSyncAccount();
+    const own = (await getBackupCode())!;
+    await disableSync();
+    return { foreign, own };
+  }
+
+  it('чужой ключ — тот же вопрос: записи прежнего аккаунта на телефоне остались', async () => {
+    const { foreign, own } = await disabledPhone();
+    const ask = vi.fn(async () => false);
+
+    expect(await connectSync(foreign, ask)).toBeNull();
+    expect(ask).toHaveBeenCalledWith(false); // ключа на телефоне уже нет — стирать нечего
+    expect(await db.sync.get('config')).toBeUndefined();
+
+    await connectSync(own, ask); // свой — без вопроса
+    expect(ask).toHaveBeenCalledTimes(1);
+    expect((await db.sync.get('config'))?.accountId).toBe(decodePairing(own).accountId);
+  });
+
+  it('на новом телефоне вопроса нет', async () => {
+    const { foreign } = await disabledPhone();
+    await db.settings.put({ id: 'app' } as never);
+    const ask = vi.fn(async () => false);
+    expect(await connectSync(foreign, ask)).toEqual({ records: 0 });
+    expect(ask).not.toHaveBeenCalled();
+  });
+});
+
+describe('отметка «ключ сохранён»', () => {
+  const saved = async () =>
+    keySavedFor((await db.settings.get('app'))!, (await db.sync.get('config'))!.accountId);
+
+  it('относится к своему аккаунту: новый ключ не сохранён, вернулся прежний аккаунт — вернулась и она', async () => {
+    await createSyncAccount();
+    const code = (await getBackupCode())!;
+    const at = new Date().toISOString();
+    await db.settings.put({ id: 'app', recoveryKeySavedAt: at, recoveryKeySavedFor: decodePairing(code).accountId } as never);
+    expect(await saved()).toBe(true);
+
+    await disableSync();
+    await createSyncAccount();
+    expect(await saved()).toBe(false);
+
+    await disableSync();
+    await connectSync(code, async () => true);
+    expect(await saved()).toBe(true);
+  });
+
+  it('отметка прежней версии (без аккаунта) верна, пока ключ тот же, и гаснет с новым', async () => {
+    await createSyncAccount();
+    await db.settings.put({ id: 'app', recoveryKeySavedAt: new Date().toISOString() } as never);
+    expect(await saved()).toBe(true);
+
+    await disableSync();
+    await createSyncAccount();
+    expect(await saved()).toBe(false);
+  });
+
+  it('отметка прежней версии остаётся за аккаунтом, с которым расстались: вернулся он — вернулась и она', async () => {
+    await createSyncAccount();
+    const other = (await getBackupCode())!;
+    await createSyncAccount();
+    const own = (await getBackupCode())!;
+    const old = { id: 'app', recoveryKeySavedAt: new Date().toISOString() } as never;
+
+    // Отключил и вставил тот самый сохранённый ключ.
+    await db.settings.put(old);
+    await disableSync();
+    await connectSync(own);
+    expect(await saved()).toBe(true);
+
+    // Ушёл в другой аккаунт, не отключая, и вернулся.
+    await db.settings.put(old);
+    await connectSync(other, async () => true);
+    expect(await saved()).toBe(false);
+    await connectSync(own, async () => true);
+    expect(await saved()).toBe(true);
+  });
+});
+
+describe('отметка об облачной копии', () => {
+  it('новому аккаунту не достаётся: копия осталась под прежним ключом', async () => {
+    await createSyncAccount();
+    const code = (await getBackupCode())!;
+    const at = new Date().toISOString();
+    await db.settings.put({ id: 'app', lastCloudBackupAt: at } as never);
+    await connectSync(code); // тот же аккаунт — копия на месте
+    expect((await db.settings.get('app'))?.lastCloudBackupAt).toBe(at);
+
+    await disableSync();
+    await createSyncAccount();
+    expect((await db.settings.get('app'))?.lastCloudBackupAt).toBeNull();
   });
 });
