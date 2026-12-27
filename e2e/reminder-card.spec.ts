@@ -54,6 +54,8 @@ test('приложение закрыто: тап открывает карто�
   await button(page, /^Готово/).click();
   await expect(card(page)).toHaveCount(0);
   await expect(page.getByText('Сделано', { exact: true })).toBeVisible();
+  // Карточки нет — плашка на своём обычном слое, над шторками (PROTOCOL.md §5.2).
+  await expect(page.getByRole('status').filter({ hasText: 'Сделано' })).toHaveCSS('z-index', '60');
   expect((await row(page, 'tasks', 'r1')).completedAt).toBeTruthy();
   await page.getByRole('button', { name: 'Вернуть' }).click();
   await expect.poll(async () => (await row(page, 'tasks', 'r1')).completedAt).toBeNull();

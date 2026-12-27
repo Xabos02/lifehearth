@@ -424,9 +424,10 @@ describe('выкладка: прежняя база и прежнее прило
     const { db, env } = await before0008();
     const body = { taskId: 'task', fireAt: Date.now() + 60_000, subscription: await subscription(REAL_ENDPOINTS[1]) };
     expect(await post(env, '/schedule', body)).toBe(200);
-    expect(db.prepare('SELECT task_id FROM reminders').all()).toEqual([{ task_id: 'task' }]);
+    expect(await post(env, '/schedule', { ...body, taskId: 'other' })).toBe(200);
+    expect(db.prepare('SELECT task_id FROM reminders ORDER BY task_id').all()).toEqual([{ task_id: 'other' }, { task_id: 'task' }]);
     expect(await post(env, '/cancel', { taskId: 'task' })).toBe(200);
-    expect(db.prepare('SELECT task_id FROM reminders').all()).toEqual([]);
+    expect(db.prepare('SELECT task_id FROM reminders').all()).toEqual([{ task_id: 'other' }]);
   });
 
   it('колонка не появилась (база недоступна) — строки целы, следующая минута пробует снова', async () => {

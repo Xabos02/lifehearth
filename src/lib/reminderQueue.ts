@@ -11,6 +11,7 @@
 // незачем.
 
 import type { Task } from '../db/types';
+import { toKey } from './dates';
 
 const KEY = 'life-hub-reminder-retry';
 
@@ -95,8 +96,10 @@ export function clearSnooze(taskId: string): void {
 
 /** Когда напомнить об отложенной задаче; null — не откладывали, время прошло
  *  или у задачи с тех пор сменили срок. stale — напоминать по её сроку уже
- *  поздно: другого напоминания не будет, и отложенное в силе при любом сроке. */
+ *  поздно: другого напоминания не будет, и отложенное в силе и при новом. Кроме
+ *  перенесённого на день раньше него: «Завтра» нажали по ошибке и вернули срок. */
 export function snoozedUntil(t: Dated, stale: boolean): number | null {
   const s = readSnoozes()[t.id];
-  return s && (stale || s.for === termOf(t)) ? s.at : null;
+  if (!s || s.for === termOf(t)) return s?.at ?? null;
+  return stale && (s.for.startsWith(`${t.dueDate} `) || toKey(new Date(s.at)) <= t.dueDate!) ? s.at : null;
 }
