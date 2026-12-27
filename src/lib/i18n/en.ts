@@ -887,6 +887,7 @@ export const EN: Record<string, string> = {
   'Ещё не синхронизировано': 'Not synced yet',
   'Не синхронизируется с\u00A0{when}': 'Not syncing since {when}',
   'Ждёт отправки:\u00A0{n}': 'Waiting to be sent:\u00A0{n}',
+  'Не уезжает записей:\u00A0{n}': 'Records not syncing:\u00A0{n}',
   'Не синхронизируется': 'Not synced',
   'Копия: {date}': 'Backup: {date}',
   'Резервную копию ещё не делали': 'No backup made yet',

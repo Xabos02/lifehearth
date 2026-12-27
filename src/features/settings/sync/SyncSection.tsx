@@ -46,7 +46,7 @@ export function SyncSection() {
   // Записи, которые сервер не примет никогда (сейчас это задачи с десятком
   // фотографий: снимки лежат прямо в строке задачи). Обмен из-за них больше не
   // встаёт, но человек должен знать, что эти задачи живут только здесь.
-  const oversized = useLiveQuery(async () => (await db.settings.get('app'))?.syncOversized ?? 0, []);
+  const oversized = config?.oversized?.length ?? 0;
   const [sheet, setSheet] = useState<null | 'show' | 'connect'>(null);
   const [keySheet, setKeySheet] = useState(false);
   // Ключ сохранён — только если человек вставил сохранённое обратно и оно

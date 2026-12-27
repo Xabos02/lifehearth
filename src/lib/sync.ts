@@ -730,11 +730,16 @@ async function push(c: SyncConfig): Promise<{ pushed: number; oversized: number 
   // Отсев неподъёмных. Считаем по шифротексту — именно он ложится в колонку.
   const sendable = out.filter((r) => r.ciphertext.length <= RECORD_MAX_BYTES);
   const oversized = out.length - sendable.length;
-  if (oversized > 0) {
-    await noteOversized(oversized);
-    console.warn(`sync: пропущено записей, слишком больших для сервера: ${oversized}`);
-  } else {
-    await noteOversized(0);
+  if (oversized > 0) console.warn(`sync: пропущено записей, слишком больших для сервера: ${oversized}`);
+  // Курсор их пройдёт, и следующая отправка о них уже не узнает. Прежние
+  // отметки держим, пока запись та же: updatedAt меняют и правка, и удаление, и
+  // принятая с сервера версия. Первые в out — те же строки, что в fresh.
+  const heavy = fresh
+    .filter(({ row }, i) => out[i].ciphertext.length > RECORD_MAX_BYTES && !row.deletedAt)
+    .map(({ name, row }) => ({ table: name as string, id: row.id, at: row.updatedAt }));
+  for (const m of c.oversized ?? []) {
+    if (heavy.some((h) => h.table === m.table && h.id === m.id)) continue;
+    if ((await db.table(m.table).where('updatedAt').equals(m.at).primaryKeys()).includes(m.id)) heavy.push(m);
   }
 
   for (const batch of batchByBytes(sendable)) {
@@ -750,7 +755,7 @@ async function push(c: SyncConfig): Promise<{ pushed: number; oversized: number 
     });
     if (!res.ok) throw new Error(`push ${res.status}`);
   }
-  await patchSyncConfig({ lastPushAt: cutoff, ...(resend ? { healthResent: true } : {}) }, c.accountId);
+  await patchSyncConfig({ lastPushAt: cutoff, oversized: heavy, ...(resend ? { healthResent: true } : {}) }, c.accountId);
   // Принятое до этой отсечки в окно отправки больше не попадёт — забываем.
   for (const [key, at] of remoteApplied) if (at < cutoff) remoteApplied.delete(key);
   return { pushed: sendable.length, oversized };
@@ -959,22 +964,6 @@ export async function runSync(opts: RunSyncOptions = {}): Promise<{
   }
 }
 
-/** Сколько записей не влезает в сервер. Ноль стирает прежнюю отметку: чинить
- *  такую запись человек может только сам (убрать часть фотографий), и держать
- *  предупреждение после того, как он это сделал, было бы враньём. */
-async function noteOversized(count: number): Promise<void> {
-  try {
-    const s = await db.settings.get('app');
-    if (!s) return;
-    if ((s.syncOversized ?? 0) === count) return;
-    // update, а не put прочитанной строки (и ниже так же): настройку, сменённую
-    // между чтением и записью, put вернул бы назад.
-    await db.settings.update('app', { syncOversized: count });
-  } catch {
-    /* негде отметить — не беда */
-  }
-}
-
 /** Причина отказа человеческим языком.
  *
  *  Код ошибки сам по себе ничего не говорит тому, кто открыл экран
@@ -1002,6 +991,8 @@ export function humanReason(e: unknown): string {
  *  прошла, то показывать всё равно негде, а ронять цикл из-за пометки нельзя. */
 async function noteSyncFailure(reason: string): Promise<void> {
   try {
+    // update, а не put прочитанной строки (и ниже так же): настройку, сменённую
+    // между чтением и записью, put вернул бы назад.
     await db.settings.update('app', { syncFailedAt: new Date().toISOString(), syncFailedReason: reason });
   } catch {
     /* негде отметить — не беда */

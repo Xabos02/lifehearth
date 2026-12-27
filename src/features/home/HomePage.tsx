@@ -234,7 +234,9 @@ function DataStatusCard() {
   const syncOn = Boolean(syncCfg?.enabled) && consent;
   const paused = Boolean(syncCfg?.enabled) && !consent;
   const { last, due, failed, why, unsent } = status;
-  const synced = syncOn && !failed && Boolean(syncCfg?.lastSyncedAt);
+  // Записи, которых сервер не принимает: они есть только на этом телефоне.
+  const heavy = syncOn ? (syncCfg?.oversized?.length ?? 0) : 0;
+  const synced = syncOn && !failed && !heavy && Boolean(syncCfg?.lastSyncedAt);
 
   return (
     <Link
@@ -255,6 +257,7 @@ function DataStatusCard() {
             : paused
               ? t('Синхронизация на паузе')
               : t('Не синхронизируется')}
+          {heavy > 0 && ` · ${t('Не уезжает записей:\u00A0{n}', { n: heavy })}`}
         </p>
         {/* Без truncate по той же причине, что и в MenuCard: «Копию ещё не
             делали» на 320px не влезает в 158px и обрывалось на «не дел…» —

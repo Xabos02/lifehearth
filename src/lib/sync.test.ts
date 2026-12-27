@@ -631,6 +631,55 @@ describe('запись, которую сервер не примет, не ве
     const r = await runSync();
     expect(r?.oversized).toBe(1);
   });
+
+  it('отметка о ней держится и в следующих обменах, пока её не облегчили и не отправили', async () => {
+    await seedSync();
+    const pause = () => new Promise((r) => setTimeout(r, 5));
+    const put = async (over: object) => {
+      const t = new Date().toISOString();
+      await db.tasks.put({ id: 'heavy', title: 'Товар', photos: ['x'.repeat(2_500_000)], createdAt: t, updatedAt: t, deletedAt: null, ...over } as never);
+      await pause(); // правка строго раньше отсечки
+    };
+    const marked = async () => (await getSyncConfig())?.oversized?.map((m) => `${m.table}:${m.id}`);
+    const sent: { table: string; id: string; updatedAt: string }[] = [];
+    mockQuietNetwork(sent);
+
+    await put({});
+    await runSync();
+    await runSync();
+    expect(await marked()).toEqual(['tasks:heavy']);
+
+    // Поправили название — всё ещё тяжёлая; запись одна, а не две.
+    await put({ title: 'Товар для РТЭ' });
+    await runSync();
+    expect(await marked()).toEqual(['tasks:heavy']);
+
+    // Облегчили, но отправка сорвалась: ещё не ушла.
+    await put({ photos: [] });
+    mockFetch((url) => (url.includes('/sync/pull') ? jsonRes({ records: [], hasMore: false, nextAfter: 0 }) : jsonRes500()));
+    await expect(runSync()).rejects.toThrow();
+    expect(await marked()).toEqual(['tasks:heavy']);
+    mockQuietNetwork(sent);
+    await runSync();
+    expect(sent.map((x) => x.id)).toEqual(['heavy']);
+    expect(await marked()).toEqual([]);
+  });
+
+  it('удалённая — в корзину или насовсем — больше не считается', async () => {
+    await seedSync();
+    mockQuietNetwork();
+    const t = new Date().toISOString();
+    for (const id of ['a', 'b', 'c'])
+      await db.tasks.put({ id, title: id, photos: ['x'.repeat(2_500_000)], createdAt: t, updatedAt: t, deletedAt: null } as never);
+    await new Promise((r) => setTimeout(r, 5));
+    await runSync();
+    const at = new Date().toISOString();
+    await db.tasks.update('a', { deletedAt: at, updatedAt: at });
+    await db.tasks.delete('b');
+    await new Promise((r) => setTimeout(r, 5));
+    await runSync();
+    expect((await getSyncConfig())?.oversized?.map((m) => m.id)).toEqual(['c']);
+  });
 });
 
 describe('служебные отметки обмена не затирают настройки', () => {
@@ -658,13 +707,13 @@ describe('служебные отметки обмена не затирают �
     expect(await row()).toMatchObject({ ...chosen, syncFailedReason: expect.any(String) });
   });
 
-  it('снятие неудачи и счётчик неподъёмных', async () => {
+  it('снятие неудачи', async () => {
     await seedSync();
-    await db.settings.put({ ...DEFAULT_SETTINGS, theme: 'dark', syncFailedAt: '2026-12-01T10:00:00.000Z', syncOversized: 3 });
+    await db.settings.put({ ...DEFAULT_SETTINGS, theme: 'dark', syncFailedAt: '2026-12-01T10:00:00.000Z' });
     mockQuietNetwork();
     const chosen = changeThemeOnEveryRead();
     await runSync();
-    expect(await row()).toMatchObject({ ...chosen, syncFailedAt: null, syncOversized: 0 });
+    expect(await row()).toMatchObject({ ...chosen, syncFailedAt: null });
   });
 });
 

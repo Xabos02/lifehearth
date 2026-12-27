@@ -132,6 +132,47 @@ test('«Главная» говорит, когда обмен прошёл, с 
   await expect(row).not.toContainText('Ждёт отправки');
 });
 
+test('запись, которую сервер не принимает: «Главная» не зелёная и через несколько обменов', async ({ page }) => {
+  // Предупреждение гасло со следующим обменом — за минуту, — и «Синхронизировано»
+  // горело зелёным, хотя запись была только на этом телефоне.
+  const server = makeServer();
+  await page.route(WORKER_MATCH, server.handle);
+  await openApp(page, '/home');
+  const put = (photos: string[]) =>
+    page.evaluate(async (photos) => {
+      const { db } = await import('/src/db/db.ts');
+      const { runSync } = await import('/src/lib/sync.ts');
+      const ts = new Date().toISOString();
+      await db.tasks.put({ id: 'heavy', title: 'Товар', photos: photos.map((x) => x.repeat(2_500_000)), createdAt: ts, updatedAt: ts, deletedAt: null } as never);
+      await new Promise((r) => setTimeout(r, 5));
+      await runSync();
+      await runSync();
+    }, photos);
+  await page.evaluate(async () => {
+    const { db } = await import('/src/db/db.ts');
+    const { generateKey } = await import('/src/lib/crypto.ts');
+    await db.sync.put({
+      id: 'config', accountId: 'acc', authToken: 'tok', key: await generateKey(), enabled: true,
+      lastPullAt: '', lastPushAt: '', lastSyncedAt: '',
+    } as never);
+  });
+  const row = page.getByRole('main').locator('a[href="/more/settings"]').first();
+  const green = row.locator('.text-success');
+
+  await put(['x']);
+  await expect(row).toContainText(/Синхронизировано в\s\d\d:\d\d · Не уезжает записей:\s1(?!\d)/);
+  await expect(green).toHaveCount(0);
+  await row.click();
+  await expect(page.getByText('Не уезжает записей: 1 — слишком тяжёлые', { exact: false })).toBeVisible();
+
+  // Снимок убрали — ушла, и всё спокойно.
+  await page.goBack();
+  await put([]);
+  await expect(green).toHaveCount(1);
+  await expect(row).not.toContainText('Не уезжает');
+  expect([...server.rows.values()].map((r) => r.id)).toContain('heavy');
+});
+
 test('копия в облаке — тоже копия: «Главная» и настройки не зовут делать её заново', async ({ page }) => {
   // Облачная копия снята вчера, а «Главная» горела оранжевым «Резервную копию
   // ещё не делали»: считалась только копия файлом.
