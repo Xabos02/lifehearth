@@ -1,5 +1,5 @@
 import type { Locator, Page } from '@playwright/test';
-import { test, expect, openApp } from './fixtures';
+import { test, expect, openApp, seedFamilyChats } from './fixtures';
 
 // Здесь уходящий слой нужен настоящий: остальные спеки его не видят (fixtures.ts).
 test.use({ leaving: true });
@@ -430,6 +430,36 @@ test.describe('смена экрана', () => {
     await settled(page);
     const list = await headingPath(page, 'Обучение', () => item(new Date().toISOString()));
     expect(Math.min(...list), `${list}`).toBeLessThan(-8);
+
+    // Но не когда на мёртвый адрес привело системное «назад» — его уже проиграл Safari.
+    await item(null);
+    await page.getByText('Повесть', { exact: true }).click();
+    await page.getByRole('link', { name: /^Назад/ }).click();
+    await expect(page.getByRole('heading', { name: 'Обучение', level: 1 })).toBeVisible();
+    await item(new Date().toISOString());
+    await settled(page);
+    const dead = await headingPath(page, 'Обучение', async () => {
+      await page.evaluate(() => history.back());
+      await page.waitForFunction(() => history.state.idx === 2 && location.pathname === '/more/learning');
+      await page.waitForTimeout(100);
+    });
+    expect(dead.filter((x) => x !== 0)).toEqual([]);
+  });
+
+  test('пуш о чате, которого больше нет: список не дёргается в другую сторону', async ({ page }) => {
+    await openApp(page, '/home');
+    await seedFamilyChats(page);
+    await page.locator('nav').getByRole('link', { name: 'Семья' }).click();
+    await expect(page.getByText('Наши').first()).toBeVisible();
+    const path = await headingPath(page, 'Семья', async () => {
+      await page.evaluate(() =>
+        navigator.serviceWorker.dispatchEvent(new MessageEvent('message', { data: { type: 'open-url', url: '/more/family?g=gone' } })),
+      );
+      await page.waitForFunction(() => location.search === '' && history.state.idx === 2);
+      await page.waitForTimeout(100);
+    });
+    expect(Math.max(...path), 'проверка пустая: перехода не было').toBeGreaterThan(8);
+    expect(Math.min(...path), `${path}`).toBeGreaterThanOrEqual(0);
   });
 
   test('первое сохранение новой заметки экран не двигает', async ({ page }) => {

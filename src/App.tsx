@@ -98,24 +98,26 @@ function ScrollReset() {
  *
  *  Едет только переход, сделанный в самом приложении. Системное «назад» (POP) —
  *  нет: на iPhone это жест от края, и его уже анимирует сам Safari — экран
- *  проехал бы дважды. Подмена адреса (REPLACE) едет, только если увела наверх
- *  (удалили материал — открылся список): автосохранение новой заметки меняет
- *  адрес под тем же экраном. */
+ *  проехал бы дважды. Подмена адреса (REPLACE) едет, только если человека увели
+ *  наверх (удалили материал — открылся список): автосохранение новой заметки
+ *  меняет адрес под тем же экраном, а с мёртвого адреса уводит само, следом за
+ *  «назад» или пушем, — это не второй переход. */
 function ScreenEntrance({ children }: { children: ReactNode }) {
   const ref = useRef<HTMLDivElement>(null);
   const { pathname, search, state } = useLocation();
   const type = useNavigationType();
   const here = pathname + search;
-  const prev = useRef(here);
+  const prev = useRef({ here, type });
   // Layout-эффект: первый кадр нового экрана — уже со сдвигом, а не на месте.
   useLayoutEffect(() => {
     const was = prev.current;
-    prev.current = here;
+    prev.current = { here, type };
     const nav = (state as NavState | null)?.nav;
     // Наверх ведёт не только стрелка: «Закрыть», удаление заметки, плитка «Чат»
     // в карточке группы. Адрес родителя — начало адреса ребёнка.
-    const back = nav === 'back' || was.startsWith(here);
-    if (was === here || nav === 'tab' || type === 'POP' || (type === 'REPLACE' && !back)) return;
+    const back = nav === 'back' || was.here.startsWith(here);
+    if (was.here === here || nav === 'tab' || type === 'POP') return;
+    if (type === 'REPLACE' && (!back || was.type === 'POP' || ref.current!.getAnimations().length > 0)) return;
     enterScreen(ref.current!, back);
   }, [here, state, type]);
   return (
