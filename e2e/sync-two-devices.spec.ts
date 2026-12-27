@@ -899,3 +899,39 @@ test('на прежней версии фото вырезали и встави
   await expect(cards(page)).toHaveCount(1);
   await ctx.close();
 });
+
+test('фото тяжёлой заметки вырезали и вставили — оно на месте и полное', async ({ browser }) => {
+  const ctx = await browser.newContext();
+  const page = await device(ctx, makeServer(), randomRawKey());
+  const { id, made } = await openMoved(page);
+  await page.locator('.note-editor').press('ControlOrMeta+End');
+  await pick(page, 2);
+  await page.keyboard.press('ControlOrMeta+X');
+  await expect.poll(() => stored(page, id)).toMatchObject({ links: 7, live: 7 });
+  await page.keyboard.press('ControlOrMeta+V');
+  await expect.poll(() => stored(page, id)).toMatchObject({ links: 8, live: 8 });
+  await expect.poll(async () => (await seen(page)).photos).toEqual(made.photos);
+  await expect(cards(page)).toHaveCount(0);
+  await ctx.close();
+});
+
+test('фото скопировали из тяжёлой заметки в другую — там оно полное и своё, а не превью', async ({ browser }) => {
+  const ctx = await browser.newContext();
+  const page = await device(ctx, makeServer(), randomRawKey());
+  const [first] = (await openMoved(page)).made.photos;
+  await page.locator('.note-editor').press('ControlOrMeta+End');
+  await pick(page, 0);
+  await page.keyboard.press('ControlOrMeta+C');
+  await page.goto('/notes/new');
+  await page.locator('.note-editor').click();
+  await page.keyboard.type('Другая');
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('ControlOrMeta+V');
+  await expect(page.locator('.note-editor img')).toHaveCount(1);
+  await saved(page);
+  await expect(page).toHaveURL(/\/notes\/(?!new)/);
+  await page.reload();
+  await expect.poll(async () => (await seen(page)).photos).toEqual([first]);
+  expect(await stored(page, page.url().split('/').pop()!)).toMatchObject({ links: 0, live: 0 });
+  await ctx.close();
+});

@@ -120,6 +120,18 @@ export function assembleNotePhotos(rows: NoteFile[]): Map<string, string> {
   return out;
 }
 
+/** Вставка из буфера: фото другой заметки возвращаем в текст полным. Его куски
+ *  принадлежат той заметке и уйдут вместе с ней, а здесь осталось бы превью. */
+export async function inlinePhotos(noteId: string | null, html: string): Promise<string> {
+  let out = html;
+  for (const id of photoLinks(html)) {
+    const rows = await db.noteFiles.where('fileId').equals(id).toArray();
+    const full = rows.length && rows[0].noteId !== noteId && assembleFile(rows, rows[0].total);
+    if (full) out = out.replace(IMG, (tag) => (photoLinks(tag).has(id) ? tag.replace(SRC, ` src="${full}"`).replace(LINK, '') : tag));
+  }
+  return out;
+}
+
 /** Состав фото в тексте изменили в этом редакторе: убранные помечаем удалёнными —
  *  иначе они встали бы карточками под заметкой, — вернувшиеся (отмена, вставка
  *  вырезанного) возвращаем. Сверять с базой нельзя: там может лежать фото,

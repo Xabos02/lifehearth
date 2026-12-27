@@ -61,6 +61,7 @@ import { MAX_FILE_BYTES, formatFileSize, groupNoteAttachments, planNoteFileChunk
 import {
   assembleNotePhotos,
   dataUrlToBlob,
+  inlinePhotos,
   lightenHtml,
   lightenNote,
   markPhotos,
@@ -1291,18 +1292,22 @@ export function NoteEditorPage() {
             void addPhoto(img);
             return;
           }
-          if (editorRef.current) history.mark(editorRef.current);
-          document.execCommand('insertHTML', false, clean);
-          // Вставленная разметка приносит свои <div>/<p>, и первая строка
-          // оказывается внутри блока — то есть перестаёт быть заголовком.
-          // Из мессенджера (только plain text) этого не видно, из браузера и
-          // документов — видно всегда.
-          if (editorRef.current) normalizeEditor(editorRef.current);
-          // Скроллится не редактор, а контейнер страницы: без этого каретка
-          // после вставки остаётся за экраном (а внизу её ещё и накрывает
-          // панель форматирования), и следующий набор идёт вслепую.
-          keepCaretVisible();
-          touch();
+          const insert = (html: string) => {
+            if (editorRef.current) history.mark(editorRef.current);
+            document.execCommand('insertHTML', false, html);
+            // Вставленная разметка приносит свои <div>/<p>, и первая строка
+            // оказывается внутри блока — то есть перестаёт быть заголовком.
+            // Из мессенджера (только plain text) этого не видно, из браузера и
+            // документов — видно всегда.
+            if (editorRef.current) normalizeEditor(editorRef.current);
+            // Скроллится не редактор, а контейнер страницы: без этого каретка
+            // после вставки остаётся за экраном (а внизу её ещё и накрывает
+            // панель форматирования), и следующий набор идёт вслепую.
+            keepCaretVisible();
+            touch();
+          };
+          if (photoLinks(clean).size) void inlinePhotos(savedIdRef.current, clean).then(insert);
+          else insert(clean);
         }}
         onPointerDown={(e) => {
           linkTapRef.current = null;
