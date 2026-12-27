@@ -1322,8 +1322,6 @@ export const EN: Record<string, string> = {
   'Рост, см': 'Height, cm',
   '—': '—',
   'Вес, кг': 'Weight, kg',
-  'Определяет набор разделов: «Женские дни» есть только в женском профиле. При смене пола записи раздела не удаляются — он просто скрывается, а задачи, которые он поставил сам, уходят в «Корзину», если вы их не меняли.':
-    "Determines which sections are available: Cycle only exists in a female profile. Switching gender doesn't delete the section's entries — it just hides it, and the tasks it created move to Trash unless you changed them.",
   'Эти данные хранятся на устройстве и в вашей резервной копии. Вес ещё записывается замером в «Здоровье» — с синхронизацией он зашифрованным идёт через наш сервер на ваши устройства; сервер видит дни замеров.':
     'This data is kept on your device and in your backup. Weight is also logged as a Health measurement — with sync on, it travels encrypted through our server to your devices; the server sees the days you log it.',
   'Срок: {date}': 'Due: {date}',

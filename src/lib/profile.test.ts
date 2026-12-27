@@ -4,8 +4,8 @@ import { ageFrom, bmiFrom, initials, yearsLabel } from './profile';
 describe('возраст', () => {
   it('считается по полным годам, а не по разнице лет', () => {
     // День рождения ещё впереди — год не засчитан.
-    expect(ageFrom('1998-06-29', new Date('2026-06-28T12:00:00'))).toBe(27);
-    expect(ageFrom('1998-06-29', new Date('2026-06-29T00:01:00'))).toBe(28);
+    expect(ageFrom('1990-03-14', new Date('2026-03-13T12:00:00'))).toBe(35);
+    expect(ageFrom('1990-03-14', new Date('2026-03-14T00:01:00'))).toBe(36);
     expect(ageFrom('1998-12-31', new Date('2026-01-01T12:00:00'))).toBe(27);
   });
 
