@@ -69,13 +69,14 @@ export interface SignalFrame {
 }
 type RawItem = { seq: number; channel: Channel; itemId: string; senderMemberId: string | null; createdAt: string; ciphertext: string };
 
-function stripMeta<T extends { id: string; seq: number; familyId?: string; pendingNotify?: unknown; unsent?: unknown }>(row: T) {
-  const { id, seq, familyId, pendingNotify, unsent, ...rest } = row;
+function stripMeta<T extends { id: string; seq: number; familyId?: string; pendingNotify?: unknown; unsent?: unknown; deletedHere?: unknown }>(row: T) {
+  const { id, seq, familyId, pendingNotify, unsent, deletedHere, ...rest } = row;
   void id;
   void seq;
   void familyId;
   void pendingNotify; // локальные пометки доставки, чужим устройствам они не нужны
   void unsent;
+  void deletedHere;
   return rest;
 }
 
@@ -483,7 +484,7 @@ class FamilyEngine {
     const fresh = new Set<string>();
     // Дела, где после сведения осталось своё, ещё не дошедшее до сервера.
     const unsentTasks = new Set<string>();
-    const kept: FamilyTask[] = []; // были удалены здесь, а чужая правка их вернула
+    const kept: FamilyTask[] = []; // удалил этот телефон, а чужая правка их вернула
     const replaced: ReplacedEdit[] = []; // моя правка уступила чужой
     await db.transaction('rw', db.familyMessages, db.familyTasks, db.familyMembers, async () => {
       for (const { it, p } of decoded) {
@@ -519,8 +520,9 @@ class FamilyEngine {
           // нельзя: чужая версия между ними сняла бы правку, которая в пути.
           if (echo && local?.seq === 0 && this.isTaskInFlight(it.itemId)) continue;
           // unsent в чужой записи — след версии, которая не умела его вырезать
-          // (откат приложения): здесь он описывал бы не мои правки.
-          let row: FamilyTask = { ...(p as unknown as FamilyTask), color: hexColor(p.color), id: it.itemId, familyId: this.familyId, seq: it.seq, unsent: undefined };
+          // (откат приложения): здесь он описывал бы не мои правки. deletedHere —
+          // тоже только своё: пометку несём, пока дело удалено.
+          let row: FamilyTask = { ...(p as unknown as FamilyTask), color: hexColor(p.color), id: it.itemId, familyId: this.familyId, seq: it.seq, unsent: undefined, deletedHere: local?.deletedAt ? local.deletedHere : undefined };
           const key = (f: string, v: unknown) => JSON.stringify([it.itemId, f, v ?? null]);
           if (local && echo) {
             row = confirmTask(local, row, it.createdAt);
@@ -537,7 +539,7 @@ class FamilyEngine {
             if (merged.lost && !self) replaced.push({ id: row.id, title: row.title, mine: merged.lost });
           }
           if (row.unsent) unsentTasks.add(row.id);
-          if (local?.deletedAt && !row.deletedAt && it.senderMemberId !== c.selfMemberId) kept.push(row);
+          if (local?.deletedAt && local.deletedHere && !row.deletedAt && it.senderMemberId !== c.selfMemberId) kept.push(row);
           await db.familyTasks.put(row);
         } else if (it.channel === 'member') {
           const local = await db.familyMembers.get(it.itemId);

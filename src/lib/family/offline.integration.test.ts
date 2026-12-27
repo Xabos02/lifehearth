@@ -372,6 +372,7 @@ describe('общее дело, изменённое без связи', () => {
     await online();
     expect((await mine(id))?.deletedAt).toBeTruthy();
     expect((await bob.task(id)).deletedAt).toBeTruthy();
+    expect(await bob.task(id)).not.toHaveProperty('deletedHere'); // и из очереди пометка наружу не едет
   });
 
   it('вторая правка подряд не стирается эхом первой, если сама пропала в мёртвом сокете', async () => {
@@ -848,6 +849,34 @@ describe('общее дело: один удалил, другой измени�
     await bob.edit(id, { notes: 'и торт' }, seen);
     await until(async () => !(await mine(id))?.deletedAt, 'дело вернулось');
     expect(k.seen).toEqual(['Купить хлеб']);
+    k.off();
+  });
+
+  it('то же после перезапуска приложения: кто удалял, помнит телефон, а не память', async () => {
+    const id = await shared();
+    const seen = await bob.task(id);
+    const k = kept();
+    await deleteFamilyTask(F, id);
+    await settled();
+    expect(await bob.task(id)).not.toHaveProperty('deletedHere'); // пометка наружу не едет
+    chat.disconnectFamily(F);
+    await bob.edit(id, { notes: 'и торт' }, seen);
+    await online();
+    expect((await mine(id))?.deletedAt).toBeNull();
+    expect(k.seen).toEqual(['Купить хлеб']);
+    k.off();
+  });
+
+  it('удалял не я: о вернувшемся деле говорят не мне', async () => {
+    const id = await shared();
+    const carol = oldPhone('carol');
+    const seen = await bob.task(id);
+    const k = kept();
+    await bob.edit(id, { deletedAt: new Date().toISOString() });
+    await until(async () => (await mine(id))?.deletedAt, 'удаление');
+    await carol.edit(id, { notes: 'и торт' }, seen);
+    await until(async () => !(await mine(id))?.deletedAt, 'дело вернулось');
+    expect(k.seen).toEqual([]);
     k.off();
   });
 

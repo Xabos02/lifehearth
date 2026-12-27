@@ -12,15 +12,16 @@ import { cancelReminder, scheduleReminder, type ReminderTask } from '../push';
 import { t } from '../i18n';
 import { orderUnderHigh, renumberUnderHigh } from '../taskOrder';
 
-function stripMeta<T extends { id: string; seq: number; familyId: string; pendingNotify?: unknown; unsent?: unknown }>(
+function stripMeta<T extends { id: string; seq: number; familyId: string; pendingNotify?: unknown; unsent?: unknown; deletedHere?: unknown }>(
   row: T,
-): Omit<T, 'id' | 'seq' | 'familyId' | 'pendingNotify' | 'unsent'> {
-  const { id, seq, familyId, pendingNotify, unsent, ...rest } = row;
+): Omit<T, 'id' | 'seq' | 'familyId' | 'pendingNotify' | 'unsent' | 'deletedHere'> {
+  const { id, seq, familyId, pendingNotify, unsent, deletedHere, ...rest } = row;
   void id;
   void seq;
   void familyId;
   void pendingNotify; // локальные пометки доставки, чужим устройствам они не нужны
   void unsent;
+  void deletedHere;
   return rest;
 }
 
@@ -208,5 +209,5 @@ export async function toggleFamilyTask(familyId: string, task: FamilyTask): Prom
 }
 
 export async function deleteFamilyTask(familyId: string, id: string): Promise<void> {
-  await updateFamilyTask(familyId, id, { deletedAt: new Date().toISOString() });
+  await updateFamilyTask(familyId, id, { deletedAt: new Date().toISOString(), deletedHere: true });
 }

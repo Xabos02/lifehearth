@@ -817,6 +817,9 @@ export interface FamilyTask {
   // sent — правка уходила в сокет: могла и дойти, и пропасть.
   // Поле локальное, наружу не уходит: stripMeta его вырезает.
   unsent?: Partial<Record<string, { was: unknown; seq: number; own?: unknown[]; at: string; sent?: boolean }>>;
+  // Удалил этот телефон: если дело вернёт чужая правка, сказать об этом ему, а
+  // не всем. Поле локальное, наружу не уходит: stripMeta его вырезает.
+  deletedHere?: true;
 }
 
 // Типизированное системное событие чата: смысл (kind + params) вместо готовой
