@@ -53,7 +53,7 @@ export interface Average {
   n: number;
 }
 
-function averageOver(byDate: Map<string, EnergyLevel>, dates: string[]): Average {
+export function averageOver(byDate: Map<string, EnergyLevel>, dates: string[]): Average {
   let sum = 0;
   let n = 0;
   for (const d of dates) {
