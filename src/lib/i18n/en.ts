@@ -603,6 +603,23 @@ export const EN: Record<string, string> = {
   ', менструация {n}': ', period {n}',
   'не учитывается': 'not counted',
   'не учитывается — в расчёт идут последние 12 циклов': 'not counted — only the last 12 cycles are used',
+  'не учитывается — {reason}': 'not counted — {reason}',
+  'Сбившийся цикл можно не считать — нажмите на него': 'An unusual cycle can be left out — tap it',
+  'Цикл с {date}': 'Cycle from {date}',
+  'Не считать этот цикл': 'Don’t count this cycle',
+  'Снова считать': 'Count it again',
+  'Причина — по желанию, попадёт в «Отчёт для врача»': 'Reason (optional), shown in the “Doctor’s report”',
+  'Болезнь': 'Illness',
+  'Пропущены отметки': 'Missed entries',
+  'Экстренная контрацепция': 'Emergency contraception',
+  'Прогноз, «Статистика» и средние числа в «Отчёте для врача» посчитаются без этого цикла. Отметки останутся на месте.':
+    'The forecast, “Statistics” and the averages in the “Doctor’s report” will be calculated without this cycle. Your entries stay in place.',
+  'Прогноз и «Статистика» его и так не берут: длина сильно выбивается, часто — из-за пропущенных отметок. Можно убрать его и из средних чисел «Отчёта для врача».':
+    'The forecast and “Statistics” already skip it: its length stands out, often because of missed entries. You can also leave it out of the averages in the “Doctor’s report”.',
+  'Прогноз и «Статистика» его и так не берут: в расчёт идут последние 12 циклов. Можно убрать его и из средних чисел «Отчёта для врача».':
+    'The forecast and “Statistics” already skip it: only the last 12 cycles are used. You can also leave it out of the averages in the “Doctor’s report”.',
+  'Цикл не учитывается: {reason}. Отметки остались на месте.':
+    'This cycle is not counted: {reason}. Your entries are still in place.',
 
   // === Цикл: настройки, страница, лог дня ===
   'Отметить': 'Log',
@@ -725,6 +742,19 @@ export const EN: Record<string, string> = {
   'Заметка': 'Note',
   'Что стоит запомнить об этом дне': 'Something worth remembering about this day',
   'Очистить день': 'Clear the day',
+  '+ Свой симптом': '+ Custom symptom',
+  'Название симптома': 'Symptom name',
+  'Например, озноб': 'For example, chills',
+  'Свои симптомы': 'Custom symptoms',
+  'Изменить симптом': 'Edit symptom',
+  'Такой симптом уже есть': 'This symptom already exists',
+  'Такой симптом уже есть в списке выше': 'This symptom is already in the list above',
+  'Такой симптом убран раньше. Вернуть — в отметках дня, «+ Свой симптом»':
+    'This symptom was removed earlier. Bring it back in the day log with “+ Custom symptom”',
+  'Убрать симптом': 'Remove symptom',
+  'Убрать «{name}» из отметок дня?': 'Remove “{name}” from daily entries?',
+  'Прошлые отметки останутся — и в днях, и в «Отчёте для врача». Чтобы вернуть, добавьте симптом с тем же названием':
+    'Past entries stay, both in the days and in the “Doctor’s report”. To bring it back, add a symptom with the same name',
   'Удалить все отметки за {date}?': 'Delete all entries for {date}?',
 
   // === Цикл: отклонения ===

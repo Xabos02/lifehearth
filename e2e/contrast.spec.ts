@@ -861,6 +861,51 @@ test('шторки «Исключить» и «Очистить день»: кр
   expect(bad, `пар ниже порога: ${bad.length}`).toEqual([]);
 });
 
+// Женские дни: шторка цикла (выбранная причина), отметка «не учитывается» в
+// списке, поле своего симптома и ошибка о занятом названии — открываются только
+// действием, обход по адресам их не видит.
+test('женские дни: шторка цикла и свои симптомы — AA в обеих темах', async ({ page }) => {
+  const bad: string[] = [];
+  const sheet = page.getByRole('dialog');
+  await page.clock.setFixedTime(new Date('2026-07-25T12:00:00'));
+  await openApp(page, '/more/cycle');
+  await page.evaluate(async () => {
+    const { db } = await import('/src/db/db.ts');
+    const repo = await import('/src/lib/cycle/cycleRepo.ts');
+    const ts = new Date().toISOString();
+    await repo.addCustomSymptom('Звон в ушах');
+    await repo.addCustomSymptom('Сладкое');
+    await db.cycleDays.bulkPut(['2026-06-12', '2026-07-10'].map((date) => ({
+      date, bleeding: 'medium' as const, isBleedingDay: 1 as const, symptomKeys: [], createdAt: ts, updatedAt: ts, source: 'user' as const,
+    })));
+    await repo.rebuildCycles();
+  });
+  await page.goto('/more/cycle/year');
+  await page.getByTestId('year-cycle').click();
+  await sheet.getByRole('button', { name: 'Болезнь', exact: true }).click();
+  bad.push(...(await scanThemes(page, 'шторка цикла: причина выбрана')));
+  await sheet.getByRole('button', { name: 'Не считать этот цикл', exact: true }).click();
+  await expect(page.getByTestId('year-cycle')).toContainText('не учитывается');
+  bad.push(...(await scanThemes(page, 'обзор года: цикл не учитывается')));
+  await page.getByTestId('year-cycle').click();
+  await expect(sheet.getByRole('button', { name: 'Снова считать', exact: true })).toBeVisible();
+  bad.push(...(await scanThemes(page, 'шторка цикла: не учитывается')));
+
+  await page.goto('/more/cycle');
+  await page.getByRole('button', { name: 'Отметить сегодня', exact: true }).click();
+  await sheet.getByRole('button', { name: '+ Свой симптом', exact: true }).click();
+  await sheet.getByLabel('Название симптома').fill('Озноб');
+  bad.push(...(await scanThemes(page, 'отметка дня: поле своего симптома')));
+
+  await page.goto('/more/cycle/settings');
+  await page.getByRole('button', { name: 'Звон в ушах', exact: true }).click();
+  await sheet.getByLabel('Название', { exact: true }).fill('Сладкое');
+  await expect(sheet.getByText('Такой симптом уже есть')).toBeVisible();
+  bad.push(...(await scanThemes(page, 'шторка симптома: название занято')));
+
+  expect(bad, `пар ниже порога: ${bad.length}`).toEqual([]);
+});
+
 // Карточка обязана отличаться от фона под ней.
 //
 // Проверки выше меряют текст на поверхности. А поверхность может слиться с

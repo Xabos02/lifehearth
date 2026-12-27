@@ -592,6 +592,56 @@ test('текстовые кнопки шторок исключения и па�
   expect(bad, `мелких зон и перекрытий: ${bad.length}`).toEqual([]);
 });
 
+// Свой симптом и «Не считать этот цикл» живут в шторках, а длинное имя без
+// пробелов на 320px могло вытолкнуть чип за край вместе с его зоной.
+test('женские дни: свой симптом и шторка цикла на 320px — не меньше 44 и не налезают', async ({ page }) => {
+  const bad: string[] = [];
+  const check = async (where: string, root?: string) => {
+    for (const b of await small(page, root)) bad.push(`${where}: ${b}`);
+    for (const o of await overlapsOn(page, root)) bad.push(`${where}: ${o}`);
+    const wide = await page.evaluate((sel) => {
+      const el = [...document.querySelectorAll(sel)].pop();
+      return el ? [...el.querySelectorAll('button, button *')].filter((b) => b.getBoundingClientRect().right > innerWidth - 16).length : 0;
+    }, root ?? '#root');
+    if (wide) bad.push(`${where}: вылезло за поле справа — ${wide}`);
+  };
+  await page.setViewportSize({ width: 320, height: 660 });
+  await page.clock.setFixedTime(new Date('2026-07-25T12:00:00'));
+  await openApp(page, '/more/cycle');
+  await page.evaluate(async () => {
+    const { db } = await import('/src/db/db.ts');
+    const repo = await import('/src/lib/cycle/cycleRepo.ts');
+    const ts = new Date().toISOString();
+    await repo.addCustomSymptom('Ш'.repeat(40));
+    await repo.addCustomSymptom('Звон в ушах');
+    await db.cycleDays.bulkPut(['2026-06-12', '2026-07-10'].map((date) => ({
+      date, bleeding: 'medium' as const, isBleedingDay: 1 as const, symptomKeys: [], createdAt: ts, updatedAt: ts, source: 'user' as const,
+    })));
+    await repo.rebuildCycles();
+  });
+  await page.getByRole('button', { name: 'Отметить сегодня', exact: true }).click();
+  await check('отметки дня', SHEET);
+  await page.getByRole('button', { name: '+ Свой симптом', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Добавить', exact: true })).toBeVisible();
+  await check('поле своего симптома', SHEET);
+
+  await page.goto('/more/cycle/settings');
+  await expect(page.getByRole('button', { name: 'Звон в ушах', exact: true })).toBeVisible();
+  await check('настройки раздела');
+  await page.getByRole('button', { name: 'Звон в ушах', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Убрать симптом', exact: true })).toBeVisible();
+  await check('шторка симптома', SHEET);
+
+  await page.goto('/more/cycle/year');
+  await expect(page.getByTestId('year-cycle')).toBeVisible();
+  await check('обзор года');
+  await page.getByTestId('year-cycle').click();
+  await expect(page.getByRole('button', { name: 'Не считать этот цикл', exact: true })).toBeVisible();
+  await check('шторка цикла', SHEET);
+
+  expect(bad, `мелких зон и перекрытий: ${bad.length}`).toEqual([]);
+});
+
 // Места из работы 20.09, которых аудит не видел: шторки спорта открываются
 // тапом, форма семейной задачи живёт внутри группы, экран приоритета — только
 // до первой отметки. Сверка 24.09 нашла тут кнопки 28–32px без расширения и
