@@ -188,6 +188,11 @@ export function RecoveryKeySheet({ open, saved, onClose }: Props) {
               value={check}
               onChange={(e) => setCheck(e.target.value)}
               placeholder={t('Вставьте содержимое файла')}
+              // Ключ бывает и переписан руками: iPhone поднял бы первую букву
+              // и «исправил» группы — ключ перестал бы подходить.
+              autoCapitalize="none"
+              autoCorrect="off"
+              spellCheck={false}
             />
             {checkError && <p className="text-sm text-danger">{checkError}</p>}
             <Button className="w-full" disabled={!check.trim()} onClick={() => void verify()}>

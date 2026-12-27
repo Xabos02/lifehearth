@@ -235,6 +235,10 @@ export function PairingSheet({ open, mode, keySaved, onClose, onConnected }: Pro
                 onChange={(e) => setPasteVal(e.target.value)}
                 placeholder={t('Вставьте ключ восстановления или код с другого устройства')}
                 rows={4}
+                // Как в RecoveryKeySheet: ключ набирают и руками.
+                autoCapitalize="none"
+                autoCorrect="off"
+                spellCheck={false}
                 className="w-full rounded-xl border border-lh-border-strong bg-lh-surface p-3 font-mono text-xs"
               />
               <Button

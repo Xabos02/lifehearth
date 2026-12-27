@@ -207,7 +207,12 @@ test.describe('переезд на новый телефон', () => {
     await page.route(WORKER_MATCH, makeServer().handle);
     await openApp(page, '/more/settings');
     await page.getByRole('button', { name: 'Включить синхронизацию' }).click();
-    await page.getByPlaceholder('Вставьте содержимое файла').fill(await keyOf(page));
+    // Ключ — так, как его видно на экране: группами по восемь знаков.
+    const shown = await page.getByRole('dialog').locator('p.font-mono').innerText();
+    expect(shown).toMatch(/^\S{8} \S{8} /);
+    // Набранному руками клавиатура iPhone не мешает.
+    await expect(page.getByPlaceholder('Вставьте содержимое файла')).toHaveAttribute('autocapitalize', 'none');
+    await page.getByPlaceholder('Вставьте содержимое файла').fill(shown);
     await page.getByRole('button', { name: 'Проверить' }).click();
     await expect(page.getByRole('paragraph').filter({ hasText: 'Ключ сохранён и проверен' })).toBeVisible();
     await page.keyboard.press('Escape');
@@ -239,7 +244,9 @@ test.describe('переезд на новый телефон', () => {
     const connect = async () => {
       await page.getByRole('button', { name: 'У меня уже есть данные — подключить по ключу' }).click();
       await page.getByText('Вставить ключ').click();
-      await page.getByPlaceholder('Вставьте ключ восстановления или код с другого устройства').fill(foreign);
+      const field = page.getByPlaceholder('Вставьте ключ восстановления или код с другого устройства');
+      await expect(field).toHaveAttribute('autocapitalize', 'none');
+      await field.fill(foreign);
       await page.getByRole('button', { name: 'Подключить', exact: true }).click();
     };
     await connect();
