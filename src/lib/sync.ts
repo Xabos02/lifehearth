@@ -419,18 +419,21 @@ function nowAfter(at: string): string {
  *  По отправленному не понять: старую правку сервер отвергает молча, а принятое
  *  с него после перезапуска выглядит своим неотправленным.
  *
- *  Не ответит и она — в корзину клала прежняя версия (prior нет или он от
- *  другого раза), здешняя правка старше удалённой, речь об отметке, — бережём
- *  то, чего не видел сервер. Сколько своего отправлено, у только что
- *  подключённого устройства не узнать — тогда верим удалению, иначе старый
- *  телефон воскресил бы всё стёртое. */
+ *  Лежит в корзине и здесь — правку удалили вместе с записью, а приложенный без
+ *  связи файл — нет: корзина новее только по времени.
+ *
+ *  Не ответит и она — в корзину клала прежняя версия (какую правку, неизвестно),
+ *  здешняя правка старше удалённой, речь об отметке, — бережём то, чего не видел
+ *  сервер. Сколько своего отправлено, у только что подключённого устройства не
+ *  узнать — тогда верим удалению, иначе старый телефон воскресил бы всё стёртое. */
 async function hasUnseen(c: SyncConfig, name: string, local: Row | undefined, purged: Row): Promise<boolean> {
   const sent = c.lastPushAt || c.sentTo;
   const unsent = (table: string, r: Row) =>
     (Boolean(sent) && r.updatedAt >= sent! && remoteApplied.get(`${c.accountId}:${table}:${r.id}`) !== r.updatedAt) ||
     Boolean(c.oversized?.some((m) => m.id === r.id && m.at === r.updatedAt));
   const seen = purged.prior?.at === purged.deletedAt ? purged.prior : undefined;
-  if (local) {
+  const files = purged.prior?.files ?? [];
+  if (local && !local.deletedAt) {
     const at = writtenAt(local);
     if (seen && at >= seen.was ? at > seen.was : unsent(name, local)) return true;
   }
@@ -442,8 +445,8 @@ async function hasUnseen(c: SyncConfig, name: string, local: Row | undefined, pu
       .equals(purged.id)
       .filter((r) => {
         const kind = partKind(r);
-        if (r.deletedAt || kind === 'photo') return false;
-        return r.updatedAt > purged.updatedAt || (seen?.files && kind === 'file' ? !seen.files.includes(r.id) : unsent(p.table, r));
+        if (r.deletedAt || kind === 'photo' || (kind === 'mark' && local?.deletedAt)) return false;
+        return r.updatedAt > purged.updatedAt || (kind === 'file' ? !files.includes(r.id) : unsent(p.table, r));
       })
       .first();
     if (held) return true;
@@ -600,12 +603,19 @@ async function pullPage(
         }
         const parts = PARTS.filter((p) => p.of === name);
         if (isPurged(obj)) {
-          if (!local?.deletedAt && (await hasUnseen(c, name, local, obj))) {
+          if (await hasUnseen(c, name, local, obj)) {
             // Время — за удалением, и запись вернётся всем. Не «сейчас»: иначе она
             // затёрла бы правку, которую после удаления сделали на третьем
-            // устройстве. Двойка — чтобы быть новее пустой ожившей (revive).
-            if (local) await keep(name, local, later(later(obj.updatedAt)));
-            else await revive(name, obj);
+            // устройстве. Двойка — чтобы быть новее пустой ожившей (revive). Живой —
+            // и та, что лежит здесь в корзине: иначе ту же правку затёрла бы корзина.
+            if (local && !isPurged(local)) {
+              const kept = { ...local, deletedAt: null };
+              await keep(name, kept, later(later(obj.updatedAt)));
+              if (name === 'tasks') taskChanges.push({ before: local, after: kept });
+            } else {
+              await revive(name, obj);
+              reread = true; // остальные её файлы здесь уже стёрты
+            }
             continue;
           }
           gone.set(`${name}:${obj.id}`, obj);

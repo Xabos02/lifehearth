@@ -602,6 +602,69 @@ describe('чужое удаление навсегда не стирает то�
     }
   });
 
+  // «В корзину» старше только по времени: приложенного без связи удаливший не видел.
+  it.each(['дошёл до сервера', 'ещё не ушёл'].flatMap((sent) => ['эта версия', 'прежняя'].map((by) => [sent, by])))(
+    'запись уже в корзине у обоих, а файл, приложенный без связи, %s (в корзину клала %s) — запись возвращается с ним всем, и новому телефону',
+    async (sent, by) => {
+      const id = await shared();
+      await addFile(b, id, 'новый');
+      await sleep(3);
+      await (by === 'прежняя' ? trashByOld(a, id) : a.repo.remove(a.db.notes, id));
+      await sync(a);
+      if (sent === 'ещё не ушёл') onPush = () => Promise.reject(new TypeError('Failed to fetch'));
+      await b.sync.runSync().catch(() => {});
+      onPush = null;
+      expect(await inTrash(b, id)).toBe(true);
+      await purge(a, id);
+      await sync(a, b, a, c);
+      for (const d of [a, b, c]) {
+        expect(await note(d, id)).toMatchObject({ title: 'Дача', content: 'было', deletedAt: null });
+        expect(await files(d, id)).toEqual(['новый', 'скан']);
+      }
+    },
+  );
+
+  // Напоминание телефон снял, когда задача легла в корзину.
+  it('задача возвращается из корзины с файлом — телефон снова ставит её напоминание', async () => {
+    const { id } = await a.repo.create(a.db.tasks, {
+      title: 'Врач', notes: '', projectId: null, goalId: null, priority: 0, dueDate: '2099-01-01', dueTime: '14:30', duration: null,
+      remindBefore: 15, completedAt: null, checklist: [], recurrence: null, tags: [], sortOrder: 1,
+    });
+    await sync(a, b);
+    await b.repo.create(b.db.taskFiles, { taskId: id, fileId: 'новый', idx: 0, total: 1, name: 'x', mime: 'x', size: 1, data: 'data:,x' });
+    await sleep(3);
+    await a.repo.remove(a.db.tasks, id);
+    await sync(a, b);
+    await a.repo.purge([{ table: 'tasks', id, deletedAt: (await a.db.tasks.get(id))!.deletedAt! }]);
+    await sync(a);
+    const store = new Map([['life-hub-push-sub', '{}']]);
+    vi.stubGlobal('localStorage', { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => store.set(k, v) });
+    await sync(b);
+    expect(await b.db.tasks.get(id)).toMatchObject({ title: 'Врач', deletedAt: null });
+    await vi.waitFor(() => expect(vi.mocked(fetch).mock.calls.map(([url]) => String(url))).toContain('https://b.test/schedule'));
+  });
+
+  it('здесь запись уже стёрта, к открытой заметке приложили файл, а её стёрли ещё и на третьем устройстве — целая возвращается с ним, а не пустая', async () => {
+    const id = await shared();
+    await sync(c);
+    await b.repo.remove(b.db.notes, id);
+    await purge(b, id);
+    await sync(b);
+    await addFile(b, id, 'новый');
+    await sleep(3);
+    await c.repo.remove(c.db.notes, id);
+    await purge(c, id);
+    // c уходит в фон: своё удаление отправлено, чужое не прочитано.
+    onPull = () => Promise.reject(new TypeError('Failed to fetch'));
+    await c.sync.runSync({ pushFirst: true }).catch(() => {});
+    onPull = null;
+    await sync(b, a, c, b);
+    for (const d of [a, b, c]) {
+      expect(await note(d, id)).toMatchObject({ title: 'Дача', content: 'было', deletedAt: null });
+      expect(await files(d, id)).toEqual(['новый', 'скан']);
+    }
+  });
+
   it('большой файл доехал до удалившего не весь — он и запись остаются у обоих', async () => {
     const id = await shared();
     const chunk = { noteId: id, fileId: 'большой', total: 2, name: 'x', mime: 'x', size: 6, data: 'data:,x' };
@@ -712,6 +775,17 @@ describe('удаливший видел всё, что здесь есть, — 
     await sync(a);
     expect(await note(a, id)).toMatchObject({ content: 'дописал b' });
     await kill(id);
+    await erased(id);
+  });
+
+  it('в корзину положила прежняя версия, а файл видели оба', async () => {
+    const id = await shared();
+    await addFile(b, id, 'новый');
+    await sync(b, a);
+    await trashByOld(a, id);
+    await sync(a, b);
+    await purge(a, id);
+    await sync(a, b, a);
     await erased(id);
   });
 
