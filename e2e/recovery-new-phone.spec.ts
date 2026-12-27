@@ -311,6 +311,35 @@ test.describe('переезд на новый телефон', () => {
     }
   });
 
+  test('подключение состоялось, а первый обмен сорвался — окно не говорит, что не вышло', async ({ page }) => {
+    // Ключ к этой минуте уже сменился. Окно оставалось с «Нет связи с
+    // сервером», и человек уходил, уверенный, что остался в своём аккаунте.
+    const server = makeServer();
+    let online = true;
+    await page.route(WORKER_MATCH, (route) =>
+      !online && new URL(route.request().url()).pathname.startsWith('/sync/') ? route.abort() : server.handle(route),
+    );
+    await openApp(page, '/more/settings');
+    const foreign = await page.evaluate(async () => {
+      const { encodePairing } = await import('/src/lib/crypto.ts');
+      const { createSyncAccount } = await import('/src/lib/sync.ts');
+      await createSyncAccount();
+      return encodePairing({ v: 1, accountId: 'acc-foreign', authToken: 'tok-2', key: 'A'.repeat(43) });
+    });
+    online = false;
+    await page.getByRole('button', { name: 'У меня уже есть данные — подключить по ключу' }).click();
+    await page.getByText('Вставить ключ').click();
+    await page.getByPlaceholder('Вставьте ключ восстановления или код с другого устройства').fill(foreign);
+    await page.getByRole('button', { name: 'Подключить', exact: true }).click();
+    await answerConfirm(page, true);
+
+    await expect(page.getByText('Устройство подключено')).toBeVisible();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    expect(await keyOf(page)).toBe(foreign);
+    // О самом сбое сказано там, где и о любом другом.
+    await expect(page.getByText(/Последняя попытка не удалась .*нет связи с сервером/)).toBeVisible();
+  });
+
   test('пока ключ не сохранён, настройки об этом говорят', async ({ browser }) => {
     const server = makeServer();
     const ctx = await browser.newContext();

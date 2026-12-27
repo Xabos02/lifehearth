@@ -85,7 +85,9 @@ export function PairingSheet({ open, mode, keySaved, onClose, onConnected }: Pro
             onClose();
             return;
           }
-          await runSync();
+          // Ключ уже сменился: сорвавшийся первый обмен — не «не вышло». О нём
+          // скажут «Главная» и строка под «Включена».
+          await runSync().catch(() => {});
           onConnected?.();
           onClose();
         })
