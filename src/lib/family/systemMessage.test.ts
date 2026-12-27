@@ -5,8 +5,9 @@ import { setLang } from '../i18n';
 afterEach(() => setLang('ru'));
 
 describe('типизированные системные сообщения чата', () => {
-  it('русский зритель: все три события', () => {
+  it('русский зритель: все события', () => {
     expect(systemEventText({ kind: 'join', name: 'Вася' })).toBe('Вася теперь в группе');
+    expect(systemEventText({ kind: 'rename', name: 'Дача' })).toBe('Группа теперь называется «Дача»');
     expect(systemEventText({ kind: 'call', sec: 187 })).toBe('📞 Аудиозвонок · 3:07');
     expect(systemEventText({ kind: 'callMissed' })).toBe('📵 Пропущенный аудиозвонок');
   });
@@ -17,6 +18,7 @@ describe('типизированные системные сообщения ч�
     // его и раскрыть kind+params на языке зрителя. Это суть per-viewer.
     const m = { text: 'Вася присоединился', sys: { kind: 'join', name: 'Вася' } as const };
     expect(systemMessageText(m)).toBe('Вася is now in the group');
+    expect(systemMessageText({ text: 'Группа теперь называется «Дача»', sys: { kind: 'rename', name: 'Дача' } })).toBe('The group is now called “Дача”');
     expect(systemEventText({ kind: 'call', sec: 61 })).toBe('📞 Audio call · 1:01');
     expect(systemEventText({ kind: 'callMissed' })).toBe('📵 Missed audio call');
   });
@@ -29,10 +31,10 @@ describe('типизированные системные сообщения ч�
 
   it('незнакомый kind (клиент будущей версии) падает в text', () => {
     const m = {
-      text: 'Группа переименована',
-      sys: { kind: 'rename', name: 'Дом' } as unknown as import('../../db/types').FamilySystemEvent,
+      text: 'Фото группы изменено',
+      sys: { kind: 'avatar', name: 'Дом' } as unknown as import('../../db/types').FamilySystemEvent,
     };
-    expect(systemMessageText(m)).toBe('Группа переименована');
+    expect(systemMessageText(m)).toBe('Фото группы изменено');
   });
 
   it('join без имени: заглушка тоже локализуется у зрителя', () => {

@@ -62,7 +62,8 @@ const RECORD_MAX_BYTES = 1_600_000;
 // запросы разом, больше — отказ ещё до отправки.
 const KEEPALIVE_MAX_BYTES = 60_000;
 /** Записи, применённые с сервера и ещё не вышедшие из окна отправки:
- *  «таблица:id» → updatedAt. См. push (эхо). В памяти: после перезагрузки
+ *  «аккаунт:таблица:id» → updatedAt. См. push (эхо). Аккаунт — потому что
+ *  принятого из прежнего в новом ещё нет. В памяти: после перезагрузки
  *  одно лишнее эхо безвредно — сервер его отвергнет. */
 const remoteApplied = new Map<string, string>();
 
@@ -221,6 +222,41 @@ export function currentDeviceId(): string {
   return knownDeviceId;
 }
 
+/** Сколько ждать сервер, пока от него ничего не приходит. */
+const SILENCE_MS = 60_000;
+/** Самая медленная сеть, на которую рассчитана отправка: 4 байта в
+ *  миллисекунду, 32 кбит/с. */
+const SLOWEST_UPLOAD = 4;
+
+/** Запрос обмена со сроком ожидания. Без него запрос, повисший на заглохшей
+ *  сети, держал замок running, и обмен стоял до перезапуска приложения.
+ *
+ *  Срок — на тишину, а не на весь ответ: страница истории весит до трёх
+ *  мегабайт, и общий срок рвал бы первую загрузку на медленной сети каждый раз
+ *  на том же месте. Пока данные идут, ждём сколько нужно. Хода отправки не
+ *  видно, поэтому на тело время добавлено по самой медленной сети. */
+async function syncFetch(url: string, init: RequestInit & { body?: string }): Promise<Response> {
+  const ctl = new AbortController();
+  const wait = (ms: number) =>
+    setTimeout(() => ctl.abort(new DOMException('сервер молчит', 'TimeoutError')), ms);
+  let timer = wait(SILENCE_MS + (init.body?.length ?? 0) / SLOWEST_UPLOAD);
+  try {
+    const res = await fetch(url, { ...init, signal: ctl.signal });
+    const reader = res.body?.getReader();
+    const parts: Uint8Array<ArrayBuffer>[] = [];
+    while (reader) {
+      clearTimeout(timer);
+      timer = wait(SILENCE_MS);
+      const { done, value } = await reader.read();
+      if (done) break;
+      parts.push(value);
+    }
+    return new Response(parts.length ? new Blob(parts) : null, { status: res.status });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 // === PULL ===
 
 /**
@@ -374,7 +410,7 @@ async function pullPage(
   // не обновился (или откатился): он читает только since. Без него такой
   // сервер отдавал бы всю историю на каждом опросе, пока не выкатится.
   const since = `&since=${encodeURIComponent(c.lastPullAt ?? '')}`;
-  const res = await fetch(`${WORKER_URL}/sync/pull?after=${after}${device}${since}`, {
+  const res = await syncFetch(`${WORKER_URL}/sync/pull?after=${after}${device}${since}`, {
     headers: authHeaders(c),
   });
   if (!res.ok) throw new Error(`pull ${res.status}`);
@@ -453,7 +489,7 @@ async function pullPage(
         // синк зациклится (repo проставил бы новый updatedAt).
         await table.put(obj);
         // Эхо — по ЛОКАЛЬНЫМ имени и id: push проверяет по ним же.
-        remoteApplied.set(`${name}:${obj.id}`, obj.updatedAt);
+        remoteApplied.set(`${c.accountId}:${name}:${obj.id}`, obj.updatedAt);
         applied++;
         if (name === 'tasks') taskChanges.push({ before: local, after: obj });
         if (name === 'metricLogs' && obj.metricId === 'health:weight') weightIn = true;
@@ -640,7 +676,7 @@ async function push(c: SyncConfig): Promise<{ pushed: number; oversized: number 
       // При переотправке истории эхо не отсекаем: принятое в этом же круге
       // тоже должно уйти выровненным (иначе при пустом lastPushAt — новое
       // устройство, «Перечитать всё» — оно осталось бы с прежней длиной).
-      if (!resendAll && remoteApplied.get(`${name}:${row.id}`) === row.updatedAt) continue;
+      if (!resendAll && remoteApplied.get(`${c.accountId}:${name}:${row.id}`) === row.updatedAt) continue;
       fresh.push({ name, row });
     }
   }
@@ -695,16 +731,21 @@ async function push(c: SyncConfig): Promise<{ pushed: number; oversized: number 
   // Отсев неподъёмных. Считаем по шифротексту — именно он ложится в колонку.
   const sendable = out.filter((r) => r.ciphertext.length <= RECORD_MAX_BYTES);
   const oversized = out.length - sendable.length;
-  if (oversized > 0) {
-    await noteOversized(oversized);
-    console.warn(`sync: пропущено записей, слишком больших для сервера: ${oversized}`);
-  } else {
-    await noteOversized(0);
+  if (oversized > 0) console.warn(`sync: пропущено записей, слишком больших для сервера: ${oversized}`);
+  // Курсор их пройдёт, и следующая отправка о них уже не узнает. Прежние
+  // отметки держим, пока запись та же: updatedAt меняют и правка, и удаление, и
+  // принятая с сервера версия. Первые в out — те же строки, что в fresh.
+  const heavy = fresh
+    .filter(({ row }, i) => out[i].ciphertext.length > RECORD_MAX_BYTES && !row.deletedAt)
+    .map(({ name, row }) => ({ table: name as string, id: row.id, at: row.updatedAt }));
+  for (const m of c.oversized ?? []) {
+    if (heavy.some((h) => h.table === m.table && h.id === m.id)) continue;
+    if ((await db.table(m.table).where('updatedAt').equals(m.at).primaryKeys()).includes(m.id)) heavy.push(m);
   }
 
   for (const batch of batchByBytes(sendable)) {
     const body = JSON.stringify({ records: batch, ...(c.deviceId ? { device: c.deviceId } : {}) });
-    const res = await fetch(`${WORKER_URL}/sync/push`, {
+    const res = await syncFetch(`${WORKER_URL}/sync/push`, {
       method: 'POST',
       headers: authHeaders(c),
       body,
@@ -715,12 +756,32 @@ async function push(c: SyncConfig): Promise<{ pushed: number; oversized: number 
     });
     if (!res.ok) throw new Error(`push ${res.status}`);
   }
-  await patchSyncConfig({ lastPushAt: cutoff, ...(resend ? { healthResent: true } : {}) }, c.accountId);
+  await patchSyncConfig({ lastPushAt: cutoff, oversized: heavy, ...(resend ? { healthResent: true } : {}) }, c.accountId);
   // Принятое до этой отсечки в окно отправки больше не попадёт — забываем.
   for (const [key, at] of remoteApplied) if (at < cutoff) remoteApplied.delete(key);
   return { pushed: sendable.length, oversized };
 }
 
+/** Куски снимков и файлов — часть задачи или заметки, а не отдельные записи. */
+const CHUNK_TABLES: readonly SyncedTable[] = ['noteFiles', 'taskPhotos', 'taskFiles'];
+
+/** Сколько записей ждёт отправки: окно то же, что у push, и принятое с сервера
+ *  так же не в счёт. По ключам индекса — сами строки (снимки в них) не читаем. */
+export async function unsentCount(): Promise<number> {
+  const c = await getSyncConfig();
+  let n = 0;
+  for (const name of SYNCED_TABLES) {
+    if (!c || CHUNK_TABLES.includes(name)) continue;
+    await db
+      .table<Row>(name)
+      .where('updatedAt')
+      .aboveOrEqual(c.lastPushAt)
+      .eachKey((at, cursor) => {
+        if (remoteApplied.get(`${c.accountId}:${name}:${String(cursor.primaryKey)}`) !== at) n++;
+      });
+  }
+  return n;
+}
 
 /** Перенести на сервере открытые id прежних версий под непрозрачные (задача 35).
  *
@@ -735,7 +796,7 @@ async function renamePlain(c: SyncConfig): Promise<void> {
   const k = await wireIdKey(c.key);
   let rename: { table: string; id: string; to: string }[] = [];
   for (let i = 0; i < 20; i++) {
-    const res = await fetch(`${WORKER_URL}/sync/rename`, {
+    const res = await syncFetch(`${WORKER_URL}/sync/rename`, {
       method: 'POST',
       headers: authHeaders(c),
       body: JSON.stringify({ rename }),
@@ -904,20 +965,6 @@ export async function runSync(opts: RunSyncOptions = {}): Promise<{
   }
 }
 
-/** Сколько записей не влезает в сервер. Ноль стирает прежнюю отметку: чинить
- *  такую запись человек может только сам (убрать часть фотографий), и держать
- *  предупреждение после того, как он это сделал, было бы враньём. */
-async function noteOversized(count: number): Promise<void> {
-  try {
-    const s = await db.settings.get('app');
-    if (!s) return;
-    if ((s.syncOversized ?? 0) === count) return;
-    await db.settings.put({ ...s, syncOversized: count });
-  } catch {
-    /* негде отметить — не беда */
-  }
-}
-
 /** Причина отказа человеческим языком.
  *
  *  Код ошибки сам по себе ничего не говорит тому, кто открыл экран
@@ -925,7 +972,7 @@ async function noteOversized(count: number): Promise<void> {
  *  токен протух, лечится переподключением; отказ сети — ждать связи; 5xx —
  *  сервер, ждать. Раньше всё это выглядело одинаково: «последняя попытка не
  *  удалась». */
-function humanReason(e: unknown): string {
+export function humanReason(e: unknown): string {
   const s = String(e);
   const code = /\b(pull|push)\s+(\d{3})/.exec(s);
   if (code) {
@@ -936,7 +983,8 @@ function humanReason(e: unknown): string {
     if (status >= 500) return t('сервер отвечает ошибкой — попробуйте позже');
     return t('сервер ответил отказом ({status})', { status });
   }
-  if (/Failed to fetch|NetworkError|network/i.test(s)) return t('нет связи с сервером');
+  // «Load failed» и «…offline» — так об обрыве говорит Safari.
+  if (/Failed to fetch|Load failed|NetworkError|network|offline|TimeoutError|AbortError/i.test(s)) return t('нет связи с сервером');
   return s.replace(/^Error:\s*/, '');
 }
 
@@ -944,13 +992,9 @@ function humanReason(e: unknown): string {
  *  прошла, то показывать всё равно негде, а ронять цикл из-за пометки нельзя. */
 async function noteSyncFailure(reason: string): Promise<void> {
   try {
-    const s = await db.settings.get('app');
-    if (s)
-      await db.settings.put({
-        ...s,
-        syncFailedAt: new Date().toISOString(),
-        syncFailedReason: reason,
-      });
+    // update, а не put прочитанной строки (и ниже так же): настройку, сменённую
+    // между чтением и записью, put вернул бы назад.
+    await db.settings.update('app', { syncFailedAt: new Date().toISOString(), syncFailedReason: reason });
   } catch {
     /* негде отметить — не беда */
   }
@@ -959,8 +1003,7 @@ async function noteSyncFailure(reason: string): Promise<void> {
 async function clearSyncFailure(): Promise<void> {
   try {
     const s = await db.settings.get('app');
-    if (s?.syncFailedAt)
-      await db.settings.put({ ...s, syncFailedAt: null, syncFailedReason: null });
+    if (s?.syncFailedAt) await db.settings.update('app', { syncFailedAt: null, syncFailedReason: null });
   } catch {
     /* негде отметить — не беда */
   }
@@ -1043,6 +1086,7 @@ export async function createSyncAccount(): Promise<void> {
     lastPushAt: '',
     lastSyncedAt: '',
   });
+  await dropOldAccountMarks();
   await enableCloudBackup();
 }
 
@@ -1080,8 +1124,17 @@ async function claimPairing(meet: { pairId: string; pub: string }): Promise<Pair
 }
 
 /** Подключить это устройство к существующему аккаунту: по коду встречи или по
- *  сохранённой резервной копии доступа. */
-export async function connectSync(code: string): Promise<{ records: number | null }> {
+ *  сохранённой резервной копии доступа.
+ *
+ *  confirmSwitch — вопрос перед переходом в ДРУГОЙ аккаунт: записи двух людей
+ *  смешаются, а прежний ключ с телефона исчезнет (hasKey: если обмен отключили
+ *  раньше, ключа уже нет, а записи остались). Спрашивает здесь, а не на
+ *  экране: у кода встречи аккаунт виден только из конверта. Отказ (и некому
+ *  спросить) — null, на телефоне всё как было. */
+export async function connectSync(
+  code: string,
+  confirmSwitch?: (hasKey: boolean) => Promise<boolean>,
+): Promise<{ records: number | null } | null> {
   // Код встречи (v:3) — не секрет: отвечаем своим одноразовым ключом и ждём
   // конверт с секретами. Старый пакет (v:1) остаётся рабочим: это резервная
   // копия доступа, сохранённая файлом, и восстановление по ней ломать нельзя.
@@ -1114,6 +1167,9 @@ export async function connectSync(code: string): Promise<{ records: number | nul
     }
   }
   const key = await importKeyRaw(p.key);
+  const before = await getSyncConfig();
+  const owner = before?.accountId ?? (await db.settings.get('app'))?.leftAccountId;
+  if (owner && owner !== p.accountId && !(await confirmSwitch?.(Boolean(before)))) return null;
   await saveSyncConfig({
     id: 'config',
     accountId: p.accountId,
@@ -1126,8 +1182,23 @@ export async function connectSync(code: string): Promise<{ records: number | nul
     lastPushAt: '',
     lastSyncedAt: '',
   });
+  if (before?.accountId !== p.accountId) await dropOldAccountMarks(owner);
   await enableCloudBackup();
   return { records };
+}
+
+/** Аккаунт на телефоне сменился. Облачная копия осталась в прежнем, под его
+ *  ключом. Отметка «ключ сохранён» прежней версии не помнит, чей это ключ, и
+ *  новый показался бы проверенным — привязываем её к прежнему аккаунту:
+ *  вернётся он, вернётся и она. Прежний неизвестен — снимаем. */
+async function dropOldAccountMarks(owner?: string): Promise<void> {
+  const s = await db.settings.get('app');
+  const from = owner ?? s?.leftAccountId;
+  const unbound = s?.recoveryKeySavedAt && !s.recoveryKeySavedFor;
+  await db.settings.update('app', {
+    lastCloudBackupAt: null,
+    ...(unbound && (from ? { recoveryKeySavedFor: from } : { recoveryKeySavedAt: null })),
+  });
 }
 
 /** Включить облачную копию вместе с обменом.
@@ -1228,7 +1299,10 @@ export async function awaitPairing(
   return false;
 }
 
-/** Полностью отключить синхронизацию на этом устройстве (локальные данные целы). */
+/** Полностью отключить синхронизацию на этом устройстве (локальные данные целы).
+ *  Чьи они, телефон помнит — для вопроса при подключении чужого ключа. */
 export async function disableSync(): Promise<void> {
+  const c = await getSyncConfig();
+  if (c) await db.settings.update('app', { leftAccountId: c.accountId });
   await clearSyncConfig();
 }

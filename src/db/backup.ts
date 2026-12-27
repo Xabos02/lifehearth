@@ -1,5 +1,6 @@
 import { db, SCHEMA_VERSION, showCycleForFemale } from './db';
 import { now } from './repo';
+import type { Settings } from './types';
 import { t } from '../lib/i18n';
 import { todayKey } from '../lib/dates';
 
@@ -153,6 +154,15 @@ const NOT_DATA: readonly TableName[] = ['settings', ...CYCLE_CONFIG_TABLES];
 
 const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
 
+/** Когда снята последняя копия — файлом или в облако; null — копии нет.
+ *  Облачная в счёт, пока телефон в аккаунте: ключ, которым она закрыта, лежит
+ *  в его настройках, и без него копию отсюда не открыть. */
+export async function lastCopyAt(): Promise<string | null> {
+  const s = await db.settings.get('app');
+  const cloud = (await db.sync.get('config')) && s?.lastCloudBackupAt;
+  return [s?.lastBackupAt, cloud].filter((at) => at != null).sort().at(-1) ?? null;
+}
+
 /** Пора ли звать сделать копию — точка на вкладке «Главная», «Пора сделать
  *  резервную копию» на карточке настроек и оранжевый цвет строки о копии в
  *  «Состоянии данных». Копии нет или она старше недели — и при этом есть что
@@ -165,8 +175,9 @@ const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
  *  их. Таблицы смотрим до первой непустой и читаем один ключ, а не строки:
  *  зовётся из живого запроса таб-бара, который открыт всегда. */
 export async function isBackupDue(): Promise<boolean> {
+  const last = await lastCopyAt();
+  if (last && Date.now() - new Date(last).getTime() <= WEEK_MS) return false;
   const s = await db.settings.get('app');
-  if (s?.lastBackupAt && Date.now() - new Date(s.lastBackupAt).getTime() <= WEEK_MS) return false;
   if (Object.values(s?.profile ?? {}).some(Boolean)) return true;
   for (const name of TABLES) {
     if (NOT_DATA.includes(name)) continue;
@@ -216,7 +227,14 @@ const CHUNK_TABLES = new Set(['taskPhotos', 'noteFiles', 'taskFiles']);
 /** Замена данных содержимым бэкапа, в одной транзакции. */
 export async function importBackup(b: BackupFile): Promise<void> {
   const tables = TABLES.map((name) => db.table(name));
-  await db.transaction('rw', tables, async () => {
+  // Семейный курсор сбрасываем вместе с таблицами: в них вернулось прежнее, а
+  // комната присылает только то, что новее курсора, — сделанное после копии не
+  // пришло бы никогда. Соединения на это время закрыты: иначе курсор двинуло бы
+  // то, что приходит прямо сейчас.
+  const { connectAllFamilies, pauseAllFamilies } = await import('../lib/family/familyChat');
+  pauseAllFamilies();
+  await db.transaction('rw', [...tables, db.family], async () => {
+    await db.family.toCollection().modify({ lastSeq: 0 });
     // Строка настроек заменяется целиком, но согласие — этого телефона: копия
     // со старого его не приносит, копия без него (все снятые до 1.39.0) не
     // стирает. Иначе сразу после «Восстановить из облака» всё внешнее встало
@@ -226,7 +244,14 @@ export async function importBackup(b: BackupFile): Promise<void> {
       let rows = b.data[name];
       if (name === 'settings' && rows) {
         rows = rows.map((r) => {
-          const row = { ...(r as object), consentAt: here?.consentAt, consentAskedAt: here?.consentAskedAt };
+          const row: Partial<Settings> = { ...(r as object), consentAt: here?.consentAt, consentAskedAt: here?.consentAskedAt };
+          // «Ключ сохранён» из копии годится, только если знает свой аккаунт:
+          // копия файлом бывает и от прежнего. Здешнюю отметку не стирает.
+          if (!row.recoveryKeySavedFor || here?.recoveryKeySavedFor) {
+            row.recoveryKeySavedAt = here?.recoveryKeySavedAt;
+            row.recoveryKeySavedFor = here?.recoveryKeySavedFor;
+          }
+          row.leftAccountId ??= here?.leftAccountId;
           // Копия до v25 несёт «Женские дни» спрятанными старым умолчанием —
           // та же правка, что апгрейд v25 сделал на этом телефоне.
           if (b.schemaVersion < 25) showCycleForFemale(row);
@@ -251,7 +276,7 @@ export async function importBackup(b: BackupFile): Promise<void> {
       // старых копий без новых полей задачи добивает хук чтения (db.ts).
       if (rows.length) await table.bulkPut(rows);
     }
-  });
+  }).finally(() => void connectAllFamilies());
 
   // Синхронизация должна перечитать всё заново.
   //

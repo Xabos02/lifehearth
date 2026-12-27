@@ -1,4 +1,5 @@
-import { test, expect, openApp } from './fixtures';
+import { test, expect, openApp, WORKER_MATCH } from './fixtures';
+import { makeServer } from './syncServer';
 
 // Напоминания о защите данных — просьбы, а не содержимое: зовут, только когда
 // есть о чём, и отпускают, когда обещали.
@@ -64,6 +65,197 @@ test('«Главная» зовёт сделать копию, только ко
     await db.settings.update('app', { profile: {} });
   });
   await expectCalm();
+});
+
+test('«Главная» говорит, когда обмен прошёл, с каких пор не проходит, почему и сколько ждёт отправки', async ({ page }) => {
+  // Зелёное «Данные синхронизируются» горело, пока обмен просто включён, — хоть
+  // бы он неделю падал или не прошёл ни разу.
+  const server = makeServer();
+  let online = false;
+  await page.route(WORKER_MATCH, (route) => (online ? server.handle(route) : route.abort()));
+  await openApp(page, '/home');
+  const sync = () =>
+    page.evaluate(async () => {
+      const { runSync } = await import('/src/lib/sync.ts');
+      await runSync().catch(() => {});
+    });
+  const row = page.getByRole('main').locator('a[href="/more/settings"]').first();
+  const green = row.locator('.text-success');
+
+  // Ни разу не прошёл.
+  await page.evaluate(async () => {
+    const { db } = await import('/src/db/db.ts');
+    const { generateKey } = await import('/src/lib/crypto.ts');
+    await db.sync.put({
+      id: 'config', accountId: 'acc', authToken: 'tok', key: await generateKey(), enabled: true,
+      lastPullAt: '', lastPushAt: '', lastSyncedAt: '',
+    } as never);
+  });
+  await sync();
+  await expect(row).toContainText('Ещё не синхронизировано: нет связи с сервером');
+  await expect(green).toHaveCount(0);
+
+  // Прошёл.
+  online = true;
+  await sync();
+  await expect(row).toContainText(/Синхронизировано в\s\d\d:\d\d/);
+  await expect(green).toHaveCount(1);
+
+  // Связь пропала, появились две задачи и снимок к одной из них. Снимок —
+  // часть задачи, отдельной записью человек его не считает.
+  online = false;
+  await page.evaluate(async () => {
+    const { db } = await import('/src/db/db.ts');
+    const ts = new Date().toISOString();
+    for (const id of ['t1', 't2'])
+      await db.tasks.put({ id, title: id, createdAt: ts, updatedAt: ts, deletedAt: null } as never);
+    await db.taskPhotos.put({ id: 'p1', taskId: 't1', data: 'x', updatedAt: ts, deletedAt: null } as never);
+  });
+  await sync();
+  await expect(row).toContainText(/Не синхронизируется с\s\d\d:\d\d: нет связи с сервером · Ждёт отправки:\s2(?!\d)/);
+  await expect(green).toHaveCount(0);
+
+  // Не проходит шестой день — называем день, а не время.
+  const since = await page.evaluate(async () => {
+    const { db } = await import('/src/db/db.ts');
+    const { addDaysKey, formatRu, fromKey, todayKey } = await import('/src/lib/dates.ts');
+    const day = addDaysKey(todayKey(), -6);
+    await db.sync.update('config', { lastSyncedAt: fromKey(day).toISOString() });
+    return formatRu(day);
+  });
+  await expect(row).toContainText(`Не синхронизируется с ${since}: нет связи с сервером`);
+
+  // Связь вернулась — всё ушло, строка снова спокойная.
+  online = true;
+  await sync();
+  await expect(row).toContainText(/Синхронизировано в\s\d\d:\d\d/);
+  await expect(row).not.toContainText('Ждёт отправки');
+});
+
+test('запись, которую сервер не принимает: «Главная» не зелёная и через несколько обменов', async ({ page }) => {
+  // Предупреждение гасло со следующим обменом — за минуту, — и «Синхронизировано»
+  // горело зелёным, хотя запись была только на этом телефоне.
+  const server = makeServer();
+  await page.route(WORKER_MATCH, server.handle);
+  await openApp(page, '/home');
+  const put = (photos: string[]) =>
+    page.evaluate(async (photos) => {
+      const { db } = await import('/src/db/db.ts');
+      const { runSync } = await import('/src/lib/sync.ts');
+      const ts = new Date().toISOString();
+      await db.tasks.put({ id: 'heavy', title: 'Товар', photos: photos.map((x) => x.repeat(2_500_000)), createdAt: ts, updatedAt: ts, deletedAt: null } as never);
+      await new Promise((r) => setTimeout(r, 5));
+      await runSync();
+      await runSync();
+    }, photos);
+  await page.evaluate(async () => {
+    const { db } = await import('/src/db/db.ts');
+    const { generateKey } = await import('/src/lib/crypto.ts');
+    await db.sync.put({
+      id: 'config', accountId: 'acc', authToken: 'tok', key: await generateKey(), enabled: true,
+      lastPullAt: '', lastPushAt: '', lastSyncedAt: '',
+    } as never);
+  });
+  const row = page.getByRole('main').locator('a[href="/more/settings"]').first();
+  const green = row.locator('.text-success');
+
+  await put(['x']);
+  await expect(row).toContainText(/Синхронизировано в\s\d\d:\d\d · Не уезжает записей:\s1(?!\d)/);
+  await expect(green).toHaveCount(0);
+  await row.click();
+  await expect(page.getByText('Не уезжает записей: 1 — слишком тяжёлые', { exact: false })).toBeVisible();
+
+  // Снимок убрали — ушла, и всё спокойно.
+  await page.goBack();
+  await put([]);
+  await expect(green).toHaveCount(1);
+  await expect(row).not.toContainText('Не уезжает');
+  expect([...server.rows.values()].map((r) => r.id)).toContain('heavy');
+});
+
+test('копия в облаке — тоже копия: «Главная» и настройки не зовут делать её заново', async ({ page }) => {
+  // Облачная копия снята вчера, а «Главная» горела оранжевым «Резервную копию
+  // ещё не делали»: считалась только копия файлом.
+  const yesterday = new Date(Date.now() - 86_400_000).toISOString();
+  await openApp(page, '/home', { profile: { name: 'Влад' }, lastCloudBackupAt: yesterday });
+  await page.evaluate(async () => {
+    const { db } = await import('/src/db/db.ts');
+    const { generateKey } = await import('/src/lib/crypto.ts');
+    await db.sync.put({
+      id: 'config', accountId: 'acc', authToken: 'tok', key: await generateKey(), enabled: true,
+      lastPullAt: '', lastPushAt: '', lastSyncedAt: '',
+    } as never);
+  });
+  const day = await page.evaluate(async (iso) => {
+    const { formatRu, toKey } = await import('/src/lib/dates.ts');
+    return formatRu(toKey(new Date(iso)));
+  }, yesterday);
+
+  await expect(page.getByText(`Копия: ${day}`, { exact: true })).toBeVisible();
+  await expect(page.getByText('Пора сделать резервную копию')).toHaveCount(0);
+  await expect(page.getByRole('navigation').getByRole('link', { name: 'Ещё', exact: true })).toBeVisible();
+  await page.goto('/more/settings');
+  await expect(page.getByText(day, { exact: true })).toBeVisible();
+  await expect(page.getByText('нет копии', { exact: true })).toHaveCount(0);
+
+  // Обмен отключён — ключа на телефоне нет, копию отсюда не открыть: снова зовём.
+  await page.evaluate(async () => {
+    const { db } = await import('/src/db/db.ts');
+    await db.sync.clear();
+  });
+  await expect(page.getByText('нет копии', { exact: true })).toBeVisible();
+  await page.goto('/home');
+  await expect(page.getByText('Резервную копию ещё не делали', { exact: true })).toHaveClass(/(^|\s)text-warning(\s|$)/);
+});
+
+test('«Поделиться» отменили — даты копии нет; сохранили — есть, и в самом файле тоже', async ({ page }) => {
+  // Дата ставилась до окна «Поделиться»: отменил — а приложение неделю
+  // считало, что копия сделана сегодня.
+  await page.addInitScript(() => {
+    const w = window as unknown as { shareSays: string; shared: string };
+    w.shareSays = 'AbortError';
+    Object.defineProperty(Navigator.prototype, 'canShare', { value: () => true, configurable: true });
+    Object.defineProperty(Navigator.prototype, 'share', {
+      configurable: true,
+      value: async ({ files }: { files: File[] }) => {
+        if (w.shareSays) throw new DOMException('нет', w.shareSays);
+        w.shared = await files[0].text();
+      },
+    });
+  });
+  await openApp(page, '/more/settings/backup');
+  const lastBackupAt = () =>
+    page.evaluate(async () => {
+      const { db } = await import('/src/db/db.ts');
+      return (await db.settings.get('app'))?.lastBackupAt ?? null;
+    });
+  const shareSays = (name: string) =>
+    page.evaluate((name) => void ((window as unknown as { shareSays: string }).shareSays = name), name);
+  const save = page.getByRole('button', { name: 'Сохранить в файл' });
+
+  await save.click();
+  // Отмена молчит, поэтому ждём не слов, а следующего нажатия: оно пройдёт,
+  // только когда первое закончено.
+  await expect
+    .poll(async () => {
+      await shareSays('NotAllowedError');
+      await save.click();
+      // Без «Он сохранён — найдите в «Файлах»»: файла там нет.
+      return page.getByText('Не удалось поделиться файлом резервной копии. Попробуйте ещё раз', { exact: true }).count();
+    })
+    .toBeGreaterThan(0);
+  expect(await lastBackupAt()).toBeNull();
+
+  await shareSays('');
+  await save.click();
+  await expect(page.getByText('Резервная копия сохранена', { exact: true })).toBeVisible();
+  const at = await lastBackupAt();
+  expect(at).not.toBeNull();
+  // Восстановление из этой копии не скажет «копии нет».
+  const inFile = await page.evaluate(
+    () => JSON.parse((window as unknown as { shared: string }).shared) as { data: { settings: { lastBackupAt: string }[] } },
+  );
+  expect(inFile.data.settings[0].lastBackupAt).toBe(at);
 });
 
 test('«Скрыть» у строки защиты данных держится до следующего запуска, а не до смены вкладки', async ({ page }) => {
