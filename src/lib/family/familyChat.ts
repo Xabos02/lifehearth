@@ -102,9 +102,11 @@ export function msgPayload(m: FamilyMessage): object {
   };
 }
 
-/** Когда сообщение последний раз правили или удалили; '' — не трогали. */
+/** Когда сообщение последний раз правили; '' — не трогали. Удаление «у всех»
+ *  окончательно: оно новее любой правки, когда бы ту ни сделали. */
 function changedAt(m: { editedAt?: unknown; deletedAt?: unknown }): string {
-  return [m.editedAt, m.deletedAt].map((x) => (typeof x === 'string' ? x : '')).sort()[1];
+  if (m.deletedAt) return '~'; // в строках — после любой даты
+  return typeof m.editedAt === 'string' ? m.editedAt : '';
 }
 
 /** Строка Dexie из расшифрованного payload — принимающий конец провода.

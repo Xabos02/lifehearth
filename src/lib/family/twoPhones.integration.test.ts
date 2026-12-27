@@ -317,3 +317,35 @@ describe('общее дело на двух телефонах новой вер
     }
   });
 });
+
+describe('сообщение, удалённое «у всех»', () => {
+  const said = async (p: Phone) =>
+    (await p.db.familyMessages.where('familyId').equals(F).toArray()).filter((m) => !m.deletedAt).map((m) => m.text);
+  async function sent(): Promise<string> {
+    await online(a, mac, b);
+    await a.chat.sendMessage(F, 'Код 4815');
+    await settled();
+    return (await a.db.familyMessages.where('familyId').equals(F).toArray())[0].clientMsgId;
+  }
+
+  it('не возвращается, если его исправили на другом моём устройстве, где удаления ещё не видно', async () => {
+    const id = await sent();
+    await offline(mac);
+    await a.chat.deleteMessage(F, id);
+    await settled();
+    await mac.chat.editMessage(F, id, 'Код 4815!');
+    await online(mac);
+    for (const p of [a, mac, b]) expect(await said(p)).toEqual([]);
+  });
+
+  it('удалил без связи, а на другом моём устройстве его потом исправили: удалено у всех', async () => {
+    const id = await sent();
+    await offline(a);
+    await a.chat.deleteMessage(F, id);
+    await sleep(5);
+    await mac.chat.editMessage(F, id, 'Код 4815!');
+    await settled();
+    await online(a);
+    for (const p of [a, mac, b]) expect(await said(p)).toEqual([]);
+  });
+});
