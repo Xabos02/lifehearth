@@ -259,11 +259,11 @@ export function measureTrend(logs: MetricLog[], today: string, windowDays = 30):
 }
 
 /** Среднее за срок. У своего показателя точность — по его же замерам и ещё
- *  знак: «среднее 10 611,333 шага» никто не мерил. */
+ *  знак: «среднее 10 611,333 шага» никто не мерил. Пустой срок — NaN. */
 export function measureAverage(series: { value: number }[], def: MeasureDef): number {
   const mean = series.reduce((sum, p) => sum + p.value, 0) / series.length;
   if (!def.own) return mean;
-  const digits = Math.max(...series.map((p) => String(p.value).split('.')[1]?.length ?? 0));
+  const digits = Math.max(0, ...series.map((p) => String(p.value).split('.')[1]?.length ?? 0));
   return Number(mean.toFixed(Math.min(digits + 1, def.decimals)));
 }
 

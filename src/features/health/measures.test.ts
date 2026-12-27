@@ -308,6 +308,7 @@ describe('среднее', () => {
     expect(measureAverage(series(12_500, 10_333, 9_001), own)).toBe(10_611.3);
     expect(measureAverage(series(82, 83), own)).toBe(82.5);
     expect(measureAverage(series(0.004, 0.005), own)).toBe(0.005);
+    expect(measureAverage([], own)).toBeNaN();
     expect(measureAverage(series(7, 7.5, 7.5), measureDef('sleep'))).toBeCloseTo(22 / 3, 10);
   });
 });
