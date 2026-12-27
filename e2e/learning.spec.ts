@@ -305,8 +305,10 @@ test('ошибочное занятие удаляется — после воп
   expect(asked).toContain('Сотрётся всё его время — 4 ч 30 мин');
   expect(await sessionsOf(page, 'l-rm')).toHaveLength(2);
 
+  // Пока окно открыто, другой телефон прибавил час: в вопросе — то, что сотрётся.
+  await seed(page, [], [], [session('l-rm', 'r1', '2026-09-23', 330, 'Лишнее')]);
   await remove.click();
-  await answerConfirm(page, true);
+  expect((await answerConfirm(page, true)).replace(/\u00A0/g, ' ')).toContain('Сотрётся всё его время — 5 ч 30 мин');
   await expect(page.getByRole('button', { name: /Лишнее/ })).toHaveCount(0);
   expect(await sessionsOf(page, 'l-rm')).toEqual([['2026-09-22', 45, 'Нужное']]);
   // Мягко: строка остаётся с пометкой. Стёртая совсем не доехала бы до второго

@@ -77,12 +77,14 @@ function SessionForm({ item, log, onClose }: { item: LearningItem; log: Learning
     if (!log) return;
     // В «Корзине» занятий нет — вернуть будет неоткуда, поэтому вопрос. День и
     // время в нём названы, потому что занятия одного дня складываются в одну
-    // строку: вместе с ошибочным уйдёт и утреннее.
+    // строку: вместе с ошибочным уйдёт и утреннее. Строка — свежая, из базы:
+    // пока форма открыта, время могло прибавить другое устройство.
+    const { date, minutes: all } = (await db.learningLogs.get(log.id)) ?? log;
     const ok = await confirmAction({
       title: t('Удалить занятие за {date}?', {
-        date: formatDayRange(log.date, log.date, { year: log.date <= addDaysKey(today, -365) }),
+        date: formatDayRange(date, date, { year: date <= addDaysKey(today, -365) }),
       }),
-      message: t('Сотрётся всё его время — {time}. Вернуть будет нельзя', { time: formatDuration(log.minutes ?? 0) }),
+      message: t('Сотрётся всё его время — {time}. Вернуть будет нельзя', { time: formatDuration(all ?? 0) }),
     });
     if (!ok) return;
     await remove(db.learningLogs, log.id);
