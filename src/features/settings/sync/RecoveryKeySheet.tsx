@@ -10,6 +10,7 @@ import { Sheet } from '../../../components/ui/Sheet';
 import { Button } from '../../../components/ui/Button';
 import { useToast } from '../../../components/ui/toastContext';
 import { getBackupCode } from '../../../lib/sync';
+import { decodePairing } from '../../../lib/crypto';
 import {
   extractRecoveryCode,
   groupCode,
@@ -120,7 +121,7 @@ export function RecoveryKeySheet({ open, saved, onClose }: Props) {
     }
     setCheckError('');
     setConfirmed(true);
-    await updateSettings({ recoveryKeySavedAt: now() });
+    await updateSettings({ recoveryKeySavedAt: now(), recoveryKeySavedFor: decodePairing(code).accountId });
     toast(t('Ключ сохранён и проверен'));
   }
 

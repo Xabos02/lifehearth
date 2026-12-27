@@ -77,6 +77,36 @@ describe('восстановление из копии и синхронизац
   });
 });
 
+describe('восстановление и отметка «ключ сохранён»', () => {
+  beforeEach(async () => {
+    await db.open();
+    await Promise.all(db.tables.map((t) => t.clear()));
+  });
+
+  // Копия файлом могла быть снята под другим аккаунтом: отметка без аккаунта
+  // показала бы здешний, ни разу не сохранённый ключ проверенным.
+  it('отметка прежней версии из копии здешний ключ сохранённым не делает и здешнюю не стирает', async () => {
+    await db.settings.put({ id: 'app', recoveryKeySavedAt: '2026-10-01T10:00:00.000Z' } as never);
+    const backup = await exportBackup();
+
+    await db.settings.put({ id: 'app' } as never);
+    await importBackup(backup);
+    expect((await db.settings.get('app'))?.recoveryKeySavedAt).toBeUndefined();
+
+    await db.settings.put({ id: 'app', recoveryKeySavedAt: '2026-12-01T10:00:00.000Z', recoveryKeySavedFor: 'acc-1' } as never);
+    await importBackup(backup);
+    expect(await db.settings.get('app')).toMatchObject({ recoveryKeySavedAt: '2026-12-01T10:00:00.000Z', recoveryKeySavedFor: 'acc-1' });
+  });
+
+  it('отметка с аккаунтом из копии приходит — она знает, чей ключ', async () => {
+    await db.settings.put({ id: 'app', recoveryKeySavedAt: '2026-12-01T10:00:00.000Z', recoveryKeySavedFor: 'acc-1' } as never);
+    const backup = await exportBackup();
+    await db.settings.put({ id: 'app' } as never);
+    await importBackup(backup);
+    expect((await db.settings.get('app'))?.recoveryKeySavedFor).toBe('acc-1');
+  });
+});
+
 describe('восстановление и куски вложений', () => {
   beforeEach(async () => {
     await db.open();

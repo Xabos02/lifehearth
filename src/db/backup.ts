@@ -1,5 +1,6 @@
 import { db, SCHEMA_VERSION, showCycleForFemale } from './db';
 import { now } from './repo';
+import type { Settings } from './types';
 import { t } from '../lib/i18n';
 import { todayKey } from '../lib/dates';
 
@@ -226,7 +227,13 @@ export async function importBackup(b: BackupFile): Promise<void> {
       let rows = b.data[name];
       if (name === 'settings' && rows) {
         rows = rows.map((r) => {
-          const row = { ...(r as object), consentAt: here?.consentAt, consentAskedAt: here?.consentAskedAt };
+          const row: Partial<Settings> = { ...(r as object), consentAt: here?.consentAt, consentAskedAt: here?.consentAskedAt };
+          // «Ключ сохранён» из копии годится, только если знает свой аккаунт:
+          // копия файлом бывает и от прежнего. Здешнюю отметку не стирает.
+          if (!row.recoveryKeySavedFor || here?.recoveryKeySavedFor) {
+            row.recoveryKeySavedAt = here?.recoveryKeySavedAt;
+            row.recoveryKeySavedFor = here?.recoveryKeySavedFor;
+          }
           // Копия до v25 несёт «Женские дни» спрятанными старым умолчанием —
           // та же правка, что апгрейд v25 сделал на этом телефоне.
           if (b.schemaVersion < 25) showCycleForFemale(row);

@@ -1043,6 +1043,7 @@ export async function createSyncAccount(): Promise<void> {
     lastPushAt: '',
     lastSyncedAt: '',
   });
+  await dropUnboundKeyMark();
   await enableCloudBackup();
 }
 
@@ -1114,6 +1115,7 @@ export async function connectSync(code: string): Promise<{ records: number | nul
     }
   }
   const key = await importKeyRaw(p.key);
+  const before = await getSyncConfig();
   await saveSyncConfig({
     id: 'config',
     accountId: p.accountId,
@@ -1126,8 +1128,17 @@ export async function connectSync(code: string): Promise<{ records: number | nul
     lastPushAt: '',
     lastSyncedAt: '',
   });
+  if (before?.accountId !== p.accountId) await dropUnboundKeyMark();
   await enableCloudBackup();
   return { records };
+}
+
+/** Аккаунт на телефоне сменился: отметка «ключ сохранён» прежней версии не
+ *  помнит, чей это ключ, и новый показался бы проверенным. Привязанную к
+ *  аккаунту не трогаем — вернётся он, вернётся и она. */
+async function dropUnboundKeyMark(): Promise<void> {
+  const s = await db.settings.get('app');
+  if (s?.recoveryKeySavedAt && !s.recoveryKeySavedFor) await db.settings.update('app', { recoveryKeySavedAt: null });
 }
 
 /** Включить облачную копию вместе с обменом.

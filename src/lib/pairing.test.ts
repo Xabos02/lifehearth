@@ -11,7 +11,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const { db } = await import('../db/db');
 const { generateKey, exportKeyRaw, decodeMeet, decodePairing } = await import('./crypto');
-const { getBackupCode, startPairing, awaitPairing, connectSync } = await import('./sync');
+const { getBackupCode, startPairing, awaitPairing, connectSync, createSyncAccount, disableSync } = await import('./sync');
+const { keySavedFor } = await import('./recoveryKey');
 
 const realFetch = globalThis.fetch;
 
@@ -193,5 +194,36 @@ describe('резервная копия доступа', () => {
     await expect(connectSync(backup!)).rejects.toThrow(/аккаунта с этим ключом/i);
     // И конфиг не сохранён: устройство не считает себя подключённым.
     expect(await db.sync.get('config')).toBeUndefined();
+  });
+});
+
+describe('отметка «ключ сохранён»', () => {
+  const saved = async () =>
+    keySavedFor((await db.settings.get('app'))!, (await db.sync.get('config'))!.accountId);
+
+  it('относится к своему аккаунту: новый ключ не сохранён, вернулся прежний аккаунт — вернулась и она', async () => {
+    await createSyncAccount();
+    const code = (await getBackupCode())!;
+    const at = new Date().toISOString();
+    await db.settings.put({ id: 'app', recoveryKeySavedAt: at, recoveryKeySavedFor: decodePairing(code).accountId } as never);
+    expect(await saved()).toBe(true);
+
+    await disableSync();
+    await createSyncAccount();
+    expect(await saved()).toBe(false);
+
+    await disableSync();
+    await connectSync(code);
+    expect(await saved()).toBe(true);
+  });
+
+  it('отметка прежней версии (без аккаунта) верна, пока ключ тот же, и гаснет с новым', async () => {
+    await createSyncAccount();
+    await db.settings.put({ id: 'app', recoveryKeySavedAt: new Date().toISOString() } as never);
+    expect(await saved()).toBe(true);
+
+    await disableSync();
+    await createSyncAccount();
+    expect(await saved()).toBe(false);
   });
 });

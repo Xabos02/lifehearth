@@ -11,7 +11,14 @@
 // слова. Владелец нашёл свой ключ в «Загрузках» случайно, по дате изменения,
 // и не был уверен, что это он, пока не вставил.
 
+import type { Settings } from '../db/types';
 import { getLang, t } from './i18n';
+
+/** Сохранён ли ключ ИМЕННО ЭТОГО аккаунта. Отметке прежней версии (без
+ *  аккаунта) верим: при смене ключа её снимает sync.ts, dropUnboundKeyMark. */
+export function keySavedFor(s: Settings | undefined, accountId: string | undefined): boolean {
+  return Boolean(s?.recoveryKeySavedAt) && (s?.recoveryKeySavedFor ?? accountId) === accountId;
+}
 
 /** Имя файла: имя приложения, назначение по-русски и дата — чтобы файл можно
  *  было узнать в списке загрузок через полгода. */

@@ -201,6 +201,26 @@ test.describe('переезд на новый телефон', () => {
     await expect(page.getByText('Не удалось восстановить данные: на телефоне не хватает места', { exact: false })).toBeVisible();
   });
 
+  test('«Отключить → Включить» заводит новый ключ — и он снова не сохранён', async ({ page }) => {
+    // Отметка «ключ сохранён» не знала, от какого аккаунта ключ: сохранён был
+    // прежний, а новый приложение показывало уже проверенным.
+    await page.route(WORKER_MATCH, makeServer().handle);
+    await openApp(page, '/more/settings');
+    await page.getByRole('button', { name: 'Включить синхронизацию' }).click();
+    await page.getByPlaceholder('Вставьте содержимое файла').fill(await keyOf(page));
+    await page.getByRole('button', { name: 'Проверить' }).click();
+    await expect(page.getByRole('paragraph').filter({ hasText: 'Ключ сохранён и проверен' })).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('button', { name: 'Ключ восстановления · сохранён' })).toBeVisible();
+
+    await page.getByRole('button', { name: 'Отключить синхронизацию' }).click();
+    await answerConfirm(page, true);
+    await page.getByRole('button', { name: 'Включить синхронизацию' }).click();
+    // Экран ключа просит проверить, а не говорит «сохранён и проверен».
+    await expect(page.getByPlaceholder('Вставьте содержимое файла')).toBeVisible();
+    await expect(page.getByRole('paragraph').filter({ hasText: 'Ключ сохранён и проверен' })).toHaveCount(0);
+  });
+
   test('пока ключ не сохранён, настройки об этом говорят', async ({ browser }) => {
     const server = makeServer();
     const ctx = await browser.newContext();

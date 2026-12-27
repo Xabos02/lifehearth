@@ -4,6 +4,7 @@ import { Button } from '../../../components/ui/Button';
 import { useToast } from '../../../components/ui/toastContext';
 import { db } from '../../../db/db';
 import { getSyncConfig } from '../../../lib/syncState';
+import { keySavedFor } from '../../../lib/recoveryKey';
 import { createSyncAccount, disableSync, requestFullResync, runSync } from '../../../lib/sync';
 import { PairingSheet } from './PairingSheet';
 import { RecoveryKeySheet } from './RecoveryKeySheet';
@@ -50,8 +51,8 @@ export function SyncSection() {
   const [keySheet, setKeySheet] = useState(false);
   // Ключ сохранён — только если человек вставил сохранённое обратно и оно
   // совпало. Скачанный файл этого не доказывает: он уходил и пустым, и не туда.
-  const keySavedAt = useLiveQuery(
-    async () => (await db.settings.get('app'))?.recoveryKeySavedAt ?? null,
+  const keySaved = useLiveQuery(
+    async () => keySavedFor(await db.settings.get('app'), (await getSyncConfig())?.accountId),
     [],
   );
   const [busy, setBusy] = useState(false);
@@ -144,7 +145,7 @@ export function SyncSection() {
     // после него облачная копия превращается в нечитаемый шифротекст. Прежний
     // текст обещал ровно обратное — «локальные данные останутся на месте».
     if (
-      !(await confirmAction({ title: keySavedAt
+      !(await confirmAction({ title: keySaved
           ? t('Отключить синхронизацию на этом устройстве? Записи на телефоне останутся. Ключ с телефона будет стёрт — вернуть облако можно будет только сохранённым файлом ключа.')
           : t('Отключить синхронизацию? Ключ восстановления НЕ сохранён, а отключение стирает его с телефона: облачные записи после этого не вернуть ничем. Сначала сохраните ключ.'), confirmLabel: t('Отключить') }))
     )
@@ -205,7 +206,7 @@ export function SyncSection() {
                 облаке есть, а вернуть их нечем» — и до этой правки не знал об
                 этом вовсе: экран показывал зелёное «Включена · E2E-шифрование».
                 Строка висит здесь, пока сохранность не подтверждена вставкой. */}
-            {!keySavedAt && (
+            {!keySaved && (
               <button
                 className="flex w-full items-start gap-2 rounded-xl bg-warning/10 p-3 text-left text-sm text-warning active:opacity-60"
                 onClick={() => setKeySheet(true)}
@@ -226,7 +227,7 @@ export function SyncSection() {
               onClick={() => setKeySheet(true)}
             >
               <GFaKey size={ICON.action} />
-              {keySavedAt ? t('Ключ восстановления · сохранён') : t('Сохранить ключ восстановления')}
+              {keySaved ? t('Ключ восстановления · сохранён') : t('Сохранить ключ восстановления')}
             </Button>
             <Button
               variant="secondary"
@@ -301,7 +302,7 @@ export function SyncSection() {
         )}
       </div>
 
-      <RecoveryKeySheet open={keySheet} saved={Boolean(keySavedAt)} onClose={() => setKeySheet(false)} />
+      <RecoveryKeySheet open={keySheet} saved={Boolean(keySaved)} onClose={() => setKeySheet(false)} />
 
       <PairingSheet
         open={sheet !== null}
