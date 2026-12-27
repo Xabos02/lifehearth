@@ -316,6 +316,20 @@ describe('общее дело, изменённое без связи', () => {
     expect(taskFrames(id).map((f) => f.notify)).toEqual(['done']);
   });
 
+  it('другой уже отметил, а я без связи — позже: выполнил он, второй пуш «выполнена» не уходит', async () => {
+    const id = await shared();
+    offline();
+    await bob.edit(id, { completedAt: new Date().toISOString(), completedBy: 'bob' });
+    await sleep(5);
+    await toggleFamilyTask(F, (await mine(id))!);
+    await updateFamilyTask(F, id, { notes: 'моя заметка' });
+    sent = [];
+    await online();
+    expect(await mine(id)).toMatchObject({ completedBy: 'bob', notes: 'моя заметка' });
+    expect(await bob.task(id)).toMatchObject({ completedBy: 'bob', notes: 'моя заметка' });
+    expect(taskFrames(id).map((f) => f.notify)).toEqual([undefined]);
+  });
+
   it('одно и то же поле правили оба: остаётся более поздняя правка — чужая', async () => {
     const id = await shared();
     offline();

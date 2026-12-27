@@ -85,6 +85,8 @@ export function mergeTask(
   const dropped: Partial<FamilyTask> = {};
   for (const [f, u] of Object.entries(mine.unsent ?? {}) as [Field, NonNullable<Unsent[string]>][]) {
     if (same(mine[f], theirs[f])) continue; // уже у всех
+    // Выполнили оба: остаётся та отметка, что у всех, — второй раз не объявляем.
+    if (mine.completedAt && theirs.completedAt && (f === 'completedAt' || f === 'completedBy')) continue;
     if (
       // theirs.seq > u.seq: ту же версию сервер присылает и второй раз, если связь моргнула.
       (undone && u.sent && theirs.seq > u.seq && from.at > u.at && f !== 'deletedAt') || // удалённое вернуть нельзя
@@ -111,11 +113,11 @@ export function mergeTask(
 }
 
 /** О чём из отброшенного сказать, значениями для «Вернуть». Молчим, когда терять
- *  нечего: дело я удалил сам, выполнили оба, сдвинут только порядок в списке. */
+ *  нечего: дело я удалил сам, сдвинут только порядок в списке. */
 function worthTelling(mine: FamilyTask, row: FamilyTask, dropped: Partial<FamilyTask>): Partial<FamilyTask> | null {
   if (mine.deletedAt) return null;
   if (CONTENT.some((f) => f in dropped)) return row.deletedAt ? { ...dropped, deletedAt: null } : dropped;
-  return 'completedAt' in dropped && !row.deletedAt && !(mine.completedAt && row.completedAt) ? dropped : null;
+  return 'completedAt' in dropped && !row.deletedAt ? dropped : null;
 }
 
 /** Вернулось эхо моей же отправки. Нового в нём нет: чем строка здесь от него
