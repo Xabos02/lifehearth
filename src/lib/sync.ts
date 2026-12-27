@@ -10,7 +10,7 @@
 
 import type { IndexableType, Table } from 'dexie';
 import { db } from '../db/db';
-import { isPurged, PARTS } from '../db/purge';
+import { isPurged, later, PARTS } from '../db/purge';
 import type { SyncConfig } from '../db/types';
 import {
   encryptJSON,
@@ -402,6 +402,35 @@ async function applyFamilyShare(c: SyncConfig, ciphertext: string, seen: boolean
   }
 }
 
+/** Сейчас, но позже данной версии: часы устройства могли отстать. */
+function nowAfter(at: string): string {
+  const now = new Date().toISOString();
+  return now > at ? now : later(at);
+}
+
+/** Пришло «удалено навсегда», а здесь есть чего терять: правка или файл,
+ *  которых сервер ещё не видел, либо файл новее самого удаления. Сколько своего
+ *  отправлено, у только что подключённого устройства не узнать — тогда верим
+ *  удалению, иначе старый телефон воскресил бы всё стёртое. */
+async function hasUnsent(c: SyncConfig, name: string, local: Row | undefined, purged: Row): Promise<boolean> {
+  const sent = c.lastPushAt || c.sentTo;
+  const unsent = (table: string, r: Row) =>
+    (Boolean(sent) && r.updatedAt >= sent! && remoteApplied.get(`${c.accountId}:${table}:${r.id}`) !== r.updatedAt) ||
+    Boolean(c.oversized?.some((m) => m.id === r.id && m.at === r.updatedAt));
+  if (local && unsent(name, local)) return true;
+  for (const p of PARTS) {
+    if (p.of !== name) continue;
+    const held = await db
+      .table<Row>(p.table)
+      .where(p.key)
+      .equals(purged.id)
+      .filter((r) => !r.deletedAt && (r.updatedAt > purged.updatedAt || unsent(p.table, r)))
+      .first();
+    if (held) return true;
+  }
+  return false;
+}
+
 async function pullPage(
   c: SyncConfig,
   after: number,
@@ -484,6 +513,17 @@ async function pullPage(
       // отметки сервер отдаёт по-прежнему, а возвращать их нельзя.
       const gone = new Map<string, Row>();
       let reread = false;
+      const resend: NonNullable<SyncConfig['resend']> = [];
+      // Файл приложили уже после удаления — на устройстве, которое о нём не
+      // знало. Стирать его нельзя, а без записи его не увидеть: пустая строка
+      // снова живая. Время — сразу за удалением, а не «сейчас»: запись с
+      // содержимым, если она у кого-то цела, должна оказаться новее.
+      const revive = async (name: string, purged: Row) => {
+        const at = later(purged.updatedAt);
+        await db.table<Row>(name).put({ ...purged, deletedAt: null, purgedAt: undefined, updatedAt: at });
+        gone.delete(`${name}:${purged.id}`);
+        resend.push({ table: name, id: purged.id, at });
+      };
       for (const p of PARTS) {
         const ids = new Set(decoded.map((d) => (d.name === p.table ? d.obj[p.key] : undefined)));
         for (const id of ids) {
@@ -494,7 +534,12 @@ async function pullPage(
       for (const { name, obj } of decoded) {
         const table = db.table<Row>(name);
         const part = PARTS.find((p) => p.table === name);
-        if (part && gone.has(`${part.of}:${String(obj[part.key])}`)) continue;
+        const owner = part && gone.get(`${part.of}:${String(obj[part.key])}`);
+        if (owner) {
+          if (obj.deletedAt || obj.updatedAt <= owner.updatedAt) continue;
+          await revive(part.of, owner);
+          reread = true;
+        }
         // По id из ШИФРОТЕКСТА, а не с провода: у непрозрачных таблиц на
         // проводе HMAC, и поиск по нему не нашёл бы локальную строку — тогда
         // «новейший побеждает» не сработал бы, и входящая затёрла бы свежую.
@@ -503,6 +548,12 @@ async function pullPage(
         if (!(await resolveUniqueConflicts(table, obj))) continue;
         const parts = PARTS.filter((p) => p.of === name);
         if (isPurged(obj)) {
+          if (!local?.deletedAt && (await hasUnsent(c, name, local, obj))) {
+            // Своё новое время — и запись вернётся всем.
+            if (local) await table.put({ ...local, updatedAt: nowAfter(obj.updatedAt) });
+            else await revive(name, obj);
+            continue;
+          }
           gone.set(`${name}:${obj.id}`, obj);
           for (const p of parts) await db.table(p.table).where(p.key).equals(obj.id).delete();
         } else {
@@ -521,6 +572,7 @@ async function pullPage(
         if (name === 'metricLogs' && obj.metricId === 'health:weight') weightIn = true;
       }
       if (reread) await patchSyncConfig({ reread }, c.accountId);
+      if (resend.length) await patchSyncConfig({ resend: [...((await getSyncConfig())?.resend ?? []), ...resend] }, c.accountId);
     });
   }
   for (const { before, after } of taskChanges) {
@@ -895,9 +947,10 @@ const REREAD = (): Partial<SyncConfig> => ({
 });
 
 /** То же и на отправку: уедет вся база, поимённый список не нужен. */
-const FULL_RESET = (): Partial<SyncConfig> => ({
+const FULL_RESET = (c: SyncConfig | undefined): Partial<SyncConfig> => ({
   ...REREAD(),
   opaquePullSeq: 0,
+  sentTo: c?.lastPushAt || c?.sentTo,
   lastPushAt: '',
   resend: undefined,
 });
@@ -923,7 +976,7 @@ export async function requestFullResync(): Promise<void> {
     rerunRequested = true;
     return;
   }
-  await patchSyncConfig(FULL_RESET());
+  await patchSyncConfig(FULL_RESET(await getSyncConfig()));
   knownDeviceId = (await getSyncConfig())?.deviceId ?? '';
 }
 
@@ -970,7 +1023,7 @@ export async function runSync(opts: RunSyncOptions = {}): Promise<{
     let c: SyncConfig | undefined = await ensureDeviceId(first);
     for (let round = 0; round < MAX_ROUNDS && c; round++) {
       if (resetPending || c.reread) {
-        const reset = resetPending ? FULL_RESET() : REREAD();
+        const reset = resetPending ? FULL_RESET(c) : REREAD();
         resetPending = false;
         await patchSyncConfig(reset);
         c = await getSyncConfig();

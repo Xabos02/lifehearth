@@ -88,6 +88,7 @@ const connect = async (d: Device, key: CryptoKey) =>
     lastPullAt: '', lastPushAt: '', lastSyncedAt: '',
   });
 let key: CryptoKey;
+const realSetTimeout = globalThis.setTimeout;
 
 beforeEach(async () => {
   server.clear();
@@ -95,6 +96,8 @@ beforeEach(async () => {
   onPush = null;
   onPull = null;
   vi.stubGlobal('fetch', vi.fn(answer));
+  // Обмен через 800 мс после правки выключен: круги здесь зовёт сам тест.
+  vi.stubGlobal('setTimeout', ((f: () => void, ms?: number) => (ms === 800 ? 0 : realSetTimeout(f, ms))) as typeof setTimeout);
   key = await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, true, ['encrypt', 'decrypt']);
   for (const d of devices) {
     d.on = true;
@@ -280,6 +283,86 @@ describe('в удалённое навсегда записали позже —
     for (const d of [a, b]) {
       expect(await inTrash(d, id)).toBe(false);
       expect(await note(d, id)).toMatchObject({ content: '' });
+      expect(await files(d, id)).toEqual([]);
+    }
+  });
+});
+
+describe('чужое удаление навсегда не стирает того, чего сервер ещё не видел', () => {
+  /** Живая заметка с файлом у обоих. */
+  async function shared(): Promise<string> {
+    const { id } = await a.repo.create(a.db.notes, { title: 'Дача', content: 'было', tags: [], pinned: false, folderId: null });
+    await addFile(a, id, 'скан');
+    await sync(a, b);
+    return id;
+  }
+  const kill = async (id: string) => {
+    await a.repo.remove(a.db.notes, id);
+    await purge(a, id);
+    await sync(a);
+  };
+
+  it('правка без связи, сделанная до удаления, — запись остаётся у обоих с ней и с файлом', async () => {
+    const id = await shared();
+    await b.repo.update(b.db.notes, id, { content: 'дописано' });
+    await kill(id);
+    await sync(b, b, a);
+    for (const d of [a, b]) {
+      expect(await note(d, id)).toMatchObject({ content: 'дописано', deletedAt: null });
+      expect(await files(d, id)).toEqual(['скан']);
+    }
+  });
+
+  it.each([
+    ['до удаления', false],
+    ['после удаления', false],
+    ['до удаления, и нажали «Перечитать всё заново»', true],
+    ['после удаления, и нажали «Перечитать всё заново»', true],
+  ])('файл приложили без связи %s — он и запись остаются у обоих', async (when, again) => {
+    const id = await shared();
+    if (when.startsWith('после')) await kill(id);
+    await addFile(b, id, 'новый');
+    if (when.startsWith('до')) await kill(id);
+    if (again) await b.sync.requestFullResync();
+    // b дважды: своё новое время записи могло совпасть с границей первого круга.
+    await sync(b, b);
+    // Файл дошёл до сервера раньше записи: пустая, ожившая у a ради файла, не
+    // должна затереть содержимое, которое идёт следом.
+    server.get(`notes:${id}`)!.seq = ++seq;
+    await sync(a, b);
+    for (const d of [a, b]) {
+      expect(await note(d, id)).toMatchObject({ content: 'было', deletedAt: null });
+      expect(await files(d, id)).toEqual(['новый', 'скан']);
+    }
+  });
+
+  it('файл приложило устройство на прежней версии — запись возвращается пустой, но с файлами', async () => {
+    const id = await shared();
+    await kill(id);
+    await sync(b);
+    // Прежняя версия пустую строку просто кладёт, а кусок отправляет как есть.
+    const at = new Date().toISOString();
+    const chunk = {
+      id: 'old:0', noteId: id, fileId: 'со старой', idx: 0, total: 1, name: 'x', mime: 'x', size: 1, data: 'data:,x',
+      createdAt: at, updatedAt: at, deletedAt: null,
+    };
+    const { encryptJSON } = await import('./crypto');
+    server.set('noteFiles:old:0', { table: 'noteFiles', id: 'old:0', updatedAt: at, deletedAt: null, ciphertext: await encryptJSON(key, chunk), seq: ++seq, device: 'old' });
+    await sync(a, b);
+    for (const d of [a, b]) {
+      expect(await note(d, id)).toMatchObject({ content: '', deletedAt: null });
+      expect(await files(d, id)).toEqual(['скан', 'со старой']);
+    }
+  });
+
+  it('давно не включавшийся телефон, подключённый по ключу, удалённое не воскрешает', async () => {
+    const id = await shared();
+    await kill(id);
+    await connect(b, key); // курсоров нет: что из своего отправлено, неизвестно
+    await sync(b, a);
+    for (const d of [a, b]) {
+      expect(await note(d, id)).toMatchObject({ content: '' });
+      expect(await inTrash(d, id)).toBe(false);
       expect(await files(d, id)).toEqual([]);
     }
   });
