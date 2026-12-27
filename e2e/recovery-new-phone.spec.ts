@@ -359,6 +359,9 @@ test.describe('переезд на новый телефон', () => {
     const verified = page.getByRole('paragraph').filter({ hasText: 'Ключ сохранён и проверен' });
     const check = async (key: string) => {
       await expect(sheet.locator('p.font-mono')).toHaveText(/^\S{8} \S{8} /);
+      // Открытый второй раз экран мгновение держит прошлую вставку и только
+      // потом чистит поле: вписанное раньше стёрлось бы.
+      await expect(field).toHaveValue('');
       await field.fill(key);
       await page.getByRole('button', { name: 'Проверить' }).click();
     };
