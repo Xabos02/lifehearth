@@ -56,7 +56,8 @@ function withMine(theirs: FamilyTask, mine: FamilyTask, unsent: Unsent): FamilyT
  *  изменил содержание — дело остаётся, иначе правка пропала бы молча; отметка
  *  «выполнено» и перенос удаления не отменяют.
  *  from.self — версия моя же: с другого моего устройства или эхо, которое это
- *  устройство уже не узнаёт (перезапуск).
+ *  устройство уже не узнаёт (перезапуск). Здесь удаление — своё же решение, и
+ *  дело остаётся, только если содержание меняли позже него.
  *  from.inFlight — моя отправка ещё в пути: пришедшая версия опередила её на
  *  сервере, и моей правки в ней быть не могло. */
 export function mergeTask(mine: FamilyTask, theirs: FamilyTask, from: { at: string; self: boolean; inFlight: boolean }): FamilyTask {
@@ -78,11 +79,12 @@ export function mergeTask(mine: FamilyTask, theirs: FamilyTask, from: { at: stri
     if (theirsChanged(f) && (from.at > u.at || (!from.self && same(mine[f], u.was)))) continue;
     unsent[f] = { ...u, was: theirs[f] };
   }
-  if (mine.deletedAt && !theirs.deletedAt && !from.self) {
+  if (mine.deletedAt && !theirs.deletedAt && (!from.self || from.at > mine.deletedAt)) {
     if (CONTENT.some((f) => !same(theirs[f], mine[f]) && theirsChanged(f))) delete unsent.deletedAt;
   }
   if (theirs.deletedAt && !mine.deletedAt) {
-    if (from.self || !CONTENT.some((f) => unsent[f])) return theirs;
+    const removed = theirs.deletedAt;
+    if (!CONTENT.some((f) => unsent[f] && (!from.self || unsent[f].at > removed))) return theirs;
     unsent.deletedAt = { was: theirs.deletedAt, at: unsentAt(mine)! };
   }
   return withMine(theirs, mine, unsent);

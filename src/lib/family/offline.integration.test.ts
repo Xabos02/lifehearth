@@ -663,6 +663,52 @@ describe('общее дело: один удалил, другой измени�
   });
 });
 
+describe('общее дело на двух моих устройствах: остаётся сделанное позже', () => {
+  /** Второе моё устройство: тот же участник. */
+  const twin = async () => oldPhone((await cfg()).selfMemberId);
+
+  it('удалил здесь без связи, позже дописал заметку на другом: дело остаётся с заметкой', async () => {
+    const other = await twin();
+    const id = await shared();
+    offline();
+    await deleteFamilyTask(F, id);
+    await sleep(5);
+    await other.edit(id, { notes: 'и торт' });
+    await online();
+    expect(await mine(id)).toMatchObject({ notes: 'и торт', deletedAt: null });
+    expect(await other.task(id)).toMatchObject({ notes: 'и торт', deletedAt: null });
+  });
+
+  it('удалил на другом, позже дописал заметку здесь без связи: дело остаётся с заметкой', async () => {
+    const other = await twin();
+    const id = await shared();
+    offline();
+    await other.edit(id, { deletedAt: new Date().toISOString() });
+    await sleep(5);
+    await updateFamilyTask(F, id, { notes: 'и торт' });
+    await online();
+    expect(await mine(id)).toMatchObject({ notes: 'и торт', deletedAt: null });
+    expect(await other.task(id)).toMatchObject({ notes: 'и торт', deletedAt: null });
+  });
+
+  it('удалил позже, чем дописал, — на любом из двух: дело удалено', async () => {
+    const other = await twin();
+    const a = await shared();
+    const b = await shared();
+    offline();
+    await other.edit(a, { notes: 'и торт' });
+    await updateFamilyTask(F, b, { notes: 'и торт' });
+    await sleep(5);
+    await deleteFamilyTask(F, a);
+    await other.edit(b, { deletedAt: new Date().toISOString() });
+    await online();
+    for (const id of [a, b]) {
+      expect((await mine(id))?.deletedAt).toBeTruthy();
+      expect((await other.task(id)).deletedAt).toBeTruthy();
+    }
+  });
+});
+
 describe('сообщения, написанные без связи', () => {
   const texts = ['раз', 'два', 'три', 'четыре', 'пять', 'шесть'];
 
