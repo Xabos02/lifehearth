@@ -25,8 +25,9 @@ interface Device {
 }
 const devices: Device[] = [];
 
-/** Ответ сервера; выполняется, пока запрос «в пути» (для правок посреди обмена). */
+/** Что сделать, пока запрос «в пути»: правки посреди обмена, обрывы. */
 let onPush: (() => Promise<unknown>) | null = null;
+let onPull: (() => Promise<unknown>) | null = null;
 
 async function answer(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
   const url = new URL(String(input));
@@ -41,6 +42,7 @@ async function answer(input: RequestInfo | URL, init?: RequestInit): Promise<Res
     return Response.json({ ok: true });
   }
   if (url.pathname === '/sync/pull') {
+    await onPull?.();
     const after = Number(url.searchParams.get('after'));
     const page = [...server.values()].filter((r) => r.seq > after).sort((x, y) => x.seq - y.seq);
     return Response.json({
@@ -91,6 +93,7 @@ beforeEach(async () => {
   server.clear();
   seq = 0;
   onPush = null;
+  onPull = null;
   vi.stubGlobal('fetch', vi.fn(answer));
   key = await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, true, ['encrypt', 'decrypt']);
   for (const d of devices) {
@@ -204,6 +207,81 @@ describe('более поздняя правка сильнее удаления
     await (when === 'раньше' ? sync(b, a) : sync(a, b));
     await sync(a, b, a);
     for (const d of [a, b]) expect(await note(d, id)).toMatchObject({ content: 'секрет', deletedAt: null });
+  });
+});
+
+describe('в удалённое навсегда записали позже — запись видна, и файлы возвращаются', () => {
+  /** У обоих запись стёрта, файлы тоже; на сервере куски файла остались. */
+  async function purgedOnBoth(): Promise<string> {
+    const id = await trashed();
+    await purge(a, id);
+    await sync(a, b);
+    expect([await files(a, id), await files(b, id)]).toEqual([[], []]);
+    return id;
+  }
+  /** Перечитывание — один раз: просьба снята, пометок нет, курсор снова впереди. */
+  async function calm(id: string) {
+    for (const d of [a, b]) {
+      const c = await d.db.sync.get('config');
+      expect(c?.reread).toBeUndefined();
+      expect(c?.lastPullSeq).toBeGreaterThan(0);
+      expect((await note(d, id))?.purgedAt).toBeUndefined();
+    }
+  }
+
+  it('сохранили открытую форму: она не трогает deletedAt — запись в корзине у обоих, с файлами', async () => {
+    const id = await purgedOnBoth();
+    await b.repo.update(b.db.notes, id, { title: 'Дописано', content: 'важное' });
+    await sync(b, a);
+    for (const d of [a, b]) {
+      expect(await inTrash(d, id)).toBe(true);
+      expect(await note(d, id)).toMatchObject({ title: 'Дописано', content: 'важное' });
+      expect(await files(d, id)).toEqual(['скан']);
+    }
+    await sync(a, b);
+    await calm(id);
+  });
+
+  it('дописали открытую заметку — она снова в списке у обоих, с файлами', async () => {
+    const id = await purgedOnBoth();
+    await b.repo.update(b.db.notes, id, { content: 'важное', deletedAt: null });
+    await sync(b, a);
+    for (const d of [a, b]) {
+      expect(await note(d, id)).toMatchObject({ content: 'важное', deletedAt: null });
+      expect(await files(d, id)).toEqual(['скан']);
+    }
+    await calm(id);
+  });
+
+  it('приложение закрыли сразу после оживления — файлы дочитываются при следующем запуске', async () => {
+    const id = await trashed();
+    await b.repo.restore(b.db.notes, id);
+    await purge(a, id);
+    await sync(b);
+    // Обмен обрывается сразу после приёма: ожившая запись в базе, а до чтения с
+    // начала дело не дошло.
+    onPull = () => a.db.sync.update('config', { enabled: false });
+    await sync(a);
+    expect(await note(a, id)).toMatchObject({ content: 'секрет', deletedAt: null });
+    expect(await files(a, id)).toEqual([]);
+    onPull = null;
+    await a.db.sync.update('config', { enabled: true });
+    await sync(a);
+    expect(await files(a, id)).toEqual(['скан']);
+    await calm(id);
+  });
+
+  it('удалили навсегда ещё раз — снова не видно нигде', async () => {
+    const id = await purgedOnBoth();
+    await b.repo.update(b.db.notes, id, { content: 'важное' });
+    await sync(b, a);
+    await purge(a, id);
+    await sync(a, b);
+    for (const d of [a, b]) {
+      expect(await inTrash(d, id)).toBe(false);
+      expect(await note(d, id)).toMatchObject({ content: '' });
+      expect(await files(d, id)).toEqual([]);
+    }
   });
 });
 

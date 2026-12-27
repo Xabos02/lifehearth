@@ -475,6 +475,7 @@ async function pullPage(
   if (decoded.length) {
     const names = new Set<string>(decoded.map((d) => d.name));
     for (const p of PARTS) if (names.has(p.of) || names.has(p.table)) names.add(p.of).add(p.table);
+    names.add('sync');
     // Сбой ХРАНИЛИЩА пропускать нельзя: там не применится ничего, и сдвинутый
     // курсор увёл бы за собой записи, которые не записаны. Поэтому ошибка
     // транзакции летит наружу, как и раньше.
@@ -482,6 +483,7 @@ async function pullPage(
       // Записи этой страницы, которые здесь удалены навсегда: их файлы и
       // отметки сервер отдаёт по-прежнему, а возвращать их нельзя.
       const gone = new Map<string, Row>();
+      let reread = false;
       for (const p of PARTS) {
         const ids = new Set(decoded.map((d) => (d.name === p.table ? d.obj[p.key] : undefined)));
         for (const id of ids) {
@@ -499,20 +501,26 @@ async function pullPage(
         const local = await table.get(obj.id);
         if (!shouldApply(local?.updatedAt, obj.updatedAt)) continue;
         if (!(await resolveUniqueConflicts(table, obj))) continue;
+        const parts = PARTS.filter((p) => p.of === name);
+        if (isPurged(obj)) {
+          gone.set(`${name}:${obj.id}`, obj);
+          for (const p of parts) await db.table(p.table).where(p.key).equals(obj.id).delete();
+        } else {
+          // Ожила: её файлы здесь стёрты, а сервер второй раз их не отдаст.
+          if (isPurged(local) && parts.length) reread = true;
+          gone.delete(`${name}:${obj.id}`);
+          delete obj.purgedAt;
+        }
         // Пишем НАПРЯМУЮ (минуя repo) — сохраняем серверный updatedAt, иначе
         // синк зациклится (repo проставил бы новый updatedAt).
         await table.put(obj);
-        gone.delete(`${name}:${obj.id}`);
-        if (isPurged(obj)) {
-          gone.set(`${name}:${obj.id}`, obj);
-          for (const p of PARTS) if (p.of === name) await db.table(p.table).where(p.key).equals(obj.id).delete();
-        }
         // Эхо — по ЛОКАЛЬНЫМ имени и id: push проверяет по ним же.
         remoteApplied.set(`${c.accountId}:${name}:${obj.id}`, obj.updatedAt);
         applied++;
         if (name === 'tasks') taskChanges.push({ before: local, after: obj });
         if (name === 'metricLogs' && obj.metricId === 'health:weight') weightIn = true;
       }
+      if (reread) await patchSyncConfig({ reread }, c.accountId);
     });
   }
   for (const { before, after } of taskChanges) {
@@ -699,6 +707,17 @@ async function push(c: SyncConfig): Promise<{ pushed: number; oversized: number 
       fresh.push({ name, row });
     }
   }
+  for (const { name, row } of fresh) {
+    // Ожила своей правкой: дописали открытую заметку, сохранили открытую форму.
+    if (!row.purgedAt || isPurged(row)) continue;
+    delete row.purgedAt;
+    await db.transaction('rw', name, 'sync', async () => {
+      await db.table<Row>(name).where('id').equals(row.id).modify((r) => {
+        if (!isPurged(r)) delete r.purgedAt;
+      });
+      if (PARTS.some((p) => p.of === name)) await patchSyncConfig({ reread: true }, c.accountId);
+    });
+  }
   // Пустые строки удалённого навсегда — поимённо: их время раньше окна. Строку
   // за это время изменили — едет обычным путём, по своему новому времени.
   for (const m of c.resend ?? []) {
@@ -865,13 +884,22 @@ const MAX_ROUNDS = 3;
 // круга (см. requestFullResync).
 let resetPending = false;
 
-/** Курсоры сброшены, имя устройства новое — сервер отдаст всё как чужое. */
-const FULL_RESET = (): Partial<SyncConfig> => ({
+/** Прочитать историю с начала: имя устройства новое — сервер отдаст всё как
+ *  чужое. opaquePullSeq не трогаем: по нему видно, что устройство уже получало
+ *  (applyFamilyShare). */
+const REREAD = (): Partial<SyncConfig> => ({
   lastPullSeq: 0,
-  opaquePullSeq: 0,
   lastPullAt: '',
-  lastPushAt: '',
   deviceId: randomToken(12),
+  reread: undefined,
+});
+
+/** То же и на отправку: уедет вся база, поимённый список не нужен. */
+const FULL_RESET = (): Partial<SyncConfig> => ({
+  ...REREAD(),
+  opaquePullSeq: 0,
+  lastPushAt: '',
+  resend: undefined,
 });
 
 /** Перечитать и переотправить всё с начала: восстановление из копии, кнопка
@@ -941,9 +969,10 @@ export async function runSync(opts: RunSyncOptions = {}): Promise<{
     const total = { pulled: 0, pushed: 0, skipped: 0, oversized: 0 };
     let c: SyncConfig | undefined = await ensureDeviceId(first);
     for (let round = 0; round < MAX_ROUNDS && c; round++) {
-      if (resetPending) {
+      if (resetPending || c.reread) {
+        const reset = resetPending ? FULL_RESET() : REREAD();
         resetPending = false;
-        await patchSyncConfig(FULL_RESET());
+        await patchSyncConfig(reset);
         c = await getSyncConfig();
         if (!c?.enabled) break;
         knownDeviceId = c.deviceId ?? '';
@@ -971,9 +1000,9 @@ export async function runSync(opts: RunSyncOptions = {}): Promise<{
       // Перенос — ПОСЛЕ приёма и отправки: всё открытое, что сервер отдал,
       // уже применено здесь, а своя история ушла под непрозрачными id.
       if (plainIds) await renamePlain(c).catch(() => {});
-      if (!rerunRequested) break;
-      rerunRequested = false;
       c = await getSyncConfig();
+      if (!rerunRequested && !c?.reread) break;
+      rerunRequested = false;
       if (!c?.enabled) break;
     }
     await patchSyncConfig({ lastSyncedAt: new Date().toISOString() });
