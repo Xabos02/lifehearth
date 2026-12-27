@@ -789,6 +789,10 @@ async function push(c: SyncConfig): Promise<{ pushed: number; oversized: number 
     const row = isSynced(m.table) && (await db.table<Row>(m.table).get(m.id));
     if (row && row.updatedAt === m.at) fresh.push({ name: m.table, row });
   }
+  // Живые куски — раньше записи, которая на них ссылается: оборвись отправка
+  // между ними, на другом устройстве заметка стояла бы без своих фото.
+  const isChunk = (f: { name: string; row: Row }) => !f.row.deletedAt && CHUNK_TABLES.some((n) => n === f.name);
+  fresh.sort((x, y) => Number(isChunk(y)) - Number(isChunk(x)));
   // Шифруем параллельно (Promise.all), а не последовательно await в цикле —
   // не блокирует main-thread при правке задачи с большим набором изменений.
   const out: RemoteRecord[] = await Promise.all(

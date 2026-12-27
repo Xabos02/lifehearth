@@ -453,6 +453,28 @@ describe('восстановление из копии', () => {
   });
 });
 
+// Заметка со ссылкой на фото, пришедшая раньше самого фото, показывала бы одно
+// превью — а оборвись отправка между ними, осталась бы такой надолго.
+it('куски уходят раньше заметки: обрыв между ними не оставляет заметку без её файлов', async () => {
+  const { id } = await a.repo.create(a.db.notes, { title: 'Дача', content: 'фото: ф0', tags: [], pinned: false, folderId: null });
+  for (let i = 0; i < 9; i++) {
+    await a.repo.create(a.db.noteFiles, { noteId: id, fileId: `ф${i}`, idx: 0, total: 1, name: 'ф.jpg', mime: 'image/jpeg', size: 3, data: 'x'.repeat(400_000) });
+  }
+  let sent = 0;
+  onPush = async () => {
+    if (++sent > 1) throw new TypeError('Failed to fetch');
+  };
+  await a.sync.runSync().catch(() => {});
+  expect(sent, 'всё ушло одной пачкой — обрывать нечего').toBeGreaterThan(1);
+  await sync(b);
+  expect(await note(b, id)).toBeUndefined();
+  expect((await files(b, id)).length).toBeGreaterThan(0);
+  onPush = null;
+  await sync(a, b);
+  expect(await files(b, id)).toHaveLength(9);
+  expect(await note(b, id)).toMatchObject({ content: 'фото: ф0' });
+});
+
 // Правила приёма разобраны выше поодиночке, а теряются данные на их сочетаниях.
 // Зерно задано: упавший прогон повторяется шаг в шаг.
 describe('200 случайных шагов двух устройств', () => {
