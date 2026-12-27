@@ -34,6 +34,8 @@ function jsonRes(data: unknown): Response {
   });
 }
 
+const jsonRes500 = () => new Response('{}', { status: 500 });
+
 /** Подменить сеть. Обработчик получает url и init, отвечает за оба эндпоинта. */
 function mockFetch(handler: FetchStub) {
   globalThis.fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) =>
@@ -628,6 +630,41 @@ describe('запись, которую сервер не примет, не ве
 
     const r = await runSync();
     expect(r?.oversized).toBe(1);
+  });
+});
+
+describe('служебные отметки обмена не затирают настройки', () => {
+  /** Человек меняет настройку ровно между чтением строки обменом и записью.
+   *  Возвращает то, что он выбрал последним (не читали — не успел). */
+  function changeThemeOnEveryRead() {
+    const chosen = { theme: 'dark' };
+    const read = db.settings.get.bind(db.settings) as (key: string) => Promise<unknown>;
+    vi.spyOn(db.settings, 'get').mockImplementation((async (key: string) => {
+      const row = await read(key);
+      await db.settings.update('app', { theme: 'light' });
+      chosen.theme = 'light';
+      return row;
+    }) as never);
+    return chosen;
+  }
+  const row = async () => (await db.settings.toArray())[0];
+
+  it('неудача', async () => {
+    await seedSync();
+    await db.settings.put({ ...DEFAULT_SETTINGS, theme: 'dark' });
+    mockFetch(() => jsonRes500());
+    const chosen = changeThemeOnEveryRead();
+    await expect(runSync()).rejects.toThrow();
+    expect(await row()).toMatchObject({ ...chosen, syncFailedReason: expect.any(String) });
+  });
+
+  it('снятие неудачи и счётчик неподъёмных', async () => {
+    await seedSync();
+    await db.settings.put({ ...DEFAULT_SETTINGS, theme: 'dark', syncFailedAt: '2026-12-01T10:00:00.000Z', syncOversized: 3 });
+    mockQuietNetwork();
+    const chosen = changeThemeOnEveryRead();
+    await runSync();
+    expect(await row()).toMatchObject({ ...chosen, syncFailedAt: null, syncOversized: 0 });
   });
 });
 

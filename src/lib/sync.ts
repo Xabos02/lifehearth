@@ -912,7 +912,9 @@ async function noteOversized(count: number): Promise<void> {
     const s = await db.settings.get('app');
     if (!s) return;
     if ((s.syncOversized ?? 0) === count) return;
-    await db.settings.put({ ...s, syncOversized: count });
+    // update, а не put прочитанной строки (и ниже так же): настройку, сменённую
+    // между чтением и записью, put вернул бы назад.
+    await db.settings.update('app', { syncOversized: count });
   } catch {
     /* негде отметить — не беда */
   }
@@ -944,13 +946,7 @@ function humanReason(e: unknown): string {
  *  прошла, то показывать всё равно негде, а ронять цикл из-за пометки нельзя. */
 async function noteSyncFailure(reason: string): Promise<void> {
   try {
-    const s = await db.settings.get('app');
-    if (s)
-      await db.settings.put({
-        ...s,
-        syncFailedAt: new Date().toISOString(),
-        syncFailedReason: reason,
-      });
+    await db.settings.update('app', { syncFailedAt: new Date().toISOString(), syncFailedReason: reason });
   } catch {
     /* негде отметить — не беда */
   }
@@ -959,8 +955,7 @@ async function noteSyncFailure(reason: string): Promise<void> {
 async function clearSyncFailure(): Promise<void> {
   try {
     const s = await db.settings.get('app');
-    if (s?.syncFailedAt)
-      await db.settings.put({ ...s, syncFailedAt: null, syncFailedReason: null });
+    if (s?.syncFailedAt) await db.settings.update('app', { syncFailedAt: null, syncFailedReason: null });
   } catch {
     /* негде отметить — не беда */
   }
