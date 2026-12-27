@@ -546,6 +546,12 @@ async function pullPage(
         const local = await table.get(obj.id);
         if (!shouldApply(local?.updatedAt, obj.updatedAt)) continue;
         if (!(await resolveUniqueConflicts(table, obj))) continue;
+        // Пустой кусок файла: так удаление дойдёт и до сервера в следующем
+        // выпуске. Запись здесь цела — цел и файл, с новым временем он вернётся всем.
+        if (part && isPurged(obj) && local && !local.deletedAt && (await db.table(part.of).get(String(obj[part.key])))) {
+          await table.put({ ...local, updatedAt: nowAfter(obj.updatedAt) });
+          continue;
+        }
         const parts = PARTS.filter((p) => p.of === name);
         if (isPurged(obj)) {
           if (!local?.deletedAt && (await hasUnsent(c, name, local, obj))) {

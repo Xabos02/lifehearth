@@ -131,6 +131,13 @@ const inTrash = async (d: Device, id: string) => {
 };
 const purge = async (d: Device, id: string) => d.repo.purge('notes', id, (await note(d, id))!.deletedAt!);
 
+/** Строка, пришедшая на сервер с третьего устройства — другой версии. */
+async function fromElsewhere(table: string, row: BaseEntity & Record<string, unknown>) {
+  const { encryptJSON } = await import('./crypto');
+  const { id, updatedAt, deletedAt } = row;
+  server.set(`${table}:${id}`, { table, id, updatedAt, deletedAt, ciphertext: await encryptJSON(key, row), seq: ++seq, device: 'third' });
+}
+
 /** Заметка с файлом, которая есть у обоих; удалена в корзину и доехала. */
 async function trashed(): Promise<string> {
   const { id } = await a.repo.create(a.db.notes, { title: 'Пароли', content: 'секрет', tags: ['дом'], pinned: true, folderId: 'f1' });
@@ -342,16 +349,27 @@ describe('чужое удаление навсегда не стирает то�
     await sync(b);
     // Прежняя версия пустую строку просто кладёт, а кусок отправляет как есть.
     const at = new Date().toISOString();
-    const chunk = {
+    await fromElsewhere('noteFiles', {
       id: 'old:0', noteId: id, fileId: 'со старой', idx: 0, total: 1, name: 'x', mime: 'x', size: 1, data: 'data:,x',
       createdAt: at, updatedAt: at, deletedAt: null,
-    };
-    const { encryptJSON } = await import('./crypto');
-    server.set('noteFiles:old:0', { table: 'noteFiles', id: 'old:0', updatedAt: at, deletedAt: null, ciphertext: await encryptJSON(key, chunk), seq: ++seq, device: 'old' });
+    });
     await sync(a, b);
     for (const d of [a, b]) {
       expect(await note(d, id)).toMatchObject({ content: '', deletedAt: null });
       expect(await files(d, id)).toEqual(['скан', 'со старой']);
+    }
+  });
+
+  // Стирать файлы и на сервере будет следующий выпуск — пустыми кусками. К нему
+  // эта версия должна быть готова заранее: она ещё будет на чьём-то телефоне.
+  it('пустой кусок не стирает файл записи, которая здесь жива, — файл возвращается всем', async () => {
+    const id = await shared();
+    const chunk = (await a.db.noteFiles.where('noteId').equals(id).first())!;
+    const at = new Date().toISOString();
+    await fromElsewhere('noteFiles', { ...chunk, data: '', name: '', size: 0, deletedAt: at, updatedAt: at, purgedAt: at });
+    await sync(a, a, b);
+    for (const d of [a, b]) {
+      expect(await d.db.noteFiles.get(chunk.id)).toMatchObject({ data: 'data:,abc', deletedAt: null });
     }
   });
 
