@@ -1,8 +1,15 @@
-import { useMemo, useSyncExternalStore } from 'react';
+import { useMemo, useState, useSyncExternalStore } from 'react';
 import { Screen } from '../../components/layout/Screen';
+import { Button } from '../../components/ui/Button';
+import { Chip } from '../../components/ui/Chip';
+import { FIELD_CAPTION } from '../../components/ui/Input';
+import { Sheet } from '../../components/ui/Sheet';
+import type { CycleExcludeReason } from '../../db/cycleTypes';
 import { formatRu } from '../../lib/dates';
 import { t, tPlur } from '../../lib/i18n';
-import { buildYearOverview, type YearDayCell } from '../../lib/cycle/yearView';
+import { putOverride } from '../../lib/cycle/cycleRepo';
+import { EXCLUDE_REASON_LABELS } from '../../lib/cycle/report';
+import { buildYearOverview, type YearCycleSummary, type YearDayCell } from '../../lib/cycle/yearView';
 import { useCycleData } from './useCycleData';
 import { CycleLock } from './CycleLock';
 import { isUnlocked, subscribeLock } from './lockState';
@@ -29,6 +36,8 @@ export function CycleYearPage() {
     () => buildYearOverview(data.dayByDate, data.cycles, data.today),
     [data.dayByDate, data.cycles, data.today],
   );
+  const [picked, setPicked] = useState<string | null>(null);
+  const pickedCycle = view.cycles.find((c) => c.startDate === picked);
 
   return (
     <Screen title={t('Год')} backTo="/more/cycle">
@@ -74,42 +83,150 @@ export function CycleYearPage() {
                 {t('За эти 12 месяцев ещё нет ни одного завершённого цикла.')}
               </p>
             ) : (
-              <div className="card divide-y divide-lh-border px-4">
-                {view.cycles.map((c) => (
-                  <div key={c.startDate} className="py-3" data-testid="year-cycle">
-                    <div className="flex items-baseline justify-between gap-3">
-                      <span className="font-medium">{formatRu(c.startDate)}</span>
-                      <span className="shrink-0 text-sm tabular-nums text-lh-text-secondary">
-                        {tPlur(c.lengthDays, ['день', 'дня', 'дней'])}
-                        {c.periodLengthDays !== undefined &&
-                          t(', менструация {n}', { n: tPlur(c.periodLengthDays, ['день', 'дня', 'дней']) })}
+              <>
+                <div className="card divide-y divide-lh-border">
+                  {view.cycles.map((c) => (
+                    <button
+                      key={c.startDate}
+                      type="button"
+                      onClick={() => setPicked(c.startDate)}
+                      className="block w-full px-4 py-3 text-left active:opacity-70"
+                      data-testid="year-cycle"
+                    >
+                      <span className="flex items-baseline justify-between gap-3">
+                        <span className="shrink-0 font-medium">{formatRu(c.startDate)}</span>
+                        <span className="text-right text-sm tabular-nums text-lh-text-secondary">{cycleDays(c)}</span>
                       </span>
-                    </div>
-                    {/* Не скрываем исключённые циклы — прячем только их вклад
-                        в статистику, а не сам факт, что цикл был. То же для
-                        выпавших из выборки прогноза (длина искажена пропуском
-                        отметок, выброс по длине): раньше такой цикл молча
-                        уходил из прогноза, а «в среднем» при этом раздувал.
-                        Годный, но старше последних 12, — с причиной: при
-                        коротких циклах в году их 13–14, и обычный цикл с
-                        голым «не учитывается» выглядел бы ошибкой. */}
-                    {c.excluded || !data.eligible.has(c.startDate) ? (
-                      <p className="mt-0.5 text-xs text-lh-text-secondary">{t('не учитывается')}</p>
-                    ) : (
-                      !data.counted.has(c.startDate) && (
-                        <p className="mt-0.5 text-xs text-lh-text-secondary">
-                          {t('не учитывается — в расчёт идут последние 12 циклов')}
-                        </p>
-                      )
-                    )}
-                  </div>
-                ))}
-              </div>
+                      {/* Не скрываем исключённые циклы — прячем только их вклад
+                          в статистику, а не сам факт, что цикл был. То же для
+                          выпавших из выборки прогноза (длина искажена пропуском
+                          отметок, выброс по длине): раньше такой цикл молча
+                          уходил из прогноза, а «в среднем» при этом раздувал.
+                          Годный, но старше последних 12, — с причиной: при
+                          коротких циклах в году их 13–14, и обычный цикл с
+                          голым «не учитывается» выглядел бы ошибкой. */}
+                      {c.excluded || !data.eligible.has(c.startDate) ? (
+                        <span className="mt-0.5 block text-xs text-lh-text-secondary">
+                          {c.excluded
+                            ? t('не учитывается — {reason}', { reason: excludeReason(c) })
+                            : t('не учитывается')}
+                        </span>
+                      ) : (
+                        !data.counted.has(c.startDate) && (
+                          <span className="mt-0.5 block text-xs text-lh-text-secondary">
+                            {t('не учитывается — в расчёт идут последние 12 циклов')}
+                          </span>
+                        )
+                      )}
+                    </button>
+                  ))}
+                </div>
+                <p className="mt-2 px-1 text-xs leading-snug text-lh-text-secondary">
+                  {t('Сбившийся цикл можно не считать — нажмите на него')}
+                </p>
+              </>
             )}
           </section>
+
+          {pickedCycle && (
+            <CycleSheet
+              cycle={pickedCycle}
+              eligible={data.eligible.has(pickedCycle.startDate)}
+              onClose={() => setPicked(null)}
+            />
+          )}
         </div>
       )}
     </Screen>
+  );
+}
+
+const cycleDays = (c: YearCycleSummary): string =>
+  tPlur(c.lengthDays, ['день', 'дня', 'дней']) +
+  (c.periodLengthDays !== undefined
+    ? t(', менструация {n}', { n: tPlur(c.periodLengthDays, ['день', 'дня', 'дней']) })
+    : '');
+
+const excludeReason = (c: YearCycleSummary): string => t(EXCLUDE_REASON_LABELS[c.excludeReason ?? 'user']);
+
+/** Причина — по желанию: она нужна отчёту для врача, а не расчёту. Не выбрана —
+ *  «исключён вручную». Беременности, кормления и таблеток здесь нет намеренно:
+ *  это не случай одного цикла, а период, и для него в данных свой CycleEpisode. */
+const REASON_OPTIONS: { value: CycleExcludeReason; label: string }[] = [
+  { value: 'illness', label: 'Болезнь' },
+  { value: 'data_gaps', label: 'Пропущены отметки' },
+  { value: 'emergency_contraception', label: 'Экстренная контрацепция' },
+];
+
+function CycleSheet({
+  cycle,
+  eligible,
+  onClose,
+}: {
+  cycle: YearCycleSummary;
+  eligible: boolean;
+  onClose: () => void;
+}) {
+  const [reason, setReason] = useState<CycleExcludeReason | undefined>(undefined);
+
+  async function save(excluded: boolean) {
+    // «Снова считать» — это «решения нет», а не «считать всегда»: undefined
+    // возвращает цикл под общие правила.
+    await putOverride(cycle.startDate, {
+      excluded: excluded ? 1 : undefined,
+      excludeReason: excluded ? (reason ?? 'user') : undefined,
+    });
+    onClose();
+  }
+
+  return (
+    <Sheet
+      open
+      onClose={onClose}
+      title={t('Цикл с {date}', { date: formatRu(cycle.startDate) })}
+      subtitle={cycleDays(cycle)}
+    >
+      <div className="space-y-4 pb-2">
+        {cycle.excluded ? (
+          <>
+            <p className="text-sm leading-snug text-lh-text-secondary">
+              {t('Цикл не учитывается: {reason}. Отметки остались на месте.', { reason: excludeReason(cycle) })}
+            </p>
+            <Button className="w-full" onClick={() => void save(false)}>
+              {t('Снова считать')}
+            </Button>
+          </>
+        ) : (
+          <>
+            <p className="text-sm leading-snug text-lh-text-secondary">
+              {eligible
+                ? t('Прогноз, «Статистика» и средние числа в «Отчёте для врача» посчитаются без этого цикла. Отметки останутся на месте.')
+                : t('Прогноз и «Статистика» его и так не берут: длина сильно выбивается, часто — из-за пропущенных отметок. Можно убрать его и из средних чисел «Отчёта для врача».')}
+            </p>
+            <div role="group" aria-labelledby="cycle-reason">
+              <span id="cycle-reason" className={FIELD_CAPTION}>
+                {t('Причина — по желанию')}
+              </span>
+              {/* gap-y-3: зоны 44 у чипов 34px выступают вверх и вниз. */}
+              <div className="flex flex-wrap gap-x-2 gap-y-3">
+                {REASON_OPTIONS.map((o) => (
+                  <Chip
+                    key={o.value}
+                    active={reason === o.value}
+                    onClick={() => setReason(reason === o.value ? undefined : o.value)}
+                  >
+                    {t(o.label)}
+                  </Chip>
+                ))}
+              </div>
+            </div>
+            <Button className="w-full" onClick={() => void save(true)}>
+              {t('Не считать этот цикл')}
+            </Button>
+          </>
+        )}
+      </div>
+    </Sheet>
   );
 }
 

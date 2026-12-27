@@ -222,6 +222,34 @@ describe('deriveCycles', () => {
     expect(cycles[1].excluded).toBe(0);
   });
 
+  it('правка остаётся у цикла, когда уточнили его первый день', () => {
+    // Ключ правки — дата начала. Дописали забытый день — начало сдвинулось, и
+    // «не считать этот цикл» молча отваливалось.
+    const overrides = [
+      { startDate: '2026-01-30', excluded: 1 as const, createdAt: NOW, updatedAt: NOW },
+    ];
+    const cycles = deriveCycles({
+      days: [
+        ...cycle('2026-01-01', 5, 28),
+        ...cycle('2026-01-29', 5, 28), // в правке начало было 30 января
+        ...cycle('2026-02-26', 5, 28),
+      ],
+      overrides,
+      today: '2026-03-20',
+      now: NOW,
+    });
+    expect(cycles.map((c) => c.excluded)).toEqual([0, 1, 0]);
+
+    // Дальше недели это уже не тот же цикл.
+    const far = deriveCycles({
+      days: cycle('2026-02-07', 5, 28),
+      overrides,
+      today: '2026-03-01',
+      now: NOW,
+    });
+    expect(far[0].excluded).toBe(0);
+  });
+
   it('исключает циклы, пересекающиеся с эпизодом', () => {
     const episodes: CycleEpisode[] = [
       {

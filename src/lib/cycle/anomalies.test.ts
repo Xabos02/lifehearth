@@ -134,6 +134,13 @@ describe('detectAnomalies', () => {
     expect(kinds(cycles, daysFor(cycles))).not.toContain('infrequent');
   });
 
+  it('«не считать этот цикл» не превращает частые менструации в редкие', () => {
+    // Менструации были: из расчёта убрали длину цикла, а не сам факт.
+    const cycles = chain('2026-01-10', [38, 38, 38, 38, 38]);
+    for (const c of cycles.slice(1, 4)) c.excluded = 1;
+    expect(kinds(cycles, daysFor(cycles))).not.toContain('infrequent');
+  });
+
   it('на подавляющем методе про редкие менструации молчит', () => {
     const { cycles, days } = rareButTracked();
     expect(kinds(cycles, days, { onSuppressiveMethod: true })).not.toContain('infrequent');
