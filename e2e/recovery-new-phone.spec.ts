@@ -225,9 +225,11 @@ test.describe('переезд на новый телефон', () => {
     await page.route(WORKER_MATCH, makeServer().handle);
     await openApp(page, '/more/settings');
     await page.getByRole('button', { name: 'Включить синхронизацию' }).click();
-    // Ключ — так, как его видно на экране: группами по восемь знаков.
-    const shown = await page.getByRole('dialog').locator('p.font-mono').innerText();
-    expect(shown).toMatch(/^\S{8} \S{8} /);
+    // Ключ — так, как его видно на экране: группами по восемь знаков. Сначала
+    // дождаться: первое мгновение там «готовим…».
+    const onScreen = page.getByRole('dialog').locator('p.font-mono');
+    await expect(onScreen).toHaveText(/^\S{8} \S{8} /);
+    const shown = await onScreen.innerText();
     // Набранному руками клавиатура iPhone не мешает.
     await expect(page.getByPlaceholder('Вставьте содержимое файла')).toHaveAttribute('autocapitalize', 'none');
     await page.getByPlaceholder('Вставьте содержимое файла').fill(shown);
