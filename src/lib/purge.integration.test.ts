@@ -624,6 +624,28 @@ describe('чужое удаление навсегда не стирает то�
     },
   );
 
+  // Часы спешили, их поправили: время файла раньше окна отправки, сам он не уйдёт.
+  it('файл не уехал из-за сбитых часов — он доезжает с возвращённой записью, и второе удаление срабатывает', async () => {
+    const id = await shared();
+    vi.useFakeTimers({ toFake: ['Date'], now: Date.now() + 600_000 });
+    await sync(b).finally(() => vi.useRealTimers());
+    await addFile(b, id, 'новый');
+    await sync(b, a);
+    expect(await files(a, id)).toEqual(['скан']);
+    await kill(id);
+    onPush = async () => expect((await b.sync.unsentRecords()).map((r) => r.table)).toEqual(['notes']);
+    await sync(b);
+    onPush = null;
+    await sync(a);
+    for (const d of [a, b]) expect(await files(d, id)).toEqual(['новый', 'скан']);
+    await kill(id);
+    await sync(b, a);
+    for (const d of [a, b]) {
+      expect(await note(d, id)).toMatchObject({ content: '', deletedAt: expect.any(String) });
+      expect(await files(d, id)).toEqual([]);
+    }
+  });
+
   // Напоминание телефон снял, когда задача легла в корзину.
   it('задача возвращается из корзины с файлом — телефон снова ставит её напоминание', async () => {
     const { id } = await a.repo.create(a.db.tasks, {

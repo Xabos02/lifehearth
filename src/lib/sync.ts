@@ -612,6 +612,12 @@ async function pullPage(
               const kept = { ...local, deletedAt: null };
               await keep(name, kept, later(later(obj.updatedAt)));
               if (name === 'tasks') taskChanges.push({ before: local, after: kept });
+              // Файл мог и не уйти: часы переводили. Не дойдёт он — удалить запись смогут только здесь.
+              const missed = (r: Row) => partKind(r) === 'file' && !obj.prior?.files?.includes(r.id);
+              for (const p of parts) {
+                const rows = db.table<Row>(p.table).where(p.key).equals(obj.id).and(missed);
+                await rows.each((r) => void resend.push({ table: p.table, id: r.id, at: r.updatedAt }));
+              }
             } else {
               await revive(name, obj);
               reread = true; // остальные её файлы здесь уже стёрты
@@ -965,7 +971,9 @@ export async function unsentRecords(): Promise<Unsent[]> {
         if (remoteApplied.get(`${c.accountId}:${table}:${id}`) !== at) out.push({ table, id, at });
       });
   }
-  for (const m of c.resend ?? []) if (m.at < c.lastPushAt && !out.some((r) => r.id === m.id)) out.push(m);
+  for (const m of c.resend ?? []) {
+    if (m.at < c.lastPushAt && !CHUNK_TABLES.some((n) => n === m.table) && !out.some((r) => r.id === m.id)) out.push(m);
+  }
   return out;
 }
 
