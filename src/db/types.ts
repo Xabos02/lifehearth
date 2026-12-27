@@ -6,8 +6,8 @@ export interface BaseEntity {
   updatedAt: string; // обновляется при каждой записи
   deletedAt: string | null;
   // Удалена навсегда: содержимого больше нет, осталась пометка для остальных
-  // устройств. Равна updatedAt этой строки; не равна — в неё писали позже, и
-  // пометка ничего не значит. Спрашивать только через isPurged (db/purge.ts).
+  // устройств. Равна updatedAt этой строки; не равна — в неё писали позже.
+  // Спрашивать только через isPurged и isHollow (db/purge.ts).
   purgedAt?: string;
 }
 
