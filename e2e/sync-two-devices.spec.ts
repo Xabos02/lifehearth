@@ -812,6 +812,22 @@ const stored = (page: Page, id: string) =>
       live: new Set(files.filter((f) => !f.deletedAt).map((f) => f.fileId)).size,
     };
   }, id);
+const cards = (page: Page) => page.getByText(/^Фото \d+\.jpg$/);
+/** Выделить фото так, как это делает долгое нажатие. */
+const pick = (page: Page, i: number) =>
+  page.locator('.note-editor').evaluate((el, i) => {
+    const r = document.createRange();
+    r.selectNode(el.querySelectorAll('img')[i]);
+    getSelection()!.removeAllRanges();
+    getSelection()!.addRange(r);
+  }, i);
+/** Открыть старую заметку с восемью фото и дождаться их переезда. */
+async function openMoved(page: Page) {
+  const id = await oldHeavyNote(page, 8);
+  await page.goto(`/notes/${id}`);
+  await expect.poll(() => stored(page, id)).toMatchObject({ links: 8, live: 8 });
+  return { id, made: await seen(page) };
+}
 
 test('старую тяжёлую заметку просто открыли — фото те же, и она наконец уходит на второе устройство', async ({ browser }) => {
   const server = makeServer();
@@ -837,4 +853,49 @@ test('старую тяжёлую заметку просто открыли —
 
   await ctxA.close();
   await ctxB.close();
+});
+
+test('фото убрали — карточкой под заметкой оно не встаёт; отмена возвращает его целым', async ({ browser }) => {
+  const ctx = await browser.newContext();
+  const page = await device(ctx, makeServer(), randomRawKey());
+  const { id, made } = await openMoved(page);
+  await page.locator('.note-editor').press('ControlOrMeta+End');
+  await pick(page, 2);
+  await page.keyboard.press('Delete');
+  await expect.poll(() => stored(page, id)).toMatchObject({ links: 7, live: 7 });
+  await expect(cards(page)).toHaveCount(0);
+  await page.keyboard.press('ControlOrMeta+Z');
+  await expect.poll(() => stored(page, id)).toMatchObject({ links: 8, live: 8 });
+  expect(await seen(page)).toEqual(made);
+  await ctx.close();
+});
+
+test('на прежней версии фото вырезали и вставили — после правки здесь оно остаётся карточкой, а не пропадает', async ({ browser }) => {
+  // Прежняя версия ссылку при вставке теряет: в тексте остаётся превью. Полный
+  // снимок обязан дожить — первая же буква здесь не считает его убранным.
+  const ctx = await browser.newContext();
+  const page = await device(ctx, makeServer(), randomRawKey());
+  const { id } = await openMoved(page);
+  await expect(cards(page)).toHaveCount(0);
+
+  // Правка с того устройства приходит в открытую заметку.
+  await page.evaluate(async (id) => {
+    const { db } = await import('/src/db/db.ts');
+    const note = (await db.notes.get(id))!;
+    await db.notes.update(id, {
+      content: note.content.replace(/ data-photo="p-[0-9a-f]{40}"/, ''),
+      updatedAt: new Date(Date.now() + 1000).toISOString(),
+    });
+  }, id);
+  await expect(cards(page)).toHaveCount(1);
+  await page.waitForTimeout(1100); // правка здесь — позже той
+  await page.locator('.note-editor').press('ControlOrMeta+End');
+  await page.keyboard.type('Дописано здесь');
+  await expect
+    .poll(() => page.evaluate(async (id) => (await (await import('/src/db/db.ts')).db.notes.get(id))!.content.includes('Дописано здесь'), id))
+    .toBe(true);
+  await page.waitForTimeout(500);
+  expect(await stored(page, id)).toMatchObject({ links: 7, live: 8 });
+  await expect(cards(page)).toHaveCount(1);
+  await ctx.close();
 });

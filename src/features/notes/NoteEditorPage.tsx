@@ -63,6 +63,7 @@ import {
   dataUrlToBlob,
   lightenHtml,
   lightenNote,
+  markPhotos,
   photoLinks,
   type MovedPhoto,
 } from '../../lib/notePhotos';
@@ -254,6 +255,10 @@ export function NoteEditorPage() {
   // Полный снимок показываем поверх него, в srcset: в заметку он не попадает
   // (sanitize выбрасывает), а src остаётся тем, что ляжет в базу.
   const photoUrlsRef = useRef(new Map<string, string>());
+  /** Ссылки на фото в содержимом, которое редактор загрузил или записал. Фото,
+   *  которого среди них больше нет, убрали здесь — поэтому набор обновляется при
+   *  каждой подмене содержимого, а не только при записи. */
+  const linksRef = useRef(new Set<string>());
 
   const [pinned, setPinned] = useState(false);
   const [saved, setSaved] = useState(false);
@@ -418,12 +423,13 @@ export function NoteEditorPage() {
     };
   }, [showPhotos]);
 
-  /** Фото — в куски, если записанный текст тяжёлый.
+  /** Фото — в куски, если записанный текст тяжёлый, и отметки об убранных и
+   *  вернувшихся. content — то, что лежит в базе и на экране.
    *
    *  Снимки, переехавшие в куски, подменяем и в редакторе, и в истории отмен:
    *  иначе каждое автосохранение несло бы их в тексте и переводило заново. */
   const settlePhotos = useCallback(
-    async () => {
+    async (content: string) => {
       const id = savedIdRef.current;
       const at = knownAtRef.current;
       if (!id || !at) return;
@@ -443,6 +449,9 @@ export function NoteEditorPage() {
             img.setAttribute('src', p.preview);
           }
         }
+        const was = linksRef.current;
+        linksRef.current = photoLinks(moved?.content ?? content);
+        await markPhotos(id, was, linksRef.current);
       } catch {
         // Заметка уже записана, какой была: кончилось место — останется тяжёлой,
         // и об этом скажет «Главная». Следующее сохранение попробует снова.
@@ -494,9 +503,10 @@ export function NoteEditorPage() {
           editorRef.current.innerHTML = sanitizeNoteHtml(marked.parse(raw, { async: false }) as string);
           dirtyRef.current = true;
         }
+        linksRef.current = photoLinks(raw);
         // Старая тяжёлая заметка переезжает при открытии — в очереди записей,
         // чтобы не разойтись с первым же сохранением.
-        savingRef.current = savingRef.current.then(settlePhotos);
+        savingRef.current = savingRef.current.then(() => settlePhotos(raw));
       }
     });
     return () => {
@@ -536,6 +546,7 @@ export function NoteEditorPage() {
       return;
     }
     el.innerHTML = sanitizeNoteHtml(liveNote.content || '');
+    linksRef.current = photoLinks(liveNote.content || '');
     history.reset();
     knownAtRef.current = liveNote.updatedAt;
     setEditedAt(liveNote.updatedAt);
@@ -605,7 +616,7 @@ export function NoteEditorPage() {
           dropUnsaved();
           setSaved(true);
         }
-        await settlePhotos();
+        await settlePhotos(content);
       } catch {
         // Не молчим: на экране текст цел, и человек должен знать, что его надо
         // сохранить ещё раз (или освободить место), а не закрывать заметку.
