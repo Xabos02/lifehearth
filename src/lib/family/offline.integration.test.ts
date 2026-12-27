@@ -501,7 +501,7 @@ describe('общее дело, изменённое без связи', () => {
     await updateFamilyTask(F, id, { title: 'Моё' });
     await settled();
     expect(await bob.task(id)).not.toHaveProperty('unsent');
-    await bob.edit(id, { notes: 'от Боба', unsent: { title: { was: 'Моё', at: '2099-01-01T00:00:00.000Z' } } });
+    await bob.edit(id, { notes: 'от Боба', unsent: { title: { was: 'Моё', seq: 1, at: '2099-01-01T00:00:00.000Z' } } });
     await until(async () => (await mine(id))?.notes === 'от Боба', 'правка Боба');
     expect((await mine(id))?.unsent).toBeUndefined();
   });
@@ -602,6 +602,25 @@ describe('общее дело: правка дошла, ответ потеря�
     await settled();
     expect((await mine(id))?.title).toBe('Моё');
     expect((await bob.task(id)).title).toBe('Моё');
+  });
+
+  it('связь моргнула, и та же история пришла второй раз: моя правка остаётся', async () => {
+    const id = await shared();
+    PhoneWS.last!.dead = true;
+    await updateFamilyTask(F, id, { title: 'Моё' });
+    offline();
+    await sleep(5);
+    await bob.edit(id, { notes: 'от Боба' });
+    net = true;
+    await sleep(5);
+    PhoneWS.holdFrom = 'ready'; // история применилась, отправить своё не успели
+    chat.connectFamily(F);
+    await until(async () => (await mine(id))?.notes === 'от Боба', 'сведение');
+    offline();
+    PhoneWS.holdFrom = null;
+    await online();
+    expect(await mine(id)).toMatchObject({ title: 'Моё', notes: 'от Боба' });
+    expect(await bob.task(id)).toMatchObject({ title: 'Моё', notes: 'от Боба' });
   });
 
   it('правка до него не дошла: его версия её не отменяет', async () => {

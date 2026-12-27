@@ -21,7 +21,7 @@ export function noteUnsent(local: FamilyTask, changes: Partial<FamilyTask>, at: 
   for (const f of FIELDS) {
     if (f in changes && !same(changes[f], local[f])) {
       const before = unsent[f];
-      unsent[f] = before ? { ...before, own: [...(before.own ?? []), local[f]], at } : { was: local[f], at };
+      unsent[f] = before ? { ...before, own: [...(before.own ?? []), local[f]], at } : { was: local[f], seq: local.seq, at };
     }
   }
   return unsent;
@@ -81,12 +81,13 @@ export function mergeTask(
   const unsent: Unsent = {};
   for (const [f, u] of Object.entries(mine.unsent ?? {}) as [Field, NonNullable<Unsent[string]>][]) {
     if (same(mine[f], theirs[f])) continue; // уже у всех
-    if (undone && u.sent && from.at > u.at && f !== 'deletedAt') continue; // удалённое вернуть нельзя
+    // theirs.seq > u.seq: ту же версию сервер присылает и второй раз, если связь моргнула.
+    if (undone && u.sent && theirs.seq > u.seq && from.at > u.at && f !== 'deletedAt') continue; // удалённое вернуть нельзя
     if (theirsChanged(f) && (from.at > u.at || (!from.self && same(mine[f], u.was)))) continue;
-    unsent[f] = { ...u, was: theirs[f] };
+    unsent[f] = { ...u, was: theirs[f], seq: theirs.seq };
   }
   for (const f of FIELDS) {
-    if (!mine.unsent?.[f] && !same(mine[f], theirs[f]) && from.replaced(f, theirs[f])) unsent[f] = { was: theirs[f], at: from.at };
+    if (!mine.unsent?.[f] && !same(mine[f], theirs[f]) && from.replaced(f, theirs[f])) unsent[f] = { was: theirs[f], seq: theirs.seq, at: from.at };
   }
   if (mine.deletedAt && !theirs.deletedAt && (!from.self || from.at > mine.deletedAt)) {
     if (CONTENT.some((f) => !same(theirs[f], mine[f]) && theirsChanged(f))) delete unsent.deletedAt;
@@ -94,7 +95,7 @@ export function mergeTask(
   if (theirs.deletedAt && !mine.deletedAt) {
     const removed = theirs.deletedAt;
     if (!CONTENT.some((f) => unsent[f] && (!from.self || unsent[f].at > removed))) return theirs;
-    unsent.deletedAt = { was: theirs.deletedAt, at: unsentAt(mine)! };
+    unsent.deletedAt = { was: theirs.deletedAt, seq: theirs.seq, at: unsentAt(mine)! };
   }
   return withMine(theirs, mine, unsent);
 }
@@ -105,7 +106,7 @@ export function mergeTask(
 export function confirmTask(mine: FamilyTask, echo: FamilyTask, at: string): FamilyTask {
   const unsent: Unsent = {};
   for (const f of FIELDS) {
-    if (!same(mine[f], echo[f])) unsent[f] = { was: echo[f], at: mine.unsent?.[f]?.at ?? at };
+    if (!same(mine[f], echo[f])) unsent[f] = { was: echo[f], seq: echo.seq, at: mine.unsent?.[f]?.at ?? at };
   }
   return withMine(echo, mine, unsent);
 }
