@@ -441,11 +441,16 @@ export function CycleSettingsPage() {
               checked={s.integrations.calendarMarks}
               onChange={(v) => setIntegration('calendarMarks', v)}
             />
-            {/* Тумблер «Сравнение с энергией» здесь стоял с обещанием, которое
-                нечем выполнить: дневных отметок энергии в приложении нет —
-                раздел «Энергия» хранит способы восстановления, а не уровень по
-                дням. Флаг energyCorrelation остаётся в схеме на случай, если
-                дневник энергии появится; из интерфейса обещание убрано. */}
+            {/* Числа видны только внутри раздела, за его кодом: «Энергия»,
+                «Статистика» и отчёт о цикле не знают (privacy.test.ts). */}
+            <ToggleRow
+              label={t('Силы по дням цикла')}
+              hint={t(
+                'Средняя отметка сил в дни менструации, перед ней и в остальные дни. Только ваши числа, без выводов и советов.',
+              )}
+              checked={s.integrations.energyCorrelation}
+              onChange={(v) => setIntegration('energyCorrelation', v)}
+            />
             <ToggleRow
               label={t('Привычки по дням цикла')}
               hint={t(
