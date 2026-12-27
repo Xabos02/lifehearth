@@ -77,7 +77,9 @@ export async function saveOwnMeasure(id: string | null, title: string, unit: str
 /** Показатель уходит вместе с целью и замерами и без содержимого: удалённые
  *  строки остаются в базе и в копии файлом. Замеры — первыми и разом:
  *  приложение закрывают, едва показатель пропал с экрана, и недоудалённое потом
- *  нечем было бы убрать. */
+ *  нечем было бы убрать.
+ *  ponytail: замер, записанный на другом устройстве до обмена, в базе остаётся,
+ *  хоть его и не видно; дочищать при приёме, когда sync.ts откроют. */
 export async function removeOwnMeasure(id: string): Promise<void> {
   const deletedAt = now();
   const logs = await db.metricLogs.where('metricId').equals(id).toArray();
@@ -88,30 +90,36 @@ export async function removeOwnMeasure(id: string): Promise<void> {
 
 export interface MeasureGoal {
   target: number;
-  /** Сколько было, когда цель ставили: в какую сторону к ней идут.
-   *  ponytail: снимок, а не ссылка на замер. Был опечаткой и его исправили по
-   *  другую сторону цели — «цель достигнута» снимается заново поставленной. */
-  from: number;
+  /** «Не меньше» (сон, шаги) или «не больше». Выбирает человек: из нынешнего
+   *  числа не угадать — цель, перевыполненная сегодня, завтра читалась бы
+   *  наоборот. */
+  atLeast: boolean;
 }
 
 export function goalOf(rows: Metric[], metricId: string): MeasureGoal | null {
   const g = rows.find((m) => m.id === goalId(metricId) && !m.deletedAt);
-  return g && g.targetValue !== null ? { target: g.targetValue, from: g.currentValue } : null;
+  return g && g.targetValue !== null ? { target: g.targetValue, atLeast: g.unit !== '≤' } : null;
 }
 
 /** Поставить, сменить или снять (null) цель. Своей строкой, а не в targetValue
  *  замера: ту каждое устройство заводит само, первым замером и с пустой целью
  *  (ensureMetric), — новый телефон, подключённый позже, стёр бы поставленную. */
-export async function setMeasureGoal(metricId: string, target: number | null, from: number): Promise<void> {
-  if (target === null) return remove(db.metrics, goalId(metricId));
-  await createWithId(db.metrics, goalId(metricId), { title: '', unit: '', currentValue: from, targetValue: target, color: '', sortOrder: 0 });
+export async function setMeasureGoal(metricId: string, goal: MeasureGoal | null): Promise<void> {
+  if (!goal) return remove(db.metrics, goalId(metricId));
+  await createWithId(db.metrics, goalId(metricId), {
+    title: '',
+    unit: goal.atLeast ? '≥' : '≤',
+    currentValue: 0,
+    targetValue: goal.target,
+    color: '',
+    sortOrder: 0,
+  });
 }
 
 /** Сколько осталось до цели; 0 — дошли. Меньше половины шага, с которым число
  *  показывают (у сна — минута), — тоже дошли: «осталось 0 мин» не бывает. */
 export function goalLeft(def: MeasureDef, goal: MeasureGoal, now: number): number {
-  const side = Math.sign(goal.target - goal.from);
-  const left = side ? (goal.target - now) * side : Math.abs(goal.target - now);
+  const left = goal.atLeast ? goal.target - now : now - goal.target;
   const step = def.key === 'sleep' ? 1 / 60 : 10 ** -def.decimals;
   return left < step / 2 ? 0 : left;
 }
@@ -248,6 +256,15 @@ export function measureTrend(logs: MetricLog[], today: string, windowDays = 30):
   const week = alive.filter((l) => l.date >= addDaysKey(today, -6));
   const avg7 = week.length ? week.reduce((s, l) => s + l.value, 0) / week.length : null;
   return { last, delta30, deltaPrev, avg7, series };
+}
+
+/** Среднее за срок. У своего показателя точность — по его же замерам и ещё
+ *  знак: «среднее 10 611,333 шага» никто не мерил. */
+export function measureAverage(series: { value: number }[], def: MeasureDef): number {
+  const mean = series.reduce((sum, p) => sum + p.value, 0) / series.length;
+  if (!def.own) return mean;
+  const digits = Math.max(...series.map((p) => String(p.value).split('.')[1]?.length ?? 0));
+  return Number(mean.toFixed(Math.min(digits + 1, def.decimals)));
 }
 
 /** Число, которое карточка показывает крупно; от него же считается цель. У сна

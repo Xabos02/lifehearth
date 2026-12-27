@@ -4,7 +4,7 @@ import type { Habit, Task } from '../db/types';
 import { formatKm, kindLabel } from '../features/health/workoutText';
 import { shownWorkouts } from '../features/health/workoutRepo';
 import { byType, sessionCount, totals } from '../features/health/workoutStats';
-import { formatMeasure, MEASURES, measureTitle, measureTrend, measureUnit, ownMeasures, type MeasureDef } from '../features/health/measures';
+import { formatMeasure, measureAverage, MEASURES, measureTitle, measureTrend, measureUnit, ownMeasures, type MeasureDef } from '../features/health/measures';
 import { formatDayRange, formatRu, todayKey, toKey } from './dates';
 import { formatDuration } from './duration';
 import { averageOver, formatAvg, levelByDate, windowDates } from './energy';
@@ -156,7 +156,7 @@ export async function buildReport(): Promise<Report> {
     const title = defs.length > 1 ? t('Давление') : measureTitle(def);
     const line = `- ${title}: **${measureText(defs, trends.map((x) => x.last!.value))}** (${formatDayRange(last.date, last.date, { year: true })})`;
     // Среднее — только когда за окно больше одного замера: иначе это он сам.
-    const avg = trends.map((x) => x.series.reduce((sum, p) => sum + p.value, 0) / x.series.length);
+    const avg = trends.map((x, i) => measureAverage(x.series, defs[i]));
     // В вопросе перед отправкой они внутри фразы: встроенные — строчными, свои — как написаны.
     measures.push(def.own ? title : title.toLowerCase());
     measureLines.push(trends.every((x) => x.series.length > 1) ? `${line}, ${t('в среднем за 30 дней {v}', { v: measureText(defs, avg) })}` : line);

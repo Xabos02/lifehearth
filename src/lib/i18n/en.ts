@@ -2092,6 +2092,8 @@ export const EN: Record<string, string> = {
   '{d} за это время': '{d} over this period',
   'замеров: {n}': 'entries: {n}',
   'Поставить': 'Set',
+  'Не меньше': 'At least',
+  'Не больше': 'At most',
   'Убрать цель': 'Remove goal',
   'цель достигнута': 'goal reached',
   'до цели осталось {v}': '{v} to goal',

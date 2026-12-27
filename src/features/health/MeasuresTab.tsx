@@ -4,12 +4,13 @@ import { db } from '../../db/db';
 import { Sheet } from '../../components/ui/Sheet';
 import { Button } from '../../components/ui/Button';
 import { Field, Input } from '../../components/ui/Input';
+import { SegmentedControl } from '../../components/ui/SegmentedControl';
 import type { LucideIcon } from 'lucide-react';
 import { ICON } from '../../components/ui/icons';
 import { GFaChevronRight, GFaGaugeSimple, GFaHeart, GFaMoon, GFaPlus, GFaWeightScale } from '../../components/ui/glyphs';
 import { getLang, t } from '../../lib/i18n';
 import { formatRu, isDateKey, todayKey } from '../../lib/dates';
-import { parseDecimal, parseHours, parseHoursMinutes, splitHours } from '../../lib/decimal';
+import { parseDecimal, parseHoursMinutes, splitHours } from '../../lib/decimal';
 import type { MetricLog } from '../../db/types';
 import { useLoaded } from '../../hooks/useLoaded';
 import { MeasureHistory } from './MeasureHistory';
@@ -408,10 +409,8 @@ function Sparkline({ values, className, dot = false }: { values: number[]; class
   );
 }
 
-/** Что набрано в полях показателя → число; NaN — ещё не число. Сон на
- *  компьютере пишут и одним полем: «7:30», «7,5». */
-const typed = (def: MeasureDef, raw: string, raw2: string) =>
-  def.key !== 'sleep' ? parseDecimal(raw) : /\D/.test(raw) && !raw2 ? parseHours(raw) : parseHoursMinutes(raw, raw2);
+/** Что набрано в полях показателя → число; NaN — ещё не число. */
+const typed = (def: MeasureDef, raw: string, raw2: string) => (def.key === 'sleep' ? parseHoursMinutes(raw, raw2) : parseDecimal(raw));
 const inRange = (v: number, d: MeasureDef) => Number.isFinite(v) && v >= d.min && v <= d.max;
 
 /** Записанное значение — в поля: у сна часы и минуты, у остальных одно. */
@@ -453,7 +452,12 @@ function ValueFields({
           inputMode={sleep || bp ? 'numeric' : 'decimal'}
           autoFocus
           value={raw}
-          onChange={(e: ChangeEvent<HTMLInputElement>) => onRaw(bp ? digits(e) : typedText(e))}
+          onChange={(e: ChangeEvent<HTMLInputElement>) => {
+            const next = bp ? digits(e) : typedText(e);
+            onRaw(next);
+            // «7:30» одним полем: подставленные минуты больше ни при чём.
+            if (sleep && /\D/.test(next)) onRaw2('');
+          }}
           onClear={() => onRaw('')}
           placeholder={def.placeholder === undefined ? '' : String(def.placeholder)}
         />
@@ -545,25 +549,36 @@ function MeasureForm({ def, fixedDay, onClose }: { def: MeasureDef; fixedDay?: s
   );
 }
 
-/** Цель показателя. Направление — от нынешнего числа: снижать или набирать. */
+type Side = 'min' | 'max';
+
+/** Цель показателя. Сторона подставляется по нынешнему числу (сон — всегда «не
+ *  меньше»), пока человек не выбрал сам. */
 function GoalForm({ def, goal, trend, onClose }: { def: MeasureDef; goal: MeasureGoal | null; trend: MeasureTrend; onClose: () => void }) {
   const [[was, was2]] = useState(() => asFields(goal?.target, def));
   const [raw, setRaw] = useState(was);
   const [raw2, setRaw2] = useState(was2);
-  useUnsaved([raw, raw2]);
+  const [side, setSide] = useState<Side | null>(null);
+  useUnsaved([raw, raw2, side]);
   const target = typed(def, raw, raw2);
-  const from = measureNow(def, trend) ?? trend.last?.value ?? 0;
-  const set = async (v: number | null) => {
-    // Цель та же — и направление прежнее: от достигнутой «сколько было» уже по
-    // другую сторону.
-    if (v !== null && raw === was && raw2 === was2) return onClose();
-    await setMeasureGoal(def.id, v, from);
+  const now = measureNow(def, trend) ?? trend.last?.value ?? 0;
+  const same = goal !== null && raw === was && raw2 === was2;
+  const atLeast = side ? side === 'min' : same ? goal.atLeast : def.key === 'sleep' || target > now;
+  const set = async (next: MeasureGoal | null) => {
+    await setMeasureGoal(def.id, next);
     onClose();
   };
   return (
     <div className="space-y-4 pb-2">
       <ValueFields def={def} label={t('Цель')} raw={raw} raw2={raw2} onRaw={setRaw} onRaw2={setRaw2} />
-      <Button className="w-full" disabled={!inRange(target, def)} onClick={() => void set(target)}>
+      <SegmentedControl<Side>
+        options={[
+          { value: 'min', label: t('Не меньше') },
+          { value: 'max', label: t('Не больше') },
+        ]}
+        value={atLeast ? 'min' : 'max'}
+        onChange={setSide}
+      />
+      <Button className="w-full" disabled={!inRange(target, def)} onClick={() => void set({ target, atLeast })}>
         {t('Сохранить')}
       </Button>
       {goal && (

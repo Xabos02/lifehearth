@@ -8,6 +8,7 @@ import {
   goalOf,
   lineRuns,
   logMeasure,
+  measureAverage,
   measureDef,
   measureLogId,
   measureOn,
@@ -185,44 +186,39 @@ describe('цель', () => {
   });
 
   it('осталось 2,4 кг; дошли или перешли — ноль, откатились — снова осталось', () => {
-    const down = { target: 76, from: 80 };
-    expect(measureText(goalLeft(weight, down, 78.4), weight)).toBe('2,4\u00A0кг');
-    expect(goalLeft(weight, down, 76)).toBe(0);
-    expect(goalLeft(weight, down, 75.2)).toBe(0);
-    expect(goalLeft(weight, down, 76.3)).toBeCloseTo(0.3, 6);
+    const most = { target: 76, atLeast: false };
+    expect(measureText(goalLeft(weight, most, 78.4), weight)).toBe('2,4\u00A0кг');
+    expect(goalLeft(weight, most, 76)).toBe(0);
+    expect(goalLeft(weight, most, 75.2)).toBe(0);
+    expect(goalLeft(weight, most, 76.3)).toBeCloseTo(0.3, 6);
     // Набирающему вес — в другую сторону.
-    expect(goalLeft(weight, { target: 80, from: 76 }, 78)).toBe(2);
-    expect(goalLeft(weight, { target: 80, from: 76 }, 81)).toBe(0);
-  });
-
-  it('цель «держать как есть»: от неё считается в обе стороны', () => {
-    expect(goalLeft(weight, { target: 76, from: 76 }, 76)).toBe(0);
-    expect(goalLeft(weight, { target: 76, from: 76 }, 77)).toBe(1);
-    expect(goalLeft(weight, { target: 76, from: 76 }, 75)).toBe(1);
+    expect(goalLeft(weight, { target: 80, atLeast: true }, 78)).toBe(2);
+    expect(goalLeft(weight, { target: 80, atLeast: true }, 81)).toBe(0);
   });
 
   it('меньше половины шага показа — уже дошли: «осталось 0 мин» сна не бывает', () => {
     const sleep = measureDef('sleep');
-    expect(goalLeft(sleep, { target: 8, from: 6 }, 7.995)).toBe(0);
-    expect(measureText(goalLeft(sleep, { target: 8, from: 6 }, 7.2), sleep)).toBe('48\u00A0мин');
+    expect(goalLeft(sleep, { target: 8, atLeast: true }, 7.995)).toBe(0);
+    expect(measureText(goalLeft(sleep, { target: 8, atLeast: true }, 7.2), sleep)).toBe('48\u00A0мин');
   });
 
   it('ставится, меняется и снимается', async () => {
-    await setMeasureGoal('health:weight', 76, 80);
-    expect(goalOf(await db.metrics.toArray(), 'health:weight')).toEqual({ target: 76, from: 80 });
-    await setMeasureGoal('health:weight', 74, 78);
-    expect(goalOf(await db.metrics.toArray(), 'health:weight')).toEqual({ target: 74, from: 78 });
-    await setMeasureGoal('health:weight', null, 78);
-    expect(goalOf(await db.metrics.toArray(), 'health:weight')).toBeNull();
+    const goal = async () => goalOf(await db.metrics.toArray(), 'health:weight');
+    for (const g of [{ target: 76, atLeast: false }, { target: 80, atLeast: true }]) {
+      await setMeasureGoal('health:weight', g);
+      expect(await goal()).toEqual(g);
+    }
+    await setMeasureGoal('health:weight', null);
+    expect(await goal()).toBeNull();
   });
 
   it('строка замера, заведённая позже другим устройством, цель не стирает', async () => {
-    await setMeasureGoal('health:weight', 76, 80);
+    await setMeasureGoal('health:weight', { target: 76, atLeast: false });
     // Новый телефон до подключения: своя строка «Вес» с пустой целью и более
     // поздней меткой. При обмене побеждает она — и прежде уносила бы цель.
     await logMeasure('weight', '2026-09-20', 78);
     expect((await db.metrics.get('health:weight'))?.targetValue).toBeNull();
-    expect(goalOf(await db.metrics.toArray(), 'health:weight')).toEqual({ target: 76, from: 80 });
+    expect(goalOf(await db.metrics.toArray(), 'health:weight')).toEqual({ target: 76, atLeast: false });
   });
 });
 
@@ -264,8 +260,8 @@ describe('свой показатель', () => {
     await saveOwnMeasure(null, 'Талия', 'см');
     const [waist] = await own();
     await logMeasure('weight', '2026-09-20', 78);
-    await setMeasureGoal(waist.id, 80, 85);
-    await setMeasureGoal('health:weight', 76, 78);
+    await setMeasureGoal(waist.id, { target: 80, atLeast: false });
+    await setMeasureGoal('health:weight', { target: 76, atLeast: false });
     expect((await own()).map((d) => d.title)).toEqual(['Талия']);
     await logMeasure(waist, '2026-01-10', 85);
     await logMeasure('weight', '2026-01-10', 78);
@@ -301,6 +297,18 @@ describe('свой показатель', () => {
     const logs = await db.metricLogs.toArray();
     expect(logs.map((l) => formatMeasure(l.value, tsh)).sort()).toEqual(['0,004', '1,015']);
     expect(measureTrend(logs, '2026-01-11').deltaPrev).toBe(1.011);
+  });
+});
+
+describe('среднее', () => {
+  const series = (...values: number[]) => values.map((value) => ({ value }));
+  const own = { ...measureDef('weight'), own: true as const, decimals: 3 };
+
+  it('своего показателя — не точнее замеров больше чем на знак; встроенных — без округления', () => {
+    expect(measureAverage(series(12_500, 10_333, 9_001), own)).toBe(10_611.3);
+    expect(measureAverage(series(82, 83), own)).toBe(82.5);
+    expect(measureAverage(series(0.004, 0.005), own)).toBe(0.005);
+    expect(measureAverage(series(7, 7.5, 7.5), measureDef('sleep'))).toBeCloseTo(22 / 3, 10);
   });
 });
 

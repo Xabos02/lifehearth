@@ -26,8 +26,12 @@ export function parseHours(raw: string): number {
 
 /** Часы и минуты двумя полями → часы: на цифровой клавиатуре iPhone двоеточия
  *  нет, и «7:30» одним полем не набрать. Пустое поле рядом с заполненным —
- *  ноль; оба пустые или 60 минут — ещё не число. */
+ *  ноль; оба пустые или 60 минут — ещё не число. На компьютере пишут и всё в
+ *  первое: две цифры после знака — минуты («7:30», «7.30»), одна — дробь («7,5»). */
 export function parseHoursMinutes(h: string, m: string): number {
+  if (!m && /^\d{1,2}[.,]\d$/.test(h)) return parseDecimal(h);
+  const time = m ? null : /^(\d{1,2})[.,:](\d\d)$/.exec(h);
+  if (time) [, h, m] = time;
   if (!(h || m) || !/^\d{0,2}$/.test(h) || !/^(?:[0-5]?\d)?$/.test(m)) return NaN;
   return Number(h) + Number(m) / 60;
 }

@@ -95,6 +95,8 @@ test('цель по весу: линия на графике и «до цели 
   const goal = page.getByRole('button', { name: /^Цель/ });
   await goal.click();
   await sheet(page).getByLabel('Цель, кг').fill('75,6');
+  // Направление подставлено по нынешнему весу, но видно и меняется.
+  await expect(sheet(page).getByRole('button', { name: 'Не больше' })).toHaveAttribute('aria-pressed', 'true');
   // Крестик не выбрасывает набранное молча.
   await sheet(page).getByRole('button', { name: 'Закрыть' }).click();
   expect(await answerConfirm(page, false)).toContain('Закрыть без сохранения?');
@@ -109,7 +111,7 @@ test('цель по весу: линия на графике и «до цели 
   await sheet(page).getByRole('button', { name: 'Сохранить' }).click();
   await expect(card).toContainText('цель достигнута');
 
-  // «Сохранить» без правок ничего не меняет: направление цели прежнее.
+  // «Сохранить» без правок ничего не меняет.
   await card.getByRole('button', { name: 'Вес', exact: true }).click();
   await goal.click();
   await sheet(page).getByRole('button', { name: 'Сохранить' }).click();
@@ -119,6 +121,35 @@ test('цель по весу: линия на графике и «до цели 
   await expect(goal).toContainText('Поставить');
   await sheet(page).getByRole('button', { name: 'Закрыть' }).click();
   await expect(card).not.toContainText('цел');
+});
+
+test('цель «не меньше»: перевыполненная сегодня завтра не «достигнута» при недоборе', async ({ page }) => {
+  await page.clock.setFixedTime(new Date(`${TODAY}T12:00:00`));
+  await openApp(page, '/more/health');
+  await page.evaluate(async () => {
+    const { logMeasure } = await import('/src/features/health/measures.ts');
+    await logMeasure('sleep', '2026-12-27', 8.5);
+  });
+  await page.getByRole('button', { name: 'Замеры' }).click();
+  const card = page.getByTestId('measure-sleep');
+  await card.getByRole('button', { name: 'Сон', exact: true }).click();
+  await page.getByRole('button', { name: /^Цель/ }).click();
+  await sheet(page).getByLabel('Часы').fill('8');
+  await expect(sheet(page).getByRole('button', { name: 'Не меньше' })).toHaveAttribute('aria-pressed', 'true');
+  await sheet(page).getByRole('button', { name: 'Сохранить' }).click();
+  await expect(card).toContainText('цель достигнута');
+  await page.getByTestId('measure-point').click();
+  await sheet(page).getByLabel('Часы').fill('6');
+  await sheet(page).getByRole('button', { name: 'Сохранить' }).click();
+  await expect(card).toContainText('до цели осталось 1 ч 30 м');
+
+  // Передумал — другая сторона, и открытая снова форма её помнит.
+  await page.getByRole('button', { name: /^Цель/ }).click();
+  await sheet(page).getByRole('button', { name: 'Не больше' }).click();
+  await sheet(page).getByRole('button', { name: 'Сохранить' }).click();
+  await expect(card).toContainText('цель достигнута');
+  await page.getByRole('button', { name: /^Цель/ }).click();
+  await expect(sheet(page).getByRole('button', { name: 'Не больше' })).toHaveAttribute('aria-pressed', 'true');
 });
 
 test('свой показатель: завести, записать, переименовать, удалить', async ({ page }) => {

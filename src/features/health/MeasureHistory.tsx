@@ -12,6 +12,7 @@ import {
   formatMeasure,
   goalText,
   lineRuns,
+  measureAverage,
   measureDays,
   measureNow,
   measureText,
@@ -70,7 +71,7 @@ export function MeasureHistory({ title, parts, goal, onEdit, onAdd, onGoal, onRe
     point &&
     [
       t('среднее {v}', {
-        v: text(trends.map(({ series }) => (series.length ? series.reduce((sum, p) => sum + p.value, 0) / series.length : null))),
+        v: text(trends.map(({ series }, i) => (series.length ? measureAverage(series, parts[i].def) : null))),
       }),
       change !== null && t('{d} за это время', { d: signed(change, measureText(Math.abs(change), def)) }),
       t('замеров: {n}', { n: inSpan.length }),
@@ -103,7 +104,7 @@ export function MeasureHistory({ title, parts, goal, onEdit, onAdd, onGoal, onRe
             data-testid="measure-point"
           >
             <span className="min-w-0">
-              <span className="block text-2xl font-light tabular-nums">{dayValue(point)}</span>
+              <span className="block text-2xl font-light tabular-nums wrap-anywhere">{dayValue(point)}</span>
               <span className="block text-xs text-lh-text-secondary">{dayText(point)}</span>
             </span>
             <GFaPen size={ICON.inline} className="shrink-0 text-lh-accent" />
