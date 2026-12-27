@@ -23,3 +23,18 @@ export function parseHours(raw: string): number {
   const time = /^(\d{1,2}):([0-5]\d)$/.exec(raw.trim());
   return time ? Number(time[1]) + Number(time[2]) / 60 : parseDecimal(raw);
 }
+
+/** Часы и минуты двумя полями → часы: на цифровой клавиатуре iPhone двоеточия
+ *  нет, и «7:30» одним полем не набрать. Пустое поле рядом с заполненным —
+ *  ноль; оба пустые или 60 минут — ещё не число. */
+export function parseHoursMinutes(h: string, m: string): number {
+  if (!(h || m) || !/^\d{0,2}$/.test(h) || !/^(?:[0-5]?\d)?$/.test(m)) return NaN;
+  return Number(h) + Number(m) / 60;
+}
+
+/** Обратно: часы → [часы, минуты]. До минут округляется вся длительность, а не
+ *  остаток отдельно: 6,995 ч давало «6 ч 60 м» вместо «7 ч». */
+export function splitHours(hours: number): [number, number] {
+  const total = Math.round(hours * 60);
+  return [Math.floor(total / 60), total % 60];
+}

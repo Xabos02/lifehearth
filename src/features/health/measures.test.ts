@@ -1,7 +1,24 @@
 import 'fake-indexeddb/auto';
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { MetricLog } from '../../db/types';
-import { MEASURES, formatMeasure, logMeasure, measureDef, measureTrend, parseMeasure } from './measures';
+import {
+  MEASURES,
+  formatMeasure,
+  goalLeft,
+  goalOf,
+  lineRuns,
+  logMeasure,
+  measureDef,
+  measureLogId,
+  measureOn,
+  measureText,
+  measureTrend,
+  ownMeasures,
+  removeMeasure,
+  removeOwnMeasure,
+  saveOwnMeasure,
+  setMeasureGoal,
+} from './measures';
 import { db } from '../../db/db';
 import { setLang } from '../../lib/i18n';
 
@@ -79,20 +96,6 @@ describe('тренд замера', () => {
   });
 });
 
-describe('набранное в поле', () => {
-  it('сон «7:30» — 7 часов 30 минут; «7,30» и «7,5» — как раньше, десятичные', () => {
-    expect(parseMeasure('7:30', 'sleep')).toBe(7.5);
-    expect(parseMeasure('0:45', 'sleep')).toBe(0.75);
-    expect(parseMeasure('7,30', 'sleep')).toBe(7.3);
-    expect(parseMeasure('7,5', 'sleep')).toBe(7.5);
-  });
-
-  it('недописанное и невозможное время — не число, у других замеров двоеточия нет', () => {
-    for (const s of ['7:', '7:3', '7:75', ':30', '7:30:10']) expect(parseMeasure(s, 'sleep'), s).toBeNaN();
-    expect(parseMeasure('78:30', 'weight')).toBeNaN();
-  });
-});
-
 describe('запись замера', () => {
   beforeEach(async () => {
     await Promise.all(db.tables.map((t) => t.clear()));
@@ -124,5 +127,163 @@ describe('замер не выдаёт по времени, какой это а
     await new Promise((r) => setTimeout(r, 5));
     await logMeasure('ferritin', '2026-09-26', 45);
     expect((await db.metrics.get('health:ferritin'))!.updatedAt).toBe(before);
+  });
+});
+
+const profileWeight = async () => (await db.settings.get('app'))?.profile?.weightKg;
+
+describe('правка и удаление старого замера', () => {
+  beforeEach(async () => {
+    await Promise.all(db.tables.map((t) => t.clear()));
+    await db.settings.put({ id: 'app' } as never);
+    await logMeasure('weight', '2026-09-01', 784); // выше предела — не запишется
+    await logMeasure('weight', '2026-09-01', 87);
+    await logMeasure('weight', '2026-09-20', 78.4);
+  });
+
+  it('опечатка месячной давности исправляется, профиль остаётся на последнем весе', async () => {
+    await logMeasure('weight', '2026-09-01', 78);
+    expect((await measureOn('health:weight', '2026-09-01'))?.value).toBe(78);
+    expect(await profileWeight()).toBe(78.4);
+  });
+
+  it('правка последнего веса доходит до профиля', async () => {
+    await logMeasure('weight', '2026-09-20', 77.9);
+    expect(await profileWeight()).toBe(77.9);
+  });
+
+  it('удалённый старый замер профиль не меняет, удалённый последний — отдаёт место прежнему', async () => {
+    await removeMeasure('health:weight', '2026-09-01');
+    expect(await profileWeight()).toBe(78.4);
+    await logMeasure('weight', '2026-09-10', 79);
+    await removeMeasure('health:weight', '2026-09-20');
+    expect(await profileWeight()).toBe(79);
+  });
+
+  it('двойник за тот же день со случайным id удаляется вместе с замером, а не всплывает на его месте', async () => {
+    // Так записывали версии до id «метрика + день»; синк привозит их до сих пор.
+    await db.metricLogs.put({ ...log('2026-09-20', 90, null, '2026-09-20T00:00:00Z'), id: 'random' });
+    await removeMeasure('health:weight', '2026-09-20');
+    expect(await measureOn('health:weight', '2026-09-20')).toBeNull();
+    expect(await profileWeight()).toBe(87);
+  });
+
+  it('за день с двойником виден и правится тот, что изменён позже', async () => {
+    await db.metricLogs.put({ ...log('2026-09-20', 90, null, '2099-01-01T00:00:00Z'), id: 'random' });
+    expect((await measureOn('health:weight', '2026-09-20'))?.value).toBe(90);
+  });
+});
+
+describe('цель', () => {
+  const weight = measureDef('weight');
+
+  beforeEach(async () => {
+    await Promise.all(db.tables.map((t) => t.clear()));
+  });
+
+  it('осталось 2,4 кг; дошли или перешли — ноль, откатились — снова осталось', () => {
+    const down = { target: 76, from: 80 };
+    expect(measureText(goalLeft(weight, down, 78.4), weight)).toBe('2,4\u00A0кг');
+    expect(goalLeft(weight, down, 76)).toBe(0);
+    expect(goalLeft(weight, down, 75.2)).toBe(0);
+    expect(goalLeft(weight, down, 76.3)).toBeCloseTo(0.3, 6);
+    // Набирающему вес — в другую сторону.
+    expect(goalLeft(weight, { target: 80, from: 76 }, 78)).toBe(2);
+    expect(goalLeft(weight, { target: 80, from: 76 }, 81)).toBe(0);
+  });
+
+  it('цель «держать как есть»: от неё считается в обе стороны', () => {
+    expect(goalLeft(weight, { target: 76, from: 76 }, 76)).toBe(0);
+    expect(goalLeft(weight, { target: 76, from: 76 }, 77)).toBe(1);
+    expect(goalLeft(weight, { target: 76, from: 76 }, 75)).toBe(1);
+  });
+
+  it('меньше половины шага показа — уже дошли: «осталось 0 мин» сна не бывает', () => {
+    const sleep = measureDef('sleep');
+    expect(goalLeft(sleep, { target: 8, from: 6 }, 7.995)).toBe(0);
+    expect(measureText(goalLeft(sleep, { target: 8, from: 6 }, 7.2), sleep)).toBe('48\u00A0мин');
+  });
+
+  it('ставится, меняется и снимается', async () => {
+    await setMeasureGoal('health:weight', 76, 80);
+    expect(goalOf(await db.metrics.toArray(), 'health:weight')).toEqual({ target: 76, from: 80 });
+    await setMeasureGoal('health:weight', 74, 78);
+    expect(goalOf(await db.metrics.toArray(), 'health:weight')).toEqual({ target: 74, from: 78 });
+    await setMeasureGoal('health:weight', null, 78);
+    expect(goalOf(await db.metrics.toArray(), 'health:weight')).toBeNull();
+  });
+
+  it('строка замера, заведённая позже другим устройством, цель не стирает', async () => {
+    await setMeasureGoal('health:weight', 76, 80);
+    // Новый телефон до подключения: своя строка «Вес» с пустой целью и более
+    // поздней меткой. При обмене побеждает она — и прежде уносила бы цель.
+    await logMeasure('weight', '2026-09-20', 78);
+    expect((await db.metrics.get('health:weight'))?.targetValue).toBeNull();
+    expect(goalOf(await db.metrics.toArray(), 'health:weight')).toEqual({ target: 76, from: 80 });
+  });
+});
+
+describe('свой показатель', () => {
+  const own = async () => ownMeasures(await db.metrics.toArray());
+
+  beforeEach(async () => {
+    await Promise.all(db.tables.map((t) => t.clear()));
+    await db.settings.put({ id: 'app' } as never);
+  });
+
+  it('заводится, принимает замеры и переименовывается, не теряя их', async () => {
+    await saveOwnMeasure(null, 'Талия', 'см');
+    const [waist] = await own();
+    expect(waist).toMatchObject({ title: 'Талия', unit: 'см', own: true });
+    await logMeasure(waist, '2026-09-20', 82.5);
+    await saveOwnMeasure(waist.id, 'Обхват талии', 'см');
+    const [renamed] = await own();
+    expect(renamed).toMatchObject({ id: waist.id, title: 'Обхват талии' });
+    expect((await measureOn(waist.id, '2026-09-20'))?.value).toBe(82.5);
+    // Вес профиля — только из веса.
+    expect(await profileWeight()).toBeUndefined();
+  });
+
+  it('число — как ввели, без хвоста нулей; тысячи — по языку; единицы может не быть', async () => {
+    await saveOwnMeasure(null, 'Сахар', 'ммоль/л');
+    await saveOwnMeasure(null, 'Шаги', '');
+    const [sugar, steps] = await own();
+    expect(measureText(5.45, sugar)).toBe('5,45\u00A0ммоль/л');
+    expect(measureText(82.5, sugar)).toBe('82,5\u00A0ммоль/л');
+    expect(measureText(12500, steps)).toBe('12\u00A0500');
+  });
+
+  it('разница показателя с двумя знаками не округляется до десятых', () => {
+    expect(measureTrend([log('2026-09-10', 5.45), log('2026-09-12', 5.5)], '2026-09-12').deltaPrev).toBe(0.05);
+  });
+
+  it('удалённый не показывается, а встроенные и цели своими не считаются', async () => {
+    await saveOwnMeasure(null, 'Талия', 'см');
+    const [waist] = await own();
+    await logMeasure('weight', '2026-09-20', 78);
+    await setMeasureGoal(waist.id, 80, 85);
+    await setMeasureGoal('health:weight', 76, 78);
+    expect((await own()).map((d) => d.title)).toEqual(['Талия']);
+    await logMeasure(waist, '2026-01-10', 85);
+    await logMeasure('weight', '2026-01-10', 78);
+    // Обещано «пропадут со всех ваших устройств» — в копии и обмене их тоже не остаётся.
+    await removeOwnMeasure(waist.id);
+    expect(await own()).toEqual([]);
+    const alive = [...(await db.metricLogs.toArray()), ...(await db.metrics.toArray())].filter((r) => !r.deletedAt);
+    expect(alive.filter((r) => r.id.includes(waist.id))).toEqual([]);
+    expect((await db.metricLogs.get(measureLogId('health:weight', '2026-01-10')))?.deletedAt).toBeNull();
+  });
+});
+
+describe('линия графика', () => {
+  it('рвётся там, где замеров не было дольше просвета; одиночный замер — свой кусок', () => {
+    const p = (date: string) => ({ date, value: 1 });
+    const runs = lineRuns([p('2026-01-01'), p('2026-01-08'), p('2026-01-15'), p('2026-03-01'), p('2026-05-01'), p('2026-05-02')], 14);
+    expect(runs.map((r) => r.map((x) => x.date))).toEqual([
+      ['2026-01-01', '2026-01-08', '2026-01-15'],
+      ['2026-03-01'],
+      ['2026-05-01', '2026-05-02'],
+    ]);
+    expect(lineRuns([], 14)).toEqual([]);
   });
 });

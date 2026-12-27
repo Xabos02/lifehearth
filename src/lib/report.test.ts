@@ -1,7 +1,7 @@
 import 'fake-indexeddb/auto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { db } from '../db/db';
-import { logMeasure } from '../features/health/measures';
+import { logMeasure, ownMeasures, saveOwnMeasure } from '../features/health/measures';
 import { setLang } from './i18n';
 import { buildReport } from './report';
 
@@ -115,6 +115,24 @@ describe('отчёт по всем разделам', () => {
     // По этим спискам экран говорит, что внутри, до отправки.
     expect(report.measures).toEqual(['Вес', 'Сон', 'Давление']);
     expect(report.money).toEqual([]);
+  });
+
+  it('свои показатели — в том же списке, со своей единицей; о них экран тоже предупредит', async () => {
+    await saveOwnMeasure(null, 'Талия', 'см');
+    await saveOwnMeasure(null, 'Шаги', '');
+    await saveOwnMeasure(null, 'Сахар', 'ммоль/л'); // без замеров — без строки
+    const [waist, steps] = ownMeasures(await db.metrics.toArray());
+    await logMeasure('weight', '2026-12-26', 78.4);
+    await logMeasure(waist, '2026-12-01', 84);
+    await logMeasure(waist, '2026-12-26', 82.5);
+    await logMeasure(steps, '2026-12-26', 12500);
+    const report = await buildReport();
+    expect(section(report.text, 'Замеры')).toEqual([
+      '- Вес: **78,4 кг** (26\u00A0декабря\u00A02026)',
+      '- Талия: **82,5 см** (26\u00A0декабря\u00A02026), в среднем за 30 дней 83,25 см',
+      '- Шаги: **12\u00A0500** (26\u00A0декабря\u00A02026)',
+    ]);
+    expect(report.measures).toEqual(['Вес', 'Талия', 'Шаги']);
   });
 
   it('силы: среднее по отметкам за 30 дней, день без отметки — не ноль', async () => {
