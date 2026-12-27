@@ -289,7 +289,7 @@ interface Doubt {
 }
 
 /** Текст без слов повтора; null — сомнительно, повтор не ставим. */
-function withoutRepeat(text: string, m: RegExpMatchArray, doubt: Doubt): string | null {
+function withoutRepeat(text: string, m: RegExpMatchArray, doubt: Doubt, timed = false): string | null {
   const before = text.slice(0, m.index).trimEnd();
   const after = text.slice(m.index! + m[0].length);
   if (doubt.before.test(before) || doubt.after.test(after) || doubt.day.test(`${before} `) || doubt.day.test(after)) return null;
@@ -301,7 +301,7 @@ function withoutRepeat(text: string, m: RegExpMatchArray, doubt: Doubt): string 
   // запятая уходит с повтором; «[каждый понедельник] утром, зарядка», «врач [каждую
   // среду] вечером, взять карту» — встаёт перед частью дня: с запятой та ниже не узнаётся.
   const ends = /(?:^|[,:]|\s[—–-]|\s(?:утром|дн[её]м|вечером|ночью|morning|afternoon|evening|night))$/i.test(head);
-  return head + after.replace(/^(\s(?:утром|дн[её]м|вечером|ночью))?,/i, (_, part = '') => (ends ? '' : ',') + part);
+  return head + after.replace(/^(\s(?:утром|дн[её]м|вечером|ночью))?,/i, (all, part = '') => (timed && part ? all : (ends ? '' : ',') + part));
 }
 
 /** Единая точка разбора: грамматика выбирается по языку интерфейса. */
@@ -326,7 +326,7 @@ const DEEDS_RU: Deeds = {
 const DAY_END = '(?=[\\s,.!?:;)…/–—-])'; // «четверг!», «понедельник; …», «ср-пт» — тоже день
 const NOT_CLOCK = `(?!\\d{1,2}\\.(?:00|1[3-9]|[2-5]\\d)${DAY_END})`; // «в 18.00», «в 9.30» — не ещё один день
 const DOUBT_RU: Doubt = {
-  before: /\s(?:не|ни|на|за|про|об?|у|для|от|из|со?|ко?|по|до|через|после|перед|кроме|почти|и|или|а|но|что|чтобы|ли|кто|сколько|как|почему|зачем|раньше|около|примерно|где-то|начиная)$|\s\d{1,2},?$|\s(?:котор\S+|чтобы|ли)\s[^,]*$|,\s(?:\S{1,3}\s)?(?:когда|если|где|что|ч[её]м|чей|чь[яюеё]|почему|зачем|кто|кого|кому|кем|скольк[оиу]|куда|откуда|как(?:ой|ая|ое|ие|ого|ом|их|им|ую)?)\s[^,]*$|(?:(?:раз\sв|кажд\S+)\s\S+|ч[её]тн\S+)\sнедел|\sраз\sв\s(?!день|неделю)\S+(?:\s\S+)?$/i,
+  before: /\s(?:не|ни|на|за|про|об?|у|для|от|из|со?|ко?|по|до|через|после|перед|кроме|почти|и|или|а|но|что|чтобы|ли|кто|сколько|как|почему|зачем|раньше|около|примерно|где-то|начиная|накануне|незадолго)$|\s\d{1,2},?$|\s(?:котор\S+|чтобы|ли)\s[^,]*$|,\s(?:\S{1,3}\s)?(?:когда|если|где|что|ч[её]м|чей|чь[яюеё]|почему|зачем|кто|кого|кому|кем|скольк[оиу]|куда|откуда|как(?:ой|ая|ое|ие|ого|ом|их|им|ую)?)\s[^,]*$|(?:(?:раз\sв|кажд\S+)\s\S+|ч[её]тн\S+)\sнедел|\sраз\sв\s(?!день|неделю)\S+(?:\s\S+)?$/i,
   after: new RegExp(
     `^,?\\s(?:через\\s(?:раз|одн)|.*(?:(?:раз\\sв|кажд\\S+)\\s\\S+|ч[её]тн\\S+)\\sнедел|раз\\sв\\s(?!день|неделю)|по\\s(?:не)?ч[её]тным|или\\s|и\\s(?:(?:во?|по|на|до)\\s|\\d)|(?:месяца|квартала|года|лета|${Object.keys(MONTHS).join('|')})[\\s,.]|(?:утром|дн[её]м|вечером|ночью)\\s(?:и|или)\\s)`, 'i'),
   day: new RegExp(
@@ -624,8 +624,8 @@ function parseQuickTaskRu(raw: string, nested = false): ParsedTask {
     // «25 числа каждый сдаёт» — про людей: без «месяца» повтор только у «каждого
     // 10 числа», «каждое 25 число».
     // «20 - 25 числа», «с 20-го до 25-го числа», «за 3 дня до 25 числа» — срок не этот день.
-    const range = /\s(?:\d{1,2}(?:-?го)?(?:\sчисла)?\s(?:[—–-]|до|по)|за\s(?:\S+\s)?(?:день|дня|дней|сутки|недел\S+|месяц)\sдо)\s\d{1,2}(?:-?(?:го|е))?\sчисл/i.test(text);
-    const rest = every && !nested && !range && /^\sкажд(?:ого|ое)\s|\sмесяц/i.test(every[0]) ? withoutRepeat(text, every, DOUBT_RU) : null;
+    const range = /\s(?:\d{1,2}(?:-?го)?(?:\sчисла)?\s(?:[—–-]|до|по)|за\s(?:\S+\s){0,2}(?:день|дня|дней|сутки|недел\S+|месяц)\sдо)\s\d{1,2}(?:-?(?:го|е))?\sчисл/i.test(text);
+    const rest = every && !nested && !range && /^\sкажд(?:ого|ое)\s|\sмесяц/i.test(every[0]) ? withoutRepeat(text, every, DOUBT_RU, !!dueTime) : null;
     // «Собрание 5-го класса», «у 2-го заказчика» — номер, «зарплата 5-го и 20-го» — перечень.
     const ORDINAL = '-?го(?:\\sчисла)?(?!\\s(?:класса|подъезда|этажа|корпуса|дома|отдела|размера|уровня|квартала|сезона|тура|курса|блока|тома|реб[её]нка|года|разряда|участка|кабинета|сорта)[\\s,.])';
     const m = every ?? text.match(new RegExp(`\\s${BEFORE_DATE}(\\d{1,2})(?:\\sчисла|${ORDINAL}),?(?=\\s)(?!\\sследующ)`, 'i'));
@@ -683,7 +683,7 @@ function parseQuickTaskRu(raw: string, nested = false): ParsedTask {
       // четверг», «в среду в 19 и в пятницу в 20» одной задачей не повторить.
       dueDate = ofList(every);
       const tail = text.slice(every.index! + every[0].length);
-      const HOUR = `(?:(?:(?:[вк]|со?)\\s)?\\d|${WORD}[\\s,])`;
+      const HOUR = `(?:(?:(?:[вк]|со?)\\s)?\\d|(?:(?:рано\\s)?${WORD}|с\\sутра|в\\sобед|(?:до|после)\\s(?:обеда|работы))[\\s,])`;
       const twice =
         clock &&
         (/^\s(?:в\s\d|\d{1,2}:\d\d)/i.test(tail) ||
@@ -691,11 +691,13 @@ function parseQuickTaskRu(raw: string, nested = false): ParsedTask {
       // «Бассейн каждый вторник, в субботу [баня]» — два дела, а не два дня одного:
       // за перечнем новое слово, а не «вечером», «с Олей», «в зале».
       const apart = /,\s?(?:во?\s|кажд)/i.test(every[1]);
+      // «…и в пятницу на рисование», «…и в субботу в баню» — куда, а не где: тоже второе дело.
+      const place = /\sво?\s/i.test(every[1]) ? '(?:со?|у)\\s|(?:во?|на)\\s\\S*[^\\sи]е(?=[\\s,])' : NEAR;
       const two =
         /\S/.test(text.slice(0, every.index)) &&
-        /,|\sво?\s|\sкажд/i.test(every[1]) &&
-        !new RegExp(`^(?:\\s${WORD})?(?:\\s*$${apart ? '' : `|,|\\s${NEAR}`})`, 'i').test(tail);
-      const rest = nested || twice || two || /\sили\s/i.test(every[1]) ? null : withoutRepeat(text, every, DOUBT_RU);
+        (/\sво?\s|\sкажд/i.test(every[1]) || (every[1].includes(',') && isoDays(every[1]).length < 3)) &&
+        !new RegExp(`^(?:\\s${WORD})?(?:\\s*$${apart ? '' : `|,|\\s(?:${place}|(?:после|перед|онлайн|дома)[\\s,])`})`, 'i').test(tail);
+      const rest = nested || twice || two || /\sили\s/i.test(every[1]) ? null : withoutRepeat(text, every, DOUBT_RU, !!dueTime);
       if (rest !== null) {
         text = rest;
         recurrence = { type: 'weekly', interval: 1, weekdays: [...new Set(isoDays(every[1]))].sort() };
@@ -843,9 +845,9 @@ const DEEDS_EN: Deeds = {
 
 const DOUBT_EN: Doubt = {
   before: /\s(?:not|for|from|by|after|since|until|till|before|of|and|or|but|almost|nearly|except|why|if|whether|when|that|than|like|around|about)\s*$|\s(?:bi-?weekly|every\s\S+\sweeks?)(?:\s|$)|\s(?:that|which|who|if|whether)\s[^,]*$|\s\d{1,2},?\s*$/i,
-  after: new RegExp(`^[\\s,]+(?:(?:(?:and|or|to|until|till|thru|through|every|&|\\+)\\s+)?(?:${WEEKDAY_ALT})${DAY_END}|(?:.*\\s)?(?:bi-?weekly|every\\s\\S+\\sweeks?)\\s|or\\s|of\\s|and\\s+(?:on|at|by|every|the)\\s|at\\s\\d+\\s+and\\s)`, 'i'),
+  after: new RegExp(`^[\\s,]+(?:(?:(?:and|or|to|until|till|thru|through|every|&|\\+)\\s+)?(?:${WEEKDAY_ALT})${DAY_END}|(?:.*\\s)?(?:bi-?weekly|every\\s\\S+\\sweeks?)\\s|or\\s|of\\s|and\\s+(?:(?:on|at|by|every|the|morning|afternoon|evening|night)\\s|\\d)|at\\s\\d+\\s+and\\s)`, 'i'),
   day: new RegExp(
-    `(?:^|\\s(?!(?:for|by|until|till|before|after|since|to|from|of)\\s)\\S+)\\s+(?:(?:on|this|next)\\s(?:${WEEKDAY_ALT})|(?:on\\s)?the\\s\\d{1,2}(?:st|nd|rd|th)|today|tomorrow|tonight|${WEEKDAY_FULL_ALT})${DAY_END}`, 'i'),
+    `(?:^|\\s(?!(?:for|by|until|till|before|after|since|to|from|of)\\s)\\S+)\\s+(?:(?:on|this|next|every)\\s(?:${WEEKDAY_ALT})|(?:on\\s)?the\\s\\d{1,2}(?:st|nd|rd|th)|today|tomorrow|tonight|${WEEKDAY_FULL_ALT})${DAY_END}`, 'i'),
 };
 const STUB_EN = /\severy(?:\s(?:other|alternate|single|first|second|third|fourth|last|\d\S*))?$/i; // как STUB_RU
 
