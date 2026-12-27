@@ -301,7 +301,7 @@ function withoutRepeat(text: string, m: RegExpMatchArray, doubt: Doubt, timed = 
   // запятая уходит с повтором; «[каждый понедельник] утром, зарядка», «врач [каждую
   // среду] вечером, взять карту» — встаёт перед частью дня: с запятой та ниже не узнаётся.
   const ends = /(?:^|[,:]|\s[—–-]|\s(?:утром|дн[её]м|вечером|ночью|morning|afternoon|evening|night))$/i.test(head);
-  return head + after.replace(/^(\s(?:утром|дн[её]м|вечером|ночью))?,/i, (all, part = '') => (timed && part ? all : (ends ? '' : ',') + part));
+  return head + after.replace(/^(\s(?:утром|дн[её]м|вечером|ночью))?,\s?/i, (all, part = '') => (timed && part ? all : `${ends ? '' : ','}${part} `));
 }
 
 /** Единая точка разбора: грамматика выбирается по языку интерфейса. */
@@ -666,7 +666,8 @@ function parseQuickTaskRu(raw: string, nested = false): ParsedTask {
       const cutAt = hourAt - m.index!;
       return nearest(hours && cutAt > 0 && cutAt < m[0].length ? m[0].slice(0, cutAt) : m[0]);
     };
-    const every = text.match(new RegExp(`(?:\\sво?)?\\sкажд(?:ый|ую|ое)\\s${DAYS}(?:\\s[—–-])?(?=[\\s,])`, 'i'));
+    const EVERY = new RegExp(`(?:\\sво?)?\\sкажд(?:ый|ую|ое)\\s${DAYS}(?:\\s[—–-])?(?=[\\s,])`, 'i');
+    const every = text.match(EVERY);
     let by = text.match(
       new RegExp(`\\s(?:ко?|до)\\s(следующ(?:ему|его|ей)\\s)?(${Object.keys(WEEKDAYS_BY).join('|')}),?(?=\\s)`, 'i'),
     );
@@ -690,13 +691,16 @@ function parseQuickTaskRu(raw: string, nested = false): ParsedTask {
           (/[\s,]/.test(every[1]) && new RegExp(`\\s${WD}\\s${HOUR}.*[\\s,]${WD}\\s${HOUR}`, 'i').test(whole)));
       // «Бассейн каждый вторник, в субботу [баня]» — два дела, а не два дня одного:
       // за перечнем новое слово, а не «вечером», «с Олей», «в зале».
-      const apart = /,\s?(?:во?\s|кажд)/i.test(every[1]);
+      // Запятая, вырезанная вместе с часом («в 17:00, четверг танцы»), здесь нужна.
+      const said = (clock?.[0].endsWith(',') && `${text.slice(0, hourAt)},${text.slice(hourAt)}`.match(EVERY)) || every;
+      const next = said.input!.slice(said.index! + said[0].length);
+      const apart = /,\s?(?:во?\s|кажд)/i.test(said[1]);
       // «…и в пятницу на рисование», «…и в субботу в баню» — куда, а не где: тоже второе дело.
-      const place = /\sво?\s/i.test(every[1]) ? '(?:со?|у)\\s|(?:во?|на)\\s\\S*[^\\sи]е(?=[\\s,])' : NEAR;
+      const place = /\sво?\s/i.test(said[1]) ? '(?:со?|у)\\s|(?:во?|на)\\s\\S*[^\\sи]е(?=[\\s,])' : NEAR;
       const two =
         /\S/.test(text.slice(0, every.index)) &&
-        (/\sво?\s|\sкажд/i.test(every[1]) || (every[1].includes(',') && isoDays(every[1]).length < 3)) &&
-        !new RegExp(`^(?:\\s${WORD})?(?:\\s*$${apart ? '' : `|,|\\s(?:${place}|(?:после|перед|онлайн|дома)[\\s,])`})`, 'i').test(tail);
+        (/\sво?\s|\sкажд/i.test(said[1]) || (said[1].includes(',') && isoDays(said[1]).length < 3)) &&
+        !new RegExp(`^(?:\\s${WORD})?(?:\\s*$${apart ? '' : `|,|\\s(?:${place}|(?:после|перед|онлайн|дома)[\\s,])`})`, 'i').test(next);
       const rest = nested || twice || two || /\sили\s/i.test(every[1]) ? null : withoutRepeat(text, every, DOUBT_RU, !!dueTime);
       if (rest !== null) {
         text = rest;
@@ -845,7 +849,7 @@ const DEEDS_EN: Deeds = {
 
 const DOUBT_EN: Doubt = {
   before: /\s(?:not|for|from|by|after|since|until|till|before|of|and|or|but|almost|nearly|except|why|if|whether|when|that|than|like|around|about)\s*$|\s(?:bi-?weekly|every\s\S+\sweeks?)(?:\s|$)|\s(?:that|which|who|if|whether)\s[^,]*$|\s\d{1,2},?\s*$/i,
-  after: new RegExp(`^[\\s,]+(?:(?:(?:and|or|to|until|till|thru|through|every|&|\\+)\\s+)?(?:${WEEKDAY_ALT})${DAY_END}|(?:.*\\s)?(?:bi-?weekly|every\\s\\S+\\sweeks?)\\s|or\\s|of\\s|and\\s+(?:(?:on|at|by|every|the|morning|afternoon|evening|night)\\s|\\d)|at\\s\\d+\\s+and\\s)`, 'i'),
+  after: new RegExp(`^[\\s,]+(?:(?:(?:and|or|to|until|till|thru|through|every|&|\\+)\\s+)?(?:${WEEKDAY_ALT})${DAY_END}|every\\sother\\s|(?:.*\\s)?(?:bi-?weekly|every\\s\\S+\\sweeks?)${DAY_END}|or\\s|of\\s|and\\s+(?:(?:on|at|by|every|the|morning|afternoon|evening|night)\\s|\\d)|at\\s\\d+\\s+and\\s)`, 'i'),
   day: new RegExp(
     `(?:^|\\s(?!(?:for|by|until|till|before|after|since|to|from|of)\\s)\\S+)\\s+(?:(?:on|this|next|every)\\s(?:${WEEKDAY_ALT})|(?:on\\s)?the\\s\\d{1,2}(?:st|nd|rd|th)|today|tomorrow|tonight|${WEEKDAY_FULL_ALT})${DAY_END}`, 'i'),
 };
