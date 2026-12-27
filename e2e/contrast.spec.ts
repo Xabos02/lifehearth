@@ -1,4 +1,4 @@
-import { test, expect, openApp, openFamilyCard, seedFamilyChats, openFoldersDrawer, seedLiveWorkout, seedPast, TRAINING_A_ITEMS, TRAINING_A_SETS } from './fixtures';
+import { test, expect, openApp, openFamilyCard, seedFamilyChats, openFoldersDrawer, seedMeasures, seedLiveWorkout, seedPast, TRAINING_A_ITEMS, TRAINING_A_SETS } from './fixtures';
 import type { Locator, Page } from '@playwright/test';
 
 // Контраст текста и иконок — по пикселям в живом браузере.
@@ -1304,4 +1304,35 @@ test('метки и пустые отметки видны: графика от 
   await check('/more/cycle/settings', [['пустая галочка', at('[role=switch][aria-checked=false] > span[aria-hidden]'), 'borderTopColor']]);
 
   expect(bad, `слабых меток: ${bad.length}`).toEqual([]);
+});
+
+// История замеров (telo-9): график с целью, список и формы открываются только с
+// карточек — обход SCREENS видит вкладку «Тренировки» и пустые «Замеры».
+test('замеры: карточки, график с целью, правка и свой показатель — AA в обеих темах', async ({ page }) => {
+  await openApp(page, '/more/health');
+  await seedMeasures(page);
+  await page.getByRole('button', { name: 'Замеры' }).click();
+  await expect(page.getByTestId('own-measures')).toContainText('Талия');
+  const sheet = page.locator('body > div.fixed.inset-0.z-50').last();
+  const bad: string[] = [];
+  bad.push(...(await scanThemes(page, 'вкладка')));
+
+  await page.getByTestId('measure-weight').getByRole('button', { name: 'Вес', exact: true }).click();
+  await expect(page.getByTestId('measure-goal-line')).toHaveCount(1);
+  bad.push(...(await scanThemes(page, 'история', sheet)));
+  // Линия замеров и пунктир цели — метки: 3:1 к шторке.
+  const chart = page.getByTestId('measure-chart');
+  bad.push(...(await weakMarks(page, [
+    ['линия замеров', chart.locator('g'), 'stroke'],
+    ['пунктир цели', page.getByTestId('measure-goal-line'), 'stroke'],
+  ])));
+  await page.getByTestId('measure-point').click();
+  await expect(sheet.getByRole('button', { name: 'Удалить замер за этот день' })).toBeVisible();
+  bad.push(...(await scanThemes(page, 'правка дня', sheet)));
+  await sheet.getByRole('button', { name: 'Закрыть' }).click();
+  await page.getByRole('button', { name: /^Цель/ }).click();
+  await expect(sheet.getByRole('button', { name: 'Убрать цель' })).toBeVisible();
+  bad.push(...(await scanThemes(page, 'цель', sheet)));
+
+  expect(bad, `пар ниже порога: ${bad.length}`).toEqual([]);
 });
