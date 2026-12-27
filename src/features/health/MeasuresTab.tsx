@@ -441,9 +441,6 @@ function ValueFields({
   const sleep = def.key === 'sleep';
   const bp = def.key === 'bpSys';
   const digits = (e: ChangeEvent<HTMLInputElement>) => e.target.value.replace(/\D/g, '');
-  // Знаки, от которых меняется число, не стираем: «7:30» стало бы 730, «1,5» —
-  // 15 часами, «−2,5» — 2,5. Не прочиталось — «Сохранить» просто не нажать.
-  const typedText = (e: ChangeEvent<HTMLInputElement>) => e.target.value.replace(sleep ? /[^\d.,:]/g : /[^\d.,\p{Pd}−]/gu, '');
   const unit = measureUnit(def);
   return (
     <div className={sleep || bp ? 'flex gap-3' : ''}>
@@ -453,10 +450,12 @@ function ValueFields({
           autoFocus
           value={raw}
           onChange={(e: ChangeEvent<HTMLInputElement>) => {
-            const next = bp ? digits(e) : typedText(e);
+            // Лишнее не стираем: «5:30» стало бы 530, «12 тыс» — 12, «−2,5» — 2,5.
+            // Не прочиталось — «Сохранить» просто не нажать.
+            const next = bp ? digits(e) : e.target.value;
             onRaw(next);
             // «7:30» одним полем: подставленные минуты больше ни при чём.
-            if (sleep && /\D/.test(next)) onRaw2('');
+            if (sleep && /[.,:]/.test(next)) onRaw2('');
           }}
           onClear={() => onRaw('')}
           placeholder={def.placeholder === undefined ? '' : String(def.placeholder)}
@@ -551,8 +550,8 @@ function MeasureForm({ def, fixedDay, onClose }: { def: MeasureDef; fixedDay?: s
 
 type Side = 'min' | 'max';
 
-/** Цель показателя. Сторона подставляется по нынешнему числу (сон — всегда «не
- *  меньше»), пока человек не выбрал сам. */
+/** Цель показателя. Новой сторона подставляется по нынешнему числу (сону —
+ *  «не меньше»); у поставленной её меняет только человек. */
 function GoalForm({ def, goal, trend, onClose }: { def: MeasureDef; goal: MeasureGoal | null; trend: MeasureTrend; onClose: () => void }) {
   const [[was, was2]] = useState(() => asFields(goal?.target, def));
   const [raw, setRaw] = useState(was);
@@ -561,8 +560,7 @@ function GoalForm({ def, goal, trend, onClose }: { def: MeasureDef; goal: Measur
   useUnsaved([raw, raw2, side]);
   const target = typed(def, raw, raw2);
   const now = measureNow(def, trend) ?? trend.last?.value ?? 0;
-  const same = goal !== null && raw === was && raw2 === was2;
-  const atLeast = side ? side === 'min' : same ? goal.atLeast : def.key === 'sleep' || target > now;
+  const atLeast = side ? side === 'min' : (goal?.atLeast ?? (def.key === 'sleep' || target > now));
   const set = async (next: MeasureGoal | null) => {
     await setMeasureGoal(def.id, next);
     onClose();

@@ -29,6 +29,7 @@ export function parseHours(raw: string): number {
  *  ноль; оба пустые или 60 минут — ещё не число. На компьютере пишут и всё в
  *  первое: две цифры после знака — минуты («7:30», «7.30»), одна — дробь («7,5»). */
 export function parseHoursMinutes(h: string, m: string): number {
+  h = h.trim();
   if (!m && /^\d{1,2}[.,]\d$/.test(h)) return parseDecimal(h);
   const time = m ? null : /^(\d{1,2})[.,:](\d\d)$/.exec(h);
   if (time) [, h, m] = time;

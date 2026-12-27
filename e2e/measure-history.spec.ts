@@ -1,10 +1,9 @@
 import { test, expect, openApp, answerConfirm } from './fixtures';
 import type { Page } from '@playwright/test';
 
-// История замеров (telo-9). На карточке была линия за 30 дней без чисел и без
-// нажатия: что было весной, не посмотреть, а чтобы исправить старую опечатку,
-// надо было помнить её день. Здесь — путь человека: открыть вес за год, найти и
-// исправить старый замер, поставить цель, завести свой показатель.
+// История замеров (telo-9): карточка открывает график и список, старый замер
+// правится или удаляется из списка, у замера бывает цель, а показатель можно
+// завести свой. Каждый тест — путь человека от карточки до результата.
 
 const TODAY = '2026-12-27';
 
@@ -107,6 +106,8 @@ test('цель по весу: линия на графике и «до цели 
   await expect(card).toContainText('до цели осталось 2,4 кг');
 
   await card.getByRole('button', { name: '+ замер' }).click();
+  // Записанное за день подставляется из базы: набирать раньше — попасть в середину.
+  await expect(sheet(page).getByLabel('Вес, кг')).toHaveValue('78');
   await sheet(page).getByLabel('Вес, кг').fill('75,5');
   await sheet(page).getByRole('button', { name: 'Сохранить' }).click();
   await expect(card).toContainText('цель достигнута');
@@ -139,6 +140,7 @@ test('цель «не меньше»: перевыполненная сегод�
   await sheet(page).getByRole('button', { name: 'Сохранить' }).click();
   await expect(card).toContainText('цель достигнута');
   await page.getByTestId('measure-point').click();
+  await expect(sheet(page).getByLabel('Минуты')).toHaveValue('30');
   await sheet(page).getByLabel('Часы').fill('6');
   await sheet(page).getByRole('button', { name: 'Сохранить' }).click();
   await expect(card).toContainText('до цели осталось 1 ч 30 м');
@@ -149,6 +151,9 @@ test('цель «не меньше»: перевыполненная сегод�
   await sheet(page).getByRole('button', { name: 'Сохранить' }).click();
   await expect(card).toContainText('цель достигнута');
   await page.getByRole('button', { name: /^Цель/ }).click();
+  await expect(sheet(page).getByRole('button', { name: 'Не больше' })).toHaveAttribute('aria-pressed', 'true');
+  // Новое число выбранную сторону не меняет.
+  await sheet(page).getByLabel('Часы').fill('9');
   await expect(sheet(page).getByRole('button', { name: 'Не больше' })).toHaveAttribute('aria-pressed', 'true');
 });
 
@@ -166,9 +171,11 @@ test('свой показатель: завести, записать, пере�
   // Замеров ещё нет — записать первый можно прямо из истории.
   await own.getByRole('button', { name: /^Талия/ }).click();
   await sheet(page).getByRole('button', { name: '+ замер' }).click();
-  // Минус не стирается молча: «−2,5» не станет «2,5».
-  await sheet(page).getByLabel('Талия, см').fill('-2,5');
-  await expect(sheet(page).getByRole('button', { name: 'Сохранить' })).toBeDisabled();
+  // Чего поле не понимает, то не записывается другим числом: 2,5, 530, 12080, 12.
+  for (const odd of ['-2,5', '5:30', '120/80', '12 тыс']) {
+    await sheet(page).getByLabel('Талия, см').fill(odd);
+    await expect(sheet(page).getByRole('button', { name: 'Сохранить' }), odd).toBeDisabled();
+  }
   await sheet(page).getByLabel('Талия, см').fill('82,5');
   await sheet(page).getByRole('button', { name: 'Сохранить' }).click();
   await expect(own).toContainText(/82,5\s*см/);

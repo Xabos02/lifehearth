@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { MetricLog } from '../../db/types';
 import {
   MEASURES,
+  dayText,
   formatMeasure,
   goalLeft,
   goalOf,
@@ -297,6 +298,17 @@ describe('свой показатель', () => {
     const logs = await db.metricLogs.toArray();
     expect(logs.map((l) => formatMeasure(l.value, tsh)).sort()).toEqual(['0,004', '1,015']);
     expect(measureTrend(logs, '2026-01-11').deltaPrev).toBe(1.011);
+  });
+});
+
+describe('день замера', () => {
+  it('1 января вчерашний — «Вчера», а не дата с прошлым годом', () => {
+    vi.useFakeTimers({ now: new Date(2027, 0, 1, 12), toFake: ['Date'] });
+    try {
+      expect(['2027-01-01', '2026-12-31', '2026-12-30'].map(dayText)).toEqual(['Сегодня', 'Вчера', '30\u00A0декабря\u00A02026']);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 

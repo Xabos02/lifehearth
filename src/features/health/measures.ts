@@ -321,5 +321,7 @@ export function signed(n: number, text: string): string {
 
 /** День замера: «Сегодня», «Вчера», «26 ноября», прошлый год — с годом. */
 export function dayText(date: string): string {
-  return date.slice(0, 4) === todayKey().slice(0, 4) ? formatDueDate(date) : formatDayRange(date, date, { year: true });
+  const today = todayKey();
+  const near = date >= addDaysKey(today, -1) || date.slice(0, 4) === today.slice(0, 4);
+  return near ? formatDueDate(date) : formatDayRange(date, date, { year: true });
 }
