@@ -164,6 +164,14 @@ describe('отчёт по всем разделам', () => {
     expect((await buildReport()).money).toEqual(['Расходы', 'Доходы', 'Баланс']);
   });
 
+  it.each([
+    ['₽', true], ['тыс. ₽', true], ['рублей', true], ['руб.', true], ['р.', true], ['$', true], ['EUR', true],
+    ['книг', false], ['км', false], ['рубашек', false], ['', false],
+  ])('цель в «%s»: сумма внутри — %s', async (unitLabel, isMoney) => {
+    await db.goals.put({ ...base('g'), title: 'Отпуск', status: 'active', progressMode: 'numeric', currentValue: 50, targetValue: 200, unitLabel } as never);
+    expect((await buildReport()).money).toEqual(isMoney ? ['Суммы в целях'] : []);
+  });
+
   it('пустых разделов в отчёте нет, и предупреждать не о чем', async () => {
     const report = await buildReport();
     expect(report).toMatchObject({ measures: [], money: [] });

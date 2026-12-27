@@ -2528,6 +2528,7 @@ export const EN: Record<string, string> = {
     "It contains personal data: {list}. The file isn't encrypted: anyone who gets it can read it.",
   'замеры здоровья — {list}': 'health measurements ({list})',
   'деньги — {list}': 'money ({list})',
+  'Суммы в целях': 'Goal amounts',
   'Ещё 6 показателей — пропущено, в корзине, чек-листы…': '6 more metrics — skipped, in trash, checklists…',
   'Не выполнено': 'Not done',
   'Отчёт по всем разделам': 'Report across all sections',

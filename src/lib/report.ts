@@ -22,6 +22,11 @@ import { t, tPlur, tPlural } from './i18n';
 /** За сколько дней, вместе с сегодняшним, считаются привычки, тренировки, силы и замеры. */
 const WINDOW_DAYS = 30;
 
+/** Единица цели — деньги: «₽», «тыс. руб.», «р.», «USD».
+ *  ponytail: единицу человек пишет сам, валюта словами вне списка («тенге»)
+ *  не узнаётся; понадобится — дописать сюда. */
+const MONEY_UNIT = /\p{Sc}|рубл|(^|\P{L})(р|руб)(\P{L}|$)|доллар|евро|\b(rub|rubles?|usd|eur|dollars?|euros?)\b/iu;
+
 const STATUS_RU: Record<string, string> = {
   planned: 'в планах',
   inProgress: 'в процессе',
@@ -96,7 +101,9 @@ export async function buildReport(): Promise<Report> {
   L.push(`- ${t('Выполнено всего')}: **${doneTotal}**`);
   L.push('');
 
+  const money: string[] = [];
   const activeGoals = goals.filter((g) => g.status === 'active');
+  if (activeGoals.some((g) => g.progressMode === 'numeric' && MONEY_UNIT.test(g.unitLabel))) money.push(t('Суммы в целях'));
   if (activeGoals.length) {
     L.push(`## ${t('Цели')} (${tPlur(activeGoals.length, ['активная цель', 'активные цели', 'активных целей'])})`);
     for (const g of activeGoals) {
@@ -161,7 +168,6 @@ export async function buildReport(): Promise<Report> {
     L.push('');
   }
 
-  const money: string[] = [];
   if (expenses.length) {
     const s = financeSummary(expenses);
     money.push(t('Расходы'), ...(s.income > 0 ? [t('Доходы')] : []), t('Баланс'));
