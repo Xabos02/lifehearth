@@ -179,6 +179,11 @@ class FamilyEngine {
   private reads: Record<string, number> = {};
   private lastReadSeqMem = 0;
 
+  // Очередь неотправленных сообщений этого соединения уже ушла: новое можно
+  // слать сразу. До того оно ждёт в очереди (см. trySendFrame, resendOutbox).
+  private outboxSent = false;
+  private outboxMore = false; // пока очередь уходила, добавилось ещё
+
   private itemBuf: RawItem[] = [];
   private itemFlush: ReturnType<typeof setTimeout> | null = null;
 
@@ -518,23 +523,50 @@ class FamilyEngine {
     }, 50);
   }
 
+  /** Неотправленные сообщения — в порядке, в каком их написали: сервер нумерует
+   *  по приходу, и этот порядок останется у всех навсегда. База отдаёт строки по
+   *  ключу, а ключ случайный. Написанное, пока очередь уходит, встаёт в её хвост. */
+  private async resendMessages(sock: WebSocket, c: FamilyConfig) {
+    const done = new Set<string>();
+    do {
+      this.outboxMore = false;
+      const pending = await db.familyMessages
+        .where('familyId')
+        .equals(this.familyId)
+        .filter((m) => m.status === 'pending')
+        .toArray();
+      pending.sort((a, b) => (a.createdAt < b.createdAt ? -1 : a.createdAt > b.createdAt ? 1 : 0));
+      for (const m of pending) {
+        const version = `${m.clientMsgId} ${m.editedAt} ${m.deletedAt}`;
+        if (done.has(version)) continue;
+        done.add(version);
+        const ciphertext = await encFamily(c, msgPayload(m));
+        if (this.ws !== sock) return;
+        sock.send(JSON.stringify({
+          type: 'send',
+          channel: 'msg',
+          clientMsgId: m.clientMsgId,
+          senderMemberId: m.senderMemberId,
+          createdAt: m.createdAt,
+          edit: true, // при реконнекте могут быть правки/удаления — пропускаем дедуп
+          silent: (m.system ?? false) || Boolean(m.reaction) || Boolean(m.fileChunk),
+          ciphertext,
+        }));
+      }
+    } while (this.outboxMore);
+  }
+
   // Переотправка неподтверждённого (pending msg + task/member с seq=0).
   private async resendOutbox() {
-    if (!this.ws || this.ws.readyState !== WebSocket.OPEN) return;
+    const sock = this.ws;
+    if (!sock || sock.readyState !== WebSocket.OPEN) return;
     const c = await this.cfg();
     if (!c) return;
-    const all = await db.familyMessages.where('familyId').equals(this.familyId).toArray();
-    for (const m of all.filter((x) => x.status === 'pending')) {
-      this.ws.send(JSON.stringify({
-        type: 'send',
-        channel: 'msg',
-        clientMsgId: m.clientMsgId,
-        senderMemberId: m.senderMemberId,
-        createdAt: m.createdAt,
-        edit: true, // при реконнекте могут быть правки/удаления — пропускаем дедуп
-        silent: (m.system ?? false) || Boolean(m.reaction) || Boolean(m.fileChunk),
-        ciphertext: await encFamily(c, msgPayload(m)),
-      }));
+    try {
+      await this.resendMessages(sock, c);
+    } finally {
+      // И при сбое: иначе новые сообщения ждали бы следующего подключения.
+      if (this.ws === sock) this.outboxSent = true;
     }
     for (const t of (await db.familyTasks.where('familyId').equals(this.familyId).toArray()).filter((x) => x.seq === 0)) {
       // Отметку «выполнена», не подтверждённую сервером, помечаем снова —
@@ -542,10 +574,10 @@ class FamilyEngine {
       // строку целиком), а не сама отправка: сокет бывает мёртвым, оставаясь
       // открытым.
       const notify = t.pendingNotify;
-      this.ws.send(JSON.stringify({ type: 'send', channel: 'task', itemId: t.id, senderMemberId: c.selfMemberId, ...(notify ? { notify } : {}), ciphertext: await encFamily(c, stripMeta(t)) }));
+      sock.send(JSON.stringify({ type: 'send', channel: 'task', itemId: t.id, senderMemberId: c.selfMemberId, ...(notify ? { notify } : {}), ciphertext: await encFamily(c, stripMeta(t)) }));
     }
     for (const mem of (await db.familyMembers.where('familyId').equals(this.familyId).toArray()).filter((x) => x.seq === 0)) {
-      this.ws.send(JSON.stringify({ type: 'send', channel: 'member', itemId: mem.id, senderMemberId: c.selfMemberId, ciphertext: await encFamily(c, stripMeta(mem)) }));
+      sock.send(JSON.stringify({ type: 'send', channel: 'member', itemId: mem.id, senderMemberId: c.selfMemberId, ciphertext: await encFamily(c, stripMeta(mem)) }));
     }
   }
 
@@ -657,6 +689,7 @@ class FamilyEngine {
       }
       const sock = new WebSocket(`${WS_URL}/family/ws?familyId=${c.familyId}&ticket=${ticket}`);
       this.ws = sock;
+      this.outboxSent = false;
       sock.onopen = () => {
         if (this.ws !== sock) return; // нас уже заменили — этот сокет осиротел
         this.connecting = false;
@@ -912,8 +945,14 @@ class FamilyEngine {
     this.setState('offline');
   }
 
-  /** true — кадр ушёл в сокет; false — сети не было, ждём resendOutbox. */
-  private trySendFrame(frame: object): boolean {
+  /** true — кадр ушёл в сокет; false — сети не было, ждём resendOutbox.
+   *  Сообщение ждёт и при открытом сокете, пока не ушла очередь: иначе
+   *  написанное в секунду подключения обогнало бы написанное раньше. */
+  private trySendFrame(frame: { type: string; channel?: Channel; [k: string]: unknown }): boolean {
+    if (frame.channel === 'msg' && !this.outboxSent) {
+      this.outboxMore = true;
+      return false;
+    }
     if (this.ws && this.ws.readyState === WebSocket.OPEN) {
       this.ws.send(JSON.stringify(frame));
       return true;
