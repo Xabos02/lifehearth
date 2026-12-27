@@ -735,6 +735,20 @@ const seen = (page: Page) =>
     return { photos, text: (el as HTMLElement).innerText.split('\n').filter((l) => l.trim()) };
   });
 const saved = (page: Page) => expect(page.getByText('Сохранено', { exact: true })).toHaveClass(/opacity-100/);
+/** Всё своё уехало. Одного sync мало: пока идёт обмен, начатый самим приложением,
+ *  он сразу возвращает null, и второе устройство спросило бы сервер раньше времени. */
+const sent = (page: Page) =>
+  expect
+    .poll(
+      () =>
+        page.evaluate(async () => {
+          const { runSync, syncRunning, unsentRecords } = await import('/src/lib/sync.ts');
+          await runSync();
+          return !syncRunning() && (await unsentRecords()).length === 0;
+        }),
+      { timeout: 20_000 },
+    )
+    .toBe(true);
 
 test('заметка с десятью фото и строкой после них одинакова на двух устройствах', async ({ browser }) => {
   // С пятым-шестым фото заметка переставала помещаться в запись сервера: на
@@ -753,13 +767,16 @@ test('заметка с десятью фото и строкой после н�
   await phone.locator('.note-editor').press('ControlOrMeta+End');
   await phone.keyboard.type('Крышу смотреть весной');
   await saved(phone);
-  const made = await seen(phone);
+  // Сразу после «Сохранено» снимки переезжают в куски, и картинка, которую подменили
+  // во время открытия, отвечает ошибкой — на медленной машине так и бывает.
+  let made = { photos: [] as string[], text: [] as string[] };
+  await expect(async () => void (made = await seen(phone))).toPass({ timeout: 20_000 });
   expect(made.photos).toHaveLength(10);
   expect(new Set(made.photos).size, 'все снимки разные').toBe(10);
   expect(made.photos.every((p) => p.startsWith('1024:')), 'на экране полные снимки, а не превью').toBe(true);
 
   const id = phone.url().split('/').pop()!;
-  await sync(phone);
+  await sent(phone);
   await sync(mac);
   await mac.goto(`/notes/${id}`);
   await expect.poll(() => seen(mac)).toEqual(made);
