@@ -279,6 +279,16 @@ async function shared(over: Partial<FamilyTask> = {}): Promise<string> {
 
 const taskFrames = (id: string) => sent.filter((f) => f.type === 'send' && f.itemId === id);
 
+/** Правка дошла до всех, а ответ сервера — нет: связь пропала сразу после отправки. */
+async function answerLost(edit: () => Promise<void>) {
+  const n = bob.items.length;
+  PhoneWS.holdFrom = 'item';
+  await edit();
+  await until(() => bob.items.length > n, 'моя правка у Боба');
+  offline();
+  PhoneWS.holdFrom = null;
+}
+
 describe('общее дело, изменённое без связи', () => {
   it('моё название и чужая отметка «выполнена» сходятся у обоих', async () => {
     const id = await shared();
@@ -457,6 +467,47 @@ describe('общее дело, изменённое без связи', () => {
     await settled();
     expect(taskFrames(id)).toHaveLength(1);
     expect(await bob.task(id)).toMatchObject({ title: 'Моё', completedBy: 'bob' });
+  });
+});
+
+describe('общее дело: правка дошла, ответ сервера потерялся, без связи — ещё одна', () => {
+  it('второе название остаётся, хотя другой тем временем поправил заметку', async () => {
+    const id = await shared();
+    await answerLost(() => updateFamilyTask(F, id, { title: 'Молоко' }));
+    await updateFamilyTask(F, id, { title: 'Молоко и хлеб' });
+    await sleep(5);
+    await bob.edit(id, { notes: 'от Боба' });
+    await online();
+    const want = { title: 'Молоко и хлеб', notes: 'от Боба' };
+    expect(await mine(id)).toMatchObject(want);
+    expect(await bob.task(id)).toMatchObject(want);
+  });
+
+  it('снятая отметка не возвращается', async () => {
+    const id = await shared();
+    await answerLost(async () => toggleFamilyTask(F, (await mine(id))!));
+    await toggleFamilyTask(F, (await mine(id))!);
+    await sleep(5);
+    await bob.edit(id, { notes: 'от Боба' });
+    await online();
+    const want = { completedAt: null, completedBy: null, notes: 'от Боба' };
+    expect(await mine(id)).toMatchObject(want);
+    expect(await bob.task(id)).toMatchObject(want);
+  });
+
+  it('удалённое не воскресает: содержание другой не менял', async () => {
+    const id = await shared();
+    const seen: string[] = [];
+    const off = chat.subscribeTaskKept((_f, _id, title) => seen.push(title));
+    await answerLost(() => updateFamilyTask(F, id, { title: 'Молоко' }));
+    await updateFamilyTask(F, id, { title: 'Молоко и хлеб' });
+    await deleteFamilyTask(F, id);
+    await bob.edit(id, { completedAt: '2026-12-27T10:00:00.000Z', completedBy: 'bob' });
+    await online();
+    off();
+    expect((await mine(id))?.deletedAt).toBeTruthy();
+    expect((await bob.task(id)).deletedAt).toBeTruthy();
+    expect(seen).toEqual([]);
   });
 });
 

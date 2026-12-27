@@ -21,7 +21,7 @@ export function noteUnsent(local: FamilyTask, changes: Partial<FamilyTask>, at: 
   for (const f of FIELDS) {
     if (f in changes && !same(changes[f], local[f])) {
       const before = unsent[f];
-      unsent[f] = { was: before ? before.was : local[f], at };
+      unsent[f] = before ? { ...before, own: [...(before.own ?? []), local[f]], at } : { was: local[f], at };
     }
   }
   return unsent;
@@ -58,19 +58,20 @@ function withMine(theirs: FamilyTask, mine: FamilyTask, unsent: Unsent): FamilyT
  *  from.self — версия моя же: с другого моего устройства или эхо, которое это
  *  устройство уже не узнаёт (перезапуск). */
 export function mergeTask(mine: FamilyTask, theirs: FamilyTask, from: { at: string; self: boolean }): FamilyTask {
+  // Моё же прежнее значение в чужой версии — не чужая правка: кадр дошёл, а
+  // ответ потерялся, и другой правил дело уже поверх него.
+  const theirsChanged = (f: Field) => {
+    const u = mine.unsent?.[f];
+    return ![u ? u.was : mine[f], ...(u?.own ?? [])].some((v) => same(v, theirs[f]));
+  };
   const unsent: Unsent = {};
-  for (const [f, u] of Object.entries(mine.unsent ?? {}) as [Field, { was: unknown; at: string }][]) {
+  for (const [f, u] of Object.entries(mine.unsent ?? {}) as [Field, NonNullable<Unsent[string]>][]) {
     if (same(mine[f], theirs[f])) continue; // уже у всех
-    const theirsChanged = !same(theirs[f], u.was);
-    if (theirsChanged && (from.at > u.at || (!from.self && same(mine[f], u.was)))) continue;
-    unsent[f] = { was: theirs[f], at: u.at };
+    if (theirsChanged(f) && (from.at > u.at || (!from.self && same(mine[f], u.was)))) continue;
+    unsent[f] = { ...u, was: theirs[f] };
   }
   if (mine.deletedAt && !theirs.deletedAt && !from.self) {
-    const edited = CONTENT.some((f) => {
-      const u = mine.unsent?.[f];
-      return !same(theirs[f], mine[f]) && !(u && same(theirs[f], u.was));
-    });
-    if (edited) delete unsent.deletedAt;
+    if (CONTENT.some((f) => !same(theirs[f], mine[f]) && theirsChanged(f))) delete unsent.deletedAt;
   }
   if (theirs.deletedAt && !mine.deletedAt) {
     if (from.self || !CONTENT.some((f) => unsent[f])) return theirs;

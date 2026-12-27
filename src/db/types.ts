@@ -812,8 +812,9 @@ export interface FamilyTask {
   pendingNotify?: 'done';
   // Что изменено здесь и ещё не подтверждено сервером: каким поле было у всех и
   // когда его правили. По этому сводится чужая правка того же дела (taskMerge).
+  // own — мои же промежуточные значения с тех пор: любое могло дойти без ответа.
   // Поле локальное, наружу не уходит: stripMeta его вырезает.
-  unsent?: Partial<Record<string, { was: unknown; at: string }>>;
+  unsent?: Partial<Record<string, { was: unknown; own?: unknown[]; at: string }>>;
 }
 
 // Типизированное системное событие чата: смысл (kind + params) вместо готовой
