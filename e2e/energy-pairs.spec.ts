@@ -12,9 +12,14 @@ const day = (ago: number) => addDaysKey(TODAY, -ago);
 const NB = '\u00A0';
 
 /** Пятнадцать дней через один: тренировка и короткий сон — в чётные, силы 2; в
- *  нечётные сон 8 часов и силы 4. Сдвиг на день поменял бы числа местами. */
-async function seedDays(page: Page, nights = 15) {
-  const days = Array.from({ length: 15 }, (_, i) => ({ date: day(i), even: i % 2 === 0, slept: i < nights }));
+ *  нечётные сон 8 часов и силы 4. Сдвиг на день поменял бы числа местами.
+ *  Вчерашняя тренировка удалена: попади она в счёт, числа о тренировках изменились бы.
+ *  older — ещё такие же нечётные дни, без тренировки, столько дней назад. */
+async function seedDays(page: Page, { nights = 15, older = [] }: { nights?: number; older?: number[] } = {}) {
+  const days = [
+    ...Array.from({ length: 15 }, (_, i) => ({ date: day(i), even: i % 2 === 0, gone: i === 1, slept: i < nights })),
+    ...older.map((ago) => ({ date: day(ago), even: false, gone: false, slept: true })),
+  ];
   await page.evaluate(async (days) => {
     const { db } = await import('/src/db/db.ts');
     const { logMeasure } = await import('/src/features/health/measures.ts');
@@ -23,14 +28,16 @@ async function seedDays(page: Page, nights = 15) {
     await db.energyLogs.bulkPut(
       days.map(({ date, even }) => ({ id: `en-${date}`, createdAt: now, updatedAt: now, deletedAt: null, date, level: even ? 2 : 4 }) as never),
     );
-    for (const { date, even, slept } of days) {
+    for (const { date, even, gone, slept } of days) {
       if (slept) await logMeasure('sleep', date, even ? 6.5 : 8);
-      if (even)
-        await addWorkout({
+      if (even || gone) {
+        const w = await addWorkout({
           date, type: 'strength', minutes: 40, distanceKm: null, effort: null, note: '', source: 'manual',
           groupId: null, customLabel: null, customColor: null,
           live: { startedAt: now, endedAt: now, feelBefore: 3, feelAfter: 4, setsDone: 1, setsTotal: 1 },
         } as never);
+        if (gone) await db.workouts.update(w.id, { deletedAt: now });
+      }
     }
   }, days);
 }
@@ -72,12 +79,13 @@ for (const [name, path] of [['«Энергии»', '/more/energy'], ['«Стат
   test(`сон и тренировки рядом с силами в ${name}: числа и сколько дней за ними`, async ({ page }) => {
     const errors = collectErrors(page);
     await openApp(page, path);
-    await seedDays(page);
+    // Окно — 90 дней вместе с сегодняшним: день 89 назад входит, день 90 — уже нет.
+    await seedDays(page, { older: [89, 90] });
     await page.goto(path);
 
     const block = page.getByTestId('energy-pairs');
     await expect(block.locator('.text-sm')).toHaveText([
-      `После сна от 7${NB}часов4,0 (7 дн.)`,
+      `После сна от 7${NB}часов4,0 (8 дн.)`,
       `После сна меньше 7${NB}часов2,0 (8 дн.)`,
       'На следующий день после тренировки4,0 (7 дн.)',
       'Без тренировки накануне2,0 (7 дн.)',
@@ -90,7 +98,7 @@ for (const [name, path] of [['«Энергии»', '/more/energy'], ['«Стат
 
 test('шесть длинных ночей — строки про сон нет, остальные на месте', async ({ page }) => {
   await openApp(page, '/more/energy');
-  await seedDays(page, 13);
+  await seedDays(page, { nights: 13 });
   await page.goto('/more/energy');
   await expect(page.getByText('Самочувствие до тренировки', { exact: true })).toBeVisible();
   await expect(page.getByText(/После сна/)).toHaveCount(0);

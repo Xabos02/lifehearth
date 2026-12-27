@@ -600,7 +600,7 @@ export const EN: Record<string, string> = {
     'Share of habits completed over {n}. These are your check-ins, not a verdict on what works.',
   'Силы по циклу': 'Energy across the cycle',
   'Средняя отметка сил от 1 до 5 за {n}. Это ваши отметки, а не вывод о работоспособности.':
-    'Average energy from 1 to 5 over {n}. These are your check-ins, not a verdict on what works.',
+    'Average energy from 1 to 5 over {n}. These are your check-ins, not a verdict on how well you can work.',
   'Год': 'Year',
   'Циклы за период': 'Cycles in this range',
   ', менструация {n}': ', period {n}',
