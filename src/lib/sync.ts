@@ -221,6 +221,41 @@ export function currentDeviceId(): string {
   return knownDeviceId;
 }
 
+/** Сколько ждать сервер, пока от него ничего не приходит. */
+const SILENCE_MS = 60_000;
+/** Самая медленная сеть, на которую рассчитана отправка: 4 байта в
+ *  миллисекунду, 32 кбит/с. */
+const SLOWEST_UPLOAD = 4;
+
+/** Запрос обмена со сроком ожидания. Без него запрос, повисший на заглохшей
+ *  сети, держал замок running, и обмен стоял до перезапуска приложения.
+ *
+ *  Срок — на тишину, а не на весь ответ: страница истории весит до трёх
+ *  мегабайт, и общий срок рвал бы первую загрузку на медленной сети каждый раз
+ *  на том же месте. Пока данные идут, ждём сколько нужно. Хода отправки не
+ *  видно, поэтому на тело время добавлено по самой медленной сети. */
+async function syncFetch(url: string, init: RequestInit & { body?: string }): Promise<Response> {
+  const ctl = new AbortController();
+  const wait = (ms: number) =>
+    setTimeout(() => ctl.abort(new DOMException('сервер молчит', 'TimeoutError')), ms);
+  let timer = wait(SILENCE_MS + (init.body?.length ?? 0) / SLOWEST_UPLOAD);
+  try {
+    const res = await fetch(url, { ...init, signal: ctl.signal });
+    const reader = res.body?.getReader();
+    const parts: Uint8Array<ArrayBuffer>[] = [];
+    while (reader) {
+      clearTimeout(timer);
+      timer = wait(SILENCE_MS);
+      const { done, value } = await reader.read();
+      if (done) break;
+      parts.push(value);
+    }
+    return new Response(parts.length ? new Blob(parts) : null, { status: res.status });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 // === PULL ===
 
 /**
@@ -374,7 +409,7 @@ async function pullPage(
   // не обновился (или откатился): он читает только since. Без него такой
   // сервер отдавал бы всю историю на каждом опросе, пока не выкатится.
   const since = `&since=${encodeURIComponent(c.lastPullAt ?? '')}`;
-  const res = await fetch(`${WORKER_URL}/sync/pull?after=${after}${device}${since}`, {
+  const res = await syncFetch(`${WORKER_URL}/sync/pull?after=${after}${device}${since}`, {
     headers: authHeaders(c),
   });
   if (!res.ok) throw new Error(`pull ${res.status}`);
@@ -704,7 +739,7 @@ async function push(c: SyncConfig): Promise<{ pushed: number; oversized: number 
 
   for (const batch of batchByBytes(sendable)) {
     const body = JSON.stringify({ records: batch, ...(c.deviceId ? { device: c.deviceId } : {}) });
-    const res = await fetch(`${WORKER_URL}/sync/push`, {
+    const res = await syncFetch(`${WORKER_URL}/sync/push`, {
       method: 'POST',
       headers: authHeaders(c),
       body,
@@ -735,7 +770,7 @@ async function renamePlain(c: SyncConfig): Promise<void> {
   const k = await wireIdKey(c.key);
   let rename: { table: string; id: string; to: string }[] = [];
   for (let i = 0; i < 20; i++) {
-    const res = await fetch(`${WORKER_URL}/sync/rename`, {
+    const res = await syncFetch(`${WORKER_URL}/sync/rename`, {
       method: 'POST',
       headers: authHeaders(c),
       body: JSON.stringify({ rename }),
@@ -938,7 +973,7 @@ function humanReason(e: unknown): string {
     if (status >= 500) return t('сервер отвечает ошибкой — попробуйте позже');
     return t('сервер ответил отказом ({status})', { status });
   }
-  if (/Failed to fetch|NetworkError|network/i.test(s)) return t('нет связи с сервером');
+  if (/Failed to fetch|NetworkError|network|TimeoutError|AbortError/i.test(s)) return t('нет связи с сервером');
   return s.replace(/^Error:\s*/, '');
 }
 
