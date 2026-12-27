@@ -52,7 +52,7 @@ const average = async () => forecastStats(await db.cycles.toArray()).stats.avera
 const marked = async () => (await db.cycles.toArray()).filter((c) => c.excluded === 1).map((c) => c.startDate);
 
 describe('«не считать этот цикл»', () => {
-  it('исключённый цикл не меняет среднюю и прогноз, «снова считать» возвращает как было', async () => {
+  it('44 дня среди 28: без них среднее 28, а после отмены — снова 32 и тот же прогноз', async () => {
     const starts = await seed('2026-03-12', [28, 28, 44, 28]);
     const before = await average();
     expect(before).toBe(32);

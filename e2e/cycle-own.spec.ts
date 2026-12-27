@@ -4,10 +4,8 @@ import { addDaysKey } from '../src/lib/dates';
 
 // «Женские дни»: «Не считать этот цикл» из обзора года и свои симптомы.
 //
-// Данные под это лежали в базе с самого начала (cycleOverrides, cycleSymptoms),
-// а экранов не было: цикл, сбившийся из-за болезни, тянул среднее и прогноз, и
-// вычеркнуть его было нечем. Арифметику держат юниты (cycleRepo.test), здесь —
-// что человек доходит до результата и возвращается обратно.
+// Арифметику держат юниты (cycleRepo.test), здесь — что человек доходит до
+// кнопки, видит результат на соседних экранах и может вернуть как было.
 
 const TODAY = '2026-07-25';
 
@@ -45,6 +43,7 @@ test('сбившийся цикл не считается: среднее и о�
   const row = page.getByTestId('year-cycle').filter({ hasText: '44 дня' });
   await row.click();
   const sheet = page.getByRole('dialog', { name: 'Цикл с 7 мая' });
+  await expect(sheet.getByText('Причина — по желанию, попадёт в «Отчёт для врача»')).toBeVisible();
   await sheet.getByRole('button', { name: 'Болезнь', exact: true }).click();
   await sheet.getByRole('button', { name: 'Не считать этот цикл', exact: true }).click();
   await expect(sheet).toHaveCount(0);

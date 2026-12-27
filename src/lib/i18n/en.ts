@@ -608,7 +608,7 @@ export const EN: Record<string, string> = {
   'Цикл с {date}': 'Cycle from {date}',
   'Не считать этот цикл': 'Don’t count this cycle',
   'Снова считать': 'Count it again',
-  'Причина — по желанию': 'Reason (optional)',
+  'Причина — по желанию, попадёт в «Отчёт для врача»': 'Reason (optional), shown in the “Doctor’s report”',
   'Болезнь': 'Illness',
   'Пропущены отметки': 'Missed entries',
   'Экстренная контрацепция': 'Emergency contraception',
@@ -616,6 +616,8 @@ export const EN: Record<string, string> = {
     'The forecast, “Statistics” and the averages in the “Doctor’s report” will be calculated without this cycle. Your entries stay in place.',
   'Прогноз и «Статистика» его и так не берут: длина сильно выбивается, часто — из-за пропущенных отметок. Можно убрать его и из средних чисел «Отчёта для врача».':
     'The forecast and “Statistics” already skip it: its length stands out, often because of missed entries. You can also leave it out of the averages in the “Doctor’s report”.',
+  'Прогноз и «Статистика» его и так не берут: в расчёт идут последние 12 циклов. Можно убрать его и из средних чисел «Отчёта для врача».':
+    'The forecast and “Statistics” already skip it: only the last 12 cycles are used. You can also leave it out of the averages in the “Doctor’s report”.',
   'Цикл не учитывается: {reason}. Отметки остались на месте.':
     'This cycle is not counted: {reason}. Your entries are still in place.',
 

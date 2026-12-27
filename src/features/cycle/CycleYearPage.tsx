@@ -132,6 +132,7 @@ export function CycleYearPage() {
             <CycleSheet
               cycle={pickedCycle}
               eligible={data.eligible.has(pickedCycle.startDate)}
+              counted={data.counted.has(pickedCycle.startDate)}
               onClose={() => setPicked(null)}
             />
           )}
@@ -161,10 +162,12 @@ const REASON_OPTIONS: { value: CycleExcludeReason; label: string }[] = [
 function CycleSheet({
   cycle,
   eligible,
+  counted,
   onClose,
 }: {
   cycle: YearCycleSummary;
   eligible: boolean;
+  counted: boolean;
   onClose: () => void;
 }) {
   const [reason, setReason] = useState<CycleExcludeReason | undefined>(undefined);
@@ -201,13 +204,15 @@ function CycleSheet({
         ) : (
           <>
             <p className="text-sm leading-snug text-lh-text-secondary">
-              {eligible
+              {counted
                 ? t('Прогноз, «Статистика» и средние числа в «Отчёте для врача» посчитаются без этого цикла. Отметки останутся на месте.')
-                : t('Прогноз и «Статистика» его и так не берут: длина сильно выбивается, часто — из-за пропущенных отметок. Можно убрать его и из средних чисел «Отчёта для врача».')}
+                : eligible
+                  ? t('Прогноз и «Статистика» его и так не берут: в расчёт идут последние 12 циклов. Можно убрать его и из средних чисел «Отчёта для врача».')
+                  : t('Прогноз и «Статистика» его и так не берут: длина сильно выбивается, часто — из-за пропущенных отметок. Можно убрать его и из средних чисел «Отчёта для врача».')}
             </p>
             <div role="group" aria-labelledby="cycle-reason">
               <span id="cycle-reason" className={FIELD_CAPTION}>
-                {t('Причина — по желанию')}
+                {t('Причина — по желанию, попадёт в «Отчёт для врача»')}
               </span>
               {/* gap-y-3: зоны 44 у чипов 34px выступают вверх и вниз. */}
               <div className="flex flex-wrap gap-x-2 gap-y-3">
