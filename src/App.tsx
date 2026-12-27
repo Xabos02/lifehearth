@@ -1,10 +1,11 @@
-import { Component, useEffect, useRef, type ReactNode } from 'react';
-import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router';
+import { Component, useEffect, useLayoutEffect, useRef, type ReactNode } from 'react';
+import { BrowserRouter, Navigate, Route, Routes, useLocation, useNavigationType } from 'react-router';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { LucideProvider } from 'lucide-react';
 import { db } from './db/db';
 import { t } from './lib/i18n';
 import { cycleAllowed } from './lib/sections';
+import { enterScreen, type NavState } from './lib/ui/motion';
 import { ICON, STROKE } from './components/ui/icons';
 import { GFaArrowRotateRight, GFaTriangleExclamation } from './components/ui/glyphs';
 import { InstallBanner } from './components/layout/InstallBanner';
@@ -90,6 +91,40 @@ function ScrollReset() {
     document.getElementById('app-scroll')?.scrollTo({ top: 0 });
   }, [pathname]);
   return null;
+}
+
+/** Обёртка экрана: на переходе новый экран встаёт на место с той стороны, куда
+ *  человек идёт, — глубже справа, назад слева.
+ *
+ *  Едет только переход, сделанный в самом приложении. Системное «назад» (POP) —
+ *  нет: на iPhone это жест от края, и его уже анимирует сам Safari — экран
+ *  проехал бы дважды. Подмена адреса (REPLACE) едет, только если человека увели
+ *  наверх (удалили материал — открылся список): автосохранение новой заметки
+ *  меняет адрес под тем же экраном, а с мёртвого адреса уводит само, следом за
+ *  «назад» или пушем, — это не второй переход. */
+function ScreenEntrance({ children }: { children: ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const { pathname, search, state } = useLocation();
+  const type = useNavigationType();
+  const here = pathname + search;
+  const prev = useRef({ here, type });
+  // Layout-эффект: первый кадр нового экрана — уже со сдвигом, а не на месте.
+  useLayoutEffect(() => {
+    const was = prev.current;
+    prev.current = { here, type };
+    const nav = (state as NavState | null)?.nav;
+    // Наверх ведёт не только стрелка: «Закрыть», удаление заметки, плитка «Чат»
+    // в карточке группы. Адрес родителя — начало адреса ребёнка.
+    const back = nav === 'back' || was.here.startsWith(here);
+    if (was.here === here || nav === 'tab' || type === 'POP') return;
+    if (type === 'REPLACE' && (!back || was.type === 'POP' || ref.current!.getAnimations().length > 0)) return;
+    enterScreen(ref.current!, back);
+  }, [here, state, type]);
+  return (
+    <div ref={ref} className="flex min-h-0 flex-1 flex-col">
+      {children}
+    </div>
+  );
 }
 
 function ThemeApplier() {
@@ -220,7 +255,7 @@ export default function App() {
                   показанным баннером написать сообщение было нельзя вовсе.
                   min-h-0 обязателен: без него обёртка растёт по содержимому
                   ленты, и h-full внутри снова оказывается больше экрана. */}
-              <div className="flex min-h-0 flex-1 flex-col">
+              <ScreenEntrance>
               <Routes>
                 <Route path="/" element={<TodayPage />} />
                 <Route path="/search" element={<SearchPage />} />
@@ -264,7 +299,7 @@ export default function App() {
                     экран с выходом лучше молчания. */}
                 <Route path="*" element={<NotFoundPage />} />
               </Routes>
-              </div>
+              </ScreenEntrance>
             </div>
             <ReloadPrompt />
             <MiniTimer />

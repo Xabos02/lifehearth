@@ -1429,6 +1429,8 @@ export const EN: Record<string, string> = {
   // === Повторение задач ===
   'Каждый год': 'Every year',
   'По {days}': 'On {days}',
+  'каждую неделю': 'every week',
+  'каждый месяц': 'every month',
   'Еженедельно': 'Weekly',
   '{d}-го числа': 'On day {d}',
   '{d}-го числа, раз в {n} мес.': 'On day {d}, every {n} mo.',

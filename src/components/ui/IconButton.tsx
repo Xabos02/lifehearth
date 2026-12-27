@@ -1,5 +1,6 @@
 import type { LucideIcon } from 'lucide-react';
 import { Link } from 'react-router';
+import type { NavState } from '../../lib/ui/motion';
 import { HIT_SLOP_44 } from './hitSlop';
 import { ICON, STROKE } from './icons';
 
@@ -20,6 +21,8 @@ interface Props {
   onClick?: () => void;
   /** Вместо кнопки — ссылка на маршрут. */
   to?: string;
+  /** Пометка перехода для ссылки (смена экрана, motion.ts). */
+  state?: NavState;
   tone?: Tone;
   /** Залить глиф текущим цветом — для состояний «включено» (закреплено). */
   filled?: boolean;
@@ -48,6 +51,7 @@ export function IconButton({
   label,
   onClick,
   to,
+  state,
   tone = 'accent',
   filled = false,
   size = ICON.header,
@@ -64,7 +68,7 @@ export function IconButton({
 
   if (to) {
     return (
-      <Link to={to} aria-label={label} className={cls}>
+      <Link to={to} state={state} aria-label={label} className={cls}>
         {glyph}
       </Link>
     );
