@@ -20,7 +20,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 const { db, DEFAULT_SETTINGS } = await import('../db/db');
 const { generateKey, encodePairing, encryptJSON, decryptJSON, exportKeyRaw, importKeyRaw, wireId, wireIdKey } = await import('./crypto');
 const { clearSyncConfig, getSyncConfig, patchSyncConfig, saveSyncConfig } = await import('./syncState');
-const { runSync, batchByBytes, connectSync, unsentRecords, fitsServer } = await import('./sync');
+const { runSync, batchByBytes, connectSync, unsentRecords, fitsServer, syncRunning } = await import('./sync');
 const { liveQuery } = await import('dexie');
 
 const realFetch = globalThis.fetch;
@@ -77,6 +77,9 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
+  // Круг, который тест запустил и не дождался, на медленной машине доживал до
+  // следующего: там runSync отвечал null, и падал он.
+  await vi.waitFor(() => expect(syncRunning()).toBe(false));
   globalThis.fetch = realFetch;
   vi.restoreAllMocks();
   // Чистим ВСЕ таблицы, а не список поимённо: список молча устаревает, и
