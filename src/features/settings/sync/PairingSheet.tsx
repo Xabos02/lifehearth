@@ -11,10 +11,13 @@ import { extractRecoveryCode } from '../../../lib/recoveryKey';
 import { t } from '../../../lib/i18n';
 import { ICON } from '../../../components/ui/icons';
 import { Haptic } from '../../../components/ui/Haptic';
+import { confirmAction } from '../../../components/ui/confirmStore';
 
 interface Props {
   open: boolean;
   mode: 'show' | 'connect';
+  /** Сохранён ли ключ нынешнего аккаунта — для вопроса о переходе в другой. */
+  keySaved?: boolean;
   onClose: () => void;
   onConnected?: () => void;
 }
@@ -26,7 +29,7 @@ const SCAN_TABS = [
 
 /** Диалог сопряжения устройств: показать свой QR/код (mode='show') либо
  *  подключиться к существующему аккаунту сканом/вводом (mode='connect'). */
-export function PairingSheet({ open, mode, onClose, onConnected }: Props) {
+export function PairingSheet({ open, mode, keySaved, onClose, onConnected }: Props) {
   // --- show ---
   // code — код ВСТРЕЧИ для QR: секретов не содержит, живёт 15 минут и гаснет
   // после первого получения. Ключ восстановления здесь больше не показывается
@@ -65,9 +68,23 @@ export function PairingSheet({ open, mode, onClose, onConnected }: Props) {
       // extractRecoveryCode: человек вставляет то, что у него в руках, — а в
       // руках у него файл ключа целиком, с шапкой и переносами. Раньше поле
       // принимало только голый код и на всё отвечало «проверьте код».
-      void connectSync(code)
-        .then(() => runSync())
-        .then(() => {
+      void connectSync(code, () =>
+        confirmAction({
+          title: t('Это другой аккаунт. Перейти и объединить записи?'),
+          message: keySaved
+            ? t('Записи двух аккаунтов смешаются, разделить их будет нельзя. Нынешний ключ сотрётся с устройства — вернуться можно будет только по сохранённому.')
+            : t('Записи двух аккаунтов смешаются, разделить их будет нельзя. Нынешний ключ сотрётся с устройства, а он НЕ сохранён: нажмите «Отмена» и сначала сохраните его.'),
+          confirmLabel: t('Перейти и объединить'),
+          cancelLabel: t('Отмена'),
+        }),
+      )
+        .then(async (joined) => {
+          if (!joined) {
+            setBusy(false);
+            onClose();
+            return;
+          }
+          await runSync();
           onConnected?.();
           onClose();
         })

@@ -307,6 +307,7 @@ export function SyncSection() {
       <PairingSheet
         open={sheet !== null}
         mode={sheet === 'connect' ? 'connect' : 'show'}
+        keySaved={keySaved}
         onClose={() => setSheet(null)}
         onConnected={() => toast(t('Устройство подключено'))}
       />

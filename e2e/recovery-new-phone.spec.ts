@@ -221,6 +221,40 @@ test.describe('переезд на новый телефон', () => {
     await expect(page.getByRole('paragraph').filter({ hasText: 'Ключ сохранён и проверен' })).toHaveCount(0);
   });
 
+  test('ключ другого аккаунта при включённом обмене — вопрос, и «Отмена» оставляет всё как было', async ({ page }) => {
+    // Приложение подключалось молча: записи двух людей смешивались, а прежний
+    // ключ с телефона исчезал.
+    await page.route(WORKER_MATCH, makeServer().handle);
+    await openApp(page, '/more/settings');
+    const foreign = await page.evaluate(async () => {
+      const { encodePairing } = await import('/src/lib/crypto.ts');
+      return encodePairing({ v: 1, accountId: 'acc-foreign', authToken: 'tok-2', key: 'A'.repeat(43) });
+    });
+    await page.getByRole('button', { name: 'Включить синхронизацию' }).click();
+    await expect(page.getByPlaceholder('Вставьте содержимое файла')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await answerConfirm(page, true);
+    const own = await keyOf(page);
+
+    const connect = async () => {
+      await page.getByRole('button', { name: 'У меня уже есть данные — подключить по ключу' }).click();
+      await page.getByText('Вставить ключ').click();
+      await page.getByPlaceholder('Вставьте ключ восстановления или код с другого устройства').fill(foreign);
+      await page.getByRole('button', { name: 'Подключить', exact: true }).click();
+    };
+    await connect();
+    const asked = await answerConfirm(page, false);
+    expect(asked).toContain('Перейти и объединить записи?');
+    expect(asked, 'нынешний ключ не сохранён — об этом сказано').toContain('НЕ сохранён');
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    expect(await keyOf(page)).toBe(own);
+
+    await connect();
+    await answerConfirm(page, true);
+    await expect(page.getByText('Устройство подключено')).toBeVisible();
+    expect(await keyOf(page)).toBe(foreign);
+  });
+
   test('пока ключ не сохранён, настройки об этом говорят', async ({ browser }) => {
     const server = makeServer();
     const ctx = await browser.newContext();

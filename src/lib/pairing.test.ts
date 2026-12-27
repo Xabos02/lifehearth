@@ -155,7 +155,7 @@ describe('резервная копия доступа', () => {
     const r = await connectSync(backup!);
     expect((await db.sync.get('config'))?.accountId).toBe('acc-1');
     // Сервер сказал, сколько записей нашлось, — это увидит человек.
-    expect(r.records).toBe(0);
+    expect(r?.records).toBe(0);
   });
 
   it('сервер старой версии (404 на проверку) — восстановление всё равно проходит', async () => {
@@ -194,6 +194,53 @@ describe('резервная копия доступа', () => {
     await expect(connectSync(backup!)).rejects.toThrow(/аккаунта с этим ключом/i);
     // И конфиг не сохранён: устройство не считает себя подключённым.
     expect(await db.sync.get('config')).toBeUndefined();
+  });
+});
+
+describe('на телефоне уже есть обмен', () => {
+  /** Ключ другого аккаунта: заводим его и возвращаем телефон в свой. */
+  async function foreignCode() {
+    await createSyncAccount();
+    const code = (await getBackupCode())!;
+    await seedAccount();
+    await db.sync.update('config', { lastPullSeq: 41, lastPushAt: '2026-12-01T10:00:00.000Z' });
+    return code;
+  }
+
+  it('чужой ключ — вопрос; отказ не меняет ничего, без вопроса — тоже', async () => {
+    const code = await foreignCode();
+    const before = await db.sync.get('config');
+    const ask = vi.fn(async () => false);
+
+    expect(await connectSync(code, ask)).toBeNull();
+    expect(ask).toHaveBeenCalledTimes(1);
+    expect(await connectSync(code)).toBeNull();
+    expect(await db.sync.get('config')).toEqual(before);
+  });
+
+  it('код встречи с чужого телефона — тот же вопрос, хотя аккаунт виден только из конверта', async () => {
+    await createSyncAccount();
+    const meet = await startPairing();
+    const waiting = awaitPairing(meet!.pairId, meet!.priv);
+    await new Promise((r) => setTimeout(r, 50)); // первый телефон прочитал свой конфиг
+    await seedAccount();
+
+    expect(await connectSync(meet!.code, async () => false)).toBeNull();
+    expect((await db.sync.get('config'))?.accountId).toBe('acc-1');
+    await waiting;
+  });
+
+  it('согласие переводит в другой аккаунт; свой ключ вопроса не задаёт', async () => {
+    const code = await foreignCode();
+    const own = (await getBackupCode())!;
+    const ask = vi.fn(async () => true);
+
+    await connectSync(own, ask);
+    expect(ask).not.toHaveBeenCalled();
+
+    await connectSync(code, ask);
+    expect(ask).toHaveBeenCalledTimes(1);
+    expect((await db.sync.get('config'))?.accountId).toBe(decodePairing(code).accountId);
   });
 });
 

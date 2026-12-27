@@ -1081,8 +1081,16 @@ async function claimPairing(meet: { pairId: string; pub: string }): Promise<Pair
 }
 
 /** Подключить это устройство к существующему аккаунту: по коду встречи или по
- *  сохранённой резервной копии доступа. */
-export async function connectSync(code: string): Promise<{ records: number | null }> {
+ *  сохранённой резервной копии доступа.
+ *
+ *  confirmSwitch — вопрос перед переходом в ДРУГОЙ аккаунт: записи двух людей
+ *  смешаются, а прежний ключ с телефона исчезнет. Спрашивает здесь, а не на
+ *  экране: у кода встречи аккаунт виден только из конверта. Отказ (и некому
+ *  спросить) — null, на телефоне всё как было. */
+export async function connectSync(
+  code: string,
+  confirmSwitch?: () => Promise<boolean>,
+): Promise<{ records: number | null } | null> {
   // Код встречи (v:3) — не секрет: отвечаем своим одноразовым ключом и ждём
   // конверт с секретами. Старый пакет (v:1) остаётся рабочим: это резервная
   // копия доступа, сохранённая файлом, и восстановление по ней ломать нельзя.
@@ -1116,6 +1124,7 @@ export async function connectSync(code: string): Promise<{ records: number | nul
   }
   const key = await importKeyRaw(p.key);
   const before = await getSyncConfig();
+  if (before && before.accountId !== p.accountId && !(await confirmSwitch?.())) return null;
   await saveSyncConfig({
     id: 'config',
     accountId: p.accountId,
