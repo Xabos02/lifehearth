@@ -24,6 +24,7 @@ import { moveAmongShown } from '../../lib/navLayout';
 import { getLang, t } from '../../lib/i18n';
 import { ICON } from '../../components/ui/icons';
 import { useConsent } from '../../lib/consent';
+import { backupStopped } from '../../lib/backupSchedule';
 import { unsentRecords } from '../../lib/sync';
 import { unsentFamily } from '../../lib/family/familyRepo';
 import { TaskEditSheet } from '../tasks/TaskEditSheet';
@@ -228,6 +229,7 @@ function DataStatusCard() {
     return {
       last: await lastCopyAt(),
       due: await isBackupDue(),
+      stopped: backupStopped(s, Date.now()),
       failed,
       why: s?.syncFailedReason,
       unsent: failed ? [...(await unsentRecords()), ...family] : family,
@@ -242,6 +244,7 @@ function DataStatusCard() {
   const syncOn = Boolean(syncCfg?.enabled) && consent;
   const paused = Boolean(syncCfg?.enabled) && !consent;
   const { last, due, failed, why } = status;
+  const stopped = syncOn && status.stopped;
   const waiting = syncOn ? status.unsent : [];
   // Записи, которых сервер не принимает: они есть только на этом телефоне.
   // Правленная с тех пор ждёт отправки: примет ли он новую версию, неизвестно.
@@ -274,7 +277,8 @@ function DataStatusCard() {
         {/* Без truncate по той же причине, что и в MenuCard: «Копию ещё не
             делали» на 320px не влезает в 158px и обрывалось на «не дел…» —
             ровно то предупреждение, которое обязано читаться целиком. */}
-        <p className={`text-xs leading-snug ${due ? 'text-warning' : 'text-lh-text-secondary'}`}>
+        <p className={`text-xs leading-snug ${due || stopped ? 'text-warning' : 'text-lh-text-secondary'}`}>
+          {stopped && `${t('Автокопия не делается')} · `}
           {last ? t('Копия: {date}', { date: formatRu(toKey(new Date(last)), 'd MMMM') }) : t('Резервную копию ещё не делали')}
         </p>
       </div>
@@ -288,7 +292,8 @@ function DataStatusCard() {
           {body}
         </UnsentRow>
       ) : (
-        <Link to="/more/settings" data-testid="data-status" className={className}>
+        // Стоит одна автокопия — сразу туда, где сказано почему и есть «Сохранить сейчас».
+        <Link to={stopped && !failed ? '/more/settings/backup' : '/more/settings'} data-testid="data-status" className={className}>
           {body}
         </Link>
       )}

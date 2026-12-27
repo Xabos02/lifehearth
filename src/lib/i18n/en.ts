@@ -902,6 +902,7 @@ export const EN: Record<string, string> = {
   'Не синхронизируется': 'Not synced',
   'Копия: {date}': 'Backup: {date}',
   'Резервную копию ещё не делали': 'No backup made yet',
+  'Автокопия не делается': 'Automatic backup has stopped',
   'Разделы': 'Sections',
   '{n} в процессе': '{n} in progress',
   'Пора сделать резервную копию': 'Time to make a backup',

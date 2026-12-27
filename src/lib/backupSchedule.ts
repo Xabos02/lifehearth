@@ -16,6 +16,7 @@ export interface BackupState {
   autoBackupEvery?: string | null;
   lastCloudBackupAt?: string | null;
   cloudBackupFailedAt?: string | null;
+  cloudBackupBlocked?: string | null;
 }
 
 export function shouldBackupNow(s: BackupState | undefined, nowMs: number): boolean {
@@ -26,4 +27,13 @@ export function shouldBackupNow(s: BackupState | undefined, nowMs: number): bool
   const failed = s.cloudBackupFailedAt ? new Date(s.cloudBackupFailedAt).getTime() : 0;
   if (nowMs - failed < RETRY_AFTER_FAIL_MS) return false;
   return true;
+}
+
+/** Автокопия остановилась: ждёт решения человека или падает и на второй день
+ *  после срока. Разовый сбой — не повод: следующая попытка через час. */
+export function backupStopped(s: BackupState | undefined, nowMs: number): boolean {
+  if (s?.autoBackup !== 'cloud') return false;
+  if (s.cloudBackupBlocked) return true;
+  const last = s.lastCloudBackupAt ? new Date(s.lastCloudBackupAt).getTime() : 0;
+  return Boolean(s.cloudBackupFailedAt) && nowMs - last > (s.autoBackupEvery === 'weekly' ? WEEK : DAY) + DAY;
 }

@@ -365,6 +365,44 @@ test('копия в облаке — тоже копия: «Главная» и 
   await expect(page.getByText('Резервную копию ещё не делали', { exact: true })).toHaveClass(/(^|\s)text-warning(\s|$)/);
 });
 
+test('остановившаяся автокопия видна на «Главной» и ведёт на экран копий', async ({ page }) => {
+  // Об этом говорил только экран «Резервные копии»: пока человек туда не зашёл,
+  // автокопия могла не делаться месяцами. Файлом при этом копию сняли вчера —
+  // напоминание о копии молчит.
+  const server = makeServer();
+  await page.route(WORKER_MATCH, server.handle);
+  const ago = (days: number) => new Date(Date.now() - days * 86_400_000).toISOString();
+  await openApp(page, '/home', {
+    autoBackup: 'cloud', autoBackupEvery: 'daily', lastBackupAt: ago(1), lastCloudBackupAt: ago(12), cloudBackupFailedAt: ago(0),
+  });
+  await page.evaluate(async () => {
+    const { db } = await import('/src/db/db.ts');
+    const { generateKey } = await import('/src/lib/crypto.ts');
+    const { runSync } = await import('/src/lib/sync.ts');
+    await db.sync.put({
+      id: 'config', accountId: 'acc', authToken: 'tok', key: await generateKey(), enabled: true,
+      lastPullAt: '', lastPushAt: '', lastSyncedAt: '',
+    } as never);
+    await runSync();
+  });
+  const row = page.getByTestId('data-status');
+  const stopped = row.getByText('Автокопия не делается', { exact: false });
+  await expect(stopped).toHaveClass(/(^|\s)text-warning(\s|$)/);
+  await expect(row).toHaveAttribute('href', '/more/settings/backup');
+  await row.click();
+  await expect(page.getByRole('heading', { name: 'Резервные копии' })).toBeVisible();
+
+  // Копия снялась — ничего лишнего.
+  await page.goBack();
+  await page.evaluate(async () => {
+    const { db } = await import('/src/db/db.ts');
+    await db.settings.update('app', { lastCloudBackupAt: new Date().toISOString(), cloudBackupFailedAt: null, cloudBackupBlocked: null });
+  });
+  await expect(row).toContainText('Копия: ');
+  await expect(stopped).toHaveCount(0);
+  await expect(row).toHaveAttribute('href', '/more/settings');
+});
+
 test('«Поделиться» отменили — даты копии нет; сохранили — есть, и в самом файле тоже', async ({ page }) => {
   // Дата ставилась до окна «Поделиться»: отменил — а приложение неделю
   // считало, что копия сделана сегодня.
