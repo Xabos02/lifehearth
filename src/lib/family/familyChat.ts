@@ -414,7 +414,7 @@ class FamilyEngine {
     if (now - this.lastKeyRecoverAt < 60_000) return null;
     this.lastKeyRecoverAt = now;
     try {
-      return (await recoverAccess(this.familyId)) ? ((await this.cfg()) ?? null) : null;
+      return (await recoverAccess(this.familyId, connectDeadline())) ? ((await this.cfg()) ?? null) : null;
     } catch {
       return null; // офлайн — попробуем на следующей пачке
     }
@@ -736,7 +736,7 @@ class FamilyEngine {
       let { res: tr, rejected } = await this.fetchTicket(c);
       // 401 после смены ключа группы — обычное дело: пока нас не было, кого-то
       // исключили, и токен сменился. Новый лежит в личном конверте.
-      if (tr.status === 401 && (await recoverAccess(this.familyId))) {
+      if (tr.status === 401 && (await recoverAccess(this.familyId, connectDeadline()))) {
         const fresh = await this.cfg();
         if (fresh) {
           c = fresh;

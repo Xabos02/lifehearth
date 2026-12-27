@@ -521,6 +521,29 @@ describe('общее дело, изменённое без связи', () => {
     expect(await bob.task(id)).toMatchObject(want);
   });
 
+  it('запрос ключа к нечитаемой записи завис — чужие правки всё равно приходят, и моя их не стирает', async () => {
+    const id = await shared();
+    const real = globalThis.fetch;
+    vi.stubGlobal('fetch', (input: RequestInfo | URL, init?: RequestInit) =>
+      String(input).includes('/family/keys')
+        ? new Promise((_, fail) => init?.signal?.addEventListener('abort', () => fail(new TypeError('срок вышел'))))
+        : real(input, init),
+    );
+    vi.spyOn(AbortSignal, 'timeout').mockImplementation(() => {
+      const c = new AbortController();
+      setTimeout(() => c.abort(), 100); // вместо 10 секунд
+      return c.signal;
+    });
+    const alien = { ...(await cfg()), keyEpoch: 7, familyKey: await generateKey() };
+    await room.ingest({ channel: 'msg', clientMsgId: newAccountId(), ciphertext: await encFamily(alien, { text: 'нечитаемое' }) }, 'bob');
+    await bob.edit(id, { title: 'Боба' });
+    await until(async () => (await mine(id))?.title === 'Боба', 'правка Боба');
+    vi.mocked(AbortSignal.timeout).mockRestore();
+    await updateFamilyTask(F, id, { notes: 'моя заметка' });
+    await settled();
+    expect(await bob.task(id)).toMatchObject({ title: 'Боба', notes: 'моя заметка' });
+  });
+
   it('пометка о неотправленном наружу не едет, а приехавшая (телефон после отката) отбрасывается', async () => {
     const id = await shared();
     await updateFamilyTask(F, id, { title: 'Моё' });

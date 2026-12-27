@@ -220,10 +220,11 @@ export async function publishBoxPub(familyId: string): Promise<void> {
 
 /** Забрать свой конверт с сервера. Без авторизации: после смены ключа старый
  *  токен уже не подходит, а новый — как раз внутри конверта. */
-async function fetchSealedKey(familyId: string, memberId: string): Promise<string | null> {
+async function fetchSealedKey(familyId: string, memberId: string, init: { signal?: AbortSignal }): Promise<string | null> {
   try {
     const res = await fetch(
       `${WORKER_URL}/family/keys?familyId=${familyId}&member=${encodeURIComponent(memberId)}`,
+      init,
     );
     if (!res.ok) return null;
     return ((await res.json()) as { sealed: string | null }).sealed;
@@ -280,11 +281,12 @@ export async function adoptSealedKey(familyId: string, sealed: string): Promise<
 }
 
 /** Последняя попытка войти, когда сервер отвечает 401: возможно, пока нас не
- *  было, группа сменила ключ. Забираем конверт и пробуем ещё раз. */
-export async function recoverAccess(familyId: string): Promise<boolean> {
+ *  было, группа сменила ключ. Забираем конверт и пробуем ещё раз.
+ *  signal — срок запроса: его ждут и подключение, и вся очередь пришедшего. */
+export async function recoverAccess(familyId: string, init: { signal?: AbortSignal } = {}): Promise<boolean> {
   const c = await getFamilyConfig(familyId);
   if (!c) return false;
-  const sealed = await fetchSealedKey(familyId, c.selfMemberId);
+  const sealed = await fetchSealedKey(familyId, c.selfMemberId, init);
   if (!sealed) return false;
   return adoptSealedKey(familyId, sealed);
 }
