@@ -1,5 +1,8 @@
 import type { Table, UpdateSpec } from 'dexie';
 import type { BaseEntity } from './types';
+import { db } from './db';
+import { blankOf, isPurged, PARTS, type PurgeTable } from './purge';
+import { t } from '../lib/i18n';
 import { scheduleSyncSoon } from '../lib/sync';
 
 // Единственная точка записи в БД. UI-код не вызывает Dexie-методы записи
@@ -109,6 +112,26 @@ export async function restore<T extends BaseEntity>(
   id: string,
 ): Promise<void> {
   await table.update(id, { deletedAt: null, updatedAt: now() } as unknown as UpdateSpec<T>);
+  scheduleSyncSoon();
+}
+
+/** Удалить навсегда: содержимое и файлы стираются здесь, а пустая строка
+ *  (db/purge.ts) уносит удаление на остальные устройства. Одной транзакцией:
+ *  обрыв посередине не оставит ни записи без файлов, ни файлов без записи.
+ *
+ *  deletedAt — та, что человек видел в корзине: пока он отвечал на вопрос,
+ *  запись могли восстановить, и живую стирать нельзя. */
+export async function purge(table: PurgeTable, id: string, deletedAt: string): Promise<void> {
+  const parts = PARTS.filter((p) => p.of === table);
+  await db.transaction('rw', [table, ...parts.map((p) => p.table), 'sync'], async () => {
+    const row = await db.table<BaseEntity>(table).get(id);
+    if (row?.deletedAt !== deletedAt || isPurged(row)) return;
+    const blank = blankOf(table, row, t('Удалено навсегда'));
+    await db.table(table).put(blank);
+    for (const p of parts) await db.table(p.table).where(p.key).equals(id).delete();
+    const c = await db.sync.get('config');
+    if (c) await db.sync.put({ ...c, resend: [...(c.resend ?? []), { table, id, at: blank.updatedAt }] });
+  });
   scheduleSyncSoon();
 }
 

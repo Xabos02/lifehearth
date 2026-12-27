@@ -1,6 +1,6 @@
 import { expect } from '@playwright/test';
 import type { BrowserContext, Page } from '@playwright/test';
-import { openApp, test, WORKER_MATCH } from './fixtures';
+import { answerConfirm, openApp, test, WORKER_MATCH } from './fixtures';
 import { makeServer, randomRawKey } from './syncServer';
 
 // Обмен данными между ДВУМЯ устройствами — от правки на одном до появления её
@@ -590,6 +590,54 @@ test('вес за один день с двух устройств — одна 
   }
   expect(await weightOf(mac)).toBe(82);
   expect(await weightOf(phone)).toBe(82);
+
+  await ctxA.close();
+  await ctxB.close();
+});
+
+test('удалённое навсегда исчезает и на втором устройстве — и не возвращается, если перечитать всё', async ({ browser }) => {
+  // Раньше «Удалить навсегда» стирало строку только здесь: на втором устройстве
+  // и на сервере она оставалась в корзине, а «Перечитать всё заново» возвращало
+  // её и сюда.
+  const server = makeServer();
+  const rawKey = randomRawKey();
+  const ctxA = await browser.newContext();
+  const ctxB = await browser.newContext();
+  const mac = await device(ctxA, server, rawKey);
+  const phone = await device(ctxB, server, rawKey);
+
+  await mac.evaluate(async () => {
+    const [{ db }, { create, remove }] = await Promise.all([import('/src/db/db.ts'), import('/src/db/repo.ts')]);
+    for (const title of ['Пароли', 'Список покупок']) {
+      const n = await create(db.notes, { title, content: `<div>${title}</div>`, tags: [], pinned: false, folderId: null });
+      await create(db.noteFiles, { noteId: n.id, fileId: title, idx: 0, total: 1, name: 'скан.pdf', mime: 'application/pdf', size: 3, data: 'data:,abc' });
+      await remove(db.notes, n.id);
+    }
+  });
+  await sync(mac);
+  await sync(phone);
+
+  const row = (page: Page, title: string) => page.locator('[data-testid^="trash-"]').filter({ hasText: title });
+  await mac.goto('/more/trash');
+  await phone.goto('/more/trash');
+  await expect(row(phone, 'Пароли')).toBeVisible();
+  await row(mac, 'Пароли').getByRole('button', { name: 'Удалить навсегда', exact: true }).click();
+  await answerConfirm(mac, true);
+  await expect(row(mac, 'Пароли')).toHaveCount(0);
+
+  await sync(mac);
+  await sync(phone);
+  const files = (page: Page) =>
+    page.evaluate(async () => (await (await import('/src/db/db.ts')).db.noteFiles.toArray()).map((f) => f.fileId));
+  for (const again of [false, true]) {
+    for (const page of [mac, phone]) {
+      if (again) await page.evaluate(async () => (await import('/src/lib/sync.ts')).requestFullResync());
+      if (again) await sync(page);
+      await expect(row(page, 'Список покупок')).toBeVisible();
+      await expect(page.locator('[data-testid^="trash-"]')).toHaveCount(1);
+      expect(await files(page)).toEqual(['Список покупок']);
+    }
+  }
 
   await ctxA.close();
   await ctxB.close();

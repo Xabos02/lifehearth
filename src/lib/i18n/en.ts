@@ -822,6 +822,7 @@ export const EN: Record<string, string> = {
   'Возвращайтесь к фокусу': 'Back to focus',
   'Восстановлено': 'Restored',
   'Удалить навсегда?': 'Delete forever?',
+  'Содержимое исчезнет на всех ваших устройствах': 'The content will disappear from all your devices',
   'Удалено навсегда': 'Deleted forever',
   'Корзина пуста': 'Trash is empty',
   'Удалённые записи появляются здесь и хранятся до окончательного удаления.':

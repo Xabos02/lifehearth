@@ -11,7 +11,8 @@ import { EmptyState } from '../../components/ui/EmptyState';
 import { HIT_SLOP_44 } from '../../components/ui/hitSlop';
 import { useToast } from '../../components/ui/toastContext';
 import { db } from '../../db/db';
-import { update } from '../../db/repo';
+import { isPurged, type PurgeTable } from '../../db/purge';
+import { purge, update } from '../../db/repo';
 import { formatRu, toKey } from '../../lib/dates';
 import type { BaseEntity } from '../../db/types';
 import { t } from '../../lib/i18n';
@@ -20,7 +21,7 @@ import { confirmAction } from '../../components/ui/confirmStore';
 
 interface TrashEntry {
   table: Table<BaseEntity, string>;
-  tableName: string;
+  tableName: PurgeTable;
   id: string;
   title: string;
   deletedAt: string;
@@ -44,13 +45,13 @@ export function TrashPage() {
   const entries = useMemo<TrashEntry[]>(() => {
     const collect = (
       table: Table<BaseEntity, string>,
-      tableName: string,
+      tableName: PurgeTable,
       icon: LucideIcon,
       rows: BaseEntity[] | undefined,
       titleOf: (row: Record<string, unknown>) => string,
     ): TrashEntry[] =>
       (rows ?? [])
-        .filter((r): r is BaseEntity & { deletedAt: string } => r.deletedAt != null)
+        .filter((r): r is BaseEntity & { deletedAt: string } => r.deletedAt != null && !isPurged(r))
         .map((r) => ({
           table,
           tableName,
@@ -106,27 +107,16 @@ export function TrashPage() {
 
   async function handlePurge(entry: TrashEntry) {
     if (busyRef.current) return;
-    if (!(await confirmAction(t('Удалить навсегда?')))) return;
+    if (
+      !(await confirmAction({
+        title: t('Удалить навсегда?'),
+        message: t('Содержимое исчезнет на всех ваших устройствах'),
+      }))
+    )
+      return;
     busyRef.current = true;
     try {
-      // Каскадно убираем дочерние логи и части плана, иначе они остаются
-      // мусором в БД и бэкапе.
-      if (entry.tableName === 'learningItems') {
-        await db.learningLogs.where('itemId').equals(entry.id).delete();
-        await db.learningParts.where('itemId').equals(entry.id).delete();
-      }
-      if (entry.tableName === 'habits') await db.habitLogs.where('habitId').equals(entry.id).delete();
-      // Чанки файлов-вложений заметки: пока заметка лежала в корзине, они
-      // оставались живыми (иначе восстановление вернуло бы её без файлов).
-      if (entry.tableName === 'notes') {
-        await db.noteFiles.where('noteId').equals(entry.id).delete();
-      }
-      // То же для файлов задачи — иначе чанки живут в базе и бэкапе вечно.
-      if (entry.tableName === 'tasks') {
-        await db.taskFiles.where('taskId').equals(entry.id).delete();
-        await db.taskPhotos.where('taskId').equals(entry.id).delete();
-      }
-      await db.table(entry.tableName).delete(entry.id);
+      await purge(entry.tableName, entry.id, entry.deletedAt);
       toast(t('Удалено навсегда'));
     } finally {
       busyRef.current = false;

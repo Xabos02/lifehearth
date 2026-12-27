@@ -1,0 +1,256 @@
+// «Удалить навсегда» на нескольких своих устройствах: у каждого своя база и свои
+// модули, сервер обмена — подставной, по правилам воркера (новее по updatedAt,
+// чтение по порядку прихода, своё устройству не отдаётся).
+//
+// Удаление необратимо и уходит на все устройства, поэтому здесь важнее всего
+// обратное: что оно НЕ стирает — правку, сделанную позже или ещё не отправленную.
+
+import 'fake-indexeddb/auto';
+import { IDBFactory } from 'fake-indexeddb';
+import Dexie from 'dexie';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { BaseEntity } from '../db/types';
+
+interface Rec { table: string; id: string; updatedAt: string; deletedAt: string | null; ciphertext: string }
+const server = new Map<string, Rec & { seq: number; device: string }>();
+let seq = 0;
+
+interface Device {
+  host: string;
+  on: boolean;
+  db: typeof import('../db/db').db;
+  repo: typeof import('../db/repo');
+  sync: typeof import('./sync');
+  backup: typeof import('../db/backup');
+}
+const devices: Device[] = [];
+
+/** Ответ сервера; выполняется, пока запрос «в пути» (для правок посреди обмена). */
+let onPush: (() => Promise<unknown>) | null = null;
+
+async function answer(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
+  const url = new URL(String(input));
+  if (!devices.find((d) => d.host === url.host)!.on) throw new TypeError('Failed to fetch');
+  if (url.pathname === '/sync/push') {
+    const body = JSON.parse(String(init?.body)) as { records: Rec[]; device?: string };
+    await onPush?.();
+    for (const r of body.records) {
+      const prev = server.get(`${r.table}:${r.id}`);
+      if (!prev || r.updatedAt > prev.updatedAt) server.set(`${r.table}:${r.id}`, { ...r, seq: ++seq, device: body.device ?? '' });
+    }
+    return Response.json({ ok: true });
+  }
+  if (url.pathname === '/sync/pull') {
+    const after = Number(url.searchParams.get('after'));
+    const page = [...server.values()].filter((r) => r.seq > after).sort((x, y) => x.seq - y.seq);
+    return Response.json({
+      records: page.filter((r) => r.device !== url.searchParams.get('device')),
+      hasMore: false,
+      nextAfter: page.at(-1)?.seq ?? after,
+    });
+  }
+  return new Response('{}', { status: 404 });
+}
+
+/** Устройство со своей базой и своими модулями. */
+async function load(name: string): Promise<Device> {
+  vi.resetModules();
+  const host = `${name}.test`;
+  vi.stubEnv('VITE_WORKER_URL', `https://${host}`);
+  Dexie.dependencies.indexedDB = new IDBFactory() as never;
+  const d: Device = {
+    host,
+    on: true,
+    db: (await import('../db/db')).db,
+    repo: await import('../db/repo'),
+    sync: await import('./sync'),
+    backup: await import('../db/backup'),
+  };
+  await d.db.open();
+  devices.push(d);
+  return d;
+}
+
+let a: Device;
+let b: Device;
+
+beforeAll(async () => {
+  a = await load('a');
+  b = await load('b');
+  vi.unstubAllEnvs();
+}, 30_000);
+
+const connect = async (d: Device, key: CryptoKey) =>
+  d.db.sync.put({
+    id: 'config', accountId: 'acc', authToken: 'tok', key, enabled: true, healthResent: true,
+    lastPullAt: '', lastPushAt: '', lastSyncedAt: '',
+  });
+let key: CryptoKey;
+
+beforeEach(async () => {
+  server.clear();
+  seq = 0;
+  onPush = null;
+  vi.stubGlobal('fetch', vi.fn(answer));
+  key = await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, true, ['encrypt', 'decrypt']);
+  for (const d of devices) {
+    d.on = true;
+    await Promise.all(d.db.tables.map((t) => t.clear()));
+    await connect(d, key);
+  }
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+/** Круг обмена у каждого по порядку. Пауза — чтобы время правок не совпало. */
+async function sync(...ds: Device[]) {
+  for (const d of ds) {
+    await sleep(3);
+    await d.sync.runSync();
+  }
+  await sleep(3);
+}
+const note = (d: Device, id: string) => d.db.notes.get(id);
+const files = async (d: Device, id: string) => (await d.db.noteFiles.where('noteId').equals(id).toArray()).map((f) => f.fileId).sort();
+const addFile = (d: Device, noteId: string, fileId: string) =>
+  d.repo.create(d.db.noteFiles, { noteId, fileId, idx: 0, total: 1, name: `${fileId}.pdf`, mime: 'application/pdf', size: 3, data: 'data:,abc' });
+/** Как экран корзины: удалённая и не стёртая. */
+const inTrash = async (d: Device, id: string) => {
+  const { isPurged } = await import('../db/purge');
+  const n = await note(d, id);
+  return Boolean(n?.deletedAt) && !isPurged(n);
+};
+const purge = async (d: Device, id: string) => d.repo.purge('notes', id, (await note(d, id))!.deletedAt!);
+
+/** Заметка с файлом, которая есть у обоих; удалена в корзину и доехала. */
+async function trashed(): Promise<string> {
+  const { id } = await a.repo.create(a.db.notes, { title: 'Пароли', content: 'секрет', tags: ['дом'], pinned: true, folderId: 'f1' });
+  await addFile(a, id, 'скан');
+  await a.repo.remove(a.db.notes, id);
+  await sync(a, b);
+  expect(await files(b, id)).toEqual(['скан']);
+  return id;
+}
+
+describe('удаление навсегда доезжает', () => {
+  it('у второго нет ни содержимого, ни файлов, ни строки в корзине; «Перечитать всё» не возвращает', async () => {
+    const id = await trashed();
+    await purge(a, id);
+    expect(await a.sync.unsentCount()).toBe(1);
+    await sync(a, b);
+    expect(await a.sync.unsentCount()).toBe(0);
+    for (const d of [a, b]) {
+      expect(await note(d, id)).toMatchObject({ content: '', tags: [], folderId: 'f1' });
+      expect(await inTrash(d, id)).toBe(false);
+      expect(await files(d, id)).toEqual([]);
+      await d.sync.requestFullResync();
+      await sync(d);
+      expect(await inTrash(d, id)).toBe(false);
+      expect(await files(d, id)).toEqual([]);
+    }
+  });
+
+  it('удалённое, пока шла отправка, не теряется — уходит следующей', async () => {
+    const [one, two] = [await trashed(), await trashed()];
+    await purge(a, one);
+    onPush = async () => {
+      onPush = null;
+      await purge(a, two);
+    };
+    await sync(a);
+    expect(await a.sync.unsentCount()).toBe(1);
+    await sync(a, b);
+    expect([await inTrash(b, one), await inTrash(b, two)]).toEqual([false, false]);
+  });
+
+  it('строку успели изменить до отправки — «ждёт отправки» не застревает', async () => {
+    const id = await trashed();
+    await purge(a, id);
+    await b.repo.restore(b.db.notes, id);
+    await sync(b, a);
+    expect((await a.db.sync.get('config'))?.resend).toEqual([]);
+    expect(await a.sync.unsentCount()).toBe(0);
+  });
+
+  it('восстановили, пока открыт вопрос, — живая запись не стирается', async () => {
+    const id = await trashed();
+    const { deletedAt } = (await note(a, id))!;
+    await a.repo.restore(a.db.notes, id);
+    await a.repo.purge('notes', id, deletedAt!);
+    expect(await note(a, id)).toMatchObject({ content: 'секрет', deletedAt: null });
+  });
+
+  it('сбой посреди удаления — запись и файлы на месте', async () => {
+    const id = await trashed();
+    const fail = () => { throw new Error('нет места'); };
+    a.db.noteFiles.hook('deleting', fail);
+    await expect(purge(a, id)).rejects.toThrow();
+    a.db.noteFiles.hook('deleting').unsubscribe(fail);
+    expect(await note(a, id)).toMatchObject({ content: 'секрет' });
+    expect(await files(a, id)).toEqual(['скан']);
+    expect((await a.db.sync.get('config'))?.resend ?? []).toEqual([]);
+  });
+});
+
+describe('более поздняя правка сильнее удаления навсегда', () => {
+  it.each(['раньше', 'позже'])('правка дошла до сервера %s пустой строки', async (when) => {
+    const id = await trashed();
+    // Пока a удаляет навсегда, b без связи восстановил запись.
+    await b.repo.restore(b.db.notes, id);
+    await purge(a, id);
+    await (when === 'раньше' ? sync(b, a) : sync(a, b));
+    await sync(a, b, a);
+    for (const d of [a, b]) expect(await note(d, id)).toMatchObject({ content: 'секрет', deletedAt: null });
+  });
+});
+
+const MARK = 'СЕКРЕТ';
+/** Все поля записей корзины заполнены: строки и суммы — меткой. */
+const FULL: Record<string, Record<string, unknown>> = {
+  tasks: {
+    title: MARK, notes: MARK, projectId: 'p', goalId: 'g', priority: 1, dueDate: '2031-01-01', startDate: '2031-01-01', dueTime: '20:31',
+    duration: 2031, remindBefore: 2031, completedAt: null, checklist: [{ id: '1', text: MARK, done: false }], recurrence: { type: 'daily', interval: 2031 },
+    tags: [MARK], sortOrder: 1, photos: [MARK], originKey: MARK, spawnedId: MARK, будущее: MARK,
+  },
+  notes: { title: MARK, content: MARK, tags: [MARK], pinned: true, folderId: 'f', будущее: MARK },
+  goals: {
+    title: MARK, description: MARK, targetDate: '2031-01-01', status: 'active', progressMode: 'numeric', progressManual: 2031,
+    targetValue: 2031, currentValue: 2031, unitLabel: MARK, color: '#5b7cfa', sortOrder: 1,
+  },
+  projects: { name: MARK, color: '#5b7cfa', emoji: MARK, sortOrder: 1, archivedAt: null, parentId: null },
+  habits: {
+    name: MARK, emoji: MARK, color: '#5b7cfa', schedule: { type: 'daily' }, target: 2031, unit: MARK, goalId: null, archivedAt: null,
+    sortOrder: 1, frozenRanges: [{ from: '2031-01-01', origin: 'manual' }],
+  },
+  learningItems: {
+    title: MARK, author: MARK, kind: 'book', status: 'planned', goalId: null, progressUnit: 'pages', progressTarget: 2031, progressCurrent: 2031,
+    notes: MARK, startedAt: '2031-01-01', finishedAt: '2031-01-01', dueDate: '2031-01-01',
+  },
+  expenseItems: {
+    title: MARK, amount: 2031, kind: 'expense', category: MARK, recurrence: 'monthly', dayOfMonth: 2031, notes: MARK, active: true, sortOrder: 1,
+  },
+  energyItems: { title: MARK, description: MARK, category: MARK, effectiveness: 3, effort: 'low', sortOrder: 1 },
+  placeItems: {
+    title: MARK, kind: 'place', description: MARK, source: MARK, location: MARK, link: MARK, photo: MARK, tags: [MARK], status: 'idea', sortOrder: 1,
+  },
+  workoutTemplates: { name: MARK, items: [{ name: MARK }], totalMinutes: 2031, note: MARK, sortOrder: 1 },
+};
+
+it('от содержимого не остаётся ничего — ни здесь, ни в отправленном', async () => {
+  for (const [table, row] of Object.entries(FULL)) {
+    const t = a.db.table<BaseEntity, string>(table);
+    const { id } = await a.repo.create(t, row as never);
+    await a.repo.remove(t, id);
+    await a.repo.purge(table as never, id, (await t.get(id))!.deletedAt!);
+    expect(JSON.stringify(await t.get(id)), table).not.toMatch(/СЕКРЕТ|20:?31/);
+  }
+  await sync(a, b);
+  for (const table of Object.keys(FULL)) {
+    const [got] = await b.db.table(table).toArray();
+    expect(got, table).toMatchObject({ purgedAt: got.updatedAt });
+    expect(JSON.stringify(got), table).not.toMatch(/СЕКРЕТ|20:?31/);
+  }
+});

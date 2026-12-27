@@ -10,6 +10,7 @@
 
 import type { IndexableType, Table } from 'dexie';
 import { db } from '../db/db';
+import { isPurged, PARTS } from '../db/purge';
 import type { SyncConfig } from '../db/types';
 import {
   encryptJSON,
@@ -133,7 +134,7 @@ interface RemoteRecord {
   seq?: number;
 }
 
-type Row = Record<string, unknown> & { id: string; updatedAt: string; deletedAt: string | null };
+type Row = Record<string, unknown> & { id: string; updatedAt: string; deletedAt: string | null; purgedAt?: string };
 
 // Полезная нагрузка записи familyShare: семейное подключение, реплицируемое
 // между устройствами ОДНОГО аккаунта. Ключ семьи — в сыром base64url виде,
@@ -472,13 +473,26 @@ async function pullPage(
   const taskChanges: { before: Row | undefined; after: Row }[] = [];
   let weightIn = false;
   if (decoded.length) {
-    const tables = [...new Set(decoded.map((d) => d.name))].map((name) => db.table(name));
+    const names = new Set<string>(decoded.map((d) => d.name));
+    for (const p of PARTS) if (names.has(p.of) || names.has(p.table)) names.add(p.of).add(p.table);
     // Сбой ХРАНИЛИЩА пропускать нельзя: там не применится ничего, и сдвинутый
     // курсор увёл бы за собой записи, которые не записаны. Поэтому ошибка
     // транзакции летит наружу, как и раньше.
-    await db.transaction('rw', tables, async () => {
+    await db.transaction('rw', [...names], async () => {
+      // Записи этой страницы, которые здесь удалены навсегда: их файлы и
+      // отметки сервер отдаёт по-прежнему, а возвращать их нельзя.
+      const gone = new Map<string, Row>();
+      for (const p of PARTS) {
+        const ids = new Set(decoded.map((d) => (d.name === p.table ? d.obj[p.key] : undefined)));
+        for (const id of ids) {
+          const of = typeof id === 'string' && (await db.table<Row>(p.of).get(id));
+          if (of && isPurged(of)) gone.set(`${p.of}:${of.id}`, of);
+        }
+      }
       for (const { name, obj } of decoded) {
         const table = db.table<Row>(name);
+        const part = PARTS.find((p) => p.table === name);
+        if (part && gone.has(`${part.of}:${String(obj[part.key])}`)) continue;
         // По id из ШИФРОТЕКСТА, а не с провода: у непрозрачных таблиц на
         // проводе HMAC, и поиск по нему не нашёл бы локальную строку — тогда
         // «новейший побеждает» не сработал бы, и входящая затёрла бы свежую.
@@ -488,6 +502,11 @@ async function pullPage(
         // Пишем НАПРЯМУЮ (минуя repo) — сохраняем серверный updatedAt, иначе
         // синк зациклится (repo проставил бы новый updatedAt).
         await table.put(obj);
+        gone.delete(`${name}:${obj.id}`);
+        if (isPurged(obj)) {
+          gone.set(`${name}:${obj.id}`, obj);
+          for (const p of PARTS) if (p.of === name) await db.table(p.table).where(p.key).equals(obj.id).delete();
+        }
         // Эхо — по ЛОКАЛЬНЫМ имени и id: push проверяет по ним же.
         remoteApplied.set(`${c.accountId}:${name}:${obj.id}`, obj.updatedAt);
         applied++;
@@ -680,6 +699,13 @@ async function push(c: SyncConfig): Promise<{ pushed: number; oversized: number 
       fresh.push({ name, row });
     }
   }
+  // Пустые строки удалённого навсегда — поимённо: их время раньше окна. Строку
+  // за это время изменили — едет обычным путём, по своему новому времени.
+  for (const m of c.resend ?? []) {
+    if (m.at >= from && m.at < cutoff) continue; // уже в окне
+    const row = isSynced(m.table) && (await db.table<Row>(m.table).get(m.id));
+    if (row && row.updatedAt === m.at) fresh.push({ name: m.table, row });
+  }
   // Шифруем параллельно (Promise.all), а не последовательно await в цикле —
   // не блокирует main-thread при правке задачи с большим набором изменений.
   const out: RemoteRecord[] = await Promise.all(
@@ -756,7 +782,15 @@ async function push(c: SyncConfig): Promise<{ pushed: number; oversized: number 
     });
     if (!res.ok) throw new Error(`push ${res.status}`);
   }
-  await patchSyncConfig({ lastPushAt: cutoff, oversized: heavy, ...(resend ? { healthResent: true } : {}) }, c.accountId);
+  await db.transaction('rw', db.sync, async () => {
+    // Вычёркиваем только то, что видели в начале: удалённое навсегда, пока шла
+    // отправка, ждёт следующей.
+    const left = (await getSyncConfig())?.resend?.filter((m) => !c.resend?.some((s) => s.id === m.id && s.at === m.at));
+    await patchSyncConfig(
+      { lastPushAt: cutoff, oversized: heavy, resend: left, ...(resend ? { healthResent: true } : {}) },
+      c.accountId,
+    );
+  });
   // Принятое до этой отсечки в окно отправки больше не попадёт — забываем.
   for (const [key, at] of remoteApplied) if (at < cutoff) remoteApplied.delete(key);
   return { pushed: sendable.length, oversized };
@@ -769,9 +803,10 @@ const CHUNK_TABLES: readonly SyncedTable[] = ['noteFiles', 'taskPhotos', 'taskFi
  *  так же не в счёт. По ключам индекса — сами строки (снимки в них) не читаем. */
 export async function unsentCount(): Promise<number> {
   const c = await getSyncConfig();
-  let n = 0;
+  if (!c) return 0;
+  let n = (c.resend ?? []).filter((m) => m.at < c.lastPushAt).length;
   for (const name of SYNCED_TABLES) {
-    if (!c || CHUNK_TABLES.includes(name)) continue;
+    if (CHUNK_TABLES.includes(name)) continue;
     await db
       .table<Row>(name)
       .where('updatedAt')
