@@ -100,16 +100,13 @@ test('на iPhone после ответа открывается системн�
     .toEqual({ name: expect.stringMatching(/\.md$/), active: true });
 });
 
-test('ведёт только привычки — «Статистика» и отчёт всё равно открываются', async ({ page }) => {
+test('ведёт только заметки — «Статистика» и отчёт всё равно открываются', async ({ page }) => {
   await openApp(page, '/stats');
   await expect(page.getByText('Пока нет данных')).toBeVisible();
   await page.evaluate(async () => {
     const { db } = await import('/src/db/db.ts');
     const now = new Date().toISOString();
-    await db.habits.put({
-      id: 'h', createdAt: now, updatedAt: now, deletedAt: null, name: 'Вода', emoji: '💧', color: '#c9a84c',
-      schedule: { type: 'daily' }, target: null, unit: '', goalId: null, archivedAt: null, sortOrder: 1,
-    } as never);
+    await db.notes.put({ id: 'n', createdAt: now, updatedAt: now, deletedAt: null, title: 'Заметка', content: '', tags: [], pinned: false });
   });
   await expect(page.getByText('Отчёт по всем разделам')).toBeVisible();
 });

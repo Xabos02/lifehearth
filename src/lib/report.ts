@@ -16,8 +16,8 @@ import { t, tPlur, tPlural } from './i18n';
 
 // Человекочитаемый markdown-отчёт по всем разделам. Для экспорта/печати.
 //
-// «Женских дней» здесь нет и быть не должно: ни отметок, ни задач, которые
-// завёл раздел (Task.origin). Нет и «Семьи» — там записи других людей.
+// «Женских дней» здесь нет и быть не должно: ни отметок, ни названий задач,
+// которые завёл раздел (Task.origin). Нет и «Семьи» — там записи других людей.
 
 /** За сколько дней, вместе с сегодняшним, считаются привычки, тренировки, силы и замеры. */
 const WINDOW_DAYS = 30;
@@ -51,7 +51,7 @@ export async function buildReport(): Promise<Report> {
     tasks, goals, learning, expenses, places, energy,
     habits, habitLogs, workouts, energyLogs, metricLogs, notes, savings, deposits,
   ] = await Promise.all([
-    db.tasks.toArray().then((rows) => alive(rows).filter((x) => x.origin !== 'cycle')),
+    db.tasks.toArray().then(alive),
     db.goals.toArray().then(alive),
     db.learningItems.toArray().then(alive),
     db.expenseItems.toArray().then(alive),
@@ -76,10 +76,13 @@ export async function buildReport(): Promise<Report> {
     }
   }
 
-  // Замороженные на паузе: не открыты и не просрочены, как и на экране.
-  const open = tasks.filter((t) => !t.completedAt && !t.frozenAt);
+  // Замороженные на паузе: не открыты и не просрочены, как и на экране. Задачи
+  // «Женских дней» — только в счёте цели, к которой их привязал сам человек:
+  // без них отчёт расходился бы с экраном цели.
+  const own = tasks.filter((t) => t.origin !== 'cycle');
+  const open = own.filter((t) => !t.completedAt && !t.frozenAt);
   const overdue = open.filter((t) => t.dueDate && t.dueDate < today);
-  const doneTotal = tasks.filter((t) => t.completedAt).length;
+  const doneTotal = own.filter((t) => t.completedAt).length;
 
   const L: string[] = [];
   L.push(`# ${t('LifeHearth — отчёт')}`);
@@ -112,7 +115,7 @@ export async function buildReport(): Promise<Report> {
           t('{done} из {n} {days}', { done: days.done, n: days.planned, days: tPlural(days.planned, ['дня', 'дней', 'дней']) }),
         frozen && t('заморожена с {date}', { date: formatRu(frozen.from) }),
       ].filter(Boolean);
-      L.push(`- **${h.name}** — ${parts.join(', ') || t('пока без отметок')}`);
+      L.push(`- **${h.name}** — ${parts.join(', ') || t('считать пока нечего')}`);
     }
     L.push('');
   }

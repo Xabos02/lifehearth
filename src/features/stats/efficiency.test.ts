@@ -29,7 +29,7 @@ describe('«Эффективность» за 30 дней', () => {
 
   it('открытые: в счёте срок сегодня и раньше; без срока и на будущее — отдельно', () => {
     const e = efficiency([done(TODAY), due(TODAY), due('2026-12-20'), due(null), due(null), due('2027-01-10')], TODAY);
-    expect(e).toEqual({ done: 1, total: 3, rate: 33, noDate: 2, later: 1, older: 0 });
+    expect(e).toEqual({ done: 1, total: 3, rate: 33, noDate: 2, later: 1, older: 0, frozen: 0 });
   });
 
   it('граница окна — 30 дней вместе с сегодняшним', () => {
@@ -52,10 +52,10 @@ describe('«Эффективность» за 30 дней', () => {
     expect(efficiency([], TODAY).rate).toBeNull();
   });
 
-  it('замороженные вне счёта, но сделанное остаётся сделанным', () => {
+  it('замороженные вне процента, отдельным числом; сделанное остаётся сделанным', () => {
     const frozenAt = at('2026-12-01');
     const e = efficiency([due('2026-12-20', { frozenAt }), due(null, { frozenAt }), done(TODAY, { frozenAt })], TODAY);
-    expect(e).toEqual({ done: 1, total: 1, rate: 100, noDate: 0, later: 0, older: 0 });
+    expect(e).toEqual({ done: 1, total: 1, rate: 100, noDate: 0, later: 0, older: 0, frozen: 2 });
   });
 
   it('100 % — только когда сделано всё: 299 из 300 — 99', () => {

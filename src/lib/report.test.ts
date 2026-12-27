@@ -59,6 +59,7 @@ describe('отчёт по всем разделам', () => {
       habit('Зарядка', { ...base('Зарядка', new Date('2026-12-25T10:00:00').toISOString()), sortOrder: 2 }),
       habit('Чтение', { sortOrder: 3, frozenRanges: [{ from: '2026-11-01', origin: 'manual' }] }),
       habit('Отжимания', { sortOrder: 4, target: 30, unit: 'раз' }),
+      habit('Разморожена', { sortOrder: 5, frozenRanges: [{ from: '2026-11-01', to: '2026-12-26', origin: 'section' }] }),
       habit('Архивная', { archivedAt: '2026-12-01T09:00:00.000Z' }),
       habit('Удалённая', { deletedAt: '2026-12-01T09:00:00.000Z' }),
     ] as never[]);
@@ -69,6 +70,7 @@ describe('отчёт по всем разделам', () => {
       habitLog('Вода', '2026-11-27'), // за окном
       habitLog('Вода', '2026-12-10', { deletedAt: '2026-12-10T09:00:00.000Z' }), // отметку сняли
       habitLog('Зарядка', '2026-12-26'),
+      habitLog('Разморожена', '2026-10-05'), // отметки были, а считать за окно нечего
       habitLog('Отжимания', '2026-12-26', { value: 30 }),
       habitLog('Отжимания', '2026-12-25', { value: 10 }), // не добрал до цели
     ] as never[]);
@@ -77,6 +79,7 @@ describe('отчёт по всем разделам', () => {
       '- **Зарядка** — 1 из 2 дней',
       '- **Чтение** — заморожена с 1 ноября',
       '- **Отжимания** — 1 из 29 дней',
+      '- **Разморожена** — считать пока нечего',
     ]);
   });
 
@@ -128,6 +131,17 @@ describe('отчёт по всем разделам', () => {
     const { text } = await buildReport();
     expect(section(text, 'Задачи')).toEqual(['- Открыто: **1**', '- Просрочено: **0**', '- Выполнено всего: **0**']);
     expect(text).not.toMatch(/женск|цикл|менструа/i);
+  });
+
+  it('цель считает и привязанную к ней задачу раздела — как экран цели', async () => {
+    await db.goals.put({ ...base('g'), title: 'Обследование', status: 'active', progressMode: 'tasks' } as never);
+    await db.tasks.bulkPut([
+      task('своя', { goalId: 'g', completedAt: '2026-12-20T09:00:00.000Z' }),
+      task('раздела', { goalId: 'g', origin: 'cycle' }),
+    ] as never[]);
+    const { text } = await buildReport();
+    expect(section(text, 'Цели')).toEqual(['- **Обследование** — 1 из 2 задач (50%)']);
+    expect(text).not.toContain('раздела');
   });
 
   it('заметки — числом, накопления — суммой без закрытых копилок', async () => {

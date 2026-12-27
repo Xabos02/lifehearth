@@ -1,10 +1,11 @@
 import { useMemo, useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
+import type { Table } from 'dexie';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useLoaded } from '../../hooks/useLoaded';
 import { db } from '../../db/db';
 import { alive } from '../../db/repo';
-import type { Goal, LearningItem, Task } from '../../db/types';
+import type { BaseEntity, Goal, LearningItem, Task } from '../../db/types';
 import { addDaysKey, fromKey, todayKey, toKey, WEEKDAY_LABELS } from '../../lib/dates';
 import { getISODay } from 'date-fns';
 import { goalProgress } from '../../lib/progress';
@@ -55,7 +56,7 @@ function computeTaskStats(tasks: Task[]): TaskStats {
 }
 
 interface TaskBreakdown {
-  total: number; // всего задач за всё время, вместе с выполненными
+  total: number; // всего задач за всё время, вместе с выполненными и замороженными
   completed: number; // выполнено полностью
   open: number; // не выполнено
   partial: number; // выполнено не полностью (чеклист начат, но не закончен)
@@ -107,7 +108,7 @@ function computeTaskBreakdown(tasks: Task[], deleted: number): TaskBreakdown {
   }
 
   return {
-    total: completed + open,
+    total: tasks.length,
     completed,
     open,
     partial,
@@ -235,14 +236,11 @@ export function StatsPage() {
   // сам (EnergyStatsCard). Иначе человек, который неделю отмечал энергию и
   // больше ничем не пользовался, открывал бы статистику и видел «нет данных».
   const energyRaw = useLiveQuery(() => db.energyLogs.toArray(), []);
-  // Привычек, тренировок и замеров на экране нет, но они есть в отчёте: без
-  // этого тот, кто ведёт только их, видел бы «нет данных» и до отчёта не доходил.
+  // Этого на экране нет, но есть в отчёте: без проверки тот, кто ведёт только
+  // привычки или заметки, видел бы «нет данных» и до отчёта не доходил.
   const hasOther = useLiveQuery(async () => {
-    const rows = await Promise.all([
-      db.habits.filter((r) => !r.deletedAt).first(),
-      db.workouts.filter((r) => !r.deletedAt).first(),
-      db.metricLogs.filter((r) => !r.deletedAt).first(),
-    ]);
+    const tables = [db.habits, db.workouts, db.metricLogs, db.notes, db.savingsGoals, db.placeItems] as Table<BaseEntity>[];
+    const rows = await Promise.all(tables.map((table) => table.filter((r) => !r.deletedAt).first()));
     return rows.some(Boolean);
   }, []);
   const loaded = useLoaded(tasksRaw, goalsRaw, learningRaw, expensesRaw, energyRaw, hasOther);
@@ -264,7 +262,7 @@ export function StatsPage() {
       measures.length > 0 &&
       !(await confirmAction({
         title: t('Поделиться отчётом?'),
-        message: t('Внутри замеры здоровья: {list}. Файл не зашифрован: его прочитает каждый, кому он попадёт.', {
+        message: t('Внутри замеры здоровья: {list}. Файл не зашифрован: его прочитает каждый, к кому он попадёт.', {
           list: measures.join(', ').toLowerCase(),
         }),
         confirmLabel: t('Поделиться'),
@@ -386,6 +384,7 @@ export function StatsPage() {
     eff.noDate > 0 && t('без срока\u00A0—\u00A0{n}', { n: eff.noDate }),
     eff.later > 0 && t('на будущее\u00A0—\u00A0{n}', { n: eff.later }),
     eff.older > 0 && t('просрочены 30\u00A0дней и дольше\u00A0—\u00A0{n}', { n: eff.older }),
+    eff.frozen > 0 && t('заморожены\u00A0—\u00A0{n}', { n: eff.frozen }),
   ].filter(Boolean);
 
   // Полоса статусов: доли не пересекаются и в сумме дают все задачи, кроме замороженных.

@@ -764,7 +764,7 @@ export const EN: Record<string, string> = {
   'Привычки (за 30 дней)': 'Habits (last 30 days)',
   '{done} из {n} {days}': '{done} of {n} {days}',
   'заморожена с {date}': 'frozen since {date}',
-  'пока без отметок': 'no check-ins yet',
+  'считать пока нечего': 'nothing to count yet',
   'Тренировки (за 30 дней)': 'Workouts (last 30 days)',
   'Всего': 'Total',
   'в среднем за 30 дней {v}': '30-day average {v}',
@@ -2508,9 +2508,10 @@ export const EN: Record<string, string> = {
   'без срока\u00A0—\u00A0{n}': '{n} with no due date',
   'на будущее\u00A0—\u00A0{n}': '{n} due later',
   'просрочены 30\u00A0дней и дольше\u00A0—\u00A0{n}': '{n} overdue by 30+ days',
+  'заморожены\u00A0—\u00A0{n}': '{n} frozen',
   'За всё время': 'All time',
   'Поделиться отчётом?': 'Share the report?',
-  'Внутри замеры здоровья: {list}. Файл не зашифрован: его прочитает каждый, кому он попадёт.':
+  'Внутри замеры здоровья: {list}. Файл не зашифрован: его прочитает каждый, к кому он попадёт.':
     "It contains health measurements: {list}. The file isn't encrypted: anyone who gets it can read it.",
   'Ещё 6 показателей — пропущено, в корзине, чек-листы…': '6 more metrics — skipped, in trash, checklists…',
   'Не выполнено': 'Not done',

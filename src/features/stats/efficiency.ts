@@ -15,6 +15,7 @@ export interface Efficiency {
   noDate: number; // без срока
   later: number; // срок ещё впереди
   older: number; // срок прошёл раньше окна
+  frozen: number; // на паузе
 }
 
 /** Доля сделанного за 30 дней. Раньше в знаменателе стояли все открытые за всё
@@ -26,13 +27,13 @@ export function efficiency(tasks: Task[], today: string): Efficiency {
   // Местная полночь первого дня окна: метки completedAt — ISO в UTC, и сравнение
   // строк с ней точное, без разбора даты у каждой задачи.
   const since = fromKey(from).toISOString();
-  const r = { done: 0, noDate: 0, later: 0, older: 0 };
+  const r = { done: 0, noDate: 0, later: 0, older: 0, frozen: 0 };
   let missed = 0;
   for (const t of tasks) {
     if (t.completedAt) {
       // Сделанное заранее идёт в счёт и по сроку: иначе оно пропало бы совсем.
       if (t.completedAt >= since || (t.dueDate && t.dueDate >= from && t.dueDate <= today)) r.done += 1;
-    } else if (t.frozenAt) continue;
+    } else if (t.frozenAt) r.frozen += 1;
     else if (!t.dueDate) r.noDate += 1;
     else if (t.dueDate > today) r.later += 1;
     else if (t.dueDate < from) r.older += 1;
