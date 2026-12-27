@@ -4,7 +4,7 @@ import type { Habit, Task } from '../db/types';
 import { formatKm, kindLabel } from '../features/health/workoutText';
 import { shownWorkouts } from '../features/health/workoutRepo';
 import { byType, sessionCount, totals } from '../features/health/workoutStats';
-import { formatMeasure, MEASURES, measureTrend, type MeasureDef } from '../features/health/measures';
+import { formatMeasure, measureAverage, MEASURES, measureTitle, measureTrend, measureUnit, ownMeasures, type MeasureDef } from '../features/health/measures';
 import { formatDayRange, formatRu, todayKey, toKey } from './dates';
 import { formatDuration } from './duration';
 import { averageOver, formatAvg, levelByDate, windowDates } from './energy';
@@ -55,7 +55,7 @@ export async function buildReport(): Promise<Report> {
   const from = window[0];
   const [
     tasks, goals, learning, expenses, places, energy,
-    habits, habitLogs, workouts, energyLogs, metricLogs, notes, savings, deposits,
+    habits, habitLogs, workouts, energyLogs, metrics, metricLogs, notes, savings, deposits,
   ] = await Promise.all([
     db.tasks.toArray().then(alive),
     db.goals.toArray().then(alive),
@@ -67,6 +67,7 @@ export async function buildReport(): Promise<Report> {
     db.habitLogs.toArray().then(alive),
     db.workouts.toArray().then(shownWorkouts),
     db.energyLogs.toArray().then(alive),
+    db.metrics.toArray(),
     db.metricLogs.toArray().then(alive),
     db.notes.filter((n) => !n.deletedAt).count(),
     db.savingsGoals.toArray().then((rows) => alive(rows).filter((g) => !g.archivedAt)),
@@ -147,16 +148,17 @@ export async function buildReport(): Promise<Report> {
   // Давление — две метрики одной строкой, как на вкладке «Здоровье».
   const measures: string[] = [];
   const measureLines: string[] = [];
-  for (const def of MEASURES.filter((m) => m.key !== 'bpDia')) {
+  for (const def of [...MEASURES.filter((m) => m.key !== 'bpDia'), ...ownMeasures(metrics)]) {
     const defs = def.key === 'bpSys' ? [def, MEASURES.find((m) => m.key === 'bpDia')!] : [def];
     const trends = defs.map((d) => measureTrend(metricLogs.filter((l) => l.metricId === d.id), today, WINDOW_DAYS));
     const last = trends[0].last;
     if (!last || !trends.every((x) => x.last)) continue;
-    const title = t(defs.length > 1 ? 'Давление' : def.title);
+    const title = defs.length > 1 ? t('Давление') : measureTitle(def);
     const line = `- ${title}: **${measureText(defs, trends.map((x) => x.last!.value))}** (${formatDayRange(last.date, last.date, { year: true })})`;
     // Среднее — только когда за окно больше одного замера: иначе это он сам.
-    const avg = trends.map((x) => x.series.reduce((sum, p) => sum + p.value, 0) / x.series.length);
-    measures.push(title);
+    const avg = trends.map((x, i) => measureAverage(x.series, defs[i]));
+    // В вопросе перед отправкой они внутри фразы: встроенные — строчными, свои — как написаны.
+    measures.push(def.own ? title : title.toLowerCase());
     measureLines.push(trends.every((x) => x.series.length > 1) ? `${line}, ${t('в среднем за 30 дней {v}', { v: measureText(defs, avg) })}` : line);
   }
   if (measures.length) L.push(`## ${t('Замеры')}`, ...measureLines, '');
@@ -211,7 +213,7 @@ export async function buildReport(): Promise<Report> {
 /** «78,4 кг», «120 / 80 мм рт. ст.»; сон — часами и минутами, а не «7,50 ч». */
 function measureText(defs: MeasureDef[], values: number[]): string {
   if (defs[0].key === 'sleep') return formatDuration(Math.round(values[0] * 60));
-  return `${values.map((v, i) => formatMeasure(v, defs[i])).join(' / ')} ${t(defs[0].unit)}`;
+  return `${values.map((v, i) => formatMeasure(v, defs[i])).join(' / ')} ${measureUnit(defs[0])}`.trimEnd();
 }
 
 export function reportFilename(): string {
