@@ -34,6 +34,12 @@ export function later(at: string): string {
   return new Date((Date.parse(at) || Date.now()) + 1).toISOString();
 }
 
+/** Стёртая строка, ожившая ради файла, который приложили после удаления (revive
+ *  в sync.ts): она на экране, но содержимого в ней нет. Время — сразу за пометкой. */
+export function isHollow(row: Pick<BaseEntity, 'updatedAt' | 'purgedAt'>): boolean {
+  return Boolean(row.purgedAt) && row.updatedAt === later(row.purgedAt!);
+}
+
 /** Что остаётся от записи каждой таблицы корзины. Перечислены поля, которые
  *  остаются, а не которые пустеют: новое поле само не переживёт удаление. Вид,
  *  папка и порядок сохранены, чтобы прежняя версия не встретила непривычную

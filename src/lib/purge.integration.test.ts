@@ -388,6 +388,27 @@ describe('чужое удаление навсегда не стирает то�
     }
   });
 
+  it.each(['здесь удаление уже отправлено', 'удаление здесь уходит раньше, чем читается сервер'])('файл ушёл, а запись цела только там, где его приложили (%s), — пустая ожившая её не затирает', async (when) => {
+    const id = await shared();
+    await b.repo.remove(b.db.notes, id);
+    await purge(b, id);
+    if (when.startsWith('здесь')) await sync(b);
+    await sleep(3);
+    await addFile(a, id, 'новый');
+    await sleep(3);
+    // a уходит в фон: файл отправлен, а прочитать удаление a не успевает.
+    onPull = () => Promise.reject(new TypeError('Failed to fetch'));
+    await a.sync.runSync({ pushFirst: true }).catch(() => {});
+    onPull = null;
+    await sleep(3);
+    await b.sync.runSync({ pushFirst: true });
+    await sync(b, a, b, c);
+    for (const d of [a, b, c]) {
+      expect(await note(d, id)).toMatchObject({ title: 'Дача', content: 'было', deletedAt: null });
+      expect(await files(d, id)).toEqual(['новый', 'скан']);
+    }
+  });
+
   it('файл приложило устройство на прежней версии — запись возвращается пустой, но с файлами', async () => {
     const id = await shared();
     await kill(id);

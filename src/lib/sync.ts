@@ -10,7 +10,7 @@
 
 import type { IndexableType, Table } from 'dexie';
 import { db } from '../db/db';
-import { isPurged, later, PARTS } from '../db/purge';
+import { isHollow, isPurged, later, PARTS } from '../db/purge';
 import type { SyncConfig } from '../db/types';
 import {
   encryptJSON,
@@ -520,10 +520,16 @@ async function pullPage(
       const gone = new Map<string, Row>();
       let reread = false;
       const resend: NonNullable<SyncConfig['resend']> = [];
+      /** Записать со своим временем и отправить поимённо: оно раньше окна отправки. */
+      const keep = async (name: string, row: Row, at: string) => {
+        await db.table<Row>(name).put({ ...row, updatedAt: at });
+        resend.push({ table: name, id: row.id, at });
+      };
       // Файл приложили уже после удаления — на устройстве, которое о нём не
       // знало. Стирать его нельзя, а без записи его не увидеть: пустая строка
       // снова живая. Время — сразу за удалением, а не «сейчас»: запись с
-      // содержимым, если она у кого-то цела, должна оказаться новее.
+      // содержимым, если она у кого-то цела, должна оказаться новее. Пометка
+      // остаётся: по ней там и узнают, что эта — пустая (isHollow).
       const revive = async (name: string, purged: Row) => {
         gone.delete(`${name}:${purged.id}`);
         // Удаление отсюда ещё не ушло — на сервере запись цела: пустую убираем,
@@ -533,9 +539,7 @@ async function pullPage(
           reread = true;
           return;
         }
-        const at = later(purged.updatedAt);
-        await db.table<Row>(name).put({ ...purged, deletedAt: null, purgedAt: undefined, updatedAt: at });
-        resend.push({ table: name, id: purged.id, at });
+        await keep(name, { ...purged, deletedAt: null }, later(purged.updatedAt));
       };
       for (const p of PARTS) {
         const ids = new Set(decoded.map((d) => (d.name === p.table ? d.obj[p.key] : undefined)));
@@ -571,20 +575,21 @@ async function pullPage(
             // Время — за удалением, и запись вернётся всем. Не «сейчас»: иначе она
             // затёрла бы правку, которую после удаления сделали на третьем
             // устройстве. Двойка — чтобы быть новее пустой ожившей (revive).
-            if (local) {
-              const at = later(later(obj.updatedAt));
-              await table.put({ ...local, updatedAt: at });
-              resend.push({ table: name, id: obj.id, at });
-            } else await revive(name, obj);
+            if (local) await keep(name, local, later(later(obj.updatedAt)));
+            else await revive(name, obj);
             continue;
           }
           gone.set(`${name}:${obj.id}`, obj);
           for (const p of parts) await db.table(p.table).where(p.key).equals(obj.id).delete();
+        } else if (isHollow(obj) && local && !local.deletedAt && !local.purgedAt) {
+          // Удаления здесь не видели, запись цела — вернётся всем она, а не пустая.
+          await keep(name, local, later(obj.updatedAt));
+          continue;
         } else {
           // Ожила: её файлы здесь стёрты, а сервер второй раз их не отдаст.
           if (isPurged(local) && parts.length) reread = true;
           gone.delete(`${name}:${obj.id}`);
-          delete obj.purgedAt;
+          if (!isHollow(obj)) delete obj.purgedAt;
         }
         // Пишем НАПРЯМУЮ (минуя repo) — сохраняем серверный updatedAt, иначе
         // синк зациклится (repo проставил бы новый updatedAt).
@@ -785,7 +790,7 @@ async function push(c: SyncConfig): Promise<{ pushed: number; oversized: number 
   }
   for (const { name, row } of fresh) {
     // Ожила своей правкой: дописали открытую заметку, сохранили открытую форму.
-    if (!row.purgedAt || isPurged(row)) continue;
+    if (!row.purgedAt || isPurged(row) || isHollow(row)) continue;
     delete row.purgedAt;
     await db.transaction('rw', name, 'sync', async () => {
       await db.table<Row>(name).where('id').equals(row.id).modify((r) => {
