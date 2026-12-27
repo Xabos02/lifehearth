@@ -508,11 +508,18 @@ class FamilyEngine {
           // unsent в чужой записи — след версии, которая не умела его вырезать
           // (откат приложения): здесь он описывал бы не мои правки.
           let row: FamilyTask = { ...(p as unknown as FamilyTask), color: hexColor(p.color), id: it.itemId, familyId: this.familyId, seq: it.seq, unsent: undefined };
+          const key = (f: string, v: unknown) => JSON.stringify([it.itemId, f, v ?? null]);
           if (local && echo) {
-            const key = (f: string, v: unknown) => JSON.stringify([it.itemId, f, v ?? null]);
-            row = confirmTask(local, row, it.createdAt, (f, v) => Date.now() - (this.replaced.get(key(f, v)) ?? 0) < OVERLAP_MS);
+            row = confirmTask(local, row, it.createdAt);
             for (const [f, u] of Object.entries(local.unsent ?? {})) for (const v of [u!.was, ...(u!.own ?? [])]) this.replaced.set(key(f, v), Date.now());
-          } else if (local?.seq === 0 && local.unsent) row = mergeTask(local, row, { at: it.createdAt, self: it.senderMemberId === c.selfMemberId, inFlight: this.isTaskInFlight(it.itemId) });
+          } else if (local?.seq === 0 && local.unsent) {
+            row = mergeTask(local, row, {
+              at: it.createdAt,
+              self: it.senderMemberId === c.selfMemberId,
+              inFlight: this.isTaskInFlight(it.itemId),
+              replaced: (f, v) => Date.now() - (this.replaced.get(key(f, v)) ?? 0) < OVERLAP_MS,
+            });
+          }
           if (row.unsent) unsentTasks.add(row.id);
           if (local?.deletedAt && !row.deletedAt && it.senderMemberId !== c.selfMemberId) kept.push(row);
           await db.familyTasks.put(row);

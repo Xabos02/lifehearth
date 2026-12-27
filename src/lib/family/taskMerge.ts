@@ -59,13 +59,19 @@ function withMine(theirs: FamilyTask, mine: FamilyTask, unsent: Unsent): FamilyT
  *  устройство уже не узнаёт (перезапуск). Здесь удаление — своё же решение, и
  *  дело остаётся, только если содержание меняли позже него.
  *  from.inFlight — моя отправка ещё в пути: пришедшая версия опередила её на
- *  сервере, и моей правки в ней быть не могло. */
-export function mergeTask(mine: FamilyTask, theirs: FamilyTask, from: { at: string; self: boolean; inFlight: boolean }): FamilyTask {
+ *  сервере, и моей правки в ней быть не могло.
+ *  from.replaced — было ли поле таким до моей же недавней правки, уже
+ *  подтверждённой: тогда пришедшая версия собрана ещё без неё. */
+export function mergeTask(
+  mine: FamilyTask,
+  theirs: FamilyTask,
+  from: { at: string; self: boolean; inFlight: boolean; replaced: (f: string, v: unknown) => boolean },
+): FamilyTask {
   // Моё же прежнее значение в чужой версии — не чужая правка: кадр дошёл, а
   // ответ потерялся, и другой правил дело уже поверх него.
   const theirsChanged = (f: Field) => {
     const u = mine.unsent?.[f];
-    return ![u ? u.was : mine[f], ...(u?.own ?? [])].some((v) => same(v, theirs[f]));
+    return ![u ? u.was : mine[f], ...(u?.own ?? [])].some((v) => same(v, theirs[f])) && !from.replaced(f, theirs[f]);
   };
   // Версия целиком такая, какой дело было до моих правок. Те из них, что ушли в
   // сокет раньше неё, другой, значит, видел и вернул как было: решение за ним.
@@ -78,6 +84,9 @@ export function mergeTask(mine: FamilyTask, theirs: FamilyTask, from: { at: stri
     if (undone && u.sent && from.at > u.at && f !== 'deletedAt') continue; // удалённое вернуть нельзя
     if (theirsChanged(f) && (from.at > u.at || (!from.self && same(mine[f], u.was)))) continue;
     unsent[f] = { ...u, was: theirs[f] };
+  }
+  for (const f of FIELDS) {
+    if (!mine.unsent?.[f] && !same(mine[f], theirs[f]) && from.replaced(f, theirs[f])) unsent[f] = { was: theirs[f], at: from.at };
   }
   if (mine.deletedAt && !theirs.deletedAt && (!from.self || from.at > mine.deletedAt)) {
     if (CONTENT.some((f) => !same(theirs[f], mine[f]) && theirsChanged(f))) delete unsent.deletedAt;
@@ -92,15 +101,11 @@ export function mergeTask(mine: FamilyTask, theirs: FamilyTask, from: { at: stri
 
 /** Вернулось эхо моей же отправки. Нового в нём нет: чем строка здесь от него
  *  отличается — то ещё не у всех. Это и правки, сделанные следом, и чужие,
- *  которые моя отправка на сервере накрыла, разминувшись с ними в пути.
- *  replaced — было ли поле таким до моей же недавней правки: тогда чужая версия
- *  собрана ещё без неё, и это не чужая правка. */
-export function confirmTask(mine: FamilyTask, echo: FamilyTask, at: string, replaced: (f: string, v: unknown) => boolean): FamilyTask {
+ *  которые моя отправка на сервере накрыла, разминувшись с ними в пути. */
+export function confirmTask(mine: FamilyTask, echo: FamilyTask, at: string): FamilyTask {
   const unsent: Unsent = {};
   for (const f of FIELDS) {
-    if (same(mine[f], echo[f])) continue;
-    const u = mine.unsent?.[f];
-    if (u || !replaced(f, mine[f])) unsent[f] = { was: echo[f], at: u?.at ?? at };
+    if (!same(mine[f], echo[f])) unsent[f] = { was: echo[f], at: mine.unsent?.[f]?.at ?? at };
   }
   return withMine(echo, mine, unsent);
 }

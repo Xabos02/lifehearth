@@ -459,6 +459,24 @@ describe('общее дело, изменённое без связи', () => {
     expect(await bob.task(id)).toMatchObject(want);
   });
 
+  it('то же, и пока чужая версия и ответ едут, я правлю ещё: первая правка на месте', async () => {
+    const id = await shared();
+    const seen = await bob.task(id);
+    await updateFamilyTask(F, id, { title: 'Моё' });
+    await settled();
+    PhoneWS.onTheWay = () => {
+      PhoneWS.onTheWay = null;
+      // Чужая версия уже здесь, ответ на мою отметку ещё едет — в этот миг ещё одна правка.
+      return bob.edit(id, { dueDate: '2099-01-10' }, seen).then(() => until(async () => (await mine(id))?.dueDate, 'срок Боба здесь')).then(() => void updateFamilyTask(F, id, { notes: 'моя заметка' }));
+    };
+    await toggleFamilyTask(F, (await mine(id))!);
+    await settled();
+    await settled();
+    const want = { title: 'Моё', completedAt: expect.any(String), dueDate: '2099-01-10', notes: 'моя заметка' };
+    expect(await mine(id)).toMatchObject(want);
+    expect(await bob.task(id)).toMatchObject(want);
+  });
+
   it('давнюю мою отметку другой снял, разминувшись с моей новой правкой: она снята', async () => {
     const id = await shared();
     await toggleFamilyTask(F, (await mine(id))!);
