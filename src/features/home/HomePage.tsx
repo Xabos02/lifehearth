@@ -24,7 +24,11 @@ import { moveAmongShown } from '../../lib/navLayout';
 import { getLang, t } from '../../lib/i18n';
 import { ICON } from '../../components/ui/icons';
 import { useConsent } from '../../lib/consent';
-import { unsentCount } from '../../lib/sync';
+import { unsentRecords } from '../../lib/sync';
+import { unsentFamily } from '../../lib/family/familyRepo';
+import { TaskEditSheet } from '../tasks/TaskEditSheet';
+import { UnsentRow } from './UnsentRow';
+import type { Task } from '../../db/types';
 import { IconButton } from '../../components/ui/IconButton';
 import { HIT_SLOP_44 } from '../../components/ui/hitSlop';
 import { useHoldToReorder } from '../tasks/useHoldToReorder';
@@ -189,7 +193,7 @@ function ProfileCard() {
 /** Что с обменом на самом деле — по отметкам, которые он оставляет сам. Раньше
  *  здесь горело «Данные синхронизируются», пока он просто включён: хоть бы
  *  неделю падал. Время — если сегодня, иначе день. */
-function syncLine(lastSyncedAt: string | undefined, failed: boolean, why: string | null | undefined, unsent: number): string {
+function syncLine(lastSyncedAt: string | undefined, failed: boolean, why: string | null | undefined): string {
   const at = lastSyncedAt ? new Date(lastSyncedAt) : null;
   const today = at !== null && toKey(at) === todayKey();
   const when = at && (today ? format(at, 'HH:mm') : formatRu(toKey(at)));
@@ -198,7 +202,7 @@ function syncLine(lastSyncedAt: string | undefined, failed: boolean, why: string
     return today ? t('Синхронизировано в\u00A0{time}', { time: when }) : t('Синхронизировано {date}', { date: when });
   }
   const line = when ? t('Не синхронизируется с\u00A0{when}', { when }) : t('Ещё не синхронизировано');
-  return `${line}${why ? `: ${why}` : ''}${unsent ? ` · ${t('Ждёт отправки:\u00A0{n}', { n: unsent })}` : ''}`;
+  return `${line}${why ? `: ${why}` : ''}`;
 }
 
 /** Состояние данных: синхронизация и свежесть копии.
@@ -218,31 +222,39 @@ function DataStatusCard() {
   const status = useLiveQuery(async () => {
     const s = await db.settings.get('app');
     const failed = Boolean(s?.syncFailedAt);
+    // Обмен идёт, а сообщению больше минуты — оно застряло, хотя остальное ушло.
+    const minuteAgo = new Date(Date.now() - 60_000).toISOString();
+    const family = (await unsentFamily()).filter((m) => failed || m.at < minuteAgo);
     return {
       last: await lastCopyAt(),
       due: await isBackupDue(),
       failed,
       why: s?.syncFailedReason,
-      unsent: failed ? await unsentCount() : 0,
+      unsent: failed ? [...(await unsentRecords()), ...family] : family,
     };
   }, []);
   // Синк включён, но без согласия на внешнее стоит на паузе (задача 34) —
   // «Синхронизировано» было бы неправдой.
   const consent = useConsent();
+  const [task, setTask] = useState<Task | null>(null);
   if (syncCfg === undefined || status === undefined) return null;
 
   const syncOn = Boolean(syncCfg?.enabled) && consent;
   const paused = Boolean(syncCfg?.enabled) && !consent;
-  const { last, due, failed, why, unsent } = status;
+  const { last, due, failed, why } = status;
+  const waiting = syncOn ? status.unsent : [];
   // Записи, которых сервер не принимает: они есть только на этом телефоне.
   const heavy = syncOn ? (syncCfg?.oversized?.length ?? 0) : 0;
-  const synced = syncOn && !failed && !heavy && Boolean(syncCfg?.lastSyncedAt);
+  const synced = syncOn && !failed && !heavy && !waiting.length && Boolean(syncCfg?.lastSyncedAt);
+  const line = syncOn
+    ? syncLine(syncCfg?.lastSyncedAt, failed, why)
+    : paused
+      ? t('Синхронизация на паузе')
+      : t('Не синхронизируется');
 
-  return (
-    <Link
-      to="/more/settings"
-      className="flex items-center gap-3 border-t border-lh-border p-4 active:opacity-80"
-    >
+  const className = 'flex w-full items-center gap-3 border-t border-lh-border p-4 text-left active:opacity-80';
+  const body = (
+    <>
       <div
         className={`flex size-9 shrink-0 items-center justify-center rounded-xl ${
           synced ? 'bg-success/15 text-success' : 'bg-warning/15 text-warning'
@@ -252,11 +264,8 @@ function DataStatusCard() {
       </div>
       <div className="min-w-0 flex-1">
         <p className="text-sm">
-          {syncOn
-            ? syncLine(syncCfg?.lastSyncedAt, failed, why, unsent)
-            : paused
-              ? t('Синхронизация на паузе')
-              : t('Не синхронизируется')}
+          {line}
+          {waiting.length > 0 && ` · ${t('Ждёт отправки:\u00A0{n}', { n: waiting.length })}`}
           {heavy > 0 && ` · ${t('Не уезжает записей:\u00A0{n}', { n: heavy })}`}
         </p>
         {/* Без truncate по той же причине, что и в MenuCard: «Копию ещё не
@@ -267,7 +276,21 @@ function DataStatusCard() {
         </p>
       </div>
       <GFaChevronRight size={ICON.inline} className="shrink-0 text-lh-text-secondary" />
-    </Link>
+    </>
+  );
+  return (
+    <>
+      {waiting.length > 0 ? (
+        <UnsentRow waiting={waiting} status={line} onTask={setTask} className={className}>
+          {body}
+        </UnsentRow>
+      ) : (
+        <Link to="/more/settings" data-testid="data-status" className={className}>
+          {body}
+        </Link>
+      )}
+      <TaskEditSheet open={task !== null} task={task} onClose={() => setTask(null)} />
+    </>
   );
 }
 

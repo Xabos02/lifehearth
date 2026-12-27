@@ -876,23 +876,29 @@ async function push(c: SyncConfig): Promise<{ pushed: number; oversized: number 
 /** Куски снимков и файлов — часть задачи или заметки, а не отдельные записи. */
 const CHUNK_TABLES: readonly SyncedTable[] = ['noteFiles', 'taskPhotos', 'taskFiles'];
 
-/** Сколько записей ждёт отправки: окно то же, что у push, и принятое с сервера
+/** Запись, которой нет на сервере, и версия, о которой речь. */
+export type Unsent = NonNullable<SyncConfig['oversized']>[number];
+
+/** Какие записи ждут отправки: окно то же, что у push, и принятое с сервера
  *  так же не в счёт. По ключам индекса — сами строки (снимки в них) не читаем. */
-export async function unsentCount(): Promise<number> {
+export async function unsentRecords(): Promise<Unsent[]> {
   const c = await getSyncConfig();
-  if (!c) return 0;
-  let n = (c.resend ?? []).filter((m) => m.at < c.lastPushAt).length;
-  for (const name of SYNCED_TABLES) {
-    if (CHUNK_TABLES.includes(name)) continue;
+  if (!c) return [];
+  const out: Unsent[] = [];
+  for (const table of SYNCED_TABLES) {
+    if (CHUNK_TABLES.includes(table)) continue;
     await db
-      .table<Row>(name)
+      .table<Row>(table)
       .where('updatedAt')
       .aboveOrEqual(c.lastPushAt)
-      .eachKey((at, cursor) => {
-        if (remoteApplied.get(`${c.accountId}:${name}:${String(cursor.primaryKey)}`) !== at) n++;
+      .eachKey((key, cursor) => {
+        const at = String(key);
+        const id = String(cursor.primaryKey);
+        if (remoteApplied.get(`${c.accountId}:${table}:${id}`) !== at) out.push({ table, id, at });
       });
   }
-  return n;
+  for (const m of c.resend ?? []) if (m.at < c.lastPushAt && !out.some((r) => r.id === m.id)) out.push(m);
+  return out;
 }
 
 /** Перенести на сервере открытые id прежних версий под непрозрачные (задача 35).

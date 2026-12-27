@@ -79,7 +79,7 @@ test('«Главная» говорит, когда обмен прошёл, с 
       const { runSync } = await import('/src/lib/sync.ts');
       await runSync().catch(() => {});
     });
-  const row = page.getByRole('main').locator('a[href="/more/settings"]').first();
+  const row = page.getByTestId('data-status');
   const green = row.locator('.text-success');
 
   // Ни разу не прошёл.
@@ -132,6 +132,114 @@ test('«Главная» говорит, когда обмен прошёл, с 
   await expect(row).not.toContainText('Ждёт отправки');
 });
 
+test('нажатие на «Ждёт отправки» — список неотправленного с названиями и «Отправить сейчас»', async ({ page }) => {
+  // Число было, а что именно не ушло — нигде: ни названий, ни кнопки рядом.
+  const server = makeServer();
+  let online = true;
+  await page.route(WORKER_MATCH, (route) => (online ? server.handle(route) : route.abort()));
+  await openApp(page, '/home');
+  const sync = () =>
+    page.evaluate(async () => {
+      const { runSync } = await import('/src/lib/sync.ts');
+      await runSync().catch(() => {});
+    });
+  await page.evaluate(async () => {
+    const { db } = await import('/src/db/db.ts');
+    const { generateKey } = await import('/src/lib/crypto.ts');
+    const key = await generateKey();
+    await db.sync.put({
+      id: 'config', accountId: 'acc', authToken: 'tok', key, enabled: true,
+      lastPullAt: '', lastPushAt: '', lastSyncedAt: '',
+    } as never);
+    await db.family.put({
+      id: 'f1', familyId: 'f1', familyToken: 't', familyKey: key, familyName: 'Наши', selfMemberId: 'me',
+      lastSeq: 0, lastReadSeq: 0, enabled: true, joinedAt: new Date().toISOString(), keyEpoch: 0, keyRing: { '0': key },
+    } as never);
+  });
+  await sync();
+  const row = page.getByTestId('data-status');
+  const green = row.locator('.text-success');
+  const list = page.getByRole('dialog', { name: 'Не отправлено' });
+
+  // Всё ушло — строка ведёт в настройки, как раньше.
+  await expect(green).toHaveCount(1);
+  await expect(row).toHaveAttribute('href', '/more/settings');
+
+  online = false;
+  await page.evaluate(async () => {
+    const { db } = await import('/src/db/db.ts');
+    const ts = new Date().toISOString();
+    const base = { createdAt: ts, updatedAt: ts, deletedAt: null };
+    const task = {
+      ...base, notes: '', projectId: null, goalId: null, priority: 0, dueDate: null, dueTime: null, duration: null,
+      remindBefore: null, completedAt: null, checklist: [], recurrence: null, tags: [], sortOrder: 1,
+    };
+    await db.tasks.put({ ...task, id: 't1', title: 'Купить хлеб' } as never);
+    await db.tasks.put({ ...task, id: 't2', title: 'Старое дело', deletedAt: ts } as never);
+    await db.notes.put({ ...base, id: 'n1', title: 'Рецепт пирога', content: '<div>Рецепт пирога</div>', tags: [] } as never);
+    await db.habits.put({ ...base, id: 'h1', name: 'Зарядка', updatedAt: '2026-12-01T10:00:00.000Z' } as never);
+    await db.habitLogs.put({ ...base, id: 'l1', habitId: 'h1', date: '2026-12-27' } as never);
+    const msg = { familyId: 'f1', senderMemberId: 'me', createdAt: ts, deletedAt: null };
+    await db.familyMessages.bulkPut([
+      { ...msg, clientMsgId: 'm1', seq: null, text: 'Буду к семи', status: 'pending' },
+      { ...msg, clientMsgId: 'm2', seq: 7, text: 'Уже дошло', status: 'acked' },
+      // Реакция — не сообщение, отдельной строкой человек её не считает.
+      { ...msg, clientMsgId: 'm3', seq: null, text: '', reaction: { targetId: 'm2', emoji: '+' }, status: 'pending' },
+    ] as never);
+  });
+  await sync();
+  await expect(row).toContainText(/Ждёт отправки:\s5(?!\d)/);
+  await row.click();
+  await expect(list).toContainText(/Не синхронизируется с\s\d\d:\d\d: нет связи с сервером/);
+  for (const [title, where] of [
+    ['Купить хлеб', 'Задачи'],
+    ['Старое дело', /Задачи · удалено/],
+    ['Рецепт пирога', 'Заметки'],
+    ['Зарядка', 'Привычки'],
+    ['Буду к семи', 'Семья'],
+  ] as const)
+    await expect(list.getByRole('listitem').filter({ hasText: title })).toContainText(where);
+  await expect(list.getByRole('listitem')).toHaveCount(5);
+
+  // Связи всё ещё нет: сказали об этом, список на месте.
+  await list.getByRole('button', { name: 'Отправить сейчас' }).click();
+  await expect(page.getByText('Не удалось синхронизировать. Проверьте связь и попробуйте ещё раз')).toBeVisible();
+  await expect(list.getByRole('listitem')).toHaveCount(5);
+
+  // Запись открывается: заметка — своей страницей, задача — своей формой.
+  await list.getByRole('link', { name: /Рецепт пирога/ }).click();
+  await expect(page.locator('.note-editor')).toContainText('Рецепт пирога');
+  await page.goBack();
+  await row.click();
+  await list.getByRole('button', { name: /Купить хлеб/ }).click();
+  await expect(list).toHaveCount(0);
+  await expect(page.getByRole('dialog').getByText('Купить хлеб')).toBeVisible();
+  await page.getByRole('button', { name: 'Закрыть', exact: true }).click();
+
+  // Связь вернулась — ушло, список закрылся, на экране ничего лишнего.
+  online = true;
+  await row.click();
+  await list.getByRole('button', { name: 'Отправить сейчас' }).click();
+  await expect(page.getByText(/Синхронизировано · получено \d+, отправлено [1-9]/)).toBeVisible();
+  await expect(list).toHaveCount(0);
+  await expect(green).toHaveCount(1);
+  await expect(row).not.toContainText('Ждёт отправки');
+  expect([...server.rows.values()].map((r) => r.id)).toEqual(expect.arrayContaining(['t1', 't2', 'n1', 'l1']));
+
+  // Обмен идёт, а сообщение не уходит больше минуты — не «всё хорошо».
+  const age = (over: object) =>
+    page.evaluate(async (over) => {
+      const { db } = await import('/src/db/db.ts');
+      await db.familyMessages.update('m1', over);
+    }, over);
+  await age({ createdAt: new Date(Date.now() - 5 * 60_000).toISOString() });
+  await expect(row).toContainText(/Синхронизировано в\s\d\d:\d\d · Ждёт отправки:\s1(?!\d)/);
+  await expect(green).toHaveCount(0);
+  await age({ status: 'acked', seq: 8 });
+  await expect(green).toHaveCount(1);
+  await expect(row).toHaveAttribute('href', '/more/settings');
+});
+
 test('запись, которую сервер не принимает: «Главная» не зелёная и через несколько обменов', async ({ page }) => {
   // Предупреждение гасло со следующим обменом — за минуту, — и «Синхронизировано»
   // горело зелёным, хотя запись была только на этом телефоне.
@@ -156,7 +264,7 @@ test('запись, которую сервер не принимает: «Гл�
       lastPullAt: '', lastPushAt: '', lastSyncedAt: '',
     } as never);
   });
-  const row = page.getByRole('main').locator('a[href="/more/settings"]').first();
+  const row = page.getByTestId('data-status');
   const green = row.locator('.text-success');
 
   await put(['x']);

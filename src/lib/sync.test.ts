@@ -20,7 +20,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 const { db, DEFAULT_SETTINGS } = await import('../db/db');
 const { generateKey, encodePairing, encryptJSON, decryptJSON, exportKeyRaw, importKeyRaw, wireId, wireIdKey } = await import('./crypto');
 const { clearSyncConfig, getSyncConfig, patchSyncConfig, saveSyncConfig } = await import('./syncState');
-const { runSync, batchByBytes, connectSync, unsentCount } = await import('./sync');
+const { runSync, batchByBytes, connectSync, unsentRecords } = await import('./sync');
 const { liveQuery } = await import('dexie');
 
 const realFetch = globalThis.fetch;
@@ -1094,9 +1094,9 @@ describe('перешли в другой аккаунт — принятое и�
   it('после обмена, в котором сорвалась отправка', async () => {
     const { move, inNew } = await phone();
     await expect(runSync()).rejects.toThrow();
-    expect(await unsentCount()).toBe(1); // в прежнем аккаунте чужая уже есть
+    expect(await unsentRecords()).toHaveLength(1); // в прежнем аккаунте чужая уже есть
     await move();
-    expect(await unsentCount()).toBe(2); // а в новом — ещё нет
+    expect(await unsentRecords()).toHaveLength(2); // а в новом — ещё нет
     await runSync();
     expect(inNew.sort()).toEqual(['fromA', 'mine']);
   });
@@ -1115,7 +1115,7 @@ describe('сколько ждёт отправки', () => {
     await db.tasks.put({ id: 'sent', title: 'a', updatedAt: old, deletedAt: null } as never);
     mockQuietNetwork();
     await runSync();
-    expect(await unsentCount()).toBe(0);
+    expect(await unsentRecords()).toHaveLength(0);
 
     // Чужая правка пришла, а отправка после неё сорвалась: метка у принятой
     // записи свежее курсора, но отправлять её незачем.
@@ -1127,7 +1127,7 @@ describe('сколько ждёт отправки', () => {
     mockFetch((url) => (url.includes('/sync/pull') ? jsonRes({ records, hasMore: false, nextAfter: 1 }) : jsonRes500()));
     await expect(runSync()).rejects.toThrow();
     expect((await db.tasks.get('theirs'))?.title).toBe('b');
-    expect(await unsentCount()).toBe(1);
+    expect(await unsentRecords()).toHaveLength(1);
   });
 });
 

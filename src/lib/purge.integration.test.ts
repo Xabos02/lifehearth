@@ -152,9 +152,9 @@ describe('удаление навсегда доезжает', () => {
   it('у второго нет ни содержимого, ни файлов, ни строки в корзине; «Перечитать всё» не возвращает', async () => {
     const id = await trashed();
     await purge(a, id);
-    expect(await a.sync.unsentCount()).toBe(1);
+    expect(await a.sync.unsentRecords()).toHaveLength(1);
     await sync(a, b);
-    expect(await a.sync.unsentCount()).toBe(0);
+    expect(await a.sync.unsentRecords()).toHaveLength(0);
     for (const d of [a, b]) {
       expect(await note(d, id)).toMatchObject({ content: '', tags: [], folderId: 'f1' });
       expect(await inTrash(d, id)).toBe(false);
@@ -174,7 +174,7 @@ describe('удаление навсегда доезжает', () => {
       await purge(a, two);
     };
     await sync(a);
-    expect(await a.sync.unsentCount()).toBe(1);
+    expect(await a.sync.unsentRecords()).toHaveLength(1);
     await sync(a, b);
     expect([await inTrash(b, one), await inTrash(b, two)]).toEqual([false, false]);
   });
@@ -185,7 +185,7 @@ describe('удаление навсегда доезжает', () => {
     await b.repo.restore(b.db.notes, id);
     await sync(b, a);
     expect((await a.db.sync.get('config'))?.resend).toEqual([]);
-    expect(await a.sync.unsentCount()).toBe(0);
+    expect(await a.sync.unsentRecords()).toHaveLength(0);
   });
 
   it('восстановили, пока открыт вопрос, — живая запись не стирается', async () => {
