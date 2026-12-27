@@ -101,6 +101,56 @@ test('копия в облаке — тоже копия: «Главная» и 
   await expect(page.getByText('Резервную копию ещё не делали', { exact: true })).toHaveClass(/(^|\s)text-warning(\s|$)/);
 });
 
+test('«Поделиться» отменили — даты копии нет; сохранили — есть, и в самом файле тоже', async ({ page }) => {
+  // Дата ставилась до окна «Поделиться»: отменил — а приложение неделю
+  // считало, что копия сделана сегодня.
+  await page.addInitScript(() => {
+    const w = window as unknown as { shareSays: string; shared: string };
+    w.shareSays = 'AbortError';
+    Object.defineProperty(Navigator.prototype, 'canShare', { value: () => true, configurable: true });
+    Object.defineProperty(Navigator.prototype, 'share', {
+      configurable: true,
+      value: async ({ files }: { files: File[] }) => {
+        if (w.shareSays) throw new DOMException('нет', w.shareSays);
+        w.shared = await files[0].text();
+      },
+    });
+  });
+  await openApp(page, '/more/settings/backup');
+  const lastBackupAt = () =>
+    page.evaluate(async () => {
+      const { db } = await import('/src/db/db.ts');
+      return (await db.settings.get('app'))?.lastBackupAt ?? null;
+    });
+  const shareSays = (name: string) =>
+    page.evaluate((name) => void ((window as unknown as { shareSays: string }).shareSays = name), name);
+  const save = page.getByRole('button', { name: 'Сохранить в файл' });
+
+  await save.click();
+  // Отмена молчит, поэтому ждём не слов, а следующего нажатия: оно пройдёт,
+  // только когда первое закончено.
+  await expect
+    .poll(async () => {
+      await shareSays('NotAllowedError');
+      await save.click();
+      // Без «Он сохранён — найдите в «Файлах»»: файла там нет.
+      return page.getByText('Не удалось поделиться файлом резервной копии. Попробуйте ещё раз', { exact: true }).count();
+    })
+    .toBeGreaterThan(0);
+  expect(await lastBackupAt()).toBeNull();
+
+  await shareSays('');
+  await save.click();
+  await expect(page.getByText('Резервная копия сохранена', { exact: true })).toBeVisible();
+  const at = await lastBackupAt();
+  expect(at).not.toBeNull();
+  // Восстановление из этой копии не скажет «копии нет».
+  const inFile = await page.evaluate(
+    () => JSON.parse((window as unknown as { shared: string }).shared) as { data: { settings: { lastBackupAt: string }[] } },
+  );
+  expect(inFile.data.settings[0].lastBackupAt).toBe(at);
+});
+
 test('«Скрыть» у строки защиты данных держится до следующего запуска, а не до смены вкладки', async ({ page }) => {
   // Прогон 13–17.09 и §12 протокола: «Скрыть» — до следующего запуска. Строка
   // «Данные только на этом устройстве» (теперь «Нет синхронизации и облачной

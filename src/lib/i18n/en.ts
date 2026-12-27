@@ -1015,8 +1015,7 @@ export const EN: Record<string, string> = {
     'Permission not granted. Enable it: iPhone Settings → Notifications → LifeHearth.',
   'Не удалось включить уведомления.': "Couldn't enable notifications.",
   'Уведомления включены': 'Notifications enabled',
-  'Не удалось поделиться файлом резервной копии. Он сохранён — найдите его в «Файлах»':
-    "Couldn't share the backup file. It's saved — find it in Files",
+  'Не удалось поделиться файлом резервной копии. Попробуйте ещё раз': "Couldn't share the backup file. Try again",
   'Резервная копия сохранена': 'Backup saved',
   'Резервная копия сохранена без закрытых записей': 'Backup saved without locked entries',
   'Нужен код': 'Code needed',
