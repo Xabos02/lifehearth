@@ -756,6 +756,26 @@ async function push(c: SyncConfig): Promise<{ pushed: number; oversized: number 
   return { pushed: sendable.length, oversized };
 }
 
+/** Куски снимков и файлов — часть задачи или заметки, а не отдельные записи. */
+const CHUNK_TABLES: readonly SyncedTable[] = ['noteFiles', 'taskPhotos', 'taskFiles'];
+
+/** Сколько записей ждёт отправки: окно то же, что у push, и принятое с сервера
+ *  так же не в счёт. По ключам индекса — сами строки (снимки в них) не читаем. */
+export async function unsentCount(): Promise<number> {
+  const c = await getSyncConfig();
+  let n = 0;
+  for (const name of SYNCED_TABLES) {
+    if (!c || CHUNK_TABLES.includes(name)) continue;
+    await db
+      .table<Row>(name)
+      .where('updatedAt')
+      .aboveOrEqual(c.lastPushAt)
+      .eachKey((at, cursor) => {
+        if (remoteApplied.get(`${name}:${String(cursor.primaryKey)}`) !== at) n++;
+      });
+  }
+  return n;
+}
 
 /** Перенести на сервере открытые id прежних версий под непрозрачные (задача 35).
  *

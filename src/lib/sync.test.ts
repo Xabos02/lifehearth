@@ -20,7 +20,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 const { db, DEFAULT_SETTINGS } = await import('../db/db');
 const { generateKey, encryptJSON, decryptJSON, exportKeyRaw, importKeyRaw, wireId, wireIdKey } = await import('./crypto');
 const { getSyncConfig, patchSyncConfig } = await import('./syncState');
-const { runSync, batchByBytes } = await import('./sync');
+const { runSync, batchByBytes, unsentCount } = await import('./sync');
 const { liveQuery } = await import('dexie');
 
 const realFetch = globalThis.fetch;
@@ -992,6 +992,29 @@ describe('эхо: принятое с сервера не уезжает обр�
     await db.tasks.update('echo', { title: 'моя', updatedAt: new Date().toISOString() });
     await runSync();
     expect(sent.map((r) => r.id)).toContain('echo');
+  });
+});
+
+describe('сколько ждёт отправки', () => {
+  it('своё неотправленное — да; отправленное, принятое с сервера и куски снимков — нет', async () => {
+    const key = await seedSync();
+    const old = '2026-12-01T10:00:00.000Z';
+    await db.tasks.put({ id: 'sent', title: 'a', updatedAt: old, deletedAt: null } as never);
+    mockQuietNetwork();
+    await runSync();
+    expect(await unsentCount()).toBe(0);
+
+    // Чужая правка пришла, а отправка после неё сорвалась: метка у принятой
+    // записи свежее курсора, но отправлять её незачем.
+    const later = new Date(Date.now() + 1000).toISOString();
+    const theirs = { id: 'theirs', title: 'b', updatedAt: later, deletedAt: null };
+    const records = [{ table: 'tasks', id: 'theirs', updatedAt: later, deletedAt: null, ciphertext: await encryptJSON(key, theirs) }];
+    await db.tasks.put({ id: 'mine', title: 'c', updatedAt: new Date().toISOString(), deletedAt: null } as never);
+    await db.noteFiles.put({ id: 'n1:0', noteId: 'n1', updatedAt: new Date().toISOString(), deletedAt: null } as never);
+    mockFetch((url) => (url.includes('/sync/pull') ? jsonRes({ records, hasMore: false, nextAfter: 1 }) : jsonRes500()));
+    await expect(runSync()).rejects.toThrow();
+    expect((await db.tasks.get('theirs'))?.title).toBe('b');
+    expect(await unsentCount()).toBe(1);
   });
 });
 

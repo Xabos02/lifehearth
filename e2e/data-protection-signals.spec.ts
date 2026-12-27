@@ -1,4 +1,5 @@
-import { test, expect, openApp } from './fixtures';
+import { test, expect, openApp, WORKER_MATCH } from './fixtures';
+import { makeServer } from './syncServer';
 
 // Напоминания о защите данных — просьбы, а не содержимое: зовут, только когда
 // есть о чём, и отпускают, когда обещали.
@@ -64,6 +65,71 @@ test('«Главная» зовёт сделать копию, только ко
     await db.settings.update('app', { profile: {} });
   });
   await expectCalm();
+});
+
+test('«Главная» говорит, когда обмен прошёл, с каких пор не проходит, почему и сколько ждёт отправки', async ({ page }) => {
+  // Зелёное «Данные синхронизируются» горело, пока обмен просто включён, — хоть
+  // бы он неделю падал или не прошёл ни разу.
+  const server = makeServer();
+  let online = false;
+  await page.route(WORKER_MATCH, (route) => (online ? server.handle(route) : route.abort()));
+  await openApp(page, '/home');
+  const sync = () =>
+    page.evaluate(async () => {
+      const { runSync } = await import('/src/lib/sync.ts');
+      await runSync().catch(() => {});
+    });
+  const row = page.getByRole('main').locator('a[href="/more/settings"]').first();
+  const green = row.locator('.text-success');
+
+  // Ни разу не прошёл.
+  await page.evaluate(async () => {
+    const { db } = await import('/src/db/db.ts');
+    const { generateKey } = await import('/src/lib/crypto.ts');
+    await db.sync.put({
+      id: 'config', accountId: 'acc', authToken: 'tok', key: await generateKey(), enabled: true,
+      lastPullAt: '', lastPushAt: '', lastSyncedAt: '',
+    } as never);
+  });
+  await sync();
+  await expect(row).toContainText('Ещё не синхронизировано: нет связи с сервером');
+  await expect(green).toHaveCount(0);
+
+  // Прошёл.
+  online = true;
+  await sync();
+  await expect(row).toContainText(/Синхронизировано в\s\d\d:\d\d/);
+  await expect(green).toHaveCount(1);
+
+  // Связь пропала, появились две задачи и снимок к одной из них. Снимок —
+  // часть задачи, отдельной записью человек его не считает.
+  online = false;
+  await page.evaluate(async () => {
+    const { db } = await import('/src/db/db.ts');
+    const ts = new Date().toISOString();
+    for (const id of ['t1', 't2'])
+      await db.tasks.put({ id, title: id, createdAt: ts, updatedAt: ts, deletedAt: null } as never);
+    await db.taskPhotos.put({ id: 'p1', taskId: 't1', data: 'x', updatedAt: ts, deletedAt: null } as never);
+  });
+  await sync();
+  await expect(row).toContainText(/Не синхронизируется с\s\d\d:\d\d: нет связи с сервером · Ждёт отправки:\s2(?!\d)/);
+  await expect(green).toHaveCount(0);
+
+  // Не проходит шестой день — называем день, а не время.
+  const since = await page.evaluate(async () => {
+    const { db } = await import('/src/db/db.ts');
+    const { addDaysKey, formatRu, fromKey, todayKey } = await import('/src/lib/dates.ts');
+    const day = addDaysKey(todayKey(), -6);
+    await db.sync.update('config', { lastSyncedAt: fromKey(day).toISOString() });
+    return formatRu(day);
+  });
+  await expect(row).toContainText(`Не синхронизируется с ${since}: нет связи с сервером`);
+
+  // Связь вернулась — всё ушло, строка снова спокойная.
+  online = true;
+  await sync();
+  await expect(row).toContainText(/Синхронизировано в\s\d\d:\d\d/);
+  await expect(row).not.toContainText('Ждёт отправки');
 });
 
 test('копия в облаке — тоже копия: «Главная» и настройки не зовут делать её заново', async ({ page }) => {
