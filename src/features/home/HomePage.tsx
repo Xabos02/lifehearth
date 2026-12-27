@@ -10,19 +10,21 @@ import {
 } from '../../components/ui/glyphs';
 import type { LucideIcon } from 'lucide-react';
 import { Link } from 'react-router';
+import { format } from 'date-fns';
 import { Screen } from '../../components/layout/Screen';
 import { db } from '../../db/db';
-import { isBackupDue } from '../../db/backup';
+import { isBackupDue, lastCopyAt } from '../../db/backup';
 import { alive } from '../../db/repo';
 import { useNavLayout } from '../../hooks/useNavLayout';
 import { updateSettings } from '../../hooks/useSettings';
-import { formatRu, toKey } from '../../lib/dates';
+import { formatRu, toKey, todayKey } from '../../lib/dates';
 import { ageFrom, initials, yearsLabel } from '../../lib/profile';
 import { ANCHOR_ID, HOME_VISIBLE_STEP, SECTION_BY_ID, type SectionId } from '../../lib/sections';
 import { moveAmongShown } from '../../lib/navLayout';
 import { getLang, t } from '../../lib/i18n';
 import { ICON } from '../../components/ui/icons';
 import { useConsent } from '../../lib/consent';
+import { unsentCount } from '../../lib/sync';
 import { IconButton } from '../../components/ui/IconButton';
 import { HIT_SLOP_44 } from '../../components/ui/hitSlop';
 import { useHoldToReorder } from '../tasks/useHoldToReorder';
@@ -184,6 +186,21 @@ function ProfileCard() {
   );
 }
 
+/** Что с обменом на самом деле — по отметкам, которые он оставляет сам. Раньше
+ *  здесь горело «Данные синхронизируются», пока он просто включён: хоть бы
+ *  неделю падал. Время — если сегодня, иначе день. */
+function syncLine(lastSyncedAt: string | undefined, failed: boolean, why: string | null | undefined, unsent: number): string {
+  const at = lastSyncedAt ? new Date(lastSyncedAt) : null;
+  const today = at !== null && toKey(at) === todayKey();
+  const when = at && (today ? format(at, 'HH:mm') : formatRu(toKey(at)));
+  if (!failed) {
+    if (!when) return t('Ещё не синхронизировано');
+    return today ? t('Синхронизировано в\u00A0{time}', { time: when }) : t('Синхронизировано {date}', { date: when });
+  }
+  const line = when ? t('Не синхронизируется с\u00A0{when}', { when }) : t('Ещё не синхронизировано');
+  return `${line}${why ? `: ${why}` : ''}${unsent ? ` · ${t('Ждёт отправки:\u00A0{n}', { n: unsent })}` : ''}`;
+}
+
 /** Состояние данных: синхронизация и свежесть копии.
  *
  *  Стоит на «Главной», а не в настройках, по одной причине: это единственное
@@ -200,16 +217,26 @@ function DataStatusCard() {
   // гаснет сразу.
   const status = useLiveQuery(async () => {
     const s = await db.settings.get('app');
-    return { last: s?.lastBackupAt ?? null, due: await isBackupDue() };
+    const failed = Boolean(s?.syncFailedAt);
+    return {
+      last: await lastCopyAt(),
+      due: await isBackupDue(),
+      failed,
+      why: s?.syncFailedReason,
+      unsent: failed ? await unsentCount() : 0,
+    };
   }, []);
   // Синк включён, но без согласия на внешнее стоит на паузе (задача 34) —
-  // «Данные синхронизируются» было бы неправдой.
+  // «Синхронизировано» было бы неправдой.
   const consent = useConsent();
   if (syncCfg === undefined || status === undefined) return null;
 
   const syncOn = Boolean(syncCfg?.enabled) && consent;
   const paused = Boolean(syncCfg?.enabled) && !consent;
-  const { last, due } = status;
+  const { last, due, failed, why, unsent } = status;
+  // Записи, которых сервер не принимает: они есть только на этом телефоне.
+  const heavy = syncOn ? (syncCfg?.oversized?.length ?? 0) : 0;
+  const synced = syncOn && !failed && !heavy && Boolean(syncCfg?.lastSyncedAt);
 
   return (
     <Link
@@ -218,14 +245,19 @@ function DataStatusCard() {
     >
       <div
         className={`flex size-9 shrink-0 items-center justify-center rounded-xl ${
-          syncOn ? 'bg-success/15 text-success' : 'bg-warning/15 text-warning'
+          synced ? 'bg-success/15 text-success' : 'bg-warning/15 text-warning'
         }`}
       >
-        {syncOn ? <GFaCloud size={ICON.inline} /> : <GFaCloudArrowUp size={ICON.inline} />}
+        {synced ? <GFaCloud size={ICON.inline} /> : <GFaCloudArrowUp size={ICON.inline} />}
       </div>
       <div className="min-w-0 flex-1">
         <p className="text-sm">
-          {syncOn ? t('Данные синхронизируются') : paused ? t('Синхронизация на паузе') : t('Не синхронизируется')}
+          {syncOn
+            ? syncLine(syncCfg?.lastSyncedAt, failed, why, unsent)
+            : paused
+              ? t('Синхронизация на паузе')
+              : t('Не синхронизируется')}
+          {heavy > 0 && ` · ${t('Не уезжает записей:\u00A0{n}', { n: heavy })}`}
         </p>
         {/* Без truncate по той же причине, что и в MenuCard: «Копию ещё не
             делали» на 320px не влезает в 158px и обрывалось на «не дел…» —

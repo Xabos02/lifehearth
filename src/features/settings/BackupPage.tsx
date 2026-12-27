@@ -178,10 +178,12 @@ export function BackupPage() {
     if (exportingRef.current) return;
     exportingRef.current = true;
     try {
-      // Отметка о копии — до сборки файла: иначе в самом файле lastBackupAt
-      // пустой, и восстановление из свежей копии показывало «никогда».
-      await updateSettings({ lastBackupAt: now() });
+      // Отметка о копии — сразу в файл: иначе lastBackupAt в нём пустой, и
+      // восстановление из свежей копии показывало «никогда». На телефоне она
+      // появится, когда файл ушёл: отменённое «Поделиться» — не копия.
+      const lastBackupAt = now();
       const backup = await exportBackup({ withoutCycle });
+      backup.data.settings = backup.data.settings.map((row) => ({ ...(row as object), lastBackupAt }));
       const json = JSON.stringify(backup, null, 2);
       const file = new File([json], backupFilename(), { type: 'application/json' });
 
@@ -194,7 +196,7 @@ export function BackupPage() {
         } catch (err) {
           // AbortError — пользователь закрыл шит шаринга, это не ошибка
           if (!(err instanceof DOMException && err.name === 'AbortError')) {
-            toast(t('Не удалось поделиться файлом резервной копии. Он сохранён — найдите его в «Файлах»'));
+            toast(t('Не удалось поделиться файлом резервной копии. Попробуйте ещё раз'));
           }
           return;
         }
@@ -209,6 +211,7 @@ export function BackupPage() {
         URL.revokeObjectURL(url);
       }
 
+      await updateSettings({ lastBackupAt });
       toast(withoutCycle ? t('Резервная копия сохранена без закрытых записей') : t('Резервная копия сохранена'));
     } finally {
       exportingRef.current = false;

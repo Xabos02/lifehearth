@@ -1,3 +1,4 @@
+import { useLiveQuery } from 'dexie-react-hooks';
 import { useRef, useState } from 'react';
 import { Link } from 'react-router';
 import {
@@ -27,6 +28,7 @@ import { enablePush, isIOS, isStandalone, pushEnabled, pushPaused, pushSupported
 import { showConsent, useConsent } from '../../lib/consent';
 import { EXTERNAL_LABELS, useExternalOn } from '../../hooks/useExternalOn';
 import { formatRu, toKey } from '../../lib/dates';
+import { lastCopyAt } from '../../db/backup';
 import { HINT_IDS, resetSessionHints } from '../../hooks/useHint';
 import { SyncSection } from './sync/SyncSection';
 import type { Settings } from '../../db/types';
@@ -101,8 +103,8 @@ function HintsResetRow() {
  *  в последний раз. Смысл строки в списке — не открывать её без нужды, поэтому
  *  главное («копии нет») видно сразу, жёлтым. */
 function BackupStatus() {
-  const settings = useSettings();
-  const last = settings.lastBackupAt;
+  const last = useLiveQuery(() => lastCopyAt(), []);
+  if (last === undefined) return null;
   if (!last) return <span className="shrink-0 text-sm font-medium text-warning">{t('нет копии')}</span>;
   return <span className="shrink-0 text-sm text-lh-text-secondary">{formatRu(toKey(new Date(last)))}</span>;
 }

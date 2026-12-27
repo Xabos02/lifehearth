@@ -10,6 +10,7 @@ import { Sheet } from '../../../components/ui/Sheet';
 import { Button } from '../../../components/ui/Button';
 import { useToast } from '../../../components/ui/toastContext';
 import { getBackupCode } from '../../../lib/sync';
+import { decodePairing } from '../../../lib/crypto';
 import {
   extractRecoveryCode,
   groupCode,
@@ -49,7 +50,6 @@ export function RecoveryKeySheet({ open, saved, onClose }: Props) {
   const [copied, setCopied] = useState(false);
   const [check, setCheck] = useState('');
   const [checkError, setCheckError] = useState('');
-  const [confirmed, setConfirmed] = useState(saved);
 
   // Сброс полей — внутри цепочки, а не синхронно в теле эффекта: на прямой
   // setState в эффекте справедливо ругается React Compiler (тот же приём и в
@@ -60,9 +60,8 @@ export function RecoveryKeySheet({ open, saved, onClose }: Props) {
       setCode(c ?? '');
       setCheck('');
       setCheckError('');
-      setConfirmed(saved);
     });
-  }, [open, saved]);
+  }, [open]);
 
   async function copyCode() {
     try {
@@ -95,7 +94,7 @@ export function RecoveryKeySheet({ open, saved, onClose }: Props) {
         await navigator.share({ files: [file] });
       } catch (err) {
         if (!(err instanceof DOMException && err.name === 'AbortError')) {
-          toast(t('Не удалось поделиться файлом. Он сохранён — найдите его в «Файлах»'));
+          toast(t('Не удалось поделиться файлом. Попробуйте ещё раз'));
         }
         return;
       }
@@ -116,17 +115,20 @@ export function RecoveryKeySheet({ open, saved, onClose }: Props) {
     const got = extractRecoveryCode(check);
     if (!got || got !== code) {
       setCheckError(t('Это не тот ключ. Вставьте содержимое сохранённого файла целиком.'));
+      // Перепроверка не прошла — значит, и «сохранён» больше не правда.
+      // Пока ключ не загрузился, сверять не с чем: отметку не трогаем.
+      if (saved && code) await updateSettings({ recoveryKeySavedAt: null });
       return;
     }
     setCheckError('');
-    setConfirmed(true);
-    await updateSettings({ recoveryKeySavedAt: now() });
+    setCheck('');
+    await updateSettings({ recoveryKeySavedAt: now(), recoveryKeySavedFor: decodePairing(code).accountId });
     toast(t('Ключ сохранён и проверен'));
   }
 
   async function handleClose() {
     if (
-      !confirmed &&
+      !saved &&
       !(await confirmAction({
         title: t('Ключ восстановления не сохранён'),
         message: t('Ключ восстановления не сохранён. Без него записи из облака не вернуть ничем. Всё равно закрыть?'),
@@ -171,29 +173,35 @@ export function RecoveryKeySheet({ open, saved, onClose }: Props) {
           </span>
         </div>
 
-        {confirmed ? (
+        {saved && (
           <p className="flex items-center justify-center gap-2 text-sm font-semibold text-success">
             <GFaCircleCheckSolid size={ICON.base} />
             {t('Ключ сохранён и проверен')}
           </p>
-        ) : (
-          <div className="space-y-2 border-t border-lh-border pt-4">
-            <p className="text-sm font-medium">{t('Проверьте сохранённое')}</p>
-            <p className="text-xs text-lh-text-secondary">
-              {t('Откройте сохранённый файл и вставьте сюда — целиком, как есть. Так вы узнаете, что он рабочий, пока телефон ещё при вас.')}
-            </p>
-            <textarea
-              className="h-24 w-full rounded-xl bg-lh-surface-2 p-3 font-mono text-xs"
-              value={check}
-              onChange={(e) => setCheck(e.target.value)}
-              placeholder={t('Вставьте содержимое файла')}
-            />
-            {checkError && <p className="text-sm text-danger">{checkError}</p>}
-            <Button className="w-full" disabled={!check.trim()} onClick={() => void verify()}>
-              {t('Проверить')}
-            </Button>
-          </div>
         )}
+        {/* И под отметкой: прежняя версия ставила её, не помня, чей это ключ, —
+            убедиться можно только перепроверкой. */}
+        <div className="space-y-2 border-t border-lh-border pt-4">
+          <p className="text-sm font-medium">{t('Проверьте сохранённое')}</p>
+          <p className="text-xs text-lh-text-secondary">
+            {t('Откройте сохранённый файл и вставьте сюда — целиком, как есть. Так вы узнаете, что он рабочий, пока телефон ещё при вас.')}
+          </p>
+          <textarea
+            className="h-24 w-full rounded-xl bg-lh-surface-2 p-3 font-mono text-xs"
+            value={check}
+            onChange={(e) => setCheck(e.target.value)}
+            placeholder={t('Вставьте содержимое файла')}
+            // Ключ бывает и переписан руками: iPhone поднял бы первую букву
+            // и «исправил» группы — ключ перестал бы подходить.
+            autoCapitalize="none"
+            autoCorrect="off"
+            spellCheck={false}
+          />
+          {checkError && <p className="text-sm text-danger">{checkError}</p>}
+          <Button className="w-full" disabled={!check.trim()} onClick={() => void verify()}>
+            {t('Проверить')}
+          </Button>
+        </div>
       </div>
     </Sheet>
   );
