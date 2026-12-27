@@ -797,10 +797,15 @@ async function push(c: SyncConfig): Promise<{ pushed: number; oversized: number 
   for (const { name, row } of fresh) {
     // Ожила своей правкой: дописали открытую заметку, сохранили открытую форму.
     if (!row.purgedAt || isPurged(row) || isHollow(row)) continue;
+    // Часы отстают — правка оказалась «раньше» удаления, и сервер её отверг бы.
+    const at = row.updatedAt;
+    if (at < row.purgedAt) row.updatedAt = later(later(row.purgedAt));
     delete row.purgedAt;
     await db.transaction('rw', name, 'sync', async () => {
       await db.table<Row>(name).where('id').equals(row.id).modify((r) => {
-        if (!isPurged(r)) delete r.purgedAt;
+        if (isPurged(r)) return;
+        delete r.purgedAt;
+        if (r.updatedAt === at) r.updatedAt = row.updatedAt;
       });
       if (PARTS.some((p) => p.of === name)) await patchSyncConfig({ reread: true }, c.accountId);
     });

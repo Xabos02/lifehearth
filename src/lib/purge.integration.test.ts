@@ -294,6 +294,32 @@ describe('в удалённое навсегда записали позже —
     await calm(id);
   });
 
+  it.each([3, 600])('часы отстают на %i с: дописали открытую заметку, едва пришло удаление, — текст остаётся у обоих, с файлами', async (seconds) => {
+    const behind = async (what: () => Promise<unknown>) => {
+      vi.useFakeTimers({ toFake: ['Date'], now: Date.now() - seconds * 1000 });
+      await what().finally(() => vi.useRealTimers());
+    };
+    const { id } = await a.repo.create(a.db.notes, { title: 'Дача', content: 'было', tags: [], pinned: false, folderId: null });
+    await addFile(a, id, 'скан');
+    await sync(a);
+    await behind(() => sync(b));
+    await a.repo.remove(a.db.notes, id);
+    await purge(a, id);
+    await sync(a);
+    await behind(() => sync(b));
+    expect(await note(b, id)).toMatchObject({ content: '' });
+    await behind(() => b.repo.update(b.db.notes, id, { content: 'важное', deletedAt: null }));
+    for (let i = 0; i < 2; i++) {
+      await behind(() => sync(b));
+      await sync(a);
+    }
+    for (const d of [a, b]) {
+      expect(await note(d, id)).toMatchObject({ content: 'важное', deletedAt: null });
+      expect(await files(d, id)).toEqual(['скан']);
+    }
+    await calm(id);
+  });
+
   it('приложение закрыли сразу после оживления — файлы дочитываются при следующем запуске', async () => {
     const id = await trashed();
     await b.repo.restore(b.db.notes, id);
