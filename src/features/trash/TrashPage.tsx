@@ -1,4 +1,4 @@
-import { useMemo, useRef } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 // Иконки разделов — из реестра, по той же причине, что и на экране поиска:
 // свой список означал бы один раздел двумя разными рисунками в одном кадре.
@@ -12,7 +12,7 @@ import { HIT_SLOP_44 } from '../../components/ui/hitSlop';
 import { useToast } from '../../components/ui/toastContext';
 import { db } from '../../db/db';
 import { isPurged, type PurgeTable } from '../../db/purge';
-import { purge, update } from '../../db/repo';
+import { dropPurgedParts, purge, update } from '../../db/repo';
 import { formatRu, toKey } from '../../lib/dates';
 import type { BaseEntity } from '../../db/types';
 import { t } from '../../lib/i18n';
@@ -76,6 +76,8 @@ export function TrashPage() {
       ...collect(db.workoutTemplates, 'workoutTemplates', SECTION_BY_ID.get('health')!.icon, templates, (r) => str(r.name)),
     ].sort((a, b) => b.deletedAt.localeCompare(a.deletedAt));
   }, [tasks, notes, goals, projects, learning, expenses, energy, places, habits, templates]);
+
+  useEffect(() => void dropPurgedParts().catch(() => {}), []);
 
   // Защита от повторного срабатывания, пока идёт асинхронная операция (двойной тап).
   const busyRef = useRef(false);

@@ -141,6 +141,18 @@ export async function purge(table: PurgeTable, id: string, deletedAt: string): P
   scheduleSyncSoon();
 }
 
+/** Файлы и отметки удалённого навсегда, которые оставила прежняя версия: пустую
+ *  строку она приняла как обычную, а о том, что под ней, не знала. */
+export async function dropPurgedParts(): Promise<void> {
+  for (const p of PARTS) {
+    await db.transaction('rw', p.of, p.table, async () => {
+      for (const row of await db.table<BaseEntity>(p.of).filter(isPurged).toArray()) {
+        await db.table<BaseEntity>(p.table).where(p.key).equals(row.id).and((r) => r.updatedAt <= row.updatedAt).delete();
+      }
+    });
+  }
+}
+
 /** Фильтр живых записей — применять после каждого чтения списком. */
 export function alive<T extends BaseEntity>(rows: T[]): T[] {
   return rows.filter((r) => !r.deletedAt);
