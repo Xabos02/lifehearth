@@ -293,6 +293,24 @@ test.describe('переезд на новый телефон', () => {
     expect(await keyOf(page)).toBe(foreign);
   });
 
+  test('подключиться по ключу можно и второй раз подряд', async ({ page }) => {
+    // После удачного подключения окно так и считало себя занятым: до
+    // перезагрузки страницы кнопка навсегда оставалась «Подключаю…».
+    await page.route(WORKER_MATCH, makeServer().handle);
+    await openApp(page, '/more/settings');
+    const key = await page.evaluate(async () => {
+      const { encodePairing } = await import('/src/lib/crypto.ts');
+      return encodePairing({ v: 1, accountId: 'acc-1', authToken: 'tok-1', key: 'A'.repeat(43) });
+    });
+    for (let i = 0; i < 2; i++) {
+      await page.getByRole('button', { name: 'У меня уже есть данные — подключить по ключу' }).click();
+      await page.getByText('Вставить ключ').click();
+      await page.getByPlaceholder('Вставьте ключ восстановления или код с другого устройства').fill(key);
+      await page.getByRole('button', { name: 'Подключить', exact: true }).click();
+      await expect(page.getByRole('dialog')).toHaveCount(0);
+    }
+  });
+
   test('пока ключ не сохранён, настройки об этом говорят', async ({ browser }) => {
     const server = makeServer();
     const ctx = await browser.newContext();

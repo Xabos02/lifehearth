@@ -82,7 +82,6 @@ export function PairingSheet({ open, mode, keySaved, onClose, onConnected }: Pro
       )
         .then(async (joined) => {
           if (!joined) {
-            setBusy(false);
             onClose();
             return;
           }
@@ -98,8 +97,10 @@ export function PairingSheet({ open, mode, keySaved, onClose, onConnected }: Pro
           // фраза браузера по-английски.
           const why = e instanceof Error && e.message ? humanReason(e) : '';
           setError(why || t('Не удалось подключить. Проверьте код и попробуйте снова.'));
-          setBusy(false);
-        });
+        })
+        // И после удачи: окно не размонтируется, и второе подключение
+        // навсегда осталось бы на «Подключаю…».
+        .finally(() => setBusy(false));
     };
   });
 
