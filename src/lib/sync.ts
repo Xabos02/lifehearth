@@ -62,7 +62,8 @@ const RECORD_MAX_BYTES = 1_600_000;
 // запросы разом, больше — отказ ещё до отправки.
 const KEEPALIVE_MAX_BYTES = 60_000;
 /** Записи, применённые с сервера и ещё не вышедшие из окна отправки:
- *  «таблица:id» → updatedAt. См. push (эхо). В памяти: после перезагрузки
+ *  «аккаунт:таблица:id» → updatedAt. См. push (эхо). Аккаунт — потому что
+ *  принятого из прежнего в новом ещё нет. В памяти: после перезагрузки
  *  одно лишнее эхо безвредно — сервер его отвергнет. */
 const remoteApplied = new Map<string, string>();
 
@@ -488,7 +489,7 @@ async function pullPage(
         // синк зациклится (repo проставил бы новый updatedAt).
         await table.put(obj);
         // Эхо — по ЛОКАЛЬНЫМ имени и id: push проверяет по ним же.
-        remoteApplied.set(`${name}:${obj.id}`, obj.updatedAt);
+        remoteApplied.set(`${c.accountId}:${name}:${obj.id}`, obj.updatedAt);
         applied++;
         if (name === 'tasks') taskChanges.push({ before: local, after: obj });
         if (name === 'metricLogs' && obj.metricId === 'health:weight') weightIn = true;
@@ -675,7 +676,7 @@ async function push(c: SyncConfig): Promise<{ pushed: number; oversized: number 
       // При переотправке истории эхо не отсекаем: принятое в этом же круге
       // тоже должно уйти выровненным (иначе при пустом lastPushAt — новое
       // устройство, «Перечитать всё» — оно осталось бы с прежней длиной).
-      if (!resendAll && remoteApplied.get(`${name}:${row.id}`) === row.updatedAt) continue;
+      if (!resendAll && remoteApplied.get(`${c.accountId}:${name}:${row.id}`) === row.updatedAt) continue;
       fresh.push({ name, row });
     }
   }
@@ -776,7 +777,7 @@ export async function unsentCount(): Promise<number> {
       .where('updatedAt')
       .aboveOrEqual(c.lastPushAt)
       .eachKey((at, cursor) => {
-        if (remoteApplied.get(`${name}:${String(cursor.primaryKey)}`) !== at) n++;
+        if (remoteApplied.get(`${c.accountId}:${name}:${String(cursor.primaryKey)}`) !== at) n++;
       });
   }
   return n;

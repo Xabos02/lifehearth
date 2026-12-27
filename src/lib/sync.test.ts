@@ -18,9 +18,9 @@ import 'fake-indexeddb/auto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const { db, DEFAULT_SETTINGS } = await import('../db/db');
-const { generateKey, encryptJSON, decryptJSON, exportKeyRaw, importKeyRaw, wireId, wireIdKey } = await import('./crypto');
+const { generateKey, encodePairing, encryptJSON, decryptJSON, exportKeyRaw, importKeyRaw, wireId, wireIdKey } = await import('./crypto');
 const { getSyncConfig, patchSyncConfig } = await import('./syncState');
-const { runSync, batchByBytes, unsentCount } = await import('./sync');
+const { runSync, batchByBytes, connectSync, unsentCount } = await import('./sync');
 const { liveQuery } = await import('dexie');
 
 const realFetch = globalThis.fetch;
@@ -1041,6 +1041,53 @@ describe('эхо: принятое с сервера не уезжает обр�
     await db.tasks.update('echo', { title: 'моя', updatedAt: new Date().toISOString() });
     await runSync();
     expect(sent.map((r) => r.id)).toContain('echo');
+  });
+});
+
+describe('перешли в другой аккаунт — принятое из прежнего уходит в новый', () => {
+  // Метка «пришло с сервера» не знала, с какого: в новый аккаунт запись не
+  // уезжала, курсор уходил вперёд, и там её не было, пока её не изменят.
+
+  /** Телефон в acc-1: своя задача и ещё одна с другого устройства; отправка в
+   *  acc-1 срывается. Возвращает переход в acc-2 и то, что туда ушло. */
+  async function phone(duringPull: (move: () => Promise<unknown>) => unknown = () => {}) {
+    const key = await seedSync();
+    const updatedAt = new Date().toISOString();
+    const row = { id: 'fromA', title: 'с другого устройства', updatedAt, deletedAt: null };
+    const records = [{ table: 'tasks', id: 'fromA', updatedAt, deletedAt: null, ciphertext: await encryptJSON(key, row) }];
+    await db.tasks.put({ id: 'mine', title: 'своя', updatedAt, deletedAt: null } as never);
+    const code = encodePairing({ v: 1, accountId: 'acc-2', authToken: 'tok-2', key: await exportKeyRaw(await generateKey()) });
+    const move = () => connectSync(code, async () => true);
+    const inNew: string[] = [];
+    mockFetch(async (url, init) => {
+      if (url.includes('/account/check')) return jsonRes({ exists: true, records: 0 });
+      const isNew = new Headers(init?.headers).get('X-Account') === 'acc-2';
+      if (url.includes('/sync/pull')) {
+        if (isNew) return jsonRes({ records: [], hasMore: false, nextAfter: 0 });
+        await duringPull(move);
+        return jsonRes({ records, hasMore: false, nextAfter: 1 });
+      }
+      if (!isNew) return jsonRes500();
+      inNew.push(...(JSON.parse(String(init?.body)) as { records: { id: string }[] }).records.map((r) => r.id));
+      return jsonRes({ ok: true });
+    });
+    return { move, inNew };
+  }
+
+  it('после обмена, в котором сорвалась отправка', async () => {
+    const { move, inNew } = await phone();
+    await expect(runSync()).rejects.toThrow();
+    expect(await unsentCount()).toBe(1); // в прежнем аккаунте чужая уже есть
+    await move();
+    expect(await unsentCount()).toBe(2); // а в новом — ещё нет
+    await runSync();
+    expect(inNew.sort()).toEqual(['fromA', 'mine']);
+  });
+
+  it('посреди идущего обмена', async () => {
+    const { inNew } = await phone((move) => move());
+    await runSync();
+    expect(inNew.sort()).toEqual(['fromA', 'mine']);
   });
 });
 
