@@ -340,6 +340,50 @@ test.describe('переезд на новый телефон', () => {
     await expect(page.getByText(/Последняя попытка не удалась .*нет связи с сервером/)).toBeVisible();
   });
 
+  test('стоит «сохранён» — ключ можно перепроверить, и чужой отметку снимает', async ({ page }) => {
+    // Кто сделал «Отключить → Включить» до обновления, тот видит «сохранён» о
+    // прежнем ключе, — а поле проверки под отметкой пряталось.
+    await page.route(WORKER_MATCH, makeServer().handle);
+    await openApp(page, '/more/settings');
+    const { old, own } = await page.evaluate(async () => {
+      const { createSyncAccount, getBackupCode } = await import('/src/lib/sync.ts');
+      const { db } = await import('/src/db/db.ts');
+      await createSyncAccount();
+      const old = (await getBackupCode())!;
+      await createSyncAccount();
+      await db.settings.update('app', { recoveryKeySavedAt: new Date().toISOString() });
+      return { old, own: (await getBackupCode())! };
+    });
+    const sheet = page.getByRole('dialog');
+    const field = page.getByPlaceholder('Вставьте содержимое файла');
+    const verified = page.getByRole('paragraph').filter({ hasText: 'Ключ сохранён и проверен' });
+    const check = async (key: string) => {
+      await expect(sheet.locator('p.font-mono')).toHaveText(/^\S{8} \S{8} /);
+      await field.fill(key);
+      await page.getByRole('button', { name: 'Проверить' }).click();
+    };
+
+    await page.getByRole('button', { name: 'Ключ восстановления · сохранён' }).click();
+    await expect(verified).toBeVisible();
+    await check(own);
+    await expect(field).toHaveValue('');
+    await expect(verified).toBeVisible();
+
+    await check(old);
+    await expect(page.getByText('Это не тот ключ.', { exact: false })).toBeVisible();
+    await expect(verified).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    expect(await answerConfirm(page, true)).toContain('Всё равно закрыть?');
+
+    // Нашёлся верный — отметка возвращается.
+    await page.getByRole('button', { name: 'Сохранить ключ восстановления' }).click();
+    await check(own);
+    await expect(verified).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('button', { name: 'Ключ восстановления · сохранён' })).toBeVisible();
+    await expect(sheet).toHaveCount(0);
+  });
+
   for (const [language, open, save, says] of [
     ['ru', 'Сохранить ключ восстановления', 'Сохранить в файл', 'Не удалось поделиться файлом. Попробуйте ещё раз'],
     ['en', 'Save the recovery key', 'Save to file', "Couldn't share the file. Try again"],
