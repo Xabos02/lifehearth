@@ -586,8 +586,9 @@ async function pullPage(
           await keep(name, local, later(obj.updatedAt));
           continue;
         } else {
-          // Ожила: её файлы здесь стёрты, а сервер второй раз их не отдаст.
-          if (isPurged(local) && parts.length) reread = true;
+          // Ожила: её файлы здесь стёрты, а сервер второй раз их не отдаст. Пометка
+          // есть и у той, в которую здесь уже записали, но ещё не отправили.
+          if (local?.purgedAt && !isHollow(local) && parts.length) reread = true;
           gone.delete(`${name}:${obj.id}`);
           if (!isHollow(obj)) delete obj.purgedAt;
         }

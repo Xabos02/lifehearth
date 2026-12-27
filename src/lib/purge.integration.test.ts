@@ -312,6 +312,24 @@ describe('в удалённое навсегда записали позже —
     await calm(id);
   });
 
+  it('дописали здесь без связи, а с другого устройства пришла правка позже — файлы возвращаются и сюда', async () => {
+    const { id } = await a.repo.create(a.db.notes, { title: 'Дача', content: 'было', tags: [], pinned: false, folderId: null });
+    await addFile(a, id, 'скан');
+    await sync(a, b, c);
+    await c.repo.remove(c.db.notes, id);
+    await purge(c, id);
+    await sync(c, a);
+    await a.repo.update(a.db.notes, id, { content: 'с телефона', deletedAt: null });
+    await sleep(3);
+    await b.repo.update(b.db.notes, id, { content: 'позже' });
+    await sync(b, a, c);
+    for (const d of [a, b, c]) {
+      expect(await note(d, id)).toMatchObject({ content: 'позже', deletedAt: null });
+      expect(await files(d, id)).toEqual(['скан']);
+    }
+    await calm(id);
+  });
+
   it('удалили навсегда ещё раз — снова не видно нигде', async () => {
     const id = await purgedOnBoth();
     await b.repo.update(b.db.notes, id, { content: 'важное' });
