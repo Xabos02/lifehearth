@@ -407,6 +407,52 @@ describe('чужое удаление навсегда не стирает то�
   });
 });
 
+// Копию восстанавливает b: importBackup зовёт обмен ленивым import(), а он
+// отдаёт модули устройства, загруженного последним.
+describe('восстановление из копии', () => {
+  it('возвращает удалённое навсегда — с файлами и на всех устройствах', async () => {
+    const id = await trashed();
+    await b.repo.restore(b.db.notes, id);
+    const copy = await b.backup.exportBackup();
+    await b.repo.remove(b.db.notes, id);
+    await purge(b, id);
+    await sync(b, a);
+    await b.backup.importBackup(copy);
+    await sync(b, a);
+    for (const d of [a, b]) {
+      expect(await note(d, id)).toMatchObject({ content: 'секрет', deletedAt: null });
+      expect(await files(d, id)).toEqual(['скан']);
+    }
+  });
+
+  it('правку, сделанную на другом устройстве после удаления навсегда, не затирает', async () => {
+    const id = await trashed();
+    const copy = await b.backup.exportBackup();
+    await purge(b, id);
+    await sync(b, a);
+    await a.repo.update(a.db.notes, id, { content: 'дописано', deletedAt: null });
+    await sync(a);
+    await b.backup.importBackup(copy); // о правке здесь ещё не знают
+    await sync(b, a);
+    for (const d of [a, b]) expect(await note(d, id)).toMatchObject({ content: 'дописано', deletedAt: null });
+  });
+
+  it('копия, снятая уже после удаления навсегда, ожившую с тех пор запись не стирает', async () => {
+    const id = await trashed();
+    await purge(b, id);
+    await sync(b, a);
+    const copy = await b.backup.exportBackup();
+    await a.repo.update(a.db.notes, id, { content: 'дописано', deletedAt: null });
+    await sync(a, b);
+    await b.backup.importBackup(copy);
+    await sync(b, a);
+    for (const d of [a, b]) {
+      expect(await note(d, id)).toMatchObject({ content: 'дописано', deletedAt: null });
+      expect(await files(d, id)).toEqual(['скан']);
+    }
+  });
+});
+
 const MARK = 'СЕКРЕТ';
 /** Все поля записей корзины заполнены: строки и суммы — меткой. */
 const FULL: Record<string, Record<string, unknown>> = {
