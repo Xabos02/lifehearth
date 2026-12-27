@@ -8,7 +8,8 @@ import { confirmAction } from '../../components/ui/confirmStore';
 import { db } from '../../db/db';
 import { remove } from '../../db/repo';
 import type { LearningItem, LearningLog } from '../../db/types';
-import { addDaysKey, isDateKey, todayKey } from '../../lib/dates';
+import { useDayRollover } from '../../hooks/useDayRollover';
+import { addDaysKey, isDateKey } from '../../lib/dates';
 import { formatDuration } from '../../lib/duration';
 import { parseDecimal, parseHours } from '../../lib/decimal';
 import { t } from '../../lib/i18n';
@@ -41,10 +42,13 @@ function SessionForm({ item, log, onClose }: { item: LearningItem; log: Learning
   // набрать, двоеточия на ней нет.
   const [customStr, setCustomStr] = useState(log ? String(log.minutes ?? '') : '');
   const [note, setNote] = useState(log?.note ?? '');
-  const today = todayKey();
+  const today = useDayRollover();
   const yesterday = addDaysKey(today, -1);
   const [day, setDay] = useState(log?.date ?? today);
-  const [otherDay, setOtherDay] = useState(day !== today && day !== yesterday);
+  const [picking, setPicking] = useState(false);
+  // Из самого дня, а не только из нажатия: форма, пережившая полночь, держит
+  // прежний день, и подпись обязана назвать его верно.
+  const otherDay = picking || (day !== today && day !== yesterday);
   useUnsaved([customStr, note, day]);
   const savingRef = useRef(false);
 
@@ -121,7 +125,9 @@ function SessionForm({ item, log, onClose }: { item: LearningItem; log: Learning
             ]}
             value={otherDay ? 'other' : day === today ? 'today' : 'yesterday'}
             onChange={(v) => {
-              setOtherDay(v === 'other');
+              // Повторный тап по выбранному выбранную дату не стирает.
+              if (v === 'other' && otherDay) return;
+              setPicking(v === 'other');
               // «Другой день» ждёт выбора: с сегодняшним числом в поле занятие
               // молча записалось бы на сегодня.
               setDay(v === 'today' ? today : v === 'yesterday' ? yesterday : '');

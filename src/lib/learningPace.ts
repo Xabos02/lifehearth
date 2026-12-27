@@ -129,13 +129,12 @@ export function weeksAtPace(remaining: number, perWeekActual: number): number | 
   return remaining / perWeekActual;
 }
 
-/** День, когда материал закончится таким темпом; `null` — темпа нет или до
- *  финиша дольше ста лет: одна минута при курсе на 3000 часов давала
- *  пятизначный год, а на нём разбор даты бросает исключение и экран не
- *  открывается. */
+/** День, когда материал закончится таким темпом; `null` — темпа нет или год
+ *  финиша пятизначный (одна минута за 28 дней при курсе на 3000 часов): на нём
+ *  разбор даты бросает исключение, и экран не открывается. */
 export function finishDay(remaining: number, perWeek: number, today = todayKey()): string | null {
   const weeks = weeksAtPace(remaining, perWeek);
-  return weeks === null || weeks > 5200 ? null : addDaysKey(today, Math.round(weeks * WEEK));
+  return weeks === null || weeks > 400_000 ? null : addDaysKey(today, Math.round(weeks * WEEK));
 }
 
 /** Темп для прогноза финиша — в единицах самого материала.

@@ -47,11 +47,21 @@ export async function logSession(
 }
 
 /** Поправить записанное занятие. День, где занятие уже есть, второе не
- *  поглощает: обе строки остаются, и ошибочный перенос можно вернуть. */
+ *  поглощает: обе строки остаются, и ошибочный перенос можно вернуть.
+ *
+ *  Пишется только то, что человек изменил против `log` — строки, с которой
+ *  открылась форма. Пока она открыта, другое устройство могло прибавить к
+ *  этому дню время, и правка одной заметки вернула бы прежние минуты. */
 export async function editSession(
   log: LearningLog,
   next: { minutes: number; note: string; date: string },
 ): Promise<void> {
   if (!(next.minutes > 0) || !isDateKey(next.date)) return;
-  await update(db.learningLogs, log.id, { minutes: next.minutes, note: next.note.trim(), date: next.date });
+  const note = next.note.trim();
+  const changes = {
+    ...(next.minutes !== log.minutes && { minutes: next.minutes }),
+    ...(note !== (log.note ?? '') && { note }),
+    ...(next.date !== log.date && { date: next.date }),
+  };
+  if (Object.keys(changes).length > 0) await update(db.learningLogs, log.id, changes);
 }

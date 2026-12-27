@@ -150,11 +150,27 @@ describe('правка занятия', () => {
     ]);
   });
 
+  it('пока форма открыта, минуты с другого устройства не затираются правкой заметки', async () => {
+    const { item, log } = await seedLog(60);
+    await logSession(item, 30, '', log.date);
+    await editSession(log, { minutes: 60, note: 'Тема 7', date: log.date });
+    expect((await logsOf(item.id))[0]).toMatchObject({ minutes: 90, note: 'Тема 7' });
+  });
+
+  it('сохранили без правок — запись не тронута', async () => {
+    const { item, log } = await seedLog();
+    // Свежая метка времени у нетронутой записи перебила бы чужую правку.
+    await db.learningLogs.update(log.id, { updatedAt: '2026-09-11T10:00:00.000Z' });
+    await editSession(log, { minutes: 180, note: 'Тема 6', date: log.date });
+    expect((await logsOf(item.id))[0].updatedAt).toBe('2026-09-11T10:00:00.000Z');
+  });
+
   it('нулевое время и несуществующий день не записываются', async () => {
     const { item, log } = await seedLog();
     await editSession(log, { minutes: 0, note: '', date: log.date });
     await editSession(log, { minutes: Number.NaN, note: '', date: log.date });
     await editSession(log, { minutes: 30, note: '', date: '' });
+    await editSession(log, { minutes: 30, note: '', date: '2026-02-31' });
     expect((await logsOf(item.id))[0]).toMatchObject({ minutes: 180, note: 'Тема 6', date: '2026-09-11' });
   });
 });

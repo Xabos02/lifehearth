@@ -1181,6 +1181,7 @@ export const EN: Record<string, string> = {
   'Удалить занятие?': 'Delete this session?',
   'Показать все занятия': 'Show all sessions',
   'Другой день': 'Another day',
+  'Первую неделю прогноз приблизительный': 'The forecast is rough for the first week',
   'Таким темпом закончите к {date}': 'At this pace you’ll finish by {date}',
   'Занятие': 'Session',
   'просрочено': 'overdue',

@@ -85,12 +85,11 @@ export function LearningItemPage() {
   if (item === null || item.deletedAt) return <Navigate to="/more/learning" replace />;
 
   const perWeekActual = recentPace(liveLogs) / 60; // минуты в неделю → часы
-  const perWeekForecast = forecastPerWeek(
-    item.progressUnit,
-    item.progressCurrent,
-    toKey(new Date(item.startedAt ?? item.createdAt)),
-    liveLogs,
-  );
+  const from = toKey(new Date(item.startedAt ?? item.createdAt));
+  const perWeekForecast = forecastPerWeek(item.progressUnit, item.progressCurrent, from, liveLogs);
+  // Полкниги, прочитанные до записи в приложение, в первый день дают «закончите
+  // завтра» — не прячем прогноз, а говорим, что он пока грубый (§7.2).
+  const startedDaysAgo = differenceInCalendarDays(fromKey(todayKey()), fromKey(from));
   const remaining = item.progressTarget - item.progressCurrent;
   const closed = item.status === 'done' || item.status === 'dropped';
   const finish = closed || remaining <= 0 ? null : finishDay(remaining, perWeekForecast);
@@ -145,6 +144,7 @@ export function LearningItemPage() {
                 })}
               </p>
             )}
+            {finish && startedDaysAgo < 7 && <p>{t('Первую неделю прогноз приблизительный')}</p>}
             <p>{t('У материала нет срока. Поставьте его в карточке — появится график и темп.')}</p>
           </div>
         )}
@@ -402,6 +402,8 @@ const RECENT_LIMIT = 6;
 function Sessions({ logs, onOpen }: { logs: LearningLog[]; onOpen: (log: LearningLog) => void }) {
   const today = todayKey();
   const [showAll, setShowAll] = useState(false);
+  // Дальше года «12 сент.» не отличить от нынешнего.
+  const yearAgo = addDaysKey(today, -365);
   const week = useMemo(() => {
     // Понедельник текущей недели — семь ячеек, чтобы пустые дни были видны.
     const iso = fromKey(today).getDay() || 7;
@@ -453,7 +455,7 @@ function Sessions({ logs, onOpen }: { logs: LearningLog[]; onOpen: (log: Learnin
                   className="flex min-h-11 w-full items-center gap-3 text-left text-sm active:opacity-70"
                 >
                   <span className="w-14 shrink-0 text-xs tabular-nums text-lh-text-secondary">
-                    {l.date === today ? t('сегодня') : formatRu(l.date, 'd MMM')}
+                    {l.date === today ? t('сегодня') : formatRu(l.date, l.date > yearAgo ? 'd MMM' : 'd MMM yyyy')}
                   </span>
                   <span className="w-14 shrink-0 font-semibold tabular-nums text-lh-accent">
                     {formatDuration(l.minutes ?? 0)}
