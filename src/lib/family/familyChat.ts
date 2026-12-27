@@ -16,6 +16,7 @@ import { getFamilyConfig, patchFamilyConfig, listFamilyConfigs } from './familyS
 import { assembleFile, splitDataUrl } from './fileTransfer';
 import { PRESET_COLORS } from '../colors';
 import { systemEventText } from './systemMessage';
+import { confirmTask, mergeTask, unsentAt } from './taskMerge';
 import { t } from '../i18n';
 import { importBoxPrivate, importBoxPublic, openFrom, sha256hex } from '../crypto';
 import {
@@ -63,12 +64,13 @@ export interface SignalFrame {
 }
 type RawItem = { seq: number; channel: Channel; itemId: string; senderMemberId: string | null; createdAt: string; ciphertext: string };
 
-function stripMeta<T extends { id: string; seq: number; familyId?: string; pendingNotify?: unknown }>(row: T) {
-  const { id, seq, familyId, pendingNotify, ...rest } = row;
+function stripMeta<T extends { id: string; seq: number; familyId?: string; pendingNotify?: unknown; unsent?: unknown }>(row: T) {
+  const { id, seq, familyId, pendingNotify, unsent, ...rest } = row;
   void id;
   void seq;
   void familyId;
-  void pendingNotify; // локальный флаг доставки, чужим устройствам он не нужен
+  void pendingNotify; // локальные пометки доставки, чужим устройствам они не нужны
+  void unsent;
   return rest;
 }
 
@@ -191,6 +193,15 @@ class FamilyEngine {
   // слать сразу. До того оно ждёт в очереди (см. trySendFrame, resendOutbox).
   private outboxSent = false;
   private outboxMore = false; // пока очередь уходила, добавилось ещё
+
+  // Правки общих дел, ушедшие в сокет и ещё не вернувшиеся эхом: шифротекст →
+  // дело. По шифротексту (он всякий раз новый) эхо отличается от чужой версии.
+  private tasksInFlight = new Map<string, string>();
+
+  // Пришедшее применяется строго по очереди, и общие дела уходят только после
+  // истории этого соединения — см. resendOutbox.
+  private applied: Promise<void> = Promise.resolve();
+  private historyApplied = false;
 
   private itemBuf: RawItem[] = [];
   private itemFlush: ReturnType<typeof setTimeout> | null = null;
@@ -409,6 +420,14 @@ class FamilyEngine {
     }, 600);
   }
 
+  private apply(items: RawItem[], live = false): Promise<void> {
+    const run = async () => {
+      const c = await this.cfg();
+      if (c) await this.applyBatch(c, items, live);
+    };
+    return (this.applied = this.applied.then(run, run));
+  }
+
   // Пакетное применение бэкфилла И живого потока: расшифровка ВНЕ транзакции,
   // запись — в ОДНОЙ транзакции (один wake useLiveQuery вместо сотен).
   // live=true — сообщения пришли в реальном времени (не бэкфилл истории):
@@ -442,6 +461,8 @@ class FamilyEngine {
     // Правка и удаление старого приходят той же записью с новым seq, и
     // раньше звенели, как новое сообщение.
     const fresh = new Set<string>();
+    // Дела, где после сведения осталось своё, ещё не дошедшее до сервера.
+    const unsentTasks = new Set<string>();
     await db.transaction('rw', db.familyMessages, db.familyTasks, db.familyMembers, async () => {
       for (const { it, p } of decoded) {
         if (it.channel === 'msg') {
@@ -470,13 +491,30 @@ class FamilyEngine {
           await db.familyMessages.put(row);
         } else if (it.channel === 'task') {
           const local = await db.familyTasks.get(it.itemId);
-          if (!local || it.seq > local.seq) await db.familyTasks.put({ ...(p as unknown as FamilyTask), color: hexColor(p.color), id: it.itemId, familyId: this.familyId, seq: it.seq });
+          const echo = this.tasksInFlight.delete(it.ciphertext);
+          if (local && it.seq <= local.seq) continue;
+          // Следом едет ещё одна моя отправка — сверимся по её эху. Раньше
+          // нельзя: чужая версия между ними сняла бы правку, которая в пути.
+          if (echo && local?.seq === 0 && this.isTaskInFlight(it.itemId)) continue;
+          // unsent в чужой записи — след версии, которая не умела его вырезать
+          // (откат приложения): здесь он описывал бы не мои правки.
+          let row: FamilyTask = { ...(p as unknown as FamilyTask), color: hexColor(p.color), id: it.itemId, familyId: this.familyId, seq: it.seq, unsent: undefined };
+          if (local && echo) row = confirmTask(local, row, it.createdAt);
+          else if (local?.seq === 0 && local.unsent) row = mergeTask(local, row, { at: it.createdAt, self: it.senderMemberId === c.selfMemberId });
+          if (row.unsent) unsentTasks.add(row.id);
+          await db.familyTasks.put(row);
         } else if (it.channel === 'member') {
           const local = await db.familyMembers.get(it.itemId);
           if (!local || it.seq > local.seq) await db.familyMembers.put({ ...(p as unknown as FamilyMember), color: hexColor(p.color) ?? PRESET_COLORS[0], id: it.itemId, familyId: this.familyId, seq: it.seq });
         }
       }
     });
+    // На живой связи своё остаётся, когда чужая правка разминулась с моей в пути:
+    // на сервере лежит моя версия, без неё. Шлём сведённую — но не раньше, чем
+    // вернётся эхо последней отправки. Историю подключения досылает resendOutbox.
+    if (live) {
+      for (const id of unsentTasks) if (!this.isTaskInFlight(id)) await this.sendTask(id);
+    }
     // Сборка ВНЕ транзакции: и бэкфилл, и живой поток проходят здесь — только
     // это место пишет fileData собранного файла в манифест.
     for (const fileId of touchedFileIds) await this.assembleIfPossible(fileId);
@@ -533,7 +571,7 @@ class FamilyEngine {
       this.itemFlush = null;
       const batch = this.itemBuf;
       this.itemBuf = [];
-      void this.cfg().then((fresh) => (fresh ? this.applyBatch(fresh, batch, true) : undefined));
+      void this.apply(batch, true);
     }, 50);
   }
 
@@ -570,6 +608,18 @@ class FamilyEngine {
     } while (this.outboxMore);
   }
 
+  private isTaskInFlight(id: string): boolean {
+    return [...this.tasksInFlight.values()].includes(id);
+  }
+
+  /** Отправить дело как есть в базе. Отметку «выполнена», не подтверждённую
+   *  сервером, помечаем снова — иначе она доедет молча. Флаг снимет эхо записи
+   *  (applyBatch), а не сама отправка: сокет бывает мёртвым, оставаясь открытым. */
+  private async sendTask(id: string) {
+    const task = await db.familyTasks.get(id);
+    if (task) await this.sendItem('task', id, stripMeta(task), task.pendingNotify, unsentAt(task));
+  }
+
   // Переотправка неподтверждённого (pending msg + task/member с seq=0).
   private async resendOutbox() {
     const sock = this.ws;
@@ -582,13 +632,18 @@ class FamilyEngine {
       // И при сбое: иначе новые сообщения ждали бы следующего подключения.
       if (this.ws === sock) this.outboxSent = true;
     }
+    // Дела — только после истории: чужая правка, сделанная, пока нас не было,
+    // лежит в ней, и версия, отправленная раньше сведения, накрыла бы её у всех.
+    // История не применилась — не шлём вовсе: что там у других, неизвестно.
+    try {
+      await this.applied;
+    } catch {
+      return;
+    }
+    if (this.ws !== sock) return;
+    this.historyApplied = true;
     for (const t of (await db.familyTasks.where('familyId').equals(this.familyId).toArray()).filter((x) => x.seq === 0)) {
-      // Отметку «выполнена», не подтверждённую сервером, помечаем снова —
-      // иначе она доедет молча. Флаг снимет эхо записи (applyBatch заменяет
-      // строку целиком), а не сама отправка: сокет бывает мёртвым, оставаясь
-      // открытым.
-      const notify = t.pendingNotify;
-      sock.send(JSON.stringify({ type: 'send', channel: 'task', itemId: t.id, senderMemberId: c.selfMemberId, ...(notify ? { notify } : {}), ciphertext: await encFamily(c, stripMeta(t)) }));
+      await this.sendTask(t.id);
     }
     for (const mem of (await db.familyMembers.where('familyId').equals(this.familyId).toArray()).filter((x) => x.seq === 0)) {
       sock.send(JSON.stringify({ type: 'send', channel: 'member', itemId: mem.id, senderMemberId: c.selfMemberId, ciphertext: await encFamily(c, stripMeta(mem)) }));
@@ -704,6 +759,8 @@ class FamilyEngine {
       const sock = new WebSocket(`${WS_URL}/family/ws?familyId=${c.familyId}&ticket=${ticket}`);
       this.ws = sock;
       this.outboxSent = false;
+      this.historyApplied = false;
+      this.tasksInFlight.clear(); // что не вернулось из прежнего сокета, уже не вернётся
       sock.onopen = () => {
         if (this.ws !== sock) return; // нас уже заменили — этот сокет осиротел
         this.connecting = false;
@@ -717,8 +774,7 @@ class FamilyEngine {
           return;
         }
         if (m.type === 'backfill') {
-          const fresh = await this.cfg();
-          if (fresh && m.items?.length) await this.applyBatch(fresh, m.items);
+          if (m.items?.length) await this.apply(m.items);
         } else if (m.type === 'ready') {
           this.reconnectAttempt = 0; // связь есть — следующий разрыв начинает счёт заново
           this.setState('online');
@@ -966,12 +1022,14 @@ class FamilyEngine {
 
   /** true — кадр ушёл в сокет; false — сети не было, ждём resendOutbox.
    *  Сообщение ждёт и при открытом сокете, пока не ушла очередь: иначе
-   *  написанное в секунду подключения обогнало бы написанное раньше. */
+   *  написанное в секунду подключения обогнало бы написанное раньше. Общее дело —
+   *  пока не применена история: иначе ушло бы поверх непрочитанной чужой правки. */
   private trySendFrame(frame: { type: string; channel?: Channel; [k: string]: unknown }): boolean {
     if (frame.channel === 'msg' && !this.outboxSent) {
       this.outboxMore = true;
       return false;
     }
+    if (frame.channel === 'task' && !this.historyApplied) return false;
     if (this.ws && this.ws.readyState === WebSocket.OPEN) {
       this.ws.send(JSON.stringify(frame));
       return true;
@@ -1193,14 +1251,17 @@ class FamilyEngine {
     this.trySendFrame({ type: away ? 'away' : 'back', device: deviceHash });
   }
 
-  /** Возвращает, ушёл ли кадр прямо сейчас: вызывающий решает, помечать ли повтор. */
-  async sendItem(channel: 'task' | 'member', itemId: string, payload: object, notify?: 'done'): Promise<boolean> {
+  /** Возвращает, ушёл ли кадр прямо сейчас: вызывающий решает, помечать ли повтор.
+   *  createdAt — когда правку сделали; без него сервер ставит время прихода. */
+  async sendItem(channel: 'task' | 'member', itemId: string, payload: object, notify?: 'done', createdAt?: string): Promise<boolean> {
     const c = await this.cfg();
     if (!c) return false;
     // notify идёт открытым полем: содержимое зашифровано, и сервер иначе не может
     // отличить «задачу выполнили» от любой другой правки. Тип события — всё, что
     // он узнаёт; ни названия задачи, ни имени в нём нет.
-    const sent = this.trySendFrame({ type: 'send', channel, itemId, senderMemberId: c.selfMemberId, ...(notify ? { notify } : {}), ciphertext: await encFamily(c, payload) });
+    const ciphertext = await encFamily(c, payload);
+    const sent = this.trySendFrame({ type: 'send', channel, itemId, senderMemberId: c.selfMemberId, ...(createdAt ? { createdAt } : {}), ...(notify ? { notify } : {}), ciphertext });
+    if (sent && channel === 'task') this.tasksInFlight.set(ciphertext, itemId);
     if (!sent) void this.connect();
     return sent;
   }
@@ -1347,8 +1408,8 @@ export function unregisterFamilyPush(familyId: string): Promise<void> {
 export function markSeen(familyId: string, seq: number): void {
   getEngine(familyId).markSeen(seq);
 }
-export function sendItem(familyId: string, channel: 'task' | 'member', itemId: string, payload: object, notify?: 'done'): Promise<boolean> {
-  return getEngine(familyId).sendItem(channel, itemId, payload, notify);
+export function sendItem(familyId: string, channel: 'task' | 'member', itemId: string, payload: object, notify?: 'done', createdAt?: string): Promise<boolean> {
+  return getEngine(familyId).sendItem(channel, itemId, payload, notify, createdAt);
 }
 export function subscribeSignals(familyId: string, fn: (f: SignalFrame) => void): () => void {
   return getEngine(familyId).subscribeSignals(fn);

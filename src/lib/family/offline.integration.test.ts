@@ -11,6 +11,7 @@
 import 'fake-indexeddb/auto';
 import { DatabaseSync } from 'node:sqlite';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { FamilyTask } from '../../db/types';
 
 vi.mock('cloudflare:workers', () => ({
   DurableObject: class {
@@ -26,9 +27,10 @@ vi.mock('cloudflare:workers', () => ({
 const { FamilyRoom } = await import('../../../worker/src/familyRoom.js');
 const { db } = await import('../../db/db');
 const { generateKey, newAccountId, randomToken } = await import('../crypto');
-const { decFamily, ensureBoxKeys, registerMember } = await import('./familyKeys');
+const { decFamily, encFamily, ensureBoxKeys, registerMember } = await import('./familyKeys');
 const { getFamilyConfig, patchFamilyConfig } = await import('./familyState');
 const chat = await import('./familyChat');
+const { createFamilyTask, deleteFamilyTask, toggleFamilyTask, updateFamilyTask } = await import('./familyRepo');
 
 // На каждый тест своя группа: движок прошлой ещё полсекунды дописывает её курсор.
 let F = '';
@@ -50,6 +52,7 @@ interface Room {
   fetch: (r: Request) => Promise<Response>;
   consumeTicket: (ticket: string) => { memberId: string } | null;
   webSocketMessage: (ws: unknown, raw: string) => Promise<void>;
+  ingest: (item: Record<string, unknown>, author: string) => Promise<unknown>;
 }
 let room: Room;
 let sockets: ServerSocket[] = [];
@@ -112,6 +115,8 @@ class PhoneWS {
   dead = false;
   /** Придержать входящие с этого типа кадра — «история ещё едет». */
   static holdFrom: string | null = null;
+  /** Успеть что-то сделать на сервере, пока мой кадр в пути. */
+  static onTheWay: ((f: Frame) => Promise<unknown> | undefined) | null = null;
   private held: string[] | null = null;
   /** Через сколько после истории приходит ready: по мобильной сети — не сразу. */
   static readyLag = 60;
@@ -147,7 +152,8 @@ class PhoneWS {
   send(raw: string) {
     sent.push(JSON.parse(raw) as Frame);
     if (this.dead || this.readyState !== 1) return;
-    void room.webSocketMessage(this.server, raw);
+    const before = PhoneWS.onTheWay?.(JSON.parse(raw) as Frame);
+    void Promise.resolve(before).then(() => room.webSocketMessage(this.server, raw));
   }
   close() {
     if (this.readyState === 3) return;
@@ -167,6 +173,7 @@ async function until(cond: () => Promise<unknown> | unknown, what = 'услов�
 }
 
 const cfg = async () => (await getFamilyConfig(F))!;
+const mine = (id: string) => db.familyTasks.get(id);
 
 function offline() {
   net = false;
@@ -192,12 +199,25 @@ async function settled() {
 /** Телефон прежней версии у второго участника. */
 function oldPhone(memberId: string) {
   const items: Item[] = [];
-  attach(memberId, (raw) => {
+  const sock = attach(memberId, (raw) => {
     const f = JSON.parse(raw) as Frame & Item;
     if (f.type === 'item') items.push(f);
   });
+  const say = (f: Record<string, unknown>) => room.webSocketMessage(sock, JSON.stringify({ type: 'send', senderMemberId: memberId, ...f }));
+  const task = async (id: string): Promise<FamilyTask> => {
+    const last = items.filter((i) => i.channel === 'task' && i.itemId === id).at(-1)!;
+    return { ...((await decFamily(await cfg(), last.ciphertext)) as FamilyTask), id, seq: last.seq };
+  };
   return {
     items,
+    task,
+    /** seen — версия, поверх которой правит: по умолчанию последняя дошедшая. */
+    async edit(id: string, changes: Partial<FamilyTask>, seen?: FamilyTask) {
+      const { id: _id, seq: _seq, ...rest } = { ...(seen ?? (await task(id))), ...changes };
+      void _id;
+      void _seq;
+      await say({ channel: 'task', itemId: id, ciphertext: await encFamily(await cfg(), rest) });
+    },
     /** Лента, как её рисует телефон: место — по первому номеру, текст — последний. */
     async feed(): Promise<string[]> {
       const rows = new Map<string, { seq: number; p: { text: string; deletedAt?: string | null; system?: boolean } }>();
@@ -218,6 +238,7 @@ beforeEach(async () => {
   sent = [];
   PhoneWS.last = null;
   PhoneWS.holdFrom = null;
+  PhoneWS.onTheWay = null;
   PhoneWS.readyLag = 60;
   vi.stubGlobal('WebSocket', PhoneWS);
   vi.stubGlobal('localStorage', { getItem: () => null, setItem: () => {}, removeItem: () => {} });
@@ -242,6 +263,198 @@ afterEach(async () => {
   chat.disconnectFamily(F);
   await sleep(5);
   vi.unstubAllGlobals();
+});
+
+/** Общая задача, которую видят оба. */
+async function shared(over: Partial<FamilyTask> = {}): Promise<string> {
+  await online();
+  const t = (await createFamilyTask(F, { title: 'Купить хлеб' }))!;
+  if (Object.keys(over).length) await updateFamilyTask(F, t.id, over);
+  await settled();
+  return t.id;
+}
+
+const taskFrames = (id: string) => sent.filter((f) => f.type === 'send' && f.itemId === id);
+
+describe('общее дело, изменённое без связи', () => {
+  it('моё название и чужая отметка «выполнена» сходятся у обоих', async () => {
+    const id = await shared();
+    offline();
+    await updateFamilyTask(F, id, { title: 'Купить хлеб и молоко', notes: 'молоко 3,2%' });
+    await bob.edit(id, { completedAt: '2026-12-27T10:00:00.000Z', completedBy: 'bob' });
+    await online();
+    const want = { title: 'Купить хлеб и молоко', notes: 'молоко 3,2%', completedAt: '2026-12-27T10:00:00.000Z', completedBy: 'bob' };
+    expect(await mine(id)).toMatchObject(want);
+    expect(await bob.task(id)).toMatchObject(want);
+  });
+
+  it('моя отметка «выполнена» и чужой срок сходятся, пуш «выполнена» уходит один раз', async () => {
+    const id = await shared();
+    offline();
+    await toggleFamilyTask(F, (await mine(id))!);
+    await bob.edit(id, { dueDate: '2099-01-10' });
+    sent = [];
+    await online();
+    expect(await bob.task(id)).toMatchObject({ dueDate: '2099-01-10', completedAt: expect.any(String), completedBy: (await cfg()).selfMemberId });
+    expect((await mine(id))?.completedAt).toBeTruthy();
+    expect(taskFrames(id).map((f) => f.notify)).toEqual(['done']);
+  });
+
+  it('одно и то же поле правили оба: остаётся более поздняя правка — чужая', async () => {
+    const id = await shared();
+    offline();
+    await updateFamilyTask(F, id, { title: 'Моё', notes: 'моя заметка' });
+    await sleep(5);
+    await bob.edit(id, { title: 'Боба' });
+    await online();
+    expect(await mine(id)).toMatchObject({ title: 'Боба', notes: 'моя заметка' });
+    expect(await bob.task(id)).toMatchObject({ title: 'Боба', notes: 'моя заметка' });
+  });
+
+  it('одно и то же поле правили оба: остаётся более поздняя правка — моя', async () => {
+    const id = await shared();
+    offline();
+    await bob.edit(id, { title: 'Боба' });
+    await sleep(5);
+    await updateFamilyTask(F, id, { title: 'Моё' });
+    await online();
+    expect((await mine(id))?.title).toBe('Моё');
+    expect((await bob.task(id)).title).toBe('Моё');
+  });
+
+  it('поставил отметку и тут же снял — чужую отметку это не снимает', async () => {
+    const id = await shared();
+    offline();
+    await bob.edit(id, { completedAt: '2026-12-27T10:00:00.000Z', completedBy: 'bob' });
+    await sleep(5);
+    await toggleFamilyTask(F, (await mine(id))!);
+    await toggleFamilyTask(F, (await mine(id))!);
+    await online();
+    expect((await mine(id))?.completedBy).toBe('bob');
+    expect((await bob.task(id)).completedBy).toBe('bob');
+  });
+
+  it('удалённое без связи не воскресает от чужой отметки или переноса', async () => {
+    const id = await shared();
+    offline();
+    await deleteFamilyTask(F, id);
+    await bob.edit(id, { completedAt: '2026-12-27T10:00:00.000Z', completedBy: 'bob', sortOrder: 7 });
+    await online();
+    expect((await mine(id))?.deletedAt).toBeTruthy();
+    expect((await bob.task(id)).deletedAt).toBeTruthy();
+  });
+
+  it('вторая правка подряд не стирается эхом первой, если сама пропала в мёртвом сокете', async () => {
+    const id = await shared();
+    PhoneWS.onTheWay = () => {
+      PhoneWS.onTheWay = null;
+      return undefined;
+    };
+    await updateFamilyTask(F, id, { title: 'Первая' });
+    // Второй кадр сеть уже не донесла, а эхо первого — успело.
+    const ws = PhoneWS.last!;
+    const real = ws.send.bind(ws);
+    ws.send = (raw: string) => void sent.push(JSON.parse(raw) as Frame);
+    await updateFamilyTask(F, id, { title: 'Вторая' });
+    await sleep(150);
+    expect((await mine(id))?.title).toBe('Вторая');
+    ws.send = real;
+    offline();
+    await online();
+    expect((await mine(id))?.title).toBe('Вторая');
+    expect((await bob.task(id)).title).toBe('Вторая');
+  });
+
+  it('пока история применяется, несведённая правка поверх чужой не уходит', async () => {
+    const id = await shared();
+    offline();
+    await updateFamilyTask(F, id, { title: 'Моё' });
+    await bob.edit(id, { completedAt: '2026-12-27T10:00:00.000Z', completedBy: 'bob' });
+    // История длинная: её расшифровка идёт дольше, чем сервер говорит ready.
+    const c = await cfg();
+    for (let i = 0; i < 400; i++) {
+      await room.ingest({ channel: 'msg', clientMsgId: `long-${i}`, ciphertext: await encFamily(c, { text: 'x'.repeat(2000), deletedAt: null }) }, 'bob');
+    }
+    PhoneWS.readyLag = 0;
+    sent = [];
+    await online();
+    expect(taskFrames(id)).toHaveLength(1);
+    expect(await bob.task(id)).toMatchObject({ title: 'Моё', completedBy: 'bob' });
+  });
+
+  it('чужая правка, пришедшая на сервер, пока моя в пути, не затирается', async () => {
+    const id = await shared();
+    offline();
+    await updateFamilyTask(F, id, { title: 'Моё' });
+    PhoneWS.onTheWay = (f) => {
+      if (f.itemId !== id) return undefined;
+      PhoneWS.onTheWay = null;
+      return bob.edit(id, { completedAt: '2026-12-27T10:00:00.000Z', completedBy: 'bob' });
+    };
+    sent = [];
+    await online();
+    expect(await mine(id)).toMatchObject({ title: 'Моё', completedBy: 'bob' });
+    expect(await bob.task(id)).toMatchObject({ title: 'Моё', completedBy: 'bob' });
+    expect(taskFrames(id).length, 'повторы не зациклились').toBeLessThanOrEqual(2);
+  });
+
+  it('разминулись в пути, и чужое название позже: остаются и оно, и остальная чужая правка', async () => {
+    const id = await shared();
+    offline();
+    await updateFamilyTask(F, id, { title: 'Моё' });
+    await sleep(5);
+    PhoneWS.onTheWay = (f) => {
+      if (f.itemId !== id) return undefined;
+      PhoneWS.onTheWay = null;
+      return bob.edit(id, { title: 'Боба', notes: 'от Боба' });
+    };
+    await online();
+    expect(await mine(id)).toMatchObject({ title: 'Боба', notes: 'от Боба' });
+    expect(await bob.task(id)).toMatchObject({ title: 'Боба', notes: 'от Боба' });
+  });
+
+  it('чужая правка вклинилась между двумя моими подряд: остаются все три', async () => {
+    const id = await shared();
+    const seen = await bob.task(id); // первую мою правку Боб ещё не видел
+    await updateFamilyTask(F, id, { title: 'Моё' });
+    PhoneWS.onTheWay = () => {
+      PhoneWS.onTheWay = null;
+      return bob.edit(id, { dueDate: '2099-01-10' }, seen);
+    };
+    await updateFamilyTask(F, id, { notes: 'моя заметка' });
+    await settled();
+    await settled();
+    const want = { title: 'Моё', notes: 'моя заметка', dueDate: '2099-01-10' };
+    expect(await mine(id)).toMatchObject(want);
+    expect(await bob.task(id)).toMatchObject(want);
+  });
+
+  it('пометка о неотправленном наружу не едет, а приехавшая (телефон после отката) отбрасывается', async () => {
+    const id = await shared();
+    await updateFamilyTask(F, id, { title: 'Моё' });
+    await settled();
+    expect(await bob.task(id)).not.toHaveProperty('unsent');
+    await bob.edit(id, { notes: 'от Боба', unsent: { title: { was: 'Моё', at: '2099-01-01T00:00:00.000Z' } } });
+    await until(async () => (await mine(id))?.notes === 'от Боба', 'правка Боба');
+    expect((await mine(id))?.unsent).toBeUndefined();
+  });
+
+  it('правка в секунду подключения не уходит поверх ещё не прочитанной чужой', async () => {
+    const id = await shared();
+    offline();
+    await bob.edit(id, { completedAt: '2026-12-27T10:00:00.000Z', completedBy: 'bob' });
+    net = true;
+    await sleep(5);
+    PhoneWS.holdFrom = 'backfill'; // сокет открыт, история ещё едет
+    sent = [];
+    chat.connectFamily(F);
+    await until(() => sent.at(-1)?.type === 'hello', 'hello');
+    await updateFamilyTask(F, id, { title: 'Моё' });
+    PhoneWS.last!.release();
+    await settled();
+    expect(taskFrames(id)).toHaveLength(1);
+    expect(await bob.task(id)).toMatchObject({ title: 'Моё', completedBy: 'bob' });
+  });
 });
 
 describe('сообщения, написанные без связи', () => {
