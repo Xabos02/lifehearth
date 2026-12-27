@@ -92,6 +92,11 @@ export function msgPayload(m: FamilyMessage): object {
   };
 }
 
+/** Когда сообщение последний раз правили или удалили; '' — не трогали. */
+function changedAt(m: { editedAt?: unknown; deletedAt?: unknown }): string {
+  return [m.editedAt, m.deletedAt].map((x) => (typeof x === 'string' ? x : '')).sort()[1];
+}
+
 /** Строка Dexie из расшифрованного payload — принимающий конец провода.
  *  Жёсткий белый список полей: незнакомое поле от нового клиента молча
  *  отбрасывается (поэтому у типизированных сообщений text всегда заполнен).
@@ -441,6 +446,12 @@ class FamilyEngine {
           // Версия — verSeq у правленого, иначе seq.
           const ver = local?.verSeq ?? local?.seq;
           if (local && ver != null && it.seq <= ver) continue;
+          // Здесь лежит своя правка или удаление новее пришедшей версии — это
+          // эхо прежней. Берём из него только место в ленте, правка ещё уйдёт.
+          if (local?.status === 'pending' && changedAt(local) > changedAt(p)) {
+            await db.familyMessages.update(it.itemId, local.seq == null ? { seq: it.seq } : { verSeq: it.seq });
+            continue;
+          }
           if (!local) fresh.add(it.itemId);
           const row = msgRowFromWire(this.familyId, it, p, local?.fileData ?? null);
           // Правка уже показанного сообщения остаётся на его месте: сервер
@@ -742,9 +753,14 @@ class FamilyEngine {
         } else if (m.type === 'item') {
           this.queueItem(m); // батчим — пачка item за 50мс применяется одной транзакцией
         } else if (m.type === 'ack' && m.clientMsgId) {
-          // Правка подтверждена — место в ленте прежнее, новый seq — её версия.
-          const row = await db.familyMessages.get(m.clientMsgId);
-          await db.familyMessages.update(m.clientMsgId, row?.seq != null ? { status: 'acked', verSeq: m.seq } : { status: 'acked', seq: m.seq });
+          // Ответ не говорит, какую версию сервер принял: правка или удаление
+          // могли уйти следом и пропасть. Их подтверждает только эхо записи
+          // (applyBatch), и до него они остаются в очереди.
+          await db.familyMessages.update(m.clientMsgId, (row) => {
+            if (changedAt(row)) return;
+            if (row.seq == null) row.seq = m.seq as number;
+            row.status = 'acked';
+          });
         } else if (m.type === 'signal') {
           this.signalListeners.forEach((l) => l(m as SignalFrame));
         } else if (m.type === 'typing' && typeof m.memberId === 'string') {

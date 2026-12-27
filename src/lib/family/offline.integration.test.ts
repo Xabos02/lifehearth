@@ -30,7 +30,8 @@ const { decFamily, ensureBoxKeys, registerMember } = await import('./familyKeys'
 const { getFamilyConfig } = await import('./familyState');
 const chat = await import('./familyChat');
 
-const F = 'fam-offline';
+// На каждый тест своя группа: движок прошлой ещё полсекунды дописывает её курсор.
+let F = '';
 const TOKEN = 'group-token';
 
 type Frame = Record<string, unknown> & { type: string };
@@ -211,6 +212,7 @@ function oldPhone(memberId: string) {
 let bob: ReturnType<typeof oldPhone>;
 
 beforeEach(async () => {
+  F = newAccountId();
   bootRoom();
   net = true;
   sent = [];
@@ -273,5 +275,37 @@ describe('сообщения, написанные без связи', () => {
     PhoneWS.last!.release();
     await settled();
     expect(await bob.feed()).toEqual(texts);
+  });
+
+  it('удаление без связи не отменяется прежней версией, чьё подтверждение потерялось', async () => {
+    await online();
+    // Кадр дошёл, а ответ — нет: сеть пропала сразу после отправки.
+    PhoneWS.holdFrom = 'item';
+    await chat.sendMessage(F, 'Код от сейфа 4815');
+    await until(async () => (await bob.feed()).length === 1, 'сообщение у Боба');
+    const [m] = await db.familyMessages.where('familyId').equals(F).toArray();
+    offline();
+    PhoneWS.holdFrom = null;
+    await chat.deleteMessage(F, m.clientMsgId);
+    await online();
+    expect((await db.familyMessages.get(m.clientMsgId))?.deletedAt).toBeTruthy();
+    expect(await bob.feed()).toEqual([]);
+  });
+
+  it('подтверждение отправки не засчитывается удалению, пропавшему в мёртвом сокете', async () => {
+    await online();
+    PhoneWS.holdFrom = 'item';
+    await chat.sendMessage(F, 'Код от сейфа 4815');
+    await until(async () => (await bob.feed()).length === 1, 'сообщение у Боба');
+    const [m] = await db.familyMessages.where('familyId').equals(F).toArray();
+    const ws = PhoneWS.last!;
+    ws.send = (raw: string) => void sent.push(JSON.parse(raw) as Frame); // дальше сеть кадры не несёт
+    await chat.deleteMessage(F, m.clientMsgId);
+    ws.release(); // а ответ на само сообщение ещё дошёл
+    await sleep(150);
+    offline();
+    await online();
+    expect((await db.familyMessages.get(m.clientMsgId))?.deletedAt).toBeTruthy();
+    expect(await bob.feed()).toEqual([]);
   });
 });
