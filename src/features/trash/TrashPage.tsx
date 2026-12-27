@@ -190,7 +190,7 @@ export function TrashPage() {
               );
             })}
           </div>
-          <Button variant="danger" className="w-full" onClick={() => void handlePurge(entries)}>
+          <Button variant="secondary" className="w-full text-danger!" onClick={() => void handlePurge(entries)}>
             {t('Очистить корзину')}
           </Button>
         </div>
