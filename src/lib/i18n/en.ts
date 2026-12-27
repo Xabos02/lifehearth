@@ -2001,7 +2001,7 @@ export const EN: Record<string, string> = {
   'Скопировать ключ': 'Copy the key',
   'Ключ восстановления — скопируйте вручную:': 'Recovery key — copy it manually:',
   'Ключ ещё готовится, повторите через мгновение': 'The key is still being prepared, try again in a moment',
-  'Не удалось поделиться файлом. Он сохранён — найдите его в «Файлах»': 'Could not share the file. It is saved — look for it in Files',
+  'Не удалось поделиться файлом. Попробуйте ещё раз': "Couldn't share the file. Try again",
   'Файл сохранён. Теперь вставьте его содержимое ниже — проверим, что он рабочий': 'File saved. Now paste its contents below — let us check that it works',
   'Храните файл НЕ на этом телефоне: облако, второе устройство, распечатка. Кто получит файл — получит все ваши записи.': 'Keep the file somewhere OTHER than this phone: cloud storage, a second device, a printout. Whoever gets the file gets all your entries.',
   'Ключ сохранён и проверен': 'Key saved and verified',

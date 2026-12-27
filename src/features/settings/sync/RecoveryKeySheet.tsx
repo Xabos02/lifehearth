@@ -96,7 +96,7 @@ export function RecoveryKeySheet({ open, saved, onClose }: Props) {
         await navigator.share({ files: [file] });
       } catch (err) {
         if (!(err instanceof DOMException && err.name === 'AbortError')) {
-          toast(t('Не удалось поделиться файлом. Он сохранён — найдите его в «Файлах»'));
+          toast(t('Не удалось поделиться файлом. Попробуйте ещё раз'));
         }
         return;
       }

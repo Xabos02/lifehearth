@@ -340,6 +340,30 @@ test.describe('переезд на новый телефон', () => {
     await expect(page.getByText(/Последняя попытка не удалась .*нет связи с сервером/)).toBeVisible();
   });
 
+  for (const [language, open, save, says] of [
+    ['ru', 'Сохранить ключ восстановления', 'Сохранить в файл', 'Не удалось поделиться файлом. Попробуйте ещё раз'],
+    ['en', 'Save the recovery key', 'Save to file', "Couldn't share the file. Try again"],
+  ]) {
+    test(`«Поделиться» файлом ключа сорвалось — приложение не обещает, что файл сохранён (${language})`, async ({ page }) => {
+      await page.addInitScript(() => {
+        Object.defineProperty(Navigator.prototype, 'canShare', { value: () => true, configurable: true });
+        Object.defineProperty(Navigator.prototype, 'share', {
+          value: async () => {
+            throw new DOMException('нет', 'NotAllowedError');
+          },
+          configurable: true,
+        });
+      });
+      await page.route(WORKER_MATCH, makeServer().handle);
+      await openApp(page, '/more/settings', { language });
+      await page.evaluate(async () => (await import('/src/lib/sync.ts')).createSyncAccount());
+      await page.getByRole('button', { name: open }).click();
+      await expect(page.getByRole('dialog').locator('p.font-mono')).toHaveText(/^\S{8} \S{8} /);
+      await page.getByRole('button', { name: save }).click();
+      await expect(page.getByText(says, { exact: true })).toBeVisible();
+    });
+  }
+
   test('пока ключ не сохранён, настройки об этом говорят', async ({ browser }) => {
     const server = makeServer();
     const ctx = await browser.newContext();
