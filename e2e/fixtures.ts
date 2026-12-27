@@ -307,10 +307,25 @@ export function collectErrors(page: Page): string[] {
 // Тест, которому нужен подставной сервер, ставит свой обработчик позже —
 // в Playwright побеждает последний зарегистрированный, поэтому эта заглушка
 // ему не мешает (см. sync-two-devices.spec.ts).
-export const test = base.extend({
+export const test = base.extend<{ leaving: boolean }>({
+  // Закрытый слой ещё 200 мс доигрывает уход (src/lib/ui/motion.ts). Человек за
+  // это время ту же форму снова не откроет, а робот успевает — и видит два
+  // одинаковых поля. Поэтому уходящий слой здесь убираем в тот же миг, без единого
+  // кадра: экран сразу такой, каким станет через 200 мс. Сам уход и нажатия сквозь
+  // него держит motion.spec.ts — у него leaving: true.
+  leaving: [false, { option: true }],
   // Второй аргумент Playwright называет `use`; здесь он `run`, потому что
   // на имени `use` линтер видит React-хук вне компонента и краснеет.
-  context: async ({ context }, run) => {
+  context: async ({ context, leaving }, run) => {
+    if (!leaving) {
+      await context.addInitScript(() => {
+        new MutationObserver((records) => {
+          for (const node of records.flatMap((r) => [...r.addedNodes])) {
+            if (node instanceof HTMLElement && node.dataset.leaving !== undefined) node.remove();
+          }
+        }).observe(document, { childList: true, subtree: true });
+      });
+    }
     await context.route(WORKER_MATCH, (route) => route.abort('failed'));
     await context.routeWebSocket(WORKER_MATCH, (ws) => ws.close());
     // Погода — сторонний сервис: каждый тест, открывавший «Сегодня», ходил в

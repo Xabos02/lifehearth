@@ -5,6 +5,11 @@ import { useFamilyUnread } from '../../hooks/useFamilyUnread';
 import { useNavLayout } from '../../hooks/useNavLayout';
 import { ICON, STROKE, STROKE_STRONG } from '../ui/icons';
 import { t } from '../../lib/i18n';
+import type { NavState } from '../../lib/ui/motion';
+
+/** Вкладки соседние, а не глубже или выше — и жмут их постоянно: экран сменяется
+ *  сразу, без проезда (PROTOCOL §6: частые действия — без анимаций). */
+const TAB: NavState = { nav: 'tab' };
 
 export function TabBar() {
   const { pathname, search } = useLocation();
@@ -37,6 +42,7 @@ export function TabBar() {
             <NavLink
               key={id}
               to={to}
+              state={TAB}
               // Блок экрана можно бросить на вкладку: подсветку (data-drop)
               // ставит useDragOrder, пока палец над ней. Только
               // кольцо: на заливке подпись теряла бы контраст (4.3 : 1).
