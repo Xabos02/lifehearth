@@ -244,8 +244,11 @@ function DataStatusCard() {
   const { last, due, failed, why } = status;
   const waiting = syncOn ? status.unsent : [];
   // Записи, которых сервер не принимает: они есть только на этом телефоне.
-  const heavy = syncOn ? (syncCfg?.oversized?.length ?? 0) : 0;
-  const synced = syncOn && !failed && !heavy && !waiting.length && Boolean(syncCfg?.lastSyncedAt);
+  // Правленная с тех пор ждёт отправки: примет ли он новую версию, неизвестно.
+  const heavy = syncOn
+    ? (syncCfg?.oversized ?? []).filter((m) => !waiting.some((w) => w.table === m.table && w.id === m.id))
+    : [];
+  const synced = syncOn && !failed && !heavy.length && !waiting.length && Boolean(syncCfg?.lastSyncedAt);
   const line = syncOn
     ? syncLine(syncCfg?.lastSyncedAt, failed, why)
     : paused
@@ -266,7 +269,7 @@ function DataStatusCard() {
         <p className="text-sm">
           {line}
           {waiting.length > 0 && ` · ${t('Ждёт отправки:\u00A0{n}', { n: waiting.length })}`}
-          {heavy > 0 && ` · ${t('Не уезжает записей:\u00A0{n}', { n: heavy })}`}
+          {heavy.length > 0 && ` · ${t('Не уезжает записей:\u00A0{n}', { n: heavy.length })}`}
         </p>
         {/* Без truncate по той же причине, что и в MenuCard: «Копию ещё не
             делали» на 320px не влезает в 158px и обрывалось на «не дел…» —
@@ -280,8 +283,8 @@ function DataStatusCard() {
   );
   return (
     <>
-      {waiting.length > 0 ? (
-        <UnsentRow waiting={waiting} status={line} onTask={setTask} className={className}>
+      {waiting.length + heavy.length > 0 ? (
+        <UnsentRow waiting={waiting} heavy={heavy} status={line} onTask={setTask} className={className}>
           {body}
         </UnsentRow>
       ) : (

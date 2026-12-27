@@ -251,7 +251,11 @@ test('запись, которую сервер не принимает: «Гл�
       const { db } = await import('/src/db/db.ts');
       const { runSync } = await import('/src/lib/sync.ts');
       const ts = new Date().toISOString();
-      await db.tasks.put({ id: 'heavy', title: 'Товар', photos: photos.map((x) => x.repeat(2_500_000)), createdAt: ts, updatedAt: ts, deletedAt: null } as never);
+      await db.tasks.put({
+        id: 'heavy', title: 'Товар', photos: photos.map((x) => x.repeat(2_500_000)), createdAt: ts, updatedAt: ts, deletedAt: null, notes: '',
+        projectId: null, goalId: null, priority: 0, dueDate: null, dueTime: null, duration: null, remindBefore: null, completedAt: null,
+        checklist: [], recurrence: null, tags: [], sortOrder: 1,
+      } as never);
       await new Promise((r) => setTimeout(r, 5));
       await runSync();
       await runSync();
@@ -270,15 +274,60 @@ test('запись, которую сервер не принимает: «Гл�
   await put(['x']);
   await expect(row).toContainText(/Синхронизировано в\s\d\d:\d\d · Не уезжает записей:\s1(?!\d)/);
   await expect(green).toHaveCount(0);
+
+  // Какая именно — по нажатию, и сама она открывается. Отправлять тут нечего.
   await row.click();
-  await expect(page.getByText('Не уезжает записей: 1 — слишком тяжёлые', { exact: false })).toBeVisible();
+  const list = page.getByRole('dialog', { name: 'Не отправлено' });
+  await expect(list).toContainText('Не уезжает записей: 1 — слишком тяжёлые');
+  await expect(list).toContainText('В задаче слишком много фото: переложите часть в заметку');
+  await expect(list.getByRole('button', { name: 'Отправить сейчас' })).toHaveCount(0);
+  await list.getByRole('button', { name: /Товар/ }).click();
+  await expect(page.getByRole('dialog').getByText('Товар')).toBeVisible();
+  await page.getByRole('button', { name: 'Закрыть', exact: true }).click();
+
+  // Поправили без связи: примет ли сервер новую версию, ещё неизвестно — ждёт
+  // отправки, а не числится сразу в обоих списках.
+  await page.evaluate(async () => {
+    const { db } = await import('/src/db/db.ts');
+    const at = new Date().toISOString();
+    await db.tasks.update('heavy', { updatedAt: at });
+    await db.settings.update('app', { syncFailedAt: at, syncFailedReason: 'нет связи с сервером' });
+  });
+  await expect(row).toContainText(/Ждёт отправки:\s1(?!\d)/);
+  await expect(row).not.toContainText('Не уезжает');
 
   // Снимок убрали — ушла, и всё спокойно.
-  await page.goBack();
   await put([]);
   await expect(green).toHaveCount(1);
   await expect(row).not.toContainText('Не уезжает');
   expect([...server.rows.values()].map((r) => r.id)).toContain('heavy');
+});
+
+test('застряла заметка — совет про заметку, а не «перенесите снимки в заметку»', async ({ page }) => {
+  // Экран обмена советовал положить снимки в заметку, когда застряла она сама, и
+  // не говорил, какая.
+  const server = makeServer();
+  await page.route(WORKER_MATCH, server.handle);
+  await openApp(page, '/more/settings');
+  await page.evaluate(async () => {
+    const { db } = await import('/src/db/db.ts');
+    const { generateKey } = await import('/src/lib/crypto.ts');
+    const { runSync } = await import('/src/lib/sync.ts');
+    await db.sync.put({
+      id: 'config', accountId: 'acc', authToken: 'tok', key: await generateKey(), enabled: true,
+      lastPullAt: '', lastPushAt: '', lastSyncedAt: '',
+    } as never);
+    const ts = new Date().toISOString();
+    await db.notes.put({ id: 'n1', title: 'Дача', content: `<div>Дача</div><!--${'x'.repeat(2_500_000)}-->`, tags: [], createdAt: ts, updatedAt: ts, deletedAt: null } as never);
+    await new Promise((r) => setTimeout(r, 5));
+    await runSync();
+  });
+  const main = page.getByRole('main');
+  await expect(main).toContainText('Не уезжает записей: 1 — слишком тяжёлые');
+  await expect(main).toContainText('В заметке слишком много фото: перенесите часть в другую заметку');
+  await expect(main).not.toContainText('переложите часть в заметку');
+  await main.getByRole('link', { name: /Дача/ }).click();
+  await expect(page.locator('.note-editor')).toContainText('Дача');
 });
 
 test('копия в облаке — тоже копия: «Главная» и настройки не зовут делать её заново', async ({ page }) => {

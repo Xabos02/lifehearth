@@ -118,18 +118,43 @@ function Items({ of, onTask }: { of: Unsent[]; onTask: (task: Task) => void }) {
   );
 }
 
+/** Записи тяжелее, чем принимает сервер: какие и что сделать. Совет — по тому,
+ *  что застряло: «положите снимки в заметку» заметке не поможет. */
+export function HeavyRecords({ of, onTask }: { of: Unsent[]; onTask: (task: Task) => void }) {
+  return (
+    <div>
+      <p className="text-sm leading-snug text-warning">
+        {t('Не уезжает записей: {n} — слишком тяжёлые. Они есть только на этом устройстве.', { n: of.length })}
+      </p>
+      {of.some((m) => m.table === 'notes') && (
+        <p className="mt-1 text-sm leading-snug text-lh-text-secondary">
+          {t('В заметке слишком много фото: перенесите часть в другую заметку.')}
+        </p>
+      )}
+      {of.some((m) => m.table === 'tasks') && (
+        <p className="mt-1 text-sm leading-snug text-lh-text-secondary">
+          {t('В задаче слишком много фото: переложите часть в заметку.')}
+        </p>
+      )}
+      <Items of={of} onTask={onTask} />
+    </div>
+  );
+}
+
 /** Строка обмена на «Главной», пока на сервер ушло не всё: нажатие открывает
  *  список с названиями. Стоит только вместе с неотправленным — ушло последнее,
  *  и список закрывается сам. Поэтому форму задачи (onTask) держит не она: форма
  *  с набранным закрылась бы вместе со строкой. */
 export function UnsentRow({
   waiting,
+  heavy,
   status,
   onTask,
   className,
   children,
 }: {
   waiting: Unsent[];
+  heavy: Unsent[];
   /** Что с обменом — под заголовком списка. */
   status: string;
   onTask: (task: Task) => void;
@@ -154,6 +179,11 @@ export function UnsentRow({
     }
   }
 
+  const openTask = (task: Task) => {
+    setOpen(false);
+    onTask(task);
+  };
+
   return (
     <>
       <button type="button" data-testid="data-status" className={className} onClick={() => setOpen(true)}>
@@ -165,19 +195,16 @@ export function UnsentRow({
         title={t('Не отправлено')}
         subtitle={status}
         footer={
-          <Button className="w-full" disabled={busy} onClick={() => void send()}>
-            <GFaArrowsRotate size={ICON.action} className={busy ? 'animate-spin' : ''} />
-            {t('Отправить сейчас')}
-          </Button>
+          waiting.length > 0 && (
+            <Button className="w-full" disabled={busy} onClick={() => void send()}>
+              <GFaArrowsRotate size={ICON.action} className={busy ? 'animate-spin' : ''} />
+              {t('Отправить сейчас')}
+            </Button>
+          )
         }
       >
-        <Items
-          of={waiting}
-          onTask={(task) => {
-            setOpen(false);
-            onTask(task);
-          }}
-        />
+        {waiting.length > 0 && <Items of={waiting} onTask={openTask} />}
+        {heavy.length > 0 && <HeavyRecords of={heavy} onTask={openTask} />}
       </Sheet>
     </>
   );

@@ -244,8 +244,10 @@ export const EN: Record<string, string> = {
   'изменено': 'edited',
   'Загружаю прошлые сообщения…': 'Loading earlier messages…',
   'Непрочитанные': 'Unread',
-  'Не уезжает записей: {n} — слишком тяжёлые. Обычно это задача с фотографиями: часть снимков лучше положить в заметку.':
-    'Records not syncing: {n} — too heavy. Usually a task with photos: better to move some shots to a note.',
+  'Не уезжает записей: {n} — слишком тяжёлые. Они есть только на этом устройстве.':
+    'Records not syncing: {n} — too heavy. They exist only on this device.',
+  'В заметке слишком много фото: перенесите часть в другую заметку.': 'Too many photos in the note: move some to another note.',
+  'В задаче слишком много фото: переложите часть в заметку.': 'Too many photos in the task: move some to a note.',
   'Не добавлено фото: {n}. Задача не влезет в синхронизацию — часть снимков лучше положить в заметку':
     'Photos not added: {n}. This task would not fit sync — better to put some shots in a note',
   'Не удалось открыть данные': 'Could not open your data',
