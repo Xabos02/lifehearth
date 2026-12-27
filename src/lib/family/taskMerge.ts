@@ -82,11 +82,15 @@ export function mergeTask(mine: FamilyTask, theirs: FamilyTask, from: { at: stri
 
 /** Вернулось эхо моей же отправки. Нового в нём нет: чем строка здесь от него
  *  отличается — то ещё не у всех. Это и правки, сделанные следом, и чужие,
- *  которые моя отправка на сервере накрыла, разминувшись с ними в пути. */
-export function confirmTask(mine: FamilyTask, echo: FamilyTask, at: string): FamilyTask {
+ *  которые моя отправка на сервере накрыла, разминувшись с ними в пути.
+ *  replaced — было ли поле таким до моей же недавней правки: тогда чужая версия
+ *  собрана ещё без неё, и это не чужая правка. */
+export function confirmTask(mine: FamilyTask, echo: FamilyTask, at: string, replaced: (f: string, v: unknown) => boolean): FamilyTask {
   const unsent: Unsent = {};
   for (const f of FIELDS) {
-    if (!same(mine[f], echo[f])) unsent[f] = { was: echo[f], at: mine.unsent?.[f]?.at ?? at };
+    if (same(mine[f], echo[f])) continue;
+    const u = mine.unsent?.[f];
+    if (u || !replaced(f, mine[f])) unsent[f] = { was: echo[f], at: u?.at ?? at };
   }
   return withMine(echo, mine, unsent);
 }

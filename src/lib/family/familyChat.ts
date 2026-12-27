@@ -42,6 +42,11 @@ const PROBE_MS = 5_000;
 export function connectDeadline(): { signal?: AbortSignal } {
   return typeof AbortSignal.timeout === 'function' ? { signal: AbortSignal.timeout(10_000) } : {};
 }
+// Сколько после моей правки общего дела чужая версия с прежним значением — ещё
+// разминувшаяся с ней в пути, а не решение другого вернуть как было.
+// ponytail: на глаз — кадр туда и обратно по плохой связи; точно сказало бы
+// только время правки каждого поля в самой записи, а это новый формат обмена.
+const OVERLAP_MS = 10_000;
 // Сколько символов dataURL безопасно уходит одним WS-фреймом. Лимит фрейма —
 // 1 МиБ, а полезная нагрузка раздувается шифрованием и JSON примерно в 1,33
 // раза; 600 КиБ символов оставляют запас.
@@ -197,6 +202,9 @@ class FamilyEngine {
   // Правки общих дел, ушедшие в сокет и ещё не вернувшиеся эхом: шифротекст →
   // дело. По шифротексту (он всякий раз новый) эхо отличается от чужой версии.
   private tasksInFlight = new Map<string, string>();
+  // Какими были поля дел до моих правок, подтверждённых в этом соединении, и
+  // когда их подтвердили, — см. OVERLAP_MS.
+  private replaced = new Map<string, number>();
 
   // Пришедшее применяется строго по очереди, и общие дела уходят только после
   // истории этого соединения — см. resendOutbox.
@@ -500,8 +508,11 @@ class FamilyEngine {
           // unsent в чужой записи — след версии, которая не умела его вырезать
           // (откат приложения): здесь он описывал бы не мои правки.
           let row: FamilyTask = { ...(p as unknown as FamilyTask), color: hexColor(p.color), id: it.itemId, familyId: this.familyId, seq: it.seq, unsent: undefined };
-          if (local && echo) row = confirmTask(local, row, it.createdAt);
-          else if (local?.seq === 0 && local.unsent) row = mergeTask(local, row, { at: it.createdAt, self: it.senderMemberId === c.selfMemberId });
+          if (local && echo) {
+            const key = (f: string, v: unknown) => JSON.stringify([it.itemId, f, v ?? null]);
+            row = confirmTask(local, row, it.createdAt, (f, v) => Date.now() - (this.replaced.get(key(f, v)) ?? 0) < OVERLAP_MS);
+            for (const [f, u] of Object.entries(local.unsent ?? {})) for (const v of [u!.was, ...(u!.own ?? [])]) this.replaced.set(key(f, v), Date.now());
+          } else if (local?.seq === 0 && local.unsent) row = mergeTask(local, row, { at: it.createdAt, self: it.senderMemberId === c.selfMemberId });
           if (row.unsent) unsentTasks.add(row.id);
           if (local?.deletedAt && !row.deletedAt && it.senderMemberId !== c.selfMemberId) kept.push(row);
           await db.familyTasks.put(row);
@@ -764,6 +775,7 @@ class FamilyEngine {
       this.outboxSent = false;
       this.historyApplied = false;
       this.tasksInFlight.clear(); // что не вернулось из прежнего сокета, уже не вернётся
+      this.replaced.clear();
       sock.onopen = () => {
         if (this.ws !== sock) return; // нас уже заменили — этот сокет осиротел
         this.connecting = false;

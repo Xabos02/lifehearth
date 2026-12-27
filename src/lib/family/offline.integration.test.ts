@@ -442,6 +442,42 @@ describe('общее дело, изменённое без связи', () => {
     expect(await bob.task(id)).toMatchObject(want);
   });
 
+  it('то же, но первая моя правка уже подтверждена: чужая версия без неё её не откатывает', async () => {
+    const id = await shared();
+    const seen = await bob.task(id); // первую мою правку Боб ещё не видел
+    await updateFamilyTask(F, id, { title: 'Моё' });
+    await settled();
+    PhoneWS.onTheWay = () => {
+      PhoneWS.onTheWay = null;
+      return bob.edit(id, { dueDate: '2099-01-10' }, seen);
+    };
+    await toggleFamilyTask(F, (await mine(id))!);
+    await settled();
+    await settled();
+    const want = { title: 'Моё', completedAt: expect.any(String), dueDate: '2099-01-10' };
+    expect(await mine(id)).toMatchObject(want);
+    expect(await bob.task(id)).toMatchObject(want);
+  });
+
+  it('давнюю мою отметку другой снял, разминувшись с моей новой правкой: она снята', async () => {
+    const id = await shared();
+    await toggleFamilyTask(F, (await mine(id))!);
+    await settled();
+    const now = Date.now.bind(Date);
+    vi.spyOn(Date, 'now').mockImplementation(() => now() + 60_000);
+    PhoneWS.onTheWay = () => {
+      PhoneWS.onTheWay = null;
+      return bob.edit(id, { completedAt: null, completedBy: null });
+    };
+    await updateFamilyTask(F, id, { notes: 'моя заметка' });
+    await settled();
+    await settled();
+    vi.mocked(Date.now).mockRestore();
+    const want = { completedAt: null, completedBy: null, notes: 'моя заметка' };
+    expect(await mine(id)).toMatchObject(want);
+    expect(await bob.task(id)).toMatchObject(want);
+  });
+
   it('пометка о неотправленном наружу не едет, а приехавшая (телефон после отката) отбрасывается', async () => {
     const id = await shared();
     await updateFamilyTask(F, id, { title: 'Моё' });
