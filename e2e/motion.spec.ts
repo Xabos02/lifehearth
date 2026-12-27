@@ -1,4 +1,4 @@
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 import { test, expect, openApp } from './fixtures';
 
 // Здесь уходящий слой нужен настоящий: остальные спеки его не видят (fixtures.ts).
@@ -74,7 +74,7 @@ test('фокус клавиатуры видно даже там, где обв�
 // когда её вели пальцем. Мерим не «есть ли анимация», а где слой стоит в каждом
 // кадре: мигание — это кадр, в котором он не там, где был палец.
 
-type Frame = { x: number; y: number; opacity: number; scroll: number; ms: number };
+type Frame = { x: number; y: number; opacity: number; scroll: number; ms: number; easing: string };
 
 /** Писать положение элемента каждый кадр, пока он есть в документе. */
 async function record(page: Page, selector: string) {
@@ -86,9 +86,15 @@ async function record(page: Page, selector: string) {
       if (el) {
         const r = el.getBoundingClientRect();
         let opacity = 1;
-        for (let n: Element | null = el; n; n = n.parentElement) opacity *= Number(getComputedStyle(n).opacity);
-        const ms = Math.max(0, ...el.getAnimations().map((a) => Number(a.effect!.getComputedTiming().duration)));
-        log.push({ x: r.left, y: r.top, opacity, scroll: el.scrollTop, ms });
+        let timing = { ms: 0, easing: '' };
+        for (let n: Element | null = el; n; n = n.parentElement) {
+          opacity *= Number(getComputedStyle(n).opacity);
+          for (const a of n.getAnimations()) {
+            const t = a.effect!.getTiming();
+            if (Number(t.duration) > timing.ms) timing = { ms: Number(t.duration), easing: t.easing! };
+          }
+        }
+        log.push({ x: r.left, y: r.top, opacity, scroll: el.scrollTop, ...timing });
       }
       requestAnimationFrame(tick);
     };
@@ -184,6 +190,9 @@ test.describe('уход слоя', () => {
     // Касание по тому же месту экрана достаётся тому, что под ней.
     await page.getByRole('button', { name: 'Добавить', exact: true }).click();
     await expect(page.getByRole('heading', { name: 'Что создать?' })).toBeVisible();
+    // Нажатие в Playwright ждёт, пока кнопку перестанут загораживать: дождись оно
+    // ухода панели — тест был бы зелёным и с глухой кнопкой.
+    await expect(page.locator('[data-leaving]'), 'касание прошло, только когда панель ушла').toHaveCount(1);
   });
 
   test('второй тап по «Сохранить» уходящей шторки ничего не записывает', async ({ page }) => {
@@ -197,7 +206,7 @@ test.describe('уход слоя', () => {
     const box = (await save.boundingBox())!;
     const at = [box.x + 40, box.y + box.height / 2] as const;
     await page.mouse.click(...at);
-    await page.waitForTimeout(60);
+    await expect(page.locator('[data-leaving]')).toHaveCount(1);
     // Кнопка ещё на экране почти там же — и всё-таки нажать её уже нельзя.
     const under = await page.evaluate(([x, y]) => document.elementFromPoint(x, y)?.closest('[data-leaving]') ?? null, at);
     expect(under).toBeNull();
@@ -292,32 +301,54 @@ test.describe('уход слоя', () => {
     expect(Math.max(...ys) - Math.min(...ys), `панель сдвинулась: ${ys}`).toBeLessThan(1);
   });
 
-  test('после броска затемнение догорает, а не обрывается', async ({ page }) => {
-    await openApp(page, '/tasks');
-    await page.getByRole('button', { name: 'Добавить', exact: true }).click();
-    const sheet = page.getByRole('dialog', { name: 'Что создать?' });
+  /** Довести открытую шторку пальцем до самого низа экрана: панели остаются
+   *  считаные пиксели, и брошенная, она уходит куда быстрее затемнения. */
+  async function dragDown(page: Page, sheet: Locator) {
     await sheet.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
     const grip = (await sheet.locator('.cursor-grab').boundingBox())!;
     const at = { x: grip.x + 40, y: grip.y + grip.height / 2 };
     await page.mouse.move(at.x, at.y);
     await page.mouse.down();
-    // До самого низа: панели остаются считаные пиксели, и уходит она куда быстрее затемнения.
     await page.mouse.move(at.x, page.viewportSize()!.height - 4, { steps: 4 });
-    await record(page, '[class*="bg-black/60"]');
-    await sheet.evaluate((el) => {
-      const seen: number[] = [];
-      (window as unknown as { __ms: number[] }).__ms = seen;
-      const tick = () => {
-        for (const a of el.getAnimations()) seen.push(Number(a.effect!.getComputedTiming().duration));
-        requestAnimationFrame(tick);
-      };
-      requestAnimationFrame(tick);
-    });
+  }
+
+  test('после броска затемнение догорает, а панель не возвращается', async ({ page }) => {
+    await openApp(page, '/tasks');
+    for (const part of ['[class*="bg-black/60"]', PANEL]) {
+      await page.getByRole('button', { name: 'Добавить', exact: true }).click();
+      await dragDown(page, page.getByRole('dialog', { name: 'Что создать?' }));
+      await record(page, part);
+      await page.mouse.up();
+      await expect(page.locator(PANEL)).toHaveCount(0);
+      const log = await frames(page);
+      if (part === PANEL) {
+        expect(Math.max(...log.map((f) => f.ms)), 'бросок не в счёт: панель ушла обычным ходом').toBeLessThan(150);
+        expect(rising(log.map((f) => f.y)), `панель вернулась: ${log.map((f) => f.y)}`).toBe(true);
+      } else expect(log.at(-1)!.opacity).toBeLessThan(0.15);
+    }
+  });
+
+  test('остывший бросок не в счёт: палец постоял или форма успела спросить', async ({ page }) => {
+    await openApp(page, '/tasks');
+    await page.getByRole('button', { name: 'Добавить', exact: true }).click();
+    await dragDown(page, page.getByRole('dialog', { name: 'Что создать?' }));
+    await page.waitForTimeout(150);
+    await record(page, PANEL);
     await page.mouse.up();
     await expect(page.locator(PANEL)).toHaveCount(0);
-    expect((await frames(page)).at(-1)!.opacity).toBeLessThan(0.15);
-    const ms = await page.evaluate(() => (window as unknown as { __ms: number[] }).__ms);
-    expect(Math.min(...ms), 'бросок не в счёт: панель ушла обычным ходом').toBeLessThan(150);
+    expect(Math.max(...(await frames(page)).map((f) => f.ms))).toBe(200);
+
+    await openTaskSheet(page);
+    await title(page).fill('Купить хлеб');
+    await dragDown(page, page.locator(PANEL));
+    await page.mouse.up();
+    const yes = page.getByRole('button', { name: 'Закрыть без сохранения', exact: true });
+    await expect(yes).toBeVisible();
+    await page.waitForTimeout(300); // панель вернулась наверх, а бросок устарел
+    await record(page, PANEL);
+    await yes.click();
+    await expect(title(page)).toHaveCount(0);
+    expect((await frames(page)).at(-1)!.easing).toBe('cubic-bezier(0.32, 0.72, 0.3, 1)');
   });
 
   test('всплывающая строка уходит вниз', async ({ page }) => {
@@ -364,6 +395,7 @@ test.describe('смена экрана', () => {
     await openHome(page);
     const deeper = await headingPath(page, 'Здоровье', () => page.getByRole('link', { name: /Здоровье/ }).click());
     expect(Math.max(...deeper), `${deeper}`).toBeGreaterThan(8);
+    expect(Math.max(...(await frames(page)).map((f) => f.ms)), 'едет дольше 200 мс').toBe(200);
 
     const back = await headingPath(page, 'Ещё', () => page.getByRole('link', { name: 'Назад: Ещё' }).click());
     expect(Math.min(...back), `${back}`).toBeLessThan(-8);
