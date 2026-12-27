@@ -642,3 +642,48 @@ test('удалённое навсегда исчезает и на втором 
   await ctxA.close();
   await ctxB.close();
 });
+
+test('задачу удалили навсегда, пока её форма открыта на другом устройстве, — сохранённое не пропадает', async ({ browser }) => {
+  // Форма пишет в ту же строку и об удалении не знает. Спрячься такая запись
+  // вместе с удалённым навсегда — человек сохранил бы её в никуда.
+  const server = makeServer();
+  const rawKey = randomRawKey();
+  const ctxA = await browser.newContext();
+  const ctxB = await browser.newContext();
+  const mac = await device(ctxA, server, rawKey);
+  const phone = await device(ctxB, server, rawKey);
+  const id = await mac.evaluate(async () => {
+    const [{ db }, { create }] = await Promise.all([import('/src/db/db.ts'), import('/src/db/repo.ts')]);
+    const row = await create(db.tasks, {
+      title: 'Смета', notes: 'плитка', projectId: null, goalId: null, priority: 0,
+      dueDate: null, dueTime: null, duration: null, remindBefore: null, completedAt: null,
+      checklist: [], recurrence: null, tags: [], sortOrder: 1000,
+    });
+    return row.id as string;
+  });
+  await sync(mac);
+  await sync(phone);
+  await phone.getByText('Смета', { exact: true }).click();
+  const title = phone.locator('textarea[placeholder="Название"]');
+  await expect(title).toBeVisible();
+
+  await mac.evaluate(async (id) => {
+    const [{ db }, { remove, purge }] = await Promise.all([import('/src/db/db.ts'), import('/src/db/repo.ts')]);
+    await remove(db.tasks, id);
+    await purge([{ table: 'tasks', id, deletedAt: (await db.tasks.get(id))!.deletedAt! }]);
+  }, id);
+  await sync(mac);
+  await sync(phone);
+  await title.fill('Смета на кухню');
+  await phone.getByRole('button', { name: 'Сохранить' }).click();
+  await expect(title).toHaveCount(0);
+  await sync(phone);
+  await sync(mac);
+
+  for (const page of [phone, mac]) {
+    await page.goto('/more/trash');
+    await expect(page.getByTestId(`trash-${id}`)).toContainText('Смета на кухню');
+  }
+  await ctxA.close();
+  await ctxB.close();
+});
