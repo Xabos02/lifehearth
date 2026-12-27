@@ -302,6 +302,18 @@ describe('общее дело на двух телефонах новой вер
     expect(arrived.length, 'досылка не ходит по кругу').toBeLessThanOrEqual(4);
   });
 
+  it('я удалил, а чужое «выполнено» разминулось с удалением: дело удалено, «осталась» не говорим', async () => {
+    await online(a, b);
+    const id = await shared();
+    b.lag = 60;
+    await Promise.all([a.repo.deleteFamilyTask(F, id), b.repo.toggleFamilyTask(F, await task(b, id))]);
+    await settled();
+    for (const p of [a, b]) {
+      expect((await task(p, id)).deletedAt).toBeTruthy();
+      expect(p.toasts).toEqual([]);
+    }
+  });
+
   it('два моих устройства: разные поля сходятся, в одном остаётся сделанное позже — у всех', async () => {
     await online(a, mac, b);
     const id = await shared();

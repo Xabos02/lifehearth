@@ -14,6 +14,8 @@ const CONTENT: Field[] = ['title', 'notes', 'priority', 'dueDate', 'dueTime', 'r
 const FIELDS: Field[] = [...CONTENT, 'completedAt', 'completedBy', 'sortOrder', 'deletedAt'];
 
 export const same = (a: unknown, b: unknown) => (a ?? null) === (b ?? null);
+/** Отличается ли содержание — всё, кроме отметки, места в списке и удаления. */
+export const contentDiffers = (a: FamilyTask, b: FamilyTask) => CONTENT.some((f) => !same(a[f], b[f]));
 
 /** Что изменено здесь и ещё не подтверждено — с учётом новой правки. */
 export function noteUnsent(local: FamilyTask, changes: Partial<FamilyTask>, at: string): Unsent {

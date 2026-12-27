@@ -16,7 +16,7 @@ import { getFamilyConfig, patchFamilyConfig, listFamilyConfigs } from './familyS
 import { assembleFile, splitDataUrl } from './fileTransfer';
 import { PRESET_COLORS } from '../colors';
 import { systemEventText } from './systemMessage';
-import { confirmTask, mergeTask, unsentAt } from './taskMerge';
+import { confirmTask, contentDiffers, mergeTask, unsentAt } from './taskMerge';
 import { t } from '../i18n';
 import { importBoxPrivate, importBoxPublic, openFrom, sha256hex } from '../crypto';
 import {
@@ -523,6 +523,10 @@ class FamilyEngine {
           // (откат приложения): здесь он описывал бы не мои правки. deletedHere —
           // тоже только своё: пометку несём, пока дело удалено.
           let row: FamilyTask = { ...(p as unknown as FamilyTask), color: hexColor(p.color), id: it.itemId, familyId: this.familyId, seq: it.seq, unsent: undefined, deletedHere: local?.deletedAt ? local.deletedHere : undefined };
+          // Одно «выполнено» или перенос — не то, ради чего дело остаётся: если
+          // они разминулись с удалением, тот телефон удалит дело снова сам.
+          // Прежняя версия (1.111.2) не удалит — дело вернётся без подсказки.
+          const changed = local?.deletedAt && local.deletedHere && it.senderMemberId !== c.selfMemberId && contentDiffers(local, row);
           const key = (f: string, v: unknown) => JSON.stringify([it.itemId, f, v ?? null]);
           if (local && echo) {
             row = confirmTask(local, row, it.createdAt);
@@ -539,7 +543,7 @@ class FamilyEngine {
             if (merged.lost && !self) replaced.push({ id: row.id, title: row.title, mine: merged.lost });
           }
           if (row.unsent) unsentTasks.add(row.id);
-          if (local?.deletedAt && local.deletedHere && !row.deletedAt && it.senderMemberId !== c.selfMemberId) kept.push(row);
+          if (changed && !row.deletedAt) kept.push(row);
           await db.familyTasks.put(row);
         } else if (it.channel === 'member') {
           const local = await db.familyMembers.get(it.itemId);
