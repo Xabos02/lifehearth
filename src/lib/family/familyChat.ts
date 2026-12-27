@@ -463,6 +463,7 @@ class FamilyEngine {
     const fresh = new Set<string>();
     // Дела, где после сведения осталось своё, ещё не дошедшее до сервера.
     const unsentTasks = new Set<string>();
+    const kept: FamilyTask[] = []; // были удалены здесь, а чужая правка их вернула
     await db.transaction('rw', db.familyMessages, db.familyTasks, db.familyMembers, async () => {
       for (const { it, p } of decoded) {
         if (it.channel === 'msg') {
@@ -502,6 +503,7 @@ class FamilyEngine {
           if (local && echo) row = confirmTask(local, row, it.createdAt);
           else if (local?.seq === 0 && local.unsent) row = mergeTask(local, row, { at: it.createdAt, self: it.senderMemberId === c.selfMemberId });
           if (row.unsent) unsentTasks.add(row.id);
+          if (local?.deletedAt && !row.deletedAt && it.senderMemberId !== c.selfMemberId) kept.push(row);
           await db.familyTasks.put(row);
         } else if (it.channel === 'member') {
           const local = await db.familyMembers.get(it.itemId);
@@ -509,6 +511,7 @@ class FamilyEngine {
         }
       }
     });
+    for (const task of kept) taskKeptListeners.forEach((l) => l(this.familyId, task.id, task.title));
     // На живой связи своё остаётся, когда чужая правка разминулась с моей в пути:
     // на сервере лежит моя версия, без неё. Шлём сведённую — но не раньше, чем
     // вернётся эхо последней отправки. Историю подключения досылает resendOutbox.
@@ -1272,6 +1275,13 @@ const incomingListeners = new Set<(familyId: string) => void>();
 export function subscribeIncoming(fn: (familyId: string) => void): () => void {
   incomingListeners.add(fn);
   return () => incomingListeners.delete(fn);
+}
+
+// Слушатели «удалённое дело осталось: его изменил другой» (подсказка с «Удалить»).
+const taskKeptListeners = new Set<(familyId: string, taskId: string, title: string) => void>();
+export function subscribeTaskKept(fn: (familyId: string, taskId: string, title: string) => void): () => void {
+  taskKeptListeners.add(fn);
+  return () => taskKeptListeners.delete(fn);
 }
 
 // «Приложение в фоне» — для звонков (ставит CallRunner). Свёрнутое на iOS

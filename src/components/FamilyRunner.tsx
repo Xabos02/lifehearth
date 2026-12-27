@@ -1,9 +1,12 @@
 import { useEffect } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { listFamilyConfigs } from '../lib/family/familyState';
-import { connectAllFamilies, disconnectAllFamilies, subscribeIncoming } from '../lib/family/familyChat';
+import { connectAllFamilies, disconnectAllFamilies, subscribeIncoming, subscribeTaskKept } from '../lib/family/familyChat';
+import { deleteFamilyTask } from '../lib/family/familyRepo';
 import { armSoundUnlock, playMessageSound } from '../lib/sounds';
 import { useConsent } from '../lib/consent';
+import { t } from '../lib/i18n';
+import { useToast } from './ui/toastContext';
 
 /** Держит семейные WebSocket-соединения живыми (по одному на группу), пока
  *  приложение открыто и есть хотя бы одна включённая группа. Переподключается
@@ -17,6 +20,18 @@ export function FamilyRunner() {
       if (document.visibilityState === 'visible') void playMessageSound();
     });
   }, []);
+
+  // Удалённое дело вернула чужая правка: не молча — и убрать его можно сразу.
+  const toast = useToast();
+  useEffect(
+    () =>
+      subscribeTaskKept((familyId, taskId, title) =>
+        toast(t('Задача «{title}» осталась: её изменил другой участник', { title }), {
+          action: { label: t('Удалить'), onClick: () => void deleteFamilyTask(familyId, taskId) },
+        }),
+      ),
+    [toast],
+  );
 
   // Сигнатура включённых групп — пересоздаём эффект при добавлении/выходе.
   // И при снятой пометке «сервер не признал» (синк принёс подтверждённую пару):

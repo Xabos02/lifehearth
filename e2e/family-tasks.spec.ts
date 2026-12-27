@@ -310,3 +310,35 @@ test('напоминание семейной задачи, не поставл�
     .poll(() => page.evaluate(() => localStorage.getItem('life-hub-reminder-retry')))
     .toBeNull();
 });
+
+test('удалённое без связи дело, которое изменил другой, остаётся — и подсказка даёт удалить его снова', async ({ page }) => {
+  await openApp(page, '/more/family');
+  await seed(page);
+  // Связи нет: удаляем. Тем временем Отец поправил название — его версия ждёт на сервере.
+  const ciphertext = await page.evaluate(async () => {
+    const { db } = await import('/src/db/db.ts');
+    const { deleteFamilyTask } = await import('/src/lib/family/familyRepo.ts');
+    const { encFamily } = await import('/src/lib/family/familyKeys.ts');
+    const theirs = { ...(await db.familyTasks.get('b')), title: 'Позвонить бабушке в шесть' };
+    await deleteFamilyTask('f1', 'b');
+    return encFamily((await db.family.get('f1'))!, theirs);
+  });
+  await expect(row(page, 'Позвонить бабушке')).toHaveCount(0);
+
+  await page.route(/\/family\/ticket/, (r) => r.fulfill({ json: { ticket: 't' } }));
+  await page.routeWebSocket(/\/family\/ws/, (ws) => {
+    ws.onMessage((m) => {
+      if (JSON.parse(String(m)).type !== 'hello') return;
+      const item = { seq: 9, channel: 'task', itemId: 'b', senderMemberId: 'p1', createdAt: new Date().toISOString(), ciphertext };
+      ws.send(JSON.stringify({ type: 'backfill', items: [item], hasMore: false }));
+      ws.send(JSON.stringify({ type: 'ready', online: ['me'] }));
+    });
+  });
+  await page.reload();
+
+  const toast = page.getByRole('status').filter({ hasText: 'осталась: её изменил другой участник' });
+  await expect(toast).toContainText('Задача «Позвонить бабушке в шесть»');
+  await expect(row(page, 'Позвонить бабушке в шесть')).toBeVisible();
+  await toast.getByRole('button', { name: 'Удалить', exact: true }).click();
+  await expect(row(page, 'Позвонить бабушке')).toHaveCount(0);
+});

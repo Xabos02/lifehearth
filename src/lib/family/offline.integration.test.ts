@@ -457,6 +457,61 @@ describe('общее дело, изменённое без связи', () => {
   });
 });
 
+describe('общее дело: один удалил, другой изменил', () => {
+  function kept() {
+    const seen: string[] = [];
+    const off = chat.subscribeTaskKept((_f, _id, title) => seen.push(title));
+    return { seen, off };
+  }
+
+  it('удалил я, без связи: дело остаётся с чужой правкой, и мне об этом говорят', async () => {
+    const id = await shared();
+    const k = kept();
+    offline();
+    await deleteFamilyTask(F, id);
+    await bob.edit(id, { title: 'Купить хлеб и торт' });
+    await online();
+    expect(await mine(id)).toMatchObject({ title: 'Купить хлеб и торт', deletedAt: null });
+    expect(await bob.task(id)).toMatchObject({ title: 'Купить хлеб и торт', deletedAt: null });
+    expect(k.seen).toEqual(['Купить хлеб и торт']);
+    k.off();
+  });
+
+  it('моё удаление уже у всех, но чужая правка без связи его отменила: мне об этом говорят', async () => {
+    const id = await shared();
+    const seen = await bob.task(id);
+    const k = kept();
+    await deleteFamilyTask(F, id);
+    await settled();
+    await bob.edit(id, { notes: 'и торт' }, seen);
+    await until(async () => !(await mine(id))?.deletedAt, 'дело вернулось');
+    expect(k.seen).toEqual(['Купить хлеб']);
+    k.off();
+  });
+
+  it('удалили другие: моя правка содержания не пропадает — дело остаётся у всех', async () => {
+    const id = await shared();
+    offline();
+    await updateFamilyTask(F, id, { notes: 'и молоко' });
+    await bob.edit(id, { deletedAt: '2026-12-27T10:00:00.000Z' });
+    await online();
+    expect(await mine(id)).toMatchObject({ notes: 'и молоко', deletedAt: null });
+    expect(await bob.task(id)).toMatchObject({ notes: 'и молоко', deletedAt: null });
+  });
+
+  it('удалили другие, а я только отметил выполненной: дело удалено, пуш не уходит', async () => {
+    const id = await shared();
+    offline();
+    await toggleFamilyTask(F, (await mine(id))!);
+    await bob.edit(id, { deletedAt: '2026-12-27T10:00:00.000Z' });
+    sent = [];
+    await online();
+    expect((await mine(id))?.deletedAt).toBeTruthy();
+    expect((await bob.task(id)).deletedAt).toBeTruthy();
+    expect(taskFrames(id)).toEqual([]);
+  });
+});
+
 describe('сообщения, написанные без связи', () => {
   const texts = ['раз', 'два', 'три', 'четыре', 'пять', 'шесть'];
 

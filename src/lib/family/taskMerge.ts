@@ -52,7 +52,9 @@ function withMine(theirs: FamilyTask, mine: FamilyTask, unsent: Unsent): FamilyT
  *
  *  Разные поля сходятся. Одно и то же поле правили оба — остаётся более поздняя
  *  правка (from.at — время пришедшей версии). Правка, вернувшая поле к тому, что
- *  было (поставил отметку и снял), чужую не перебивает.
+ *  было (поставил отметку и снял), чужую не перебивает. Один удалил, другой
+ *  изменил содержание — дело остаётся, иначе правка пропала бы молча; отметка
+ *  «выполнено» и перенос удаления не отменяют.
  *  from.self — версия моя же: с другого моего устройства или эхо, которое это
  *  устройство уже не узнаёт (перезапуск). */
 export function mergeTask(mine: FamilyTask, theirs: FamilyTask, from: { at: string; self: boolean }): FamilyTask {
@@ -62,6 +64,17 @@ export function mergeTask(mine: FamilyTask, theirs: FamilyTask, from: { at: stri
     const theirsChanged = !same(theirs[f], u.was);
     if (theirsChanged && (from.at > u.at || (!from.self && same(mine[f], u.was)))) continue;
     unsent[f] = { was: theirs[f], at: u.at };
+  }
+  if (mine.deletedAt && !theirs.deletedAt && !from.self) {
+    const edited = CONTENT.some((f) => {
+      const u = mine.unsent?.[f];
+      return !same(theirs[f], mine[f]) && !(u && same(theirs[f], u.was));
+    });
+    if (edited) delete unsent.deletedAt;
+  }
+  if (theirs.deletedAt && !mine.deletedAt) {
+    if (from.self || !CONTENT.some((f) => unsent[f])) return theirs;
+    unsent.deletedAt = { was: theirs.deletedAt, at: unsentAt(mine)! };
   }
   return withMine(theirs, mine, unsent);
 }
