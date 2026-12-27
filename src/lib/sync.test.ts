@@ -20,7 +20,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 const { db, DEFAULT_SETTINGS } = await import('../db/db');
 const { generateKey, encodePairing, encryptJSON, decryptJSON, exportKeyRaw, importKeyRaw, wireId, wireIdKey } = await import('./crypto');
 const { clearSyncConfig, getSyncConfig, patchSyncConfig, saveSyncConfig } = await import('./syncState');
-const { runSync, batchByBytes, connectSync, unsentRecords } = await import('./sync');
+const { runSync, batchByBytes, connectSync, unsentRecords, fitsServer } = await import('./sync');
 const { liveQuery } = await import('dexie');
 
 const realFetch = globalThis.fetch;
@@ -630,6 +630,20 @@ describe('запись, которую сервер не примет, не ве
 
     const r = await runSync();
     expect(r?.oversized).toBe(1);
+  });
+
+  it('fitsServer до байта сходится с тем, что отсеет отправка', async () => {
+    const key = await generateKey();
+    // Шифротекст в 1,6 млн знаков — это 1 199 972 байта записи.
+    const row = (bytes: number) => {
+      const r = { id: 'n1', title: 'Дача', content: '' };
+      const empty = new TextEncoder().encode(JSON.stringify(r)).length;
+      return { ...r, content: 'x'.repeat(bytes - empty) };
+    };
+    for (const [bytes, fits] of [[1_199_972, true], [1_199_973, false]] as const) {
+      expect((await encryptJSON(key, row(bytes))).length <= 1_600_000).toBe(fits);
+      expect(fitsServer(row(bytes))).toBe(fits);
+    }
   });
 
   it('отметка о ней держится и в следующих обменах, пока её не облегчили и не отправили', async () => {

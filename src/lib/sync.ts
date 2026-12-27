@@ -59,6 +59,12 @@ const PUSH_MAX_BYTES = 3 * 1024 * 1024;
 // таблицу чанками, такую запись просто не отправляем: она остаётся на
 // устройстве, а обмен продолжает работать. Про пропуск честно сообщаем.
 const RECORD_MAX_BYTES = 1_600_000;
+/** Примет ли сервер запись: длина её шифротекста (crypto.ts, encryptJSON) — это
+ *  base64 от JSON и 28 байт вектора с меткой. */
+export function fitsServer(row: object): boolean {
+  const bytes = new TextEncoder().encode(JSON.stringify(row)).length;
+  return Math.ceil(((bytes + 28) * 4) / 3) <= RECORD_MAX_BYTES;
+}
 // Потолок тела для fetch с keepalive: браузер даёт 64 КиБ на все такие
 // запросы разом, больше — отказ ещё до отправки.
 const KEEPALIVE_MAX_BYTES = 60_000;

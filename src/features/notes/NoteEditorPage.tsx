@@ -65,6 +65,8 @@ import { IconButton } from '../../components/ui/IconButton';
 import { HIT_SLOP_44 } from '../../components/ui/hitSlop';
 import { confirmAction } from '../../components/ui/confirmStore';
 import { buzz } from '../../lib/feedback';
+import { fitsServer } from '../../lib/sync';
+import { getSyncConfig } from '../../lib/syncState';
 import { saveBeforeReload } from '../../lib/updateReload';
 import { noteSearch } from './noteSearch';
 
@@ -629,6 +631,24 @@ export function NoteEditorPage() {
         );
         return;
       }
+      const img = `<img src="${dataUrl}" alt="">`;
+      // Фото лежит в тексте, а заметку сервер берёт только целиком: с лишним
+      // снимком она перестала бы уходить на другие устройства вовсе.
+      if ((await getSyncConfig())?.enabled) {
+        const note = savedIdRef.current && (await db.notes.get(savedIdRef.current));
+        if (
+          !fitsServer({ ...(note || {}), content: readEditor(el).content + img }) &&
+          !(await confirmAction({
+            title: t('Заметка станет слишком тяжёлой'),
+            message: t(
+              'С этим фото она не поместится на сервере и останется только на этом устройстве — вместе со всем, что допишете потом. Лучше вставьте фото в другую заметку.',
+            ),
+            confirmLabel: t('Всё равно вставить'),
+            cancelLabel: t('Отмена'),
+          }))
+        )
+          return;
+      }
       el.focus();
       const at = caretBeforePickRef.current;
       if (at !== null) setCaretAtOffset(el, at);
@@ -644,7 +664,7 @@ export function NoteEditorPage() {
       history.mark(el);
       // После картинки — свой абзац: иначе текст, набранный следом, ложился
       // «голым» узлом в корень редактора, а базовый стиль корня — заголовок.
-      document.execCommand('insertHTML', false, `<img src="${dataUrl}" alt=""><div><br></div>`);
+      document.execCommand('insertHTML', false, `${img}<div><br></div>`);
       touch();
     },
     [toast, touch, history],

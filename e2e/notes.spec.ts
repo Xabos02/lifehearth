@@ -570,6 +570,55 @@ test.describe('фото и файлы в заметке', () => {
     await expect(page.locator('.note-editor img')).toHaveAttribute('src', /^data:image\//);
   });
 
+  test('фото, с которым заметка не поместится на сервере, — с предупреждением', async ({ page }) => {
+    // Вставлялось молча: заметка переставала уходить на другие устройства вместе
+    // со всем, что в неё дописывали потом.
+    await openApp(page, '/notes');
+    await page.evaluate(async () => {
+      const { db } = await import('/src/db/db.ts');
+      const ts = new Date().toISOString();
+      const photo = `<img src="data:image/jpeg;base64,${'A'.repeat(1_199_400)}" alt="">`;
+      await db.notes.put({
+        id: 'n1', title: 'Дача', content: `<div>Дача</div><div>${photo}</div>`, tags: [], pinned: false, folderId: null,
+        createdAt: ts, updatedAt: ts, deletedAt: null,
+      } as never);
+    });
+    const open = async () => {
+      await page.goto('/notes/n1');
+      await expect(page.locator('.note-editor img')).toHaveCount(1);
+    };
+    const add = () => page.locator(CLIP_INPUT).setInputFiles({ name: 'фото.png', mimeType: 'image/png', buffer: PNG_1PX });
+    const warning = page.getByRole('dialog', { name: 'Заметка станет слишком тяжёлой' });
+
+    // Обмен включён: спросили до вставки, отказ ничего не меняет.
+    await page.evaluate(async () => {
+      const { db } = await import('/src/db/db.ts');
+      const { generateKey } = await import('/src/lib/crypto.ts');
+      await db.sync.put({
+        id: 'config', accountId: 'acc', authToken: 'tok', key: await generateKey(), enabled: true,
+        lastPullAt: '', lastPushAt: '', lastSyncedAt: '',
+      } as never);
+    });
+    await open();
+    await add();
+    await expect(warning).toContainText('вставьте фото в другую заметку');
+    await warning.getByRole('button', { name: 'Отмена' }).click();
+    await expect(warning).toHaveCount(0);
+    await expect(page.locator('.note-editor img')).toHaveCount(1);
+    await add();
+    await warning.getByRole('button', { name: 'Всё равно вставить' }).click();
+    await expect(page.locator('.note-editor img')).toHaveCount(2);
+
+    // Обмена нет — нет и предела: вставляем без вопросов.
+    await page.evaluate(async () => {
+      const { db } = await import('/src/db/db.ts');
+      await db.sync.clear();
+    });
+    await add();
+    await expect(page.locator('.note-editor img')).toHaveCount(3);
+    await expect(warning).toHaveCount(0);
+  });
+
   test('внешняя картинка отрезается санитайзом, встроенная остаётся', async ({ page }) => {
     await newNote(page);
     const inline = `data:image/png;base64,${PNG_1PX.toString('base64')}`;

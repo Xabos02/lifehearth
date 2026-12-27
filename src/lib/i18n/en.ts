@@ -247,6 +247,10 @@ export const EN: Record<string, string> = {
   'Не уезжает записей: {n} — слишком тяжёлые. Они есть только на этом устройстве.':
     'Records not syncing: {n} — too heavy. They exist only on this device.',
   'В заметке слишком много фото: перенесите часть в другую заметку.': 'Too many photos in the note: move some to another note.',
+  'Заметка станет слишком тяжёлой': 'The note will be too heavy',
+  'С этим фото она не поместится на сервере и останется только на этом устройстве — вместе со всем, что допишете потом. Лучше вставьте фото в другую заметку.':
+    'With this photo it will not fit on the server and will stay only on this device, along with everything you add later. Better to put the photo in another note.',
+  'Всё равно вставить': 'Insert anyway',
   'В задаче слишком много фото: переложите часть в заметку.': 'Too many photos in the task: move some to a note.',
   'Не добавлено фото: {n}. Задача не влезет в синхронизацию — часть снимков лучше положить в заметку':
     'Photos not added: {n}. This task would not fit sync — better to put some shots in a note',
