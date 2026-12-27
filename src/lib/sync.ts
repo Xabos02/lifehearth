@@ -1181,20 +1181,22 @@ export async function connectSync(
     lastPushAt: '',
     lastSyncedAt: '',
   });
-  if (before?.accountId !== p.accountId) await dropOldAccountMarks();
+  if (before?.accountId !== p.accountId) await dropOldAccountMarks(owner);
   await enableCloudBackup();
   return { records };
 }
 
 /** Аккаунт на телефоне сменился. Облачная копия осталась в прежнем, под его
  *  ключом. Отметка «ключ сохранён» прежней версии не помнит, чей это ключ, и
- *  новый показался бы проверенным; привязанную к аккаунту не трогаем —
- *  вернётся он, вернётся и она. */
-async function dropOldAccountMarks(): Promise<void> {
+ *  новый показался бы проверенным — привязываем её к прежнему аккаунту:
+ *  вернётся он, вернётся и она. Прежний неизвестен — снимаем. */
+async function dropOldAccountMarks(owner?: string): Promise<void> {
   const s = await db.settings.get('app');
+  const from = owner ?? s?.leftAccountId;
+  const unbound = s?.recoveryKeySavedAt && !s.recoveryKeySavedFor;
   await db.settings.update('app', {
     lastCloudBackupAt: null,
-    ...(s?.recoveryKeySavedFor ? {} : { recoveryKeySavedAt: null }),
+    ...(unbound && (from ? { recoveryKeySavedFor: from } : { recoveryKeySavedAt: null })),
   });
 }
 

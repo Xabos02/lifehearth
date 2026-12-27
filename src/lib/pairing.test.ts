@@ -307,6 +307,27 @@ describe('отметка «ключ сохранён»', () => {
     await createSyncAccount();
     expect(await saved()).toBe(false);
   });
+
+  it('отметка прежней версии остаётся за аккаунтом, с которым расстались: вернулся он — вернулась и она', async () => {
+    await createSyncAccount();
+    const other = (await getBackupCode())!;
+    await createSyncAccount();
+    const own = (await getBackupCode())!;
+    const old = { id: 'app', recoveryKeySavedAt: new Date().toISOString() } as never;
+
+    // Отключил и вставил тот самый сохранённый ключ.
+    await db.settings.put(old);
+    await disableSync();
+    await connectSync(own);
+    expect(await saved()).toBe(true);
+
+    // Ушёл в другой аккаунт, не отключая, и вернулся.
+    await db.settings.put(old);
+    await connectSync(other, async () => true);
+    expect(await saved()).toBe(false);
+    await connectSync(own, async () => true);
+    expect(await saved()).toBe(true);
+  });
 });
 
 describe('отметка об облачной копии', () => {
