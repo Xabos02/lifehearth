@@ -602,7 +602,11 @@ test.describe('фото и файлы в заметке', () => {
     await open();
     await add();
     await expect(warning).toContainText('вставьте фото в другую заметку');
-    await warning.getByRole('button', { name: 'Отмена' }).click();
+    await warning.getByRole('button', { name: 'Не вставлять' }).click();
+    await expect(warning).toHaveCount(0);
+    // Закрыли мимо кнопок — тоже «нет».
+    await add();
+    await warning.getByRole('button', { name: 'Закрыть' }).click();
     await expect(warning).toHaveCount(0);
     await expect(page.locator('.note-editor img')).toHaveCount(1);
     await add();

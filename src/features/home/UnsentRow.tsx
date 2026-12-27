@@ -203,8 +203,10 @@ export function UnsentRow({
           )
         }
       >
-        {waiting.length > 0 && <Items of={waiting} onTask={openTask} />}
-        {heavy.length > 0 && <HeavyRecords of={heavy} onTask={openTask} />}
+        <div className="space-y-4">
+          {waiting.length > 0 && <Items of={waiting} onTask={openTask} />}
+          {heavy.length > 0 && <HeavyRecords of={heavy} onTask={openTask} />}
+        </div>
       </Sheet>
     </>
   );

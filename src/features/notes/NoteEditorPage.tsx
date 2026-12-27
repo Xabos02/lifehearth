@@ -63,7 +63,7 @@ import { create, remove, restore, uid, update } from '../../db/repo';
 import { ICON } from '../../components/ui/icons';
 import { IconButton } from '../../components/ui/IconButton';
 import { HIT_SLOP_44 } from '../../components/ui/hitSlop';
-import { confirmAction } from '../../components/ui/confirmStore';
+import { chooseAction, confirmAction } from '../../components/ui/confirmStore';
 import { buzz } from '../../lib/feedback';
 import { fitsServer } from '../../lib/sync';
 import { getSyncConfig } from '../../lib/syncState';
@@ -638,14 +638,16 @@ export function NoteEditorPage() {
         const note = savedIdRef.current && (await db.notes.get(savedIdRef.current));
         if (
           !fitsServer({ ...(note || {}), content: readEditor(el).content + img }) &&
-          !(await confirmAction({
+          // Главная кнопка — не вставлять; закрыли мимо кнопок — тоже нет.
+          (await chooseAction({
             title: t('Заметка станет слишком тяжёлой'),
             message: t(
               'С этим фото она не поместится на сервере и останется только на этом устройстве — вместе со всем, что допишете потом. Лучше вставьте фото в другую заметку.',
             ),
-            confirmLabel: t('Всё равно вставить'),
-            cancelLabel: t('Отмена'),
-          }))
+            confirmLabel: t('Не вставлять'),
+            cancelLabel: t('Всё равно вставить'),
+            danger: false,
+          })) !== false
         )
           return;
       }

@@ -250,6 +250,7 @@ export const EN: Record<string, string> = {
   'Заметка станет слишком тяжёлой': 'The note will be too heavy',
   'С этим фото она не поместится на сервере и останется только на этом устройстве — вместе со всем, что допишете потом. Лучше вставьте фото в другую заметку.':
     'With this photo it will not fit on the server and will stay only on this device, along with everything you add later. Better to put the photo in another note.',
+  'Не вставлять': "Don't insert",
   'Всё равно вставить': 'Insert anyway',
   'В задаче слишком много фото: переложите часть в заметку.': 'Too many photos in the task: move some to a note.',
   'Не добавлено фото: {n}. Задача не влезет в синхронизацию — часть снимков лучше положить в заметку':
