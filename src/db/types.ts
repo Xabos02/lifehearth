@@ -9,6 +9,10 @@ export interface BaseEntity {
   // устройств. Равна updatedAt этой строки; не равна — в неё писали позже.
   // Спрашивать только через isPurged и isHollow (db/purge.ts).
   purgedAt?: string;
+  // Время строки сдвинули, а содержимого не трогали: at — новое время, was —
+  // когда содержимое правили. updatedAt уже не at — строку с тех пор правили,
+  // поле устарело. Спрашивать через writtenAt (db/purge.ts).
+  prior?: { at: string; was: string };
 }
 
 export type Priority = 0 | 1 | 2 | 3; // нет | низкий | средний | высокий

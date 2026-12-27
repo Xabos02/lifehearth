@@ -10,8 +10,8 @@
 
 import type { IndexableType, Table } from 'dexie';
 import { db } from '../db/db';
-import { isHollow, isPurged, later, PARTS } from '../db/purge';
-import type { SyncConfig } from '../db/types';
+import { isHollow, isPurged, later, PARTS, writtenAt } from '../db/purge';
+import type { BaseEntity, SyncConfig } from '../db/types';
 import {
   encryptJSON,
   decryptJSON,
@@ -140,7 +140,7 @@ interface RemoteRecord {
   seq?: number;
 }
 
-type Row = Record<string, unknown> & { id: string; updatedAt: string; deletedAt: string | null; purgedAt?: string };
+type Row = Record<string, unknown> & Pick<BaseEntity, 'id' | 'updatedAt' | 'deletedAt' | 'purgedAt' | 'prior'>;
 
 // Полезная нагрузка записи familyShare: семейное подключение, реплицируемое
 // между устройствами ОДНОГО аккаунта. Ключ семьи — в сыром base64url виде,
@@ -522,7 +522,7 @@ async function pullPage(
       const resend: NonNullable<SyncConfig['resend']> = [];
       /** Записать со своим временем и отправить поимённо: оно раньше окна отправки. */
       const keep = async (name: string, row: Row, at: string) => {
-        await db.table<Row>(name).put({ ...row, updatedAt: at });
+        await db.table<Row>(name).put({ ...row, updatedAt: at, prior: { at, was: writtenAt(row) } });
         resend.push({ table: name, id: row.id, at });
       };
       /** Это удаление отсюда ещё не ушло — на сервере запись цела. */
@@ -566,7 +566,16 @@ async function pullPage(
         // проводе HMAC, и поиск по нему не нашёл бы локальную строку — тогда
         // «новейший побеждает» не сработал бы, и входящая затёрла бы свежую.
         const local = await table.get(obj.id);
-        if (!shouldApply(local?.updatedAt, obj.updatedAt)) continue;
+        // Здесь запись цела, а пришла возвращённая после удаления: пустая или с
+        // правкой старше здешней. Вернётся всем она, а не пришедшая.
+        const older = local && writtenAt(obj) < writtenAt(local);
+        if (local && !local.deletedAt && !local.purgedAt && !obj.deletedAt && obj.updatedAt >= local.updatedAt && (older || isHollow(obj))) {
+          await keep(name, local, later(obj.updatedAt));
+          continue;
+        }
+        // Время равно, а правки разные — вернули оба, и сервер взял более позднюю.
+        const tie = local?.updatedAt === obj.updatedAt && writtenAt(obj) > writtenAt(local);
+        if (!tie && !shouldApply(local?.updatedAt, obj.updatedAt)) continue;
         if (!(await resolveUniqueConflicts(table, obj))) continue;
         // Пустой кусок файла: так удаление дойдёт и до сервера в следующем
         // выпуске. Запись здесь цела — цел и файл, с новым временем он вернётся всем.
@@ -586,10 +595,6 @@ async function pullPage(
           }
           gone.set(`${name}:${obj.id}`, obj);
           for (const p of parts) await db.table(p.table).where(p.key).equals(obj.id).delete();
-        } else if (isHollow(obj) && local && !local.deletedAt && !local.purgedAt) {
-          // Удаления здесь не видели, запись цела — вернётся всем она, а не пустая.
-          await keep(name, local, later(obj.updatedAt));
-          continue;
         } else {
           // Ожила: её файлы здесь стёрты, а сервер второй раз их не отдаст. Пометка
           // есть и у той, в которую здесь уже записали, но ещё не отправили.

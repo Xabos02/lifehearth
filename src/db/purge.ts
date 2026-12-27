@@ -40,6 +40,12 @@ export function isHollow(row: Pick<BaseEntity, 'updatedAt' | 'purgedAt'>): boole
   return Boolean(row.purgedAt) && row.updatedAt === later(row.purgedAt!);
 }
 
+/** Когда содержимое правили: служебные перезаписи время строки сдвигают, а этого
+ *  не меняют (prior). */
+export function writtenAt(row: Pick<BaseEntity, 'updatedAt' | 'prior'>): string {
+  return row.prior?.at === row.updatedAt ? row.prior.was : row.updatedAt;
+}
+
 /** Что остаётся от записи каждой таблицы корзины. Перечислены поля, которые
  *  остаются, а не которые пустеют: новое поле само не переживёт удаление. Вид,
  *  папка и порядок сохранены, чтобы прежняя версия не встретила непривычную

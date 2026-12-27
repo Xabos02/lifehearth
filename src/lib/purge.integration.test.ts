@@ -453,6 +453,42 @@ describe('чужое удаление навсегда не стирает то�
     }
   });
 
+  // Сбережённая получает время удаления, и по нему уже не видно, чья правка позже.
+  it.each(
+    ['правка', 'файл'].flatMap((what) =>
+      ['отправлено', 'не отправлено'].flatMap((sent) =>
+        ['первым в сеть вышел b', 'первым в сеть вышел c', 'удаление прочли оба, b отправил первым', 'удаление прочли оба, c отправил первым'].map((when) => [what, sent, when]),
+      ),
+    ),
+  )('удаливший не видел ни того, что на b (%s, %s), ни более поздней правки на c (%s) — у всех остаётся она', async (what, sent, when) => {
+    const id = await shared();
+    await sync(c);
+    if (what === 'файл') await addFile(b, id, 'новый');
+    else await b.repo.update(b.db.notes, id, { content: 'раньше' });
+    if (sent === 'отправлено') await sync(b);
+    await sleep(3);
+    await c.repo.update(c.db.notes, id, { content: 'позже' });
+    await sleep(3);
+    await kill(id);
+    const [one, two] = when.includes('b') ? [b, c] : [c, b];
+    if (when.startsWith('удаление')) {
+      // Второй читает, пока первый отправляет, а отправить ему не дают.
+      onPush = async () => {
+        onPush = () => Promise.reject(new TypeError('Failed to fetch'));
+        await two.sync.runSync().catch(() => {});
+        onPush = null;
+      };
+    }
+    await sync(one, two, a, b, c, a, b, c);
+    const kept = (await note(a, id))!;
+    expect(kept).toMatchObject({ content: 'позже', deletedAt: null });
+    for (const d of [a, b, c]) {
+      expect(await note(d, id)).toEqual(kept);
+      // Файл, который до удаления видели все, вернулся; новый — тоже, если уцелел на b.
+      expect(await files(d, id)).toEqual(what === 'файл' ? ['новый', 'скан'] : ['скан']);
+    }
+  });
+
   it('файл приложило устройство на прежней версии — запись возвращается пустой, но с файлами', async () => {
     const id = await shared();
     await kill(id);
