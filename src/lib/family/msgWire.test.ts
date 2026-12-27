@@ -74,6 +74,20 @@ describe('провод сообщений чата: payload ↔ строка', (
     expect('futureField' in got).toBe(false);
   });
 
+  it('удалённое едет без содержимого, а собранный файл у получателя стирается', () => {
+    const gone = row({
+      text: 'Код от сейфа 4815',
+      image: 'data:image/jpeg;base64,AAA',
+      replyTo: { id: 'x', name: 'Папа', text: 'Какой код?' },
+      file: { fileId: 'f', name: 'паспорт.pdf', mime: 'application/pdf', size: 3, chunksTotal: 1 },
+      deletedAt: '2026-08-14T11:00:00.000Z',
+    });
+    const p = wire(msgPayload(gone));
+    expect(p).toEqual({ text: '', deletedAt: '2026-08-14T11:00:00.000Z' });
+    const got = msgRowFromWire('f1', meta, p, 'data:application/pdf;base64,AAA');
+    expect(got).toMatchObject({ text: '', image: null, replyTo: null, file: null, fileData: null, deletedAt: gone.deletedAt });
+  });
+
   it('fileData не едет в payload, но своё локальное значение сохраняется', () => {
     const manifest = row({
       file: { fileId: 'f', name: 'a.txt', mime: 'text/plain', size: 3, chunksTotal: 1 },
