@@ -342,3 +342,23 @@ test('удалённое без связи дело, которое измени
   await toast.getByRole('button', { name: 'Удалить', exact: true }).click();
   await expect(row(page, 'Позвонить бабушке')).toHaveCount(0);
 });
+
+test('форма, открытая до чужой правки, сохраняет только то, что в ней изменили', async ({ page }) => {
+  await openApp(page, '/more/family');
+  await seed(page);
+  await row(page, 'Забрать колёса').click();
+  await expect(page.getByPlaceholder('Название задачи')).toHaveValue('Забрать колёса');
+  // Пока форма открыта, другой участник поставил срок и исполнителя.
+  await page.evaluate(async () => {
+    const { db } = await import('/src/db/db.ts');
+    await db.familyTasks.update('c', { dueDate: '2099-02-02', assigneeId: 'p1', seq: 9 });
+  });
+  await page.getByPlaceholder('Название задачи').fill('Забрать зимние колёса');
+  await page.getByRole('button', { name: 'Сохранить', exact: true }).click();
+  await expect(row(page, 'Забрать зимние колёса')).toBeVisible();
+  const saved = await page.evaluate(async () => {
+    const { db } = await import('/src/db/db.ts');
+    return db.familyTasks.get('c');
+  });
+  expect(saved).toMatchObject({ title: 'Забрать зимние колёса', dueDate: '2099-02-02', assigneeId: 'p1' });
+});
