@@ -346,6 +346,7 @@ test('занятие записывается за вчера и за друго
 });
 
 test('старое занятие видно за «Показать все» и его можно поправить', async ({ page }) => {
+  await page.clock.setFixedTime(new Date('2026-09-24T10:00:00'));
   await openApp(page, '/more/learning');
   const days = ['20', '19', '18', '17', '16', '15'].map((d) => session('l-all', `d${d}`, `2026-09-${d}`, 60, `День ${d}`));
   await seed(page, [material('l-all', 'Книга')], [], [...days, session('l-all', 'old', '2026-08-01', 180, 'Давнее')]);
@@ -358,6 +359,13 @@ test('старое занятие видно за «Показать все» и
   // Повторный тап по выбранному дату не стирает.
   await page.getByRole('button', { name: 'Другой день', exact: true }).click();
   await expect(page.getByLabel('Дата')).toHaveValue('2026-08-01');
+  // Набор проходит через вчерашнее число (09/23): поле не исчезает на полпути.
+  await page.getByLabel('Дата').fill('2026-08-23');
+  await page.getByLabel('Дата').focus();
+  await page.keyboard.type('09');
+  await expect(page.getByLabel('Дата')).toHaveValue('2026-09-23');
+  await page.keyboard.type('05');
+  await expect(page.getByLabel('Дата')).toHaveValue('2026-09-05');
 });
 
 test('форма, пережившая полночь, называет день, на который запишет', async ({ page }) => {

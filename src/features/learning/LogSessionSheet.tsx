@@ -140,7 +140,12 @@ function SessionForm({ item, log, onClose }: { item: LearningItem; log: Learning
             aria-label={t('Дата')}
             value={day}
             max={today}
-            onChange={(e: ChangeEvent<HTMLInputElement>) => setDay(e.target.value)}
+            onChange={(e: ChangeEvent<HTMLInputElement>) => {
+              // Набор с клавиатуры проходит и через вчерашнее число — поле не
+              // должно исчезать под руками.
+              setPicking(true);
+              setDay(e.target.value);
+            }}
           />
         )}
       </div>

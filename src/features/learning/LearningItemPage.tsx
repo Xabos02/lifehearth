@@ -138,7 +138,7 @@ export function LearningItemPage() {
           <div className="card space-y-1.5 p-4 text-sm text-lh-text-secondary">
             {finish && (
               <p className="text-lh-text-primary">
-                {t('Таким темпом закончите к {date}', {
+                {t('Таким темпом закончите к\u00A0{date}', {
                   // Дальше года день и месяц без года читались бы как ближайшие.
                   date: formatDayRange(finish, finish, { year: finish >= addDaysKey(todayKey(), 365) }),
                 })}

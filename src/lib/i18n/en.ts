@@ -1182,7 +1182,7 @@ export const EN: Record<string, string> = {
   'Показать все занятия': 'Show all sessions',
   'Другой день': 'Another day',
   'Первую неделю прогноз приблизительный': 'The forecast is rough for the first week',
-  'Таким темпом закончите к {date}': 'At this pace you’ll finish by {date}',
+  'Таким темпом закончите к\u00A0{date}': 'At this pace you’ll finish by\u00A0{date}',
   'Занятие': 'Session',
   'просрочено': 'overdue',
   '{n} дн.': '{n} d',
