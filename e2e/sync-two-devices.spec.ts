@@ -935,3 +935,22 @@ test('фото скопировали из тяжёлой заметки в др
   expect(await stored(page, page.url().split('/').pop()!)).toMatchObject({ links: 0, live: 0 });
   await ctx.close();
 });
+
+test('застрявшая заметка с фото уезжает и сама: её не открывали, просто запустили приложение', async ({ browser }) => {
+  const server = makeServer();
+  const rawKey = randomRawKey();
+  const ctxA = await browser.newContext();
+  const ctxB = await browser.newContext();
+  const phone = await device(ctxA, server, rawKey);
+  const mac = await device(ctxB, server, rawKey);
+  const id = await oldHeavyNote(phone, 8);
+  expect((await sync(phone))?.oversized).toBe(1);
+  await phone.goto('/tasks');
+  await expect.poll(() => stored(phone, id)).toMatchObject({ links: 8, live: 8 });
+  await sync(phone);
+  await sync(mac);
+  await mac.goto(`/notes/${id}`);
+  await expect.poll(async () => (await seen(mac)).photos.filter((p) => p.startsWith('1024:')).length).toBe(8);
+  await ctxA.close();
+  await ctxB.close();
+});

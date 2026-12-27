@@ -108,6 +108,16 @@ export async function lightenNote(
   });
 }
 
+/** Заметки, которые сервер не взял по весу, — не дожидаясь, пока их откроют.
+ *  Открытую (path) не трогаем: её переведёт сам редактор, иначе он принял бы
+ *  перевод за правку с другого устройства. */
+export async function lightenStuck(path: string): Promise<void> {
+  for (const { table, id } of (await db.sync.get('config'))?.oversized ?? []) {
+    const note = table === 'notes' && !path.endsWith(`/notes/${id}`) && (await db.notes.get(id));
+    if (note) await lightenNote(id, note.updatedAt);
+  }
+}
+
 /** Собрать фото из кусков. Помеченные удалёнными — тоже: ссылка в тексте сильнее
  *  пометки (карточку могли убрать на прежней версии, а фото в тексте осталось). */
 export function assembleNotePhotos(rows: NoteFile[]): Map<string, string> {
