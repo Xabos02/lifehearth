@@ -243,3 +243,129 @@ test('норма на неделю в страницах — целым числ
   await page.goto('/more/learning/l-week');
   await expect(page.getByText('92стр.', { exact: true })).toBeVisible();
 });
+
+// ---- занятия: правка, удаление, прошедший день ----------------------------
+
+const session = (itemId: string, id: string, date: string, minutes: number, note = '') => ({
+  ...row(id), itemId, date, value: 0, minutes, note,
+});
+
+/** Живые занятия материала: день, минуты, заметка. */
+const sessionsOf = (page: Page, itemId: string) =>
+  page.evaluate(async (itemId) => {
+    const { db } = await import('/src/db/db.ts');
+    const rows = await db.learningLogs.where('itemId').equals(itemId).toArray();
+    return rows.filter((l) => !l.deletedAt).map((l) => [l.date, l.minutes, l.note]).sort();
+  }, itemId);
+
+test('ошибочные 180 минут исправляются на 30, неделя и прогноз пересчитываются', async ({ page }) => {
+  // Четверг. Курс на 10 часов без срока: прогноз у часов идёт по занятиям.
+  await page.clock.setFixedTime(new Date('2026-09-24T10:00:00'));
+  await openApp(page, '/more/learning');
+  await seed(
+    page,
+    [material('l-fix', 'Курс без срока', { kind: 'course', progressUnit: 'hours', progressTarget: 10, progressCurrent: 0 })],
+    [],
+    [session('l-fix', 'x1', '2026-09-24', 180, 'Тема 6')],
+  );
+  await page.goto('/more/learning/l-fix');
+  // 3 ч за 28 дней — 0,75 ч в неделю: 10 ч за 93 дня.
+  await expect(page.getByText('Таким темпом закончите к 26 декабря', { exact: true })).toBeVisible();
+  await expect(page.getByText('3 ч на этой неделе', { exact: true })).toBeVisible();
+
+  await page.getByRole('button', { name: /Тема 6/ }).click();
+  const sheet = page.getByRole('dialog', { name: 'Изменить занятие' });
+  await expect(sheet.getByLabel('Минуты')).toHaveValue('180');
+  await sheet.getByLabel('Минуты').fill('30');
+  await sheet.getByRole('button', { name: 'Сохранить', exact: true }).click();
+  await expect(sheet).toBeHidden();
+
+  expect(await sessionsOf(page, 'l-fix')).toEqual([['2026-09-24', 30, 'Тема 6']]);
+  await expect(page.getByText('30 мин на этой неделе', { exact: true })).toBeVisible();
+  // Полчаса за 28 дней — 0,125 ч в неделю: 560 дней, уже с годом.
+  await expect(page.getByText('Таким темпом закончите к 6 апреля 2028', { exact: true })).toBeVisible();
+});
+
+test('ошибочное занятие удаляется — после вопроса', async ({ page }) => {
+  await openApp(page, '/more/learning');
+  await seed(page, [material('l-rm', 'Книга')], [], [
+    session('l-rm', 'r1', '2026-09-23', 180, 'Лишнее'),
+    session('l-rm', 'r2', '2026-09-22', 45, 'Нужное'),
+  ]);
+  await page.goto('/more/learning/l-rm');
+  await page.getByRole('button', { name: /Лишнее/ }).click();
+  const remove = page.getByRole('dialog', { name: 'Изменить занятие' }).getByRole('button', { name: 'Удалить', exact: true });
+
+  await remove.click();
+  await answerConfirm(page, false);
+  expect(await sessionsOf(page, 'l-rm')).toHaveLength(2);
+
+  await remove.click();
+  await answerConfirm(page, true);
+  await expect(page.getByRole('button', { name: /Лишнее/ })).toHaveCount(0);
+  expect(await sessionsOf(page, 'l-rm')).toEqual([['2026-09-22', 45, 'Нужное']]);
+});
+
+test('занятие записывается за вчера и за другой день, но не за будущий', async ({ page }) => {
+  await page.clock.setFixedTime(new Date('2026-09-24T10:00:00'));
+  await openApp(page, '/more/learning');
+  await seed(page, [material('l-day', 'Книга')]);
+  await page.goto('/more/learning/l-day');
+  const open = page.getByRole('button', { name: 'Записать занятие', exact: true });
+  const sheet = page.getByRole('dialog', { name: 'Сколько занимались?' });
+
+  await open.click();
+  await sheet.getByRole('button', { name: '1 ч', exact: true }).click();
+  await sheet.getByRole('button', { name: 'Вчера', exact: true }).click();
+  await sheet.getByRole('button', { name: 'Записать 1 ч', exact: true }).click();
+  await expect(sheet).toBeHidden();
+  expect(await sessionsOf(page, 'l-day')).toEqual([['2026-09-23', 60, '']]);
+
+  await open.click();
+  await sheet.getByRole('button', { name: '2 ч', exact: true }).click();
+  await sheet.getByRole('button', { name: 'Другой день', exact: true }).click();
+  // Пока день не выбран — записывать некуда: молча на сегодня нельзя.
+  const save = sheet.getByRole('button', { name: 'Записать 2 ч', exact: true });
+  await expect(save).toBeDisabled();
+  await sheet.getByLabel('Дата').fill('2026-09-25');
+  await expect(save).toBeDisabled();
+  await sheet.getByLabel('Дата').fill('2026-09-10');
+  await save.click();
+  await expect(sheet).toBeHidden();
+  expect(await sessionsOf(page, 'l-day')).toEqual([
+    ['2026-09-10', 120, ''],
+    ['2026-09-23', 60, ''],
+  ]);
+});
+
+test('старое занятие видно за «Показать все» и его можно поправить', async ({ page }) => {
+  await openApp(page, '/more/learning');
+  const days = ['20', '19', '18', '17', '16', '15'].map((d) => session('l-all', `d${d}`, `2026-09-${d}`, 60, `День ${d}`));
+  await seed(page, [material('l-all', 'Книга')], [], [...days, session('l-all', 'old', '2026-08-01', 180, 'Давнее')]);
+  await page.goto('/more/learning/l-all');
+  await expect(page.getByRole('button', { name: /День 15/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: /Давнее/ })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Показать все занятия', exact: true }).click();
+  await page.getByRole('button', { name: /Давнее/ }).click();
+  await expect(page.getByLabel('Дата')).toHaveValue('2026-08-01');
+});
+
+test('книга без срока показывает день, когда её дочитают', async ({ page }) => {
+  await page.clock.setFixedTime(new Date('2026-09-24T10:00:00'));
+  await openApp(page, '/more/learning');
+  const startedAt = '2026-08-27T09:00:00.000Z';
+  await seed(page, [
+    // 112 страниц за 28 дней — 28 в неделю: оставшиеся 228 — за 57 дней.
+    material('l-free', 'Книга без срока', { progressCurrent: 112, startedAt }),
+    material('l-zero', 'Не начатая', { progressCurrent: 0, startedAt }),
+    material('l-done', 'Отложенная', { progressCurrent: 112, status: 'done', startedAt }),
+  ]);
+  await page.goto('/more/learning/l-free');
+  await expect(page.getByText('Таким темпом закончите к 20 ноября', { exact: true })).toBeVisible();
+  // Темпа нет или материал закрыт — числа не обещаем.
+  for (const id of ['l-zero', 'l-done']) {
+    await page.goto(`/more/learning/${id}`);
+    await expect(page.getByText(/^У материала нет срока/)).toBeVisible();
+    await expect(page.getByText(/^Таким темпом/)).toHaveCount(0);
+  }
+});
