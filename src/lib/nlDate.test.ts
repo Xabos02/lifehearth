@@ -225,13 +225,32 @@ describe('быстрый ввод: русская грамматика', () => {
     }
   });
 
-  it('«каждого 10 числа» остаётся в названии, срок — ближайший такой день', () => {
-    check([
-      ['Каждого 10 числа платить ипотеку', 'Каждого 10 числа платить ипотеку', '2026-09-10', null],
-      ['платить за свет 20 числа каждого месяца', 'платить за свет 20 числа каждого месяца', '2026-08-20', null],
-      ['каждый месяц до 15 числа сдать показания', 'каждый месяц до 15 числа сдать показания', '2026-08-15', null],
-      ['каждое 25 число аванс', 'каждое 25 число аванс', '2026-08-25', null],
+  const weekly = (...weekdays: number[]) => ({ type: 'weekly', interval: 1, weekdays }) as const;
+  const monthly = (dayOfMonth: number) => ({ type: 'monthly', interval: 1, dayOfMonth }) as const;
+  type Repeat = [string, string, string | null, string | null, ReturnType<typeof weekly> | ReturnType<typeof monthly> | null];
+  const repeats = (rows: Repeat[]) => {
+    for (const [raw, title, dueDate, dueTime, recurrence] of rows) {
+      expect({ raw, ...parseQuickTask(raw) }).toMatchObject({ raw, title, dueDate, dueTime, recurrence });
+    }
+  };
+
+  it('«каждого 10 числа» — повтор каждый месяц, срок — ближайший такой день', () => {
+    repeats([
+      ['Каждого 10 числа платить ипотеку', 'Платить ипотеку', '2026-09-10', null, monthly(10)],
+      ['платить за свет 20 числа каждого месяца', 'платить за свет', '2026-08-20', null, monthly(20)],
+      ['платить за свет до 20 числа каждого месяца', 'платить за свет', '2026-08-20', null, monthly(20)],
+      ['каждый месяц до 15 числа сдать показания', 'сдать показания', '2026-08-15', null, monthly(15)],
+      ['каждое 25 число аванс', 'аванс', '2026-08-25', null, monthly(25)],
+      ['каждого 10-го числа платить ипотеку', 'платить ипотеку', '2026-09-10', null, monthly(10)],
+      ['каждого 12 числа в 18:00 созвон', 'созвон', '2026-08-12', '18:00', monthly(12)],
     ]);
+  });
+
+  it('«каждого 31 числа» в коротком месяце — его последний день, как у самого повтора', () => {
+    vi.setSystemTime(new Date(2026, 8, 12, 12));
+    repeats([['каждого 31 числа отчёт', 'отчёт', '2026-09-30', null, monthly(31)]]);
+    vi.setSystemTime(new Date(2027, 1, 28, 12));
+    repeats([['каждого 30 числа отчёт', 'отчёт', '2027-02-28', null, monthly(30)]]);
   });
 
   it('запятая рядом с датой и временем не мешает', () => {
@@ -267,10 +286,65 @@ describe('быстрый ввод: русская грамматика', () => {
     expect(parseQuickTask('отчёт 30 числа').dueDate).toBe('2027-03-30');
   });
 
-  it('«каждый понедельник» остаётся в названии, срок — ближайший', () => {
-    check([
-      ['каждый понедельник полить цветы', 'каждый понедельник полить цветы', '2026-08-17', null],
-      ['каждую пятницу в 18:00 бассейн', 'каждую пятницу бассейн', '2026-08-14', '18:00'],
+  it('«каждый понедельник» — повтор каждую неделю, срок — ближайший', () => {
+    repeats([
+      ['Каждый понедельник вынести мусор', 'Вынести мусор', '2026-08-17', null, weekly(1)],
+      ['вынести мусор каждый понедельник', 'вынести мусор', '2026-08-17', null, weekly(1)],
+      ['в каждый понедельник полить цветы', 'полить цветы', '2026-08-17', null, weekly(1)],
+      ['каждую пятницу в 18:00 бассейн', 'бассейн', '2026-08-14', '18:00', weekly(5)],
+      ['каждое воскресенье звонить маме вечером !! #семья', 'звонить маме', '2026-08-16', '19:00', weekly(7)],
+      ['каждый вторник и четверг бассейн', 'бассейн', '2026-08-13', null, weekly(2, 4)],
+      ['зал каждый пн, ср, пт в 19', 'зал', '2026-08-14', '19:00', weekly(1, 3, 5)],
+      ['каждую среду и каждую пятницу йога', 'йога', '2026-08-14', null, weekly(3, 5)],
+      ['полить цветы каждый понедельник, потом вынести мусор', 'полить цветы, потом вынести мусор', '2026-08-17', null, weekly(1)],
+      ['врач, каждый понедельник, с Олей', 'врач, с Олей', '2026-08-17', null, weekly(1)],
+      ['каждый понедельник — планёрка', 'планёрка', '2026-08-17', null, weekly(1)],
+      ['утром каждый понедельник, зарядка', 'зарядка', '2026-08-17', '09:00', weekly(1)],
+      ['планёрка каждый понедельник, кроме праздников', 'планёрка, кроме праздников', '2026-08-17', null, weekly(1)],
+      ['каждый понедельник сдавать отчёт за пятницу', 'сдавать отчёт за пятницу', '2026-08-17', null, weekly(1)],
+      ['каждую пятницу закупить еду на выходные', 'закупить еду на выходные', '2026-08-14', null, weekly(5)],
+      ['каждый понедельник', 'каждый понедельник', '2026-08-17', null, weekly(1)],
+    ]);
+  });
+
+  it('обычная фраза повтора не получает', () => {
+    for (const raw of ['Каждый раз забываю ключи', 'полить цветы в понедельник', 'оплатить 10 числа', 'купить хлеб']) {
+      expect(parseQuickTask(raw).recurrence, raw).toBeNull();
+    }
+    expect(parseQuickTask('Каждый раз забываю ключи').title).toBe('Каждый раз забываю ключи');
+  });
+
+  // Повтор, которого не просили, хуже непоставленного: дело вернётся через неделю.
+  it('сомнительное «каждый …» остаётся в названии целиком, без повтора', () => {
+    const rows: [string, string][] = [
+      ['каждый третий вторник планёрка', '2026-08-18'],
+      ['каждую вторую среду бассейн', '2026-08-19'],
+      ['каждый последний четверг месяца отчёт', '2026-08-13'],
+      ['каждый вторник или четверг бассейн', '2026-08-13'],
+      ['каждый понедельник сентября йога', '2026-08-17'],
+      ['купить абонемент на каждый понедельник', '2026-08-17'],
+      ['не каждый понедельник пить кофе', '2026-08-17'],
+      ['заказать отчёт, который приходит каждый понедельник', '2026-08-17'],
+      ['каждый понедельник, кроме праздников, планёрка', '2026-08-17'],
+      ['в понедельник и каждую пятницу йога', '2026-08-14'],
+      ['каждый понедельник планёрка, в среду врач', '2026-08-17'],
+      ['каждый понедельник планёрка и в среду врач', '2026-08-17'],
+      ['каждого 10 числа платить ипотеку, в пятницу врач', '2026-09-10'],
+      ['каждого 10 числа и каждого 25 числа зарплата', '2026-09-10'],
+      ['каждого 10 и 25 числа зарплата', '2026-08-25'],
+      ['10 и 25 числа каждого месяца зарплата', '2026-08-25'],
+      ['25 числа каждый сдаёт по 500 рублей', '2026-08-25'],
+      ['у каждого 10 числа зарплата', '2026-09-10'],
+      ['каждое 1 сентября покупать цветы', '2026-09-01'],
+    ];
+    for (const [raw, dueDate] of rows) {
+      expect({ raw, ...parseQuickTask(raw) }).toMatchObject({ title: raw, dueDate, recurrence: null });
+    }
+    // У дней свой час — одной задачей это не повторить.
+    repeats([
+      ['каждую среду в 19 и каждую пятницу в 20 йога', 'каждую среду и каждую пятницу в 20 йога', '2026-08-19', '19:00', null],
+      ['каждый понедельник в 10 и в 15 планёрка', 'каждый понедельник и в 15 планёрка', '2026-08-17', '10:00', null],
+      ['завтра начать бегать каждый понедельник', 'начать бегать каждый понедельник', '2026-08-13', null, null],
     ]);
   });
 
@@ -356,7 +430,7 @@ describe('быстрый ввод: второй разбор 1.111.0', () => {
   });
 
   it('«каждый вторник и четверг» — ближайший из дней', () => {
-    rows([['Каждый вторник и четверг бассейн', 'Каждый вторник и четверг бассейн', '2026-08-13', null]]);
+    rows([['Каждый вторник и четверг бассейн', 'Бассейн', '2026-08-13', null]]);
   });
 
   it('слово из программирования рядом с днём недели не роняет разбор', () => {
@@ -421,7 +495,7 @@ describe('быстрый ввод: третий разбор 1.111.0', () => {
       ['зал в среду в 19:00 и пятницу', 'зал в среду и пятницу', '2026-08-14', '19:00'],
       ['в среду #спорт и в пятницу зал', 'в среду и в пятницу зал', '2026-08-14', null],
       ['в среду  и в пятницу зал', 'в среду и в пятницу зал', '2026-08-14', null],
-      ['каждый вторник в 18 и четверг бассейн', 'каждый вторник и четверг бассейн', '2026-08-13', '18:00'],
+      ['каждый вторник в 18 и четверг бассейн', 'бассейн', '2026-08-13', '18:00'],
     ]);
   });
 
@@ -1026,7 +1100,6 @@ describe('быстрый ввод: английская грамматика', (
       ['call in an hour', 'call', '2026-08-12', '13:00'],
       ['Tomorrow at 10 call mom', 'Call mom', '2026-08-13', '10:00'],
       ['tomorrow at 10 sales call', 'sales call', '2026-08-13', '10:00'],
-      ['every monday water plants', 'every monday water plants', '2026-08-17', null],
     ];
     for (const [raw, title, dueDate, dueTime] of rows) {
       expect({ raw, ...parseQuickTask(raw) }).toMatchObject({ raw, title, dueDate, dueTime });
@@ -1038,7 +1111,6 @@ describe('быстрый ввод: английская грамматика', (
       ['Meet at 7 James', 'Meet James', '2026-08-12', '07:00'],
       ['Pick up at 5 kids', 'Pick up kids', '2026-08-12', '17:00'],
       ['Pay by the 10th of June', 'Pay', '2027-06-10', null],
-      ['Pay rent by the 10th of every month', 'Pay rent by the 10th of every month', '2026-09-10', null],
       ['buy the 5th of the series', 'buy the 5th of the series', null, null],
       ['Run 5 km in 30 minutes', 'Run 5 km in 30 minutes', null, null],
       ['Read 20 pages in 2 hours', 'Read 20 pages in 2 hours', null, null],
@@ -1059,6 +1131,29 @@ describe('быстрый ввод: английская грамматика', (
     for (const [raw, title, dueDate, dueTime] of rows) {
       expect({ raw, ...parseQuickTask(raw) }).toMatchObject({ raw, title, dueDate, dueTime });
     }
+  });
+
+  it('«every monday», «the 10th of every month» — повтор, сомнительное — словами', () => {
+    const monday = { type: 'weekly', interval: 1, weekdays: [1] };
+    const tenth = { type: 'monthly', interval: 1, dayOfMonth: 10 };
+    const rows: [string, string, string, string | null, object | null][] = [
+      ['Every monday water plants', 'Water plants', '2026-08-17', null, monday],
+      ['standup every monday at 10', 'standup', '2026-08-17', '10:00', monday],
+      ['dentist at 10 every monday, with Ann', 'dentist, with Ann', '2026-08-17', '10:00', monday],
+      ['on every monday, water plants', 'water plants', '2026-08-17', null, monday],
+      ['every friday prep for monday', 'prep for monday', '2026-08-14', null, { ...monday, weekdays: [5] }],
+      ['Pay rent by the 10th of every month', 'Pay rent', '2026-09-10', null, tenth],
+      ['the 10th of each month pay rent', 'pay rent', '2026-09-10', null, tenth],
+      ['every other monday water plants', 'every other monday water plants', '2026-08-17', null, null],
+      ['every monday and thursday swim', 'every monday and thursday swim', '2026-08-17', null, null],
+      ['every monday standup, on friday dentist', 'every monday standup, on friday dentist', '2026-08-17', null, null],
+      ['every monday of september yoga', 'every monday of september yoga', '2026-08-17', null, null],
+      ['not every monday is bad', 'not every monday is bad', '2026-08-17', null, null],
+    ];
+    for (const [raw, title, dueDate, dueTime, recurrence] of rows) {
+      expect({ raw, ...parseQuickTask(raw) }).toMatchObject({ raw, title, dueDate, dueTime, recurrence });
+    }
+    expect(parseQuickTask('every time I forget keys')).toMatchObject({ title: 'every time I forget keys', dueDate: null, recurrence: null });
   });
 
   it('«look at 3 laptops», «sell at 20 dollars» — не час', () => {
@@ -1137,6 +1232,15 @@ describe('подсказка разбора (describeParsed)', () => {
     setLang('en');
     expect(describeParsed(parseQuickTask('buy milk dec 31'))).toBe('December 31');
     expect(describeParsed(parseQuickTask('trip from sep 28 to oct 3'))).toMatch(/^September/);
+  });
+
+  it('повтор виден до сохранения', () => {
+    expect(describeParsed(parseQuickTask('каждый понедельник вынести мусор'))).toBe('17 августа, пн · каждую неделю');
+    expect(describeParsed(parseQuickTask('каждый вторник и четверг в 18 бассейн'))).toBe('завтра, чт · в 18:00 · каждую неделю по Вт, Чт');
+    expect(describeParsed(parseQuickTask('каждого 10 числа платить ипотеку'))).toBe('10 сентября · каждый месяц 10-го числа');
+    setLang('en');
+    expect(describeParsed(parseQuickTask('every monday water plants'))).toBe('August 17, Mon · every week');
+    expect(describeParsed(parseQuickTask('pay rent by the 10th of every month'))).toBe('September 10 · every month on day 10');
   });
 
   it('нечего показать — null', () => {
