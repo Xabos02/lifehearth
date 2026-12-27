@@ -39,6 +39,9 @@ interface Part {
  *  а не копия: у копии пропали бы выбор в списках и кадр камеры, а фотографии
  *  могли бы мигнуть, пока декодируются заново. */
 export function leave(root: HTMLElement, parts: Part[]) {
+  // Системное «назад» анимирует сам Safari (см. ScreenEntrance в App.tsx): слой
+  // уходит вместе с экраном, а не выезжает поверх прежнего.
+  if (window.event?.type === 'popstate') return;
   const slot = document.createComment('');
   root.before(slot);
   const scrolled = [...root.querySelectorAll('*')]
@@ -61,10 +64,12 @@ export function leave(root: HTMLElement, parts: Part[]) {
     // fill: иначе между концом движения и уборкой узла мелькнёт кадр на месте.
     const play = ({ el, from, to, timing }: Part) =>
       el.animate([from, to], { duration: MS, easing: EASE, ...timing, fill: 'forwards' });
-    const last = reducedMotion()
-      ? play({ el: root, from: { opacity: 1 }, to: { opacity: 0 } })
-      : parts.map(play).at(-1)!;
-    last.onfinish = () => root.remove();
+    const calm = reducedMotion();
+    // Гаснет там, где стоял: форма, закрытая не сразу, уже вернула панель наверх.
+    if (calm) for (const p of parts) Object.assign(p.el.style, p.from);
+    const running = calm ? [play({ el: root, from: { opacity: 1 }, to: { opacity: 0 } })] : parts.map(play);
+    // Все, а не последнюю: брошенная панель уходит раньше, чем гаснет затемнение.
+    void Promise.all(running.map((a) => a.finished)).then(() => root.remove());
   });
 }
 
@@ -75,26 +80,19 @@ export interface NavState {
 }
 
 /** Новый экран встаёт на место: глубже — справа, назад — слева. Прежний просто
- *  сменяется: держать два длинных списка ради 200 мс старому телефону дорого. */
+ *  сменяется: держать два длинных списка ради 200 мс старому телефону дорого.
+ *
+ *  Пока на el есть transform, всё прибитое внутри (position: fixed) считает края
+ *  от него и ездит вместе с лентой. Поэтому «+» живёт в каркасе, а не в экране
+ *  (Fab.tsx), и новому прибитому элементу место там же. */
 export function enterScreen(el: HTMLElement, back: boolean) {
   if (reducedMotion()) return;
   for (const a of el.getAnimations()) a.cancel();
-  // Пока на el есть transform, прибитое внутри (position: fixed — «+», панель
-  // редактора заметки) считает края от него, а не от экрана телефона: «+»
-  // вставал на высоту таб-бара выше и в конце падал. Поэтому на время движения
-  // рамка el дотягивается до краёв каркаса, а содержимое остаётся где было.
-  const reach = (top: number, bottom: number) => {
-    el.style.padding = top || bottom ? `${top}px 0 ${bottom}px` : '';
-    el.style.margin = top || bottom ? `${-top}px 0 ${-bottom}px` : '';
-  };
-  reach(0, 0);
-  const top = el.offsetTop;
-  reach(top, el.offsetParent!.clientHeight - top - el.offsetHeight);
   el.animate(
     [
       { transform: `translateX(${back ? -SCREEN_SHIFT : SCREEN_SHIFT}px)`, opacity: 0 },
       { transform: 'none', opacity: 1 },
     ],
     { duration: MS, easing: EASE },
-  ).onfinish = () => reach(0, 0);
+  );
 }

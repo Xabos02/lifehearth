@@ -74,7 +74,7 @@ test('фокус клавиатуры видно даже там, где обв�
 // когда её вели пальцем. Мерим не «есть ли анимация», а где слой стоит в каждом
 // кадре: мигание — это кадр, в котором он не там, где был палец.
 
-type Frame = { x: number; y: number; opacity: number };
+type Frame = { x: number; y: number; opacity: number; scroll: number; ms: number };
 
 /** Писать положение элемента каждый кадр, пока он есть в документе. */
 async function record(page: Page, selector: string) {
@@ -87,7 +87,8 @@ async function record(page: Page, selector: string) {
         const r = el.getBoundingClientRect();
         let opacity = 1;
         for (let n: Element | null = el; n; n = n.parentElement) opacity *= Number(getComputedStyle(n).opacity);
-        log.push({ x: r.left, y: r.top, opacity });
+        const ms = Math.max(0, ...el.getAnimations().map((a) => Number(a.effect!.getComputedTiming().duration)));
+        log.push({ x: r.left, y: r.top, opacity, scroll: el.scrollTop, ms });
       }
       requestAnimationFrame(tick);
     };
@@ -118,18 +119,26 @@ async function openTaskSheet(page: Page) {
   });
 }
 
+/** Дождаться, пока всё доедет. */
+const settled = (page: Page) =>
+  page.waitForFunction(() => document.getAnimations().every((a) => a.playState !== 'running'));
+
 const rising = (ys: number[]) => ys.every((y, i) => i === 0 || y >= ys[i - 1] - 0.5);
 
 test.describe('уход слоя', () => {
   test('шторка по крестику уезжает вниз, а не пропадает', async ({ page }) => {
     await openApp(page, '/tasks');
     const top = await openTaskSheet(page);
+    await page.locator(PANEL).evaluate((el) => el.scrollTo(0, 60));
     await record(page, PANEL);
     await page.getByRole('button', { name: 'Закрыть', exact: true }).click();
     await expect(title(page)).toHaveCount(0);
 
-    const ys = (await frames(page)).map((f) => f.y);
+    const log = await frames(page);
+    const ys = log.map((f) => f.y);
     expect(rising(ys), `панель дёрнулась вверх: ${ys}`).toBe(true);
+    expect(log.map((f) => f.scroll).filter((y) => y !== 60), 'форма перемоталась на ходу').toEqual([]);
+    expect(Math.max(...log.map((f) => f.ms)), 'уходит дольше 200 мс').toBeLessThanOrEqual(200);
     const height = page.viewportSize()!.height;
     expect(ys.at(-1), 'панель пропала, не уехав').toBeGreaterThan(top + (height - top) * 0.6);
   });
@@ -177,6 +186,58 @@ test.describe('уход слоя', () => {
     await expect(page.getByRole('heading', { name: 'Что создать?' })).toBeVisible();
   });
 
+  test('второй тап по «Сохранить» уходящей шторки ничего не записывает', async ({ page }) => {
+    // Замок от двойного тапа у форм снимается вместе с закрытием: прими панель
+    // нажатие на ходу — занятие записалось бы дважды.
+    await openApp(page, '/tasks');
+    await openTaskSheet(page);
+    await title(page).fill('Купить хлеб');
+    await slowMotion(page, 0.02);
+    const save = page.getByRole('button', { name: 'Сохранить', exact: true });
+    const box = (await save.boundingBox())!;
+    const at = [box.x + 40, box.y + box.height / 2] as const;
+    await page.mouse.click(...at);
+    await page.waitForTimeout(60);
+    // Кнопка ещё на экране почти там же — и всё-таки нажать её уже нельзя.
+    const under = await page.evaluate(([x, y]) => document.elementFromPoint(x, y)?.closest('[data-leaving]') ?? null, at);
+    expect(under).toBeNull();
+    await page.mouse.click(...at);
+    await page.locator(PANEL).getByText('Сохранить', { exact: true }).evaluate((b) => (b.closest('button') as HTMLElement).click());
+    await page.waitForTimeout(300);
+    expect(
+      await page.evaluate(async () => {
+        const { db } = await import('/src/db/db.ts');
+        return (await db.tasks.toArray()).filter((t) => t.title === 'Купить хлеб').length;
+      }),
+    ).toBe(1);
+  });
+
+  test('Escape, пока верхняя шторка уходит, закрывает нижнюю', async ({ page }) => {
+    await openApp(page, '/more/health');
+    await page.getByRole('button', { name: 'Отметить тренировку' }).click();
+    await page.getByRole('button', { name: 'Из шаблона' }).click();
+    await expect(page.getByRole('dialog', { name: 'Шаблоны тренировок' })).toBeVisible();
+    await slowMotion(page, 0.02);
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('dialog', { name: 'Шаблоны тренировок' })).toHaveCount(0);
+    await expect(page.locator(PANEL), 'проверка пустая: верхняя уже ушла').toHaveCount(2);
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+  });
+
+  test('боковая шторка уходит влево', async ({ page }) => {
+    await openApp(page, '/notes');
+    await page.getByRole('button', { name: 'Папки', exact: true }).click();
+    const drawer = page.locator('[class*="animate-drawer-in"]');
+    await drawer.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
+    await record(page, '[class*="animate-drawer-in"]');
+    await page.keyboard.press('Escape');
+    await expect(drawer).toHaveCount(0);
+    const log = await frames(page);
+    expect(log.at(-1)!.x).toBeLessThan(-150);
+    expect(new Set(log.map((f) => f.y)).size, 'поехала и вниз').toBe(1);
+  });
+
   test('шторка открывается и закрывается двадцать раз подряд', async ({ page }) => {
     test.slow();
     await openApp(page, '/tasks');
@@ -203,6 +264,60 @@ test.describe('уход слоя', () => {
     const log = await frames(page);
     expect(log.map((f) => f.y).filter((y) => Math.abs(y - top) > 0.5)).toEqual([]);
     expect(log.at(-1)!.opacity, 'пропала сразу, а не погасла').toBeLessThan(0.5);
+  });
+
+  test('при «Уменьшении движения» смахнутая шторка гаснет там, где её отпустили', async ({ page }) => {
+    // «Шаблоны» закрываются не сразу, а спросив себя о несохранённом: к уходу
+    // панель уже получала исходное место и прыгала наверх.
+    await openApp(page, '/more/health');
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.getByRole('button', { name: 'Отметить тренировку' }).click();
+    await page.getByRole('button', { name: 'Из шаблона' }).click();
+    const sheet = page.getByRole('dialog', { name: 'Шаблоны тренировок' });
+    await expect(sheet.getByText('Шаблонов пока нет.')).toBeVisible(); // список приходит из базы и двигает шапку
+    await sheet.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
+    const grip = (await sheet.locator('.cursor-grab').boundingBox())!;
+    const at = { x: grip.x + 40, y: grip.y + grip.height / 2 };
+    await page.mouse.move(at.x, at.y);
+    await page.mouse.down();
+    await page.mouse.move(at.x, at.y + 132, { steps: 10 });
+    await sheet.evaluate((el) => el.setAttribute('data-thrown', ''));
+    await record(page, '[data-thrown]');
+    await page.mouse.up();
+    await expect(page.locator('[data-thrown]')).toHaveCount(0);
+
+    const log = await frames(page);
+    expect(log.at(-1)!.opacity, 'пропала сразу, а не погасла').toBeLessThan(0.5);
+    const ys = log.map((f) => f.y);
+    expect(Math.max(...ys) - Math.min(...ys), `панель сдвинулась: ${ys}`).toBeLessThan(1);
+  });
+
+  test('после броска затемнение догорает, а не обрывается', async ({ page }) => {
+    await openApp(page, '/tasks');
+    await page.getByRole('button', { name: 'Добавить', exact: true }).click();
+    const sheet = page.getByRole('dialog', { name: 'Что создать?' });
+    await sheet.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
+    const grip = (await sheet.locator('.cursor-grab').boundingBox())!;
+    const at = { x: grip.x + 40, y: grip.y + grip.height / 2 };
+    await page.mouse.move(at.x, at.y);
+    await page.mouse.down();
+    // До самого низа: панели остаются считаные пиксели, и уходит она куда быстрее затемнения.
+    await page.mouse.move(at.x, page.viewportSize()!.height - 4, { steps: 4 });
+    await record(page, '[class*="bg-black/60"]');
+    await sheet.evaluate((el) => {
+      const seen: number[] = [];
+      (window as unknown as { __ms: number[] }).__ms = seen;
+      const tick = () => {
+        for (const a of el.getAnimations()) seen.push(Number(a.effect!.getComputedTiming().duration));
+        requestAnimationFrame(tick);
+      };
+      requestAnimationFrame(tick);
+    });
+    await page.mouse.up();
+    await expect(page.locator(PANEL)).toHaveCount(0);
+    expect((await frames(page)).at(-1)!.opacity).toBeLessThan(0.15);
+    const ms = await page.evaluate(() => (window as unknown as { __ms: number[] }).__ms);
+    expect(Math.min(...ms), 'бросок не в счёт: панель ушла обычным ходом').toBeLessThan(150);
   });
 
   test('всплывающая строка уходит вниз', async ({ page }) => {
@@ -235,12 +350,12 @@ test.describe('смена экрана', () => {
   }
 
   /** Где стоял заголовок нового экрана в каждом кадре, пока он вставал на место. */
-  async function headingPath(page: Page, name: string, go: () => Promise<void>) {
-    await record(page, `${HEADING}`);
+  async function headingPath(page: Page, name: string | RegExp, go: () => Promise<void>) {
+    await record(page, HEADING);
     const before = (await frames(page)).length;
     await go();
     await expect(page.getByRole('heading', { name, level: 1 })).toBeVisible();
-    await page.waitForFunction(() => document.getAnimations().every((a) => a.playState !== 'running'));
+    await settled(page);
     const rest = (await page.locator(HEADING).boundingBox())!.x;
     return (await frames(page)).slice(before).map((f) => Math.round(f.x - rest));
   }
@@ -255,21 +370,122 @@ test.describe('смена экрана', () => {
 
     const tab = await headingPath(page, 'Задачи', () => page.locator('nav [data-tab="tasks"]').click());
     expect(tab.filter((x) => x !== 0)).toEqual([]);
+
+    // Системное «назад» анимирует сам Safari — второго проезда быть не должно.
+    const system = await headingPath(page, 'Ещё', () => page.evaluate(() => history.back()));
+    expect(system.filter((x) => x !== 0)).toEqual([]);
   });
 
-  test('кнопка «+» на переходе не прыгает по высоте', async ({ page }) => {
-    // Пока экран едет, прибитое внутри него считает края от экрана, а не от
-    // телефона: без поправки «+» вставал на высоту таб-бара выше и падал.
+  test('наверх не стрелкой — тоже слева', async ({ page }) => {
+    await openApp(page, '/share?title=Рецепт');
+    const up = await headingPath(page, /^Сегодня/, () => page.getByRole('button', { name: 'Закрыть', exact: true }).click());
+    expect(Math.min(...up), `${up}`).toBeLessThan(-8);
+
+    // И подменой адреса: материал удалили — открылся список.
+    await openApp(page, '/more/learning');
+    const item = (deletedAt: string | null) =>
+      page.evaluate(async (deletedAt) => {
+        const { db } = await import('/src/db/db.ts');
+        const at = new Date().toISOString();
+        await db.learningItems.put({
+          id: 'l', createdAt: at, updatedAt: at, deletedAt, title: 'Повесть', author: '', kind: 'book', status: 'inProgress',
+          goalId: null, progressUnit: 'pages', progressTarget: 100, progressCurrent: 0, notes: '', startedAt: null, finishedAt: null,
+        } as never);
+      }, deletedAt);
+    await item(null);
+    await page.getByText('Повесть', { exact: true }).click();
+    await expect(page.getByRole('heading', { name: 'Повесть', level: 1 })).toBeVisible();
+    await settled(page);
+    const list = await headingPath(page, 'Обучение', () => item(new Date().toISOString()));
+    expect(Math.min(...list), `${list}`).toBeLessThan(-8);
+  });
+
+  test('первое сохранение новой заметки экран не двигает', async ({ page }) => {
+    // Адрес меняется под тем же экраном, посреди набора.
+    await openApp(page, '/notes');
+    await page.getByRole('button', { name: 'Добавить', exact: true }).click();
+    await page.locator('.note-editor').click();
+    await settled(page);
+    await page.evaluate(() => {
+      const moved: string[] = [];
+      (window as unknown as { __moved: string[] }).__moved = moved;
+      const animate = Element.prototype.animate;
+      Element.prototype.animate = function (...a: Parameters<typeof animate>) {
+        moved.push(JSON.stringify(a[0]));
+        return animate.apply(this, a);
+      };
+    });
+    await page.keyboard.type('Список дел');
+    await expect(page).toHaveURL(/\/notes\/(?!new)[^/]+$/);
+    await page.waitForTimeout(100);
+    expect(await page.evaluate(() => (window as unknown as { __moved: string[] }).__moved)).toEqual([]);
+  });
+
+  test('кнопка «+» на переходе стоит, даже если лента прокручивается', async ({ page }) => {
+    // Прибитое внутри едущего экрана считает края от него и уезжает с лентой:
+    // открытое из поиска место прокручивало список, и «+» пропадал с экрана.
     await openHome(page);
-    await record(page, '#app-scroll button[aria-label="Отметить тренировку"]');
+    await page.evaluate(() => {
+      const at: { heading: number; plus: number }[] = [];
+      (window as unknown as { __plus: typeof at }).__plus = at;
+      const tick = () => {
+        const plus = document.querySelector('[aria-label="Отметить тренировку"]');
+        const heading = document.querySelector('#app-scroll h1');
+        if (plus && heading) {
+          at.push({ heading: heading.getBoundingClientRect().left, plus: plus.getBoundingClientRect().top });
+          document.getElementById('app-scroll')!.scrollTop = 40;
+        }
+        requestAnimationFrame(tick);
+      };
+      requestAnimationFrame(tick);
+    });
+    await page.setViewportSize({ width: 393, height: 420 }); // чтобы ленте было куда листаться
     await page.getByRole('link', { name: /Здоровье/ }).click();
     await expect(page.getByRole('button', { name: 'Отметить тренировку' })).toBeVisible();
-    await page.waitForFunction(() => document.getAnimations().every((a) => a.playState !== 'running'));
+    await settled(page);
     await page.waitForTimeout(100);
-    const log = await frames(page);
-    expect(Math.max(...log.map((f) => f.x)), 'проверка пустая: экран не ехал').toBeGreaterThan(log.at(-1)!.x + 1);
-    const ys = log.map((f) => f.y);
-    expect(Math.max(...ys) - Math.min(...ys)).toBeLessThan(1);
+    const log = await page.evaluate(() => (window as unknown as { __plus: { heading: number; plus: number }[] }).__plus);
+    expect(await page.evaluate(() => document.getElementById('app-scroll')!.scrollTop), 'лента не листалась').toBeGreaterThan(0);
+    expect(Math.max(...log.map((f) => f.heading)), 'экран не ехал').toBeGreaterThan(log.at(-1)!.heading + 1);
+    const ys = log.map((f) => f.plus);
+    expect(Math.max(...ys) - Math.min(...ys), `«+» ездил: ${ys}`).toBeLessThan(1);
+  });
+
+  test('чат ИИ въезжает как все: каркас вбок не уводит', async ({ page }) => {
+    // scrollIntoView при открытии крутил всех предков, а экран в этот миг сдвинут.
+    await openHome(page);
+    await page.evaluate(() => {
+      const log: number[] = [];
+      (window as unknown as { __left: number[] }).__left = log;
+      const sc = document.getElementById('app-scroll')!;
+      const tick = () => {
+        log.push(sc.scrollLeft);
+        requestAnimationFrame(tick);
+      };
+      requestAnimationFrame(tick);
+    });
+    const path = await headingPath(page, 'Новый чат', () => page.getByRole('link', { name: /^ИИ/ }).click());
+    expect(Math.max(...path), 'экран не ехал').toBeGreaterThan(8);
+    expect(Math.max(...(await page.evaluate(() => (window as unknown as { __left: number[] }).__left)))).toBe(0);
+  });
+
+  test('системное «назад» с открытой шторкой: она уходит вместе с экраном', async ({ page }) => {
+    await openHome(page);
+    await page.locator('nav [data-tab="tasks"]').click();
+    await openTaskSheet(page);
+    await page.evaluate((sel) => {
+      const seen: string[] = [];
+      (window as unknown as { __seen: string[] }).__seen = seen;
+      const tick = () => {
+        if (location.pathname === '/home' && document.querySelector(sel)) seen.push('шторка поверх прежнего экрана');
+        requestAnimationFrame(tick);
+      };
+      requestAnimationFrame(tick);
+      history.back();
+    }, PANEL);
+    await expect(page.getByRole('heading', { name: 'Ещё', level: 1 })).toBeVisible();
+    await page.waitForTimeout(300);
+    expect(await page.evaluate(() => (window as unknown as { __seen: string[] }).__seen)).toEqual([]);
   });
 
   test('при «Уменьшении движения» экран не едет', async ({ page }) => {

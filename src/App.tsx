@@ -96,10 +96,11 @@ function ScrollReset() {
 /** Обёртка экрана: на переходе новый экран встаёт на место с той стороны, куда
  *  человек идёт, — глубже справа, назад слева.
  *
- *  Едет только переход, сделанный в самом приложении (PUSH). Системное «назад»
- *  (POP) — нет: на iPhone это жест от края, и его уже анимирует сам Safari —
- *  экран проехал бы дважды. Подмена адреса (REPLACE: автосохранение новой
- *  заметки, перенаправления) экран не меняет. */
+ *  Едет только переход, сделанный в самом приложении. Системное «назад» (POP) —
+ *  нет: на iPhone это жест от края, и его уже анимирует сам Safari — экран
+ *  проехал бы дважды. Подмена адреса (REPLACE) едет, только если увела наверх
+ *  (удалили материал — открылся список): автосохранение новой заметки меняет
+ *  адрес под тем же экраном. */
 function ScreenEntrance({ children }: { children: ReactNode }) {
   const ref = useRef<HTMLDivElement>(null);
   const { pathname, search, state } = useLocation();
@@ -111,9 +112,11 @@ function ScreenEntrance({ children }: { children: ReactNode }) {
     const was = prev.current;
     prev.current = here;
     const nav = (state as NavState | null)?.nav;
-    if (was === here || type !== 'PUSH' || nav === 'tab') return;
-    // Второе условие — уход из кода: удалили заметку, и открылся список.
-    enterScreen(ref.current!, nav === 'back' || was.startsWith(`${here}/`));
+    // Наверх ведёт не только стрелка: «Закрыть», удаление заметки, плитка «Чат»
+    // в карточке группы. Адрес родителя — начало адреса ребёнка.
+    const back = nav === 'back' || was.startsWith(here);
+    if (was === here || nav === 'tab' || type === 'POP' || (type === 'REPLACE' && !back)) return;
+    enterScreen(ref.current!, back);
   }, [here, state, type]);
   return (
     <div ref={ref} className="flex min-h-0 flex-1 flex-col">
