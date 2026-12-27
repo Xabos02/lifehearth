@@ -88,10 +88,8 @@ export function overrideFor(
   start: LocalDate,
   overrides: CycleOverride[],
 ): CycleOverride | undefined {
-  return (
-    overrides.find((o) => o.startDate === start) ??
-    overrides.find((o) => Math.abs(daysBetween(o.startDate, start)) <= 7)
-  );
+  const away = (o: CycleOverride) => Math.abs(daysBetween(o.startDate, start));
+  return overrides.filter((o) => away(o) <= 7).sort((a, b) => away(a) - away(b))[0];
 }
 
 interface PeriodRun {

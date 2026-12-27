@@ -1,13 +1,15 @@
 // «Не считать этот цикл» и свои симптомы: что остаётся в базе после записи.
 
 import 'fake-indexeddb/auto';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { db } from '../../db/db';
 import type { CycleDayLog } from '../../db/cycleTypes';
 import { addDaysKey } from '../dates';
+import { setLang } from '../i18n';
 import {
   addCustomSymptom,
   ensureCycleSetup,
+  deleteDay,
   putDay,
   putOverride,
   rebuildCycles,
@@ -82,9 +84,20 @@ describe('«не считать этот цикл»', () => {
     // Правка у цикла одна: прежняя не осталась лежать под старой датой.
     expect((await db.cycleOverrides.toArray()).map((o) => o.startDate)).toEqual([earlier]);
   });
+
+  it('решение остаётся и когда первый день сняли, и когда дописали несколько', async () => {
+    const starts = await seed('2026-03-12', [28, 28, 44, 28]);
+    await putOverride(starts[2], { excluded: 1 });
+    await deleteDay(starts[2]);
+    expect(await marked()).toEqual([addDaysKey(starts[2], 1)]);
+    for (const i of [0, -1, -2, -3]) await putDay(addDaysKey(starts[2], i), { bleeding: 'light' });
+    expect(await marked()).toEqual([addDaysKey(starts[2], -3)]);
+  });
 });
 
 describe('свои симптомы', () => {
+  afterEach(() => setLang('ru'));
+
   it('свой симптом встаёт в конец, а встроенные заводятся, даже если справочник был пуст', async () => {
     const own = await addCustomSymptom('  Звон  в ушах ');
     expect(own).toMatchObject({ label: 'Звон в ушах', group: 'custom', builtIn: false, enabled: true });
@@ -98,6 +111,10 @@ describe('свои симптомы', () => {
     const [own, twice] = await Promise.all([addCustomSymptom('Звон в ушах'), addCustomSymptom('звон в ушах')]);
     expect(twice.key).toBe(own.key);
     expect((await addCustomSymptom('усталость')).key).toBe('fatigue');
+    // Сверяем с тем, что на экране: в английском интерфейсе это Fatigue.
+    setLang('en');
+    expect((await addCustomSymptom('Fatigue')).key).toBe('fatigue');
+    setLang('ru');
 
     await setSymptomEnabled(own.key, false);
     expect((await addCustomSymptom('Звон в ушах')).key).toBe(own.key);

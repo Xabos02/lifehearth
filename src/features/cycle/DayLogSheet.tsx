@@ -8,7 +8,7 @@ import { Field, Input, Textarea } from '../../components/ui/Input';
 import { db } from '../../db/db';
 import type { BleedingLevel, Severity, SymptomEntry } from '../../db/cycleTypes';
 import { addCustomSymptom, deleteDay, putDay } from '../../lib/cycle/cycleRepo';
-import { SYMPTOM_GROUP_LABELS, SYMPTOM_LABEL_MAX, symptomLabel } from '../../lib/cycle/symptoms';
+import { findSymptom, SYMPTOM_GROUP_LABELS, SYMPTOM_LABEL_MAX, symptomLabel } from '../../lib/cycle/symptoms';
 import { formatRu } from '../../lib/dates';
 import { t } from '../../lib/i18n';
 import { ICON } from '../../components/ui/icons';
@@ -107,12 +107,11 @@ function DayLogForm({ date, onClose }: { date: string; onClose: () => void }) {
   async function addOwn(): Promise<SymptomEntry[]> {
     if (!ownLabel?.trim()) return currentSymptoms;
     const { key, scale } = await addCustomSymptom(ownLabel);
-    const next = entryFor(key)
-      ? currentSymptoms
-      : [...currentSymptoms, scale === 'severity' ? { key, severity: 1 as const } : { key }];
-    setSymptoms(next);
+    const mark = (list: SymptomEntry[]) =>
+      list.some((s) => s.key === key) ? list : [...list, scale === 'severity' ? { key, severity: 1 as const } : { key }];
+    setSymptoms((prev) => mark(prev ?? currentSymptoms));
     setOwnLabel(null);
-    return next;
+    return mark(currentSymptoms);
   }
 
   async function save() {
@@ -248,6 +247,13 @@ function DayLogForm({ date, onClose }: { date: string; onClose: () => void }) {
                   {t('Добавить')}
                 </Button>
               </form>
+            )}
+            {/* Встроенный отметится в своей группе выше, за краем экрана: без
+                строки «Добавить» выглядело бы как потерянное название. */}
+            {g === 'custom' && ownLabel && findSymptom(symptomDefs ?? [], ownLabel)?.enabled && (
+              <p className="mt-1.5 px-1 text-sm text-lh-text-secondary" role="status">
+                {t('Такой симптом уже есть — «Добавить» отметит его')}
+              </p>
             )}
           </Group>
         ))}

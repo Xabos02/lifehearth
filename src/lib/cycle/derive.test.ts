@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { cycleDayFor, daysBetween, deriveCycles, findPeriodRuns } from './derive';
+import { cycleDayFor, daysBetween, deriveCycles, findPeriodRuns, overrideFor } from './derive';
 import type { BleedingLevel, CycleDayLog, CycleEpisode } from '../../db/cycleTypes';
 import { MENSTRUAL_LEVELS } from '../../db/cycleTypes';
 
@@ -248,6 +248,14 @@ describe('deriveCycles', () => {
       now: NOW,
     });
     expect(far[0].excluded).toBe(0);
+  });
+
+  it('из двух правок рядом с началом берётся ближайшая', () => {
+    // После «Снова считать» строка остаётся пустой, и соседней она не помеха.
+    const at = (startDate: string, excluded?: 1) => ({ startDate, excluded, createdAt: NOW, updatedAt: NOW });
+    const overrides = [at('2026-01-23'), at('2026-01-30', 1)];
+    expect(overrideFor('2026-01-29', overrides)?.excluded).toBe(1);
+    expect(overrideFor('2026-01-24', overrides)?.excluded).toBeUndefined();
   });
 
   it('исключает циклы, пересекающиеся с эпизодом', () => {

@@ -112,6 +112,24 @@ test('свой симптом: добавить, переименовать, у�
   await save.click();
   await expect(day).toHaveCount(0);
 
+  // Встроенный под своим именем не двоится: прежняя степень и соседние
+  // несохранённые отметки на месте.
+  await today.click();
+  for (let i = 0; i < 3; i++) await own('Усталость').click();
+  await day.getByRole('button', { name: '+ Свой симптом', exact: true }).click();
+  await day.getByLabel('Название симптома').fill('усталость');
+  await expect(day.getByText('Такой симптом уже есть — «Добавить» отметит его')).toBeVisible();
+  await day.getByRole('button', { name: 'Добавить', exact: true }).click();
+  await expect(own('Усталость')).toHaveCount(1);
+  await expect(own('Усталость')).toContainText('сильно');
+  await expect(own('Сладкое')).toHaveAttribute('aria-pressed', 'true');
+  await save.click();
+  await expect(day).toHaveCount(0);
+  expect(await page.evaluate(async (d) => {
+    const { db } = await import('/src/db/db.ts');
+    return (await db.cycleDays.get(d))?.symptoms?.map((s) => [s.key.split('_')[0], s.severity]);
+  }, TODAY)).toEqual([['custom', 1], ['custom', 1], ['fatigue', 3]]);
+
   // Опечатка исправляется в настройках раздела — и в прошлых отметках тоже.
   await page.getByRole('link', { name: 'Настройки раздела' }).click();
   await page.getByRole('button', { name: 'Звон в ушх', exact: true }).click();
@@ -127,6 +145,14 @@ test('свой симптом: добавить, переименовать, у�
   await page.getByTestId('confirm-sheet').getByRole('button', { name: 'Убрать симптом', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Звон в ушах', exact: true })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Сладкое', exact: true })).toBeVisible();
+
+  // Имя убранного занято: под ним — прежние отметки, и двух одинаковых строк
+  // в отчёте быть не должно.
+  await page.getByRole('button', { name: 'Сладкое', exact: true }).click();
+  await page.getByLabel('Название', { exact: true }).fill('звон в ушах');
+  await expect(page.getByText(/Такой симптом убран раньше/)).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Сохранить', exact: true })).toBeDisabled();
+  await page.keyboard.press('Escape');
 
   // В новом дне его больше нет, а в отмеченном он виден и снимается; отчёт
   // называет его новым именем, а не ключом из базы.

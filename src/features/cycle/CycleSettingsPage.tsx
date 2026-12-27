@@ -321,7 +321,7 @@ function SymptomSheet({
 }) {
   const [label, setLabel] = useState(symptom.label);
   const same = findSymptom(defs, label);
-  const taken = same !== undefined && same.key !== symptom.key && same.enabled;
+  const taken = same !== undefined && same.key !== symptom.key;
 
   async function save() {
     await renameSymptom(symptom.key, label);
@@ -354,7 +354,10 @@ function SymptomSheet({
           </Field>
           {/* Место под строкой занято всегда: кнопка не прыгает, пока печатают. */}
           <p className="mt-1.5 min-h-6 px-1 text-sm text-danger" role="status">
-            {taken && t('Такой симптом уже есть')}
+            {taken &&
+              (same.enabled
+                ? t('Такой симптом уже есть')
+                : t('Такой симптом убран раньше. Вернуть — в отметках дня, «+ Свой симптом»'))}
           </p>
         </div>
         <div className="flex gap-2">

@@ -164,6 +164,15 @@ describe('buildDoctorReport — циклы и исключения', () => {
     expect(r.cycles[0].excludeReasonLabel).toBe('беременность');
   });
 
+  it('средние числа отчёта — без исключённого цикла', () => {
+    const cycles = chain('2026-02-01', [28, 44, 28]);
+    cycles[1].excluded = 1;
+    const r = buildDoctorReport({
+      days: [], cycles, episodes: [], symptoms: [], anomalies: [], window: '6months', today: TODAY,
+    });
+    expect(r.stats).toMatchObject({ n: 2, averageLength: 28, longestLength: 28 });
+  });
+
   it('статистика периода считается готовым cycleStats, без своей математики', () => {
     const cycles = chain('2026-02-01', [28, 30, 26]);
     const r = buildDoctorReport({

@@ -125,11 +125,10 @@ export function detectAnomalies(input: AnomalyInput): Anomaly[] {
     .filter((d) => d.date >= from && d.date <= input.today)
     .sort((a, b) => (a.date < b.date ? -1 : 1));
 
+  // Вместе с исключёнными вручную: «не считать этот цикл» убирает из расчёта
+  // длину, а менструация была — и карточки о кровотечении остаются в силе.
   const inWindow = input.cycles.filter(
-    (c) =>
-      c.startDate >= from &&
-      c.excluded === 0 &&
-      !overlapsEpisode(c.startDate, c.endDate, episodes),
+    (c) => c.startDate >= from && !overlapsEpisode(c.startDate, c.endDate, episodes),
   );
 
   // --- Нерегулярные циклы ---
@@ -161,9 +160,7 @@ export function detectAnomalies(input: AnomalyInput): Anomaly[] {
 
   // --- Редкие менструации ---
   // Считаем менструации, а не циклы: цикл может быть текущим и незавершённым.
-  // Исключённые вручную — тоже: из расчёта убрали длину, а менструация была.
-  // Без них три «не считать» подряд зажигали карточку о редких менструациях.
-  const periodsInWindow = input.cycles.filter((c) => c.startDate >= from).length;
+  const periodsInWindow = new Set(inWindow.map((c) => c.startDate)).size;
   const hasEpisode = episodes.some((e) => (e.endDate ?? input.today) >= from);
   // «Меньше обычного за полгода» — вывод об отсутствии, и отметки должны
   // покрывать всё окно. Проверяется одно: история начинается не позже начала

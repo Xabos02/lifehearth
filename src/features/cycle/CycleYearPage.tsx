@@ -170,13 +170,15 @@ function CycleSheet({
   const [reason, setReason] = useState<CycleExcludeReason | undefined>(undefined);
 
   async function save(excluded: boolean) {
+    // Сначала закрыть: пока пересчёт идёт, на месте кнопки уже стоит обратная,
+    // и второй быстрый тап отменял бы первый.
+    onClose();
     // «Снова считать» — это «решения нет», а не «считать всегда»: undefined
     // возвращает цикл под общие правила.
     await putOverride(cycle.startDate, {
       excluded: excluded ? 1 : undefined,
       excludeReason: excluded ? (reason ?? 'user') : undefined,
     });
-    onClose();
   }
 
   return (

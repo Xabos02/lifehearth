@@ -746,6 +746,9 @@ export const EN: Record<string, string> = {
   'Свои симптомы': 'Custom symptoms',
   'Изменить симптом': 'Edit symptom',
   'Такой симптом уже есть': 'This symptom already exists',
+  'Такой симптом уже есть — «Добавить» отметит его': 'This symptom already exists — “Add” will mark it',
+  'Такой симптом убран раньше. Вернуть — в отметках дня, «+ Свой симптом»':
+    'This symptom was removed earlier. Bring it back in the day log with “+ Custom symptom”',
   'Убрать симптом': 'Remove symptom',
   'Убрать «{name}» из отметок дня?': 'Remove “{name}” from daily entries?',
   'Прошлые отметки останутся — и в днях, и в «Отчёте для врача». Чтобы вернуть, добавьте симптом с тем же названием':

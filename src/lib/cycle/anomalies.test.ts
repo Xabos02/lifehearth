@@ -141,6 +141,19 @@ describe('detectAnomalies', () => {
     expect(kinds(cycles, daysFor(cycles))).not.toContain('infrequent');
   });
 
+  it('«не считать этот цикл» не гасит то, что было: долгие, обильные, мазня между циклами', () => {
+    // Эти карточки — про кровотечение, а не про длину цикла, и шторка обещает
+    // убрать из расчёта только длину.
+    const cycles = chain('2026-02-10', [28, 28, 44, 28], 11);
+    const days = daysFor(cycles, 'heavy').map((d) =>
+      cycles.some((c) => d.date === addDaysKey(c.startDate, 16)) ? { ...d, bleeding: 'spotting' as const } : d,
+    );
+    const before = kinds(cycles, days).filter((k) => k !== 'irregular');
+    expect(before).toEqual(expect.arrayContaining(['prolonged', 'heavy', 'intermenstrual']));
+    for (const c of cycles.slice(0, 3)) c.excluded = 1;
+    expect(kinds(cycles, days).filter((k) => k !== 'irregular')).toEqual(before);
+  });
+
   it('на подавляющем методе про редкие менструации молчит', () => {
     const { cycles, days } = rareButTracked();
     expect(kinds(cycles, days, { onSuppressiveMethod: true })).not.toContain('infrequent');
