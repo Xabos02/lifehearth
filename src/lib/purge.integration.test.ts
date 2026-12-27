@@ -504,6 +504,28 @@ describe('чужое удаление навсегда не стирает то�
     }
   });
 
+  // Сбережённая от первого удаления хранит, когда её правили на самом деле.
+  it('запись пережила удаление, и её удалили снова — более позднюю правку с третьего устройства это не стирает', async () => {
+    const id = await shared();
+    await sync(c);
+    await b.repo.update(b.db.notes, id, { content: 'раньше' });
+    await sleep(3);
+    await c.repo.update(c.db.notes, id, { content: 'позже' });
+    await sleep(3);
+    await kill(id);
+    await sync(b, a, b);
+    expect(await note(a, id)).toMatchObject({ content: 'раньше', deletedAt: null });
+    await kill(id);
+    await sync(b);
+    // c уходит в фон: сервер его правку отвергает — она старше обоих удалений.
+    await c.sync.runSync({ pushFirst: true });
+    await sync(c, a, b);
+    for (const d of [a, b, c]) {
+      expect(await note(d, id)).toMatchObject({ content: 'позже', deletedAt: null });
+      expect(await files(d, id)).toEqual(['скан']);
+    }
+  });
+
   it('файл приложило устройство на прежней версии — запись возвращается пустой, но с файлами', async () => {
     const id = await shared();
     await kill(id);
@@ -798,6 +820,31 @@ describe('удаливший видел всё, что здесь есть, — 
     expect(await note(a, id)).toMatchObject({ content: 'дописал b' });
     await kill(id);
     await erased(id);
+  });
+
+  // Отметок в списке стёртых файлов нет, и это ничего не значит.
+  it.each(['разом', 'сначала «в корзину», а потом приложение открыли заново'])('привычка с отметками, удаление пришло %s', async (how) => {
+    const { id } = await a.repo.create(a.db.habits, {
+      name: 'Зарядка', emoji: '', color: '#5b7cfa', schedule: { type: 'daily' }, target: null, unit: '', goalId: null, archivedAt: null, sortOrder: 1,
+    });
+    await sync(a, b);
+    await a.repo.create(a.db.habitLogs, { habitId: id, date: '2026-12-27', value: 1 });
+    await (how === 'разом' ? sync(a, b) : sync(a));
+    await a.repo.remove(a.db.habits, id);
+    if (how !== 'разом') {
+      await sync(a);
+      await b.repo.create(b.db.notes, { title: 'Своё', content: '', tags: [], pinned: false, folderId: null });
+      onPush = failed; // принятая отметка выглядит у b своей неотправленной
+      await b.sync.runSync().catch(() => {});
+      onPush = null;
+      await reopen(b);
+    }
+    await a.repo.purge([{ table: 'habits', id, deletedAt: (await a.db.habits.get(id))!.deletedAt! }]);
+    await sync(a, b, a);
+    for (const d of [a, b]) {
+      expect(await d.db.habits.get(id)).toMatchObject({ name: 'Удалено навсегда', deletedAt: expect.any(String) });
+      expect(await d.db.habitLogs.count()).toBe(0);
+    }
   });
 
   it('в корзину положила прежняя версия, а файл видели оба', async () => {
