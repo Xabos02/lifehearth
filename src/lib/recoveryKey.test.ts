@@ -41,6 +41,22 @@ describe('что человек вставил', () => {
     expect(extractRecoveryCode(`Ключ восстановления LifeHearth\n\n\n   ${CODE}   \n\n`)).toBe(CODE);
   });
 
+  it('переписанный с экрана группами по восемь — пробелы и переносы не мешают', () => {
+    expect(extractRecoveryCode(groupCode(CODE))).toBe(CODE);
+    expect(extractRecoveryCode(groupCode(CODE).replace(/((?:\S+ ){3}\S+) /g, '$1\n'))).toBe(CODE);
+    expect(extractRecoveryCode(`Ключ восстановления\n${groupCode(CODE)}\n`)).toBe(CODE);
+  });
+
+  it('код, разрезанный почтой на длинные строки, собирается целиком, а подпись письма к нему не липнет', () => {
+    const wrapped = CODE.replace(/(.{76})/g, '$1\n');
+    expect(extractRecoveryCode(recoveryKeyFileText(CODE).replace(CODE, wrapped))).toBe(CODE);
+    expect(extractRecoveryCode(`${CODE}\n\n-- \nSent from my iPhone`)).toBe(CODE);
+  });
+
+  it('обрезанный ключ целым не становится', () => {
+    expect(extractRecoveryCode(groupCode(CODE.slice(0, 90)))).not.toBe(CODE);
+  });
+
   it('мусор возвращается как есть — дальше его отвергнет разбор пакета с внятной ошибкой', () => {
     expect(extractRecoveryCode('привет')).toBe('привет');
   });

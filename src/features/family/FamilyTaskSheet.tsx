@@ -80,13 +80,15 @@ function FamilyTaskForm({ familyId, task, members, onClose }: { familyId: string
     // Высокий приоритет выбрали только что — задача встаёт наверх: список
     // семейных идёт по убыванию порядка, и сейчас больше любого из них.
     // Новая встаёт наверх, обычная — под важными во главе (createFamilyTask).
-    if (task)
-      await updateFamilyTask(
-        familyId,
-        task.id,
-        data.priority === 3 && task.priority !== 3 ? { ...data, sortOrder: Date.now() } : data,
+    if (task) {
+      // Только изменённое здесь: пока форма открыта, другой мог поправить то же
+      // дело, и нетронутые поля вернули бы всем прежнее.
+      const changes: Partial<FamilyTask> = Object.fromEntries(
+        Object.entries(data).filter(([k, v]) => v !== (task[k as keyof FamilyTask] ?? null)),
       );
-    else await createFamilyTask(familyId, data);
+      if (data.priority === 3 && task.priority !== 3) changes.sortOrder = Date.now();
+      await updateFamilyTask(familyId, task.id, changes);
+    } else await createFamilyTask(familyId, data);
     onClose();
   }
 

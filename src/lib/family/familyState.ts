@@ -33,9 +33,9 @@ export async function saveFamilyConfig(c: FamilyConfig): Promise<void> {
 }
 
 export async function patchFamilyConfig(familyId: string, p: Partial<Omit<FamilyConfig, 'id' | 'familyId'>>): Promise<void> {
-  const cur = await getFamilyConfig(familyId);
-  if (!cur) return;
-  await db.family.put({ ...cur, ...p });
+  // Одной операцией, а не «прочитал — записал целиком»: строку в тот же миг
+  // дописывают курсор, прочтение и ключи, и запись целиком возвращала прежнее.
+  await db.family.update(familyId, p);
 }
 
 /** Выход из одной группы: убираем её конфиг и её локальные данные (на
