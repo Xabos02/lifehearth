@@ -19,7 +19,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const { db, DEFAULT_SETTINGS } = await import('../db/db');
 const { generateKey, encodePairing, encryptJSON, decryptJSON, exportKeyRaw, importKeyRaw, wireId, wireIdKey } = await import('./crypto');
-const { getSyncConfig, patchSyncConfig } = await import('./syncState');
+const { clearSyncConfig, getSyncConfig, patchSyncConfig, saveSyncConfig } = await import('./syncState');
 const { runSync, batchByBytes, connectSync, unsentCount } = await import('./sync');
 const { liveQuery } = await import('dexie');
 
@@ -728,6 +728,23 @@ describe('причина неудачи — по-русски', () => {
       expect((await db.settings.get('app'))?.syncFailedReason).toBe('нет связи с сервером');
     },
   );
+});
+
+describe('курсор, записанный в тот же миг, не возвращает прежнее подключение', () => {
+  // Обмен читал строку конфига и клал её обратно целиком: «Отключить» или новый
+  // ключ, пришедшиеся между чтением и записью, пропадали.
+  it('отключили', async () => {
+    await seedSync();
+    await Promise.all([patchSyncConfig({ lastPullSeq: 5 }, 'acc-1'), clearSyncConfig()]);
+    expect(await getSyncConfig()).toBeUndefined();
+  });
+
+  it('перешли в другой аккаунт', async () => {
+    await seedSync();
+    const next = { ...(await getSyncConfig())!, accountId: 'acc-2', lastPullSeq: 0 };
+    await Promise.all([patchSyncConfig({ lastPullSeq: 5 }, 'acc-1'), saveSyncConfig(next)]);
+    expect(await getSyncConfig()).toMatchObject({ accountId: 'acc-2', lastPullSeq: 0 });
+  });
 });
 
 describe('перечитывание истории не теряет прогресс при обрыве', () => {
