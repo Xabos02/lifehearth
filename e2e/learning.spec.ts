@@ -287,9 +287,10 @@ test('ошибочные 180 минут исправляются на 30, нед
 });
 
 test('ошибочное занятие удаляется — после вопроса', async ({ page }) => {
+  await page.clock.setFixedTime(new Date('2026-09-24T10:00:00'));
   await openApp(page, '/more/learning');
   await seed(page, [material('l-rm', 'Книга')], [], [
-    session('l-rm', 'r1', '2026-09-23', 180, 'Лишнее'),
+    session('l-rm', 'r1', '2026-09-23', 270, 'Лишнее'),
     session('l-rm', 'r2', '2026-09-22', 45, 'Нужное'),
   ]);
   await page.goto('/more/learning/l-rm');
@@ -297,13 +298,43 @@ test('ошибочное занятие удаляется — после воп
   const remove = page.getByRole('dialog', { name: 'Изменить занятие' }).getByRole('button', { name: 'Удалить', exact: true });
 
   await remove.click();
-  await answerConfirm(page, false);
+  // Занятия одного дня складываются в одну строку: утренние 1,5 ч уйдут вместе
+  // с ошибочными тремя — вопрос называет день и всё время.
+  const asked = (await answerConfirm(page, false)).replace(/\u00A0/g, ' ');
+  expect(asked).toContain('Удалить занятие за 23 сентября?');
+  expect(asked).toContain('Сотрётся всё его время — 4 ч 30 мин');
   expect(await sessionsOf(page, 'l-rm')).toHaveLength(2);
 
   await remove.click();
   await answerConfirm(page, true);
   await expect(page.getByRole('button', { name: /Лишнее/ })).toHaveCount(0);
   expect(await sessionsOf(page, 'l-rm')).toEqual([['2026-09-22', 45, 'Нужное']]);
+  // Мягко: строка остаётся с пометкой. Стёртая совсем не доехала бы до второго
+  // телефона, и занятие вернулось бы с него.
+  const deletedAt = await page.evaluate(async () => {
+    const { db } = await import('/src/db/db.ts');
+    return (await db.learningLogs.get('r1'))?.deletedAt;
+  });
+  expect(deletedAt).toEqual(expect.any(String));
+});
+
+test('в понедельник после записи за вчера экран не говорит «пока пусто»', async ({ page }) => {
+  await page.clock.setFixedTime(new Date('2026-09-28T10:00:00'));
+  await openApp(page, '/more/learning');
+  await seed(page, [material('l-mon', 'Книга'), material('l-none', 'Без занятий')], [], [session('l-mon', 'm1', '2026-09-27', 90, 'Глава 1')]);
+  await page.goto('/more/learning/l-mon');
+  const line = page.getByRole('button', { name: /Глава 1/ });
+  await expect(line).toBeVisible();
+  await expect(page.getByText('на этой неделе пусто', { exact: true })).toBeVisible();
+  // «1 ч 30 мин» занимает две строки — и не прижимается к линиям.
+  const gap = await line.evaluate((el) => {
+    const time = el.children[1].getBoundingClientRect();
+    const box = el.getBoundingClientRect();
+    return Math.min(time.top - box.top, box.bottom - time.bottom);
+  });
+  expect(gap).toBeGreaterThanOrEqual(8);
+  await page.goto('/more/learning/l-none');
+  await expect(page.getByText('пока пусто', { exact: true })).toBeVisible();
 });
 
 test('занятие записывается за вчера и за другой день, но не за будущий', async ({ page }) => {
@@ -409,7 +440,7 @@ test('книга без срока показывает день, когда е�
   }
 });
 
-test('полкниги, внесённые в первый день: прогноз назван приблизительным', async ({ page }) => {
+test('пока темп не набрался, прогноз назван приблизительным', async ({ page }) => {
   await page.clock.setFixedTime(new Date('2026-09-24T10:00:00'));
   await openApp(page, '/more/learning');
   const book = (id: string, startedAt: string) => material(id, 'Книга', { progressCurrent: 170, startedAt });
@@ -421,4 +452,21 @@ test('полкниги, внесённые в первый день: прогн�
   await page.goto('/more/learning/l-week');
   await expect(page.getByText(/^Таким темпом закончите/)).toBeVisible();
   await expect(rough).toHaveCount(0);
+
+  // Темп в часах всегда делится на 28 дней — до конца четвёртой недели он занижен.
+  const course = (id: string, startedAt: string) =>
+    material(id, 'Курс', { kind: 'course', progressUnit: 'hours', progressTarget: 60, progressCurrent: 0, startedAt });
+  await seed(
+    page,
+    [course('l-h27', '2026-08-28T06:00:00.000Z'), course('l-h28', '2026-08-27T06:00:00.000Z')],
+    [],
+    [session('l-h27', 'h1', '2026-09-24', 60), session('l-h28', 'h2', '2026-09-24', 60)],
+  );
+  const roughHours = page.getByText('Первые четыре недели прогноз приблизительный', { exact: true });
+  await page.goto('/more/learning/l-h27');
+  await expect(roughHours).toBeVisible();
+  await expect(rough).toHaveCount(0);
+  await page.goto('/more/learning/l-h28');
+  await expect(page.getByText(/^Таким темпом закончите/)).toBeVisible();
+  await expect(roughHours).toHaveCount(0);
 });

@@ -88,7 +88,8 @@ export function LearningItemPage() {
   const from = toKey(new Date(item.startedAt ?? item.createdAt));
   const perWeekForecast = forecastPerWeek(item.progressUnit, item.progressCurrent, from, liveLogs);
   // Полкниги, прочитанные до записи в приложение, в первый день дают «закончите
-  // завтра» — не прячем прогноз, а говорим, что он пока грубый (§7.2).
+  // завтра» — не прячем прогноз, а говорим, что он пока грубый (§7.2). У часов
+  // темп всегда делится на 28 дней (recentPace), и до их конца он занижен.
   const startedDaysAgo = differenceInCalendarDays(fromKey(todayKey()), fromKey(from));
   const remaining = item.progressTarget - item.progressCurrent;
   const closed = item.status === 'done' || item.status === 'dropped';
@@ -144,7 +145,13 @@ export function LearningItemPage() {
                 })}
               </p>
             )}
-            {finish && startedDaysAgo < 7 && <p>{t('Первую неделю прогноз приблизительный')}</p>}
+            {finish && startedDaysAgo < (item.progressUnit === 'hours' ? 28 : 7) && (
+              <p>
+                {item.progressUnit === 'hours'
+                  ? t('Первые четыре недели прогноз приблизительный')
+                  : t('Первую неделю прогноз приблизительный')}
+              </p>
+            )}
             <p>{t('У материала нет срока. Поставьте его в карточке — появится график и темп.')}</p>
           </div>
         )}
@@ -428,7 +435,7 @@ function Sessions({ logs, onOpen }: { logs: LearningLog[]; onOpen: (log: Learnin
       <div className="mb-2.5 flex items-baseline gap-2 px-1">
         <h2 className="lh-section">{t('Занятия')}</h2>
         <span className="ml-auto text-xs tabular-nums text-lh-text-secondary">
-          {weekTotal > 0 ? t('{time} на этой неделе', { time: formatDuration(weekTotal) }) : t('пока пусто')}
+          {weekTotal > 0 ? t('{time} на этой неделе', { time: formatDuration(weekTotal) }) : sessions.length > 0 ? t('на этой неделе пусто') : t('пока пусто')}
         </span>
       </div>
       <div className="card p-4">
@@ -452,7 +459,7 @@ function Sessions({ logs, onOpen }: { logs: LearningLog[]; onOpen: (log: Learnin
                 <button
                   type="button"
                   onClick={() => onOpen(l)}
-                  className="flex min-h-11 w-full items-center gap-3 text-left text-sm active:opacity-70"
+                  className="flex min-h-11 w-full items-center gap-3 py-2 text-left text-sm active:opacity-70"
                 >
                   <span className="w-14 shrink-0 text-xs tabular-nums text-lh-text-secondary">
                     {l.date === today ? t('сегодня') : formatRu(l.date, l.date > yearAgo ? 'd MMM' : 'd MMM yyyy')}

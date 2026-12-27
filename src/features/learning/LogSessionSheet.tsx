@@ -9,7 +9,7 @@ import { db } from '../../db/db';
 import { remove } from '../../db/repo';
 import type { LearningItem, LearningLog } from '../../db/types';
 import { useDayRollover } from '../../hooks/useDayRollover';
-import { addDaysKey, isDateKey } from '../../lib/dates';
+import { addDaysKey, formatDayRange, isDateKey } from '../../lib/dates';
 import { formatDuration } from '../../lib/duration';
 import { parseDecimal, parseHours } from '../../lib/decimal';
 import { t } from '../../lib/i18n';
@@ -74,8 +74,17 @@ function SessionForm({ item, log, onClose }: { item: LearningItem; log: Learning
   };
 
   const handleDelete = async () => {
-    // В «Корзине» занятий нет — вернуть будет неоткуда, поэтому вопрос.
-    if (!log || !(await confirmAction(t('Удалить занятие?')))) return;
+    if (!log) return;
+    // В «Корзине» занятий нет — вернуть будет неоткуда, поэтому вопрос. День и
+    // время в нём названы, потому что занятия одного дня складываются в одну
+    // строку: вместе с ошибочным уйдёт и утреннее.
+    const ok = await confirmAction({
+      title: t('Удалить занятие за {date}?', {
+        date: formatDayRange(log.date, log.date, { year: log.date <= addDaysKey(today, -365) }),
+      }),
+      message: t('Сотрётся всё его время — {time}. Вернуть будет нельзя', { time: formatDuration(log.minutes ?? 0) }),
+    });
+    if (!ok) return;
     await remove(db.learningLogs, log.id);
     onClose();
   };
