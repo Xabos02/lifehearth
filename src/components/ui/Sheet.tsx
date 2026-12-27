@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState, type PointerEvent, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type PointerEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { GFaXmark } from '../../components/ui/glyphs';
 import { t } from '../../lib/i18n';
 import { useKeyboardInset } from '../../hooks/useKeyboardInset';
 import { isTouch } from '../../lib/platform';
+import { exitTiming, leave } from '../../lib/ui/motion';
 import { holdForSheet } from '../../lib/updateReload';
 import { confirmAction } from './confirmStore';
 import { HIT_SLOP_44 } from './hitSlop';
@@ -88,6 +89,34 @@ export function Sheet({ open, onClose, title, label = title, subtitle, header, f
     velocity: number;
     active: boolean;
   } | null>(null);
+  // С какой скоростью палец отпустил панель — с ней она и уедет. Со временем:
+  // форма могла спросить «Закрыть без сохранения?», и к ответу бросок остыл.
+  const flick = useRef({ velocity: 0, at: -Infinity });
+
+  // Закрытая шторка снимается сразу, а уходит — её узел сам по себе (motion.ts).
+  // Очисткой ref, а не эффектом: она срабатывает, пока панель ещё в документе и
+  // стоит там, где её отпустили, — и по open, и когда снимают саму форму.
+  const leaveRef = useCallback(
+    (root: HTMLDivElement) => () => {
+      const [shade, panel] = root.children as unknown as HTMLElement[];
+      const now = new DOMMatrixReadOnly(getComputedStyle(panel).transform);
+      const axis = left ? 'X' : 'Y';
+      const from = left ? now.m41 : now.m42;
+      const to = left ? -panel.offsetWidth : panel.offsetHeight;
+      const { velocity, at } = flick.current;
+      const thrown = performance.now() - at < 100;
+      leave(root, [
+        { el: shade, from: { opacity: getComputedStyle(shade).opacity }, to: { opacity: 0 } },
+        {
+          el: panel,
+          from: { transform: `translate${axis}(${from}px)` },
+          to: { transform: `translate${axis}(${to}px)` },
+          timing: thrown ? exitTiming(Math.abs(to - from), velocity) : undefined,
+        },
+      ]);
+    },
+    [left],
+  );
 
   // Клавиатура поднимает панель и на свою высоту срезает её снизу: поле в
   // фокусе, стоявшее у нижнего края длинной формы, оказывалось под краем —
@@ -241,6 +270,8 @@ export function Sheet({ open, onClose, title, label = title, subtitle, header, f
       // Сброс смещения делаем здесь, а не в эффекте открытия: иначе панель
       // при следующем открытии осталась бы сдвинутой на величину свайпа.
       setDragY(null);
+      // Палец постоял перед отпусканием — броска не было.
+      flick.current = { velocity: e.timeStamp - g.lastT < 60 ? g.velocity : 0, at: performance.now() };
       void requestClose();
     } else {
       // Пружинит обратно: transition включается только на отпускании.
@@ -257,7 +288,7 @@ export function Sheet({ open, onClose, title, label = title, subtitle, header, f
   };
 
   return createPortal(
-    <div className="fixed inset-0 z-50">
+    <div ref={leaveRef} className="fixed inset-0 z-50">
       <div
         // touch-none: перетаскивание по затемнению — это не прокрутка. Без
         // него палец на подложке двигал страницу под шторкой.

@@ -1,5 +1,6 @@
 import { useEffect } from 'react';
 import { markFillScreen } from '../../lib/ui/fillScreen';
+import type { NavState } from '../../lib/ui/motion';
 import type { ReactNode } from 'react';
 import { Link, useLocation } from 'react-router';
 import { useNavLayout } from '../../hooks/useNavLayout';
@@ -90,6 +91,10 @@ const PARENT_LABELS: Record<string, string> = {
   '/more/settings': 'Настройки',
 };
 
+/** Ссылка «Назад» — обычный переход вперёд по истории: без пометки экран
+ *  приезжал бы справа, как при спуске вглубь (enterScreen, motion.ts). */
+const BACK: NavState = { nav: 'back' };
+
 /** Стрелка «Назад» с необязательной подписью. */
 function BackControl({ to, onClick, label }: { to?: string; onClick?: () => void; label?: string }) {
   if (!label) {
@@ -97,7 +102,7 @@ function BackControl({ to, onClick, label }: { to?: string; onClick?: () => void
       <IconButton
         icon={GFaChevronLeft}
         label={t('Назад')}
-        {...(onClick ? { onClick } : { to })}
+        {...(onClick ? { onClick } : { to, state: BACK })}
         size={ICON.base}
       />
     );
@@ -118,7 +123,7 @@ function BackControl({ to, onClick, label }: { to?: string; onClick?: () => void
       {inner}
     </button>
   ) : (
-    <Link to={to!} aria-label={t('Назад: {label}', { label })} className={cls}>
+    <Link to={to!} state={BACK} aria-label={t('Назад: {label}', { label })} className={cls}>
       {inner}
     </Link>
   );

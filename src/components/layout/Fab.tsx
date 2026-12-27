@@ -1,4 +1,5 @@
-import { useLayoutEffect, useRef, useState, type PointerEvent, type ReactNode } from 'react';
+import { useLayoutEffect, useRef, useState, useSyncExternalStore, type PointerEvent, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import { GFaPlus } from '../../components/ui/glyphs';
 import { usePomodoroActions } from '../../features/focus/pomodoro';
 import { useLiveWorkout } from '../../features/health/live/liveWorkout';
@@ -47,6 +48,8 @@ function clampToViewport(x: number, y: number, reserve: number): { x: number; y:
 // все cleanup, потом все эффекты, поэтому счётчик на мгновение падает в 0 и
 // сразу возвращается в 1 — резерв не залипает и не пропадает между страницами.
 let mounted = 0;
+
+const noSubscribe = () => () => {};
 
 /** Плавающая кнопка добавления. Короткий тап — нажатие (открыть добавление).
  *  Удержание ~0.45с включает режим перетаскивания (кнопка приподнимается) —
@@ -229,7 +232,11 @@ export function Fab({
     onClick();
   };
 
-  return (
+  // В каркас, а не в экран: экран на переходе едет, а прибитая внутри него кнопка
+  // поехала бы с ним — и с лентой, если та прокручивается при открытии.
+  const frame = useSyncExternalStore(noSubscribe, () => document.getElementById('app-frame'));
+  if (!frame) return null; // самый первый кадр приложения: каркас ещё не в документе
+  return createPortal(
     <button
       ref={ref}
       onPointerDown={onPointerDown}
@@ -267,6 +274,7 @@ export function Fab({
       }`}
     >
       {icon}
-    </button>
+    </button>,
+    frame,
   );
 }
