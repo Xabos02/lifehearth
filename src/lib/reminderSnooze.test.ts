@@ -161,6 +161,17 @@ describe('отложенное напоминание', () => {
     expect(sent.map((s) => s.path)).toEqual(['/schedule', '/cancel']);
   });
 
+  it.each([
+    ['на завтра, а напоминать надо было сегодня', { remindBefore: 1440 }, '2026-09-11', 'Через 23\u00A0ч · 14:15'],
+    ['просроченную — на сегодня', { dueDate: '2026-09-09' }, '2026-09-10', 'Уже пора · 14:15'],
+  ])('срок перенесли вперёд, но напоминать по нему поздно, — отложенное цело: %s', async (_, extra, dueDate, text) => {
+    const before = task(extra);
+    await snoozeReminder(before, NOW + 3_600_000);
+    vi.setSystemTime(NOW + 60_000);
+    await scheduleReminder({ ...before, dueDate });
+    expect(sent[1]).toMatchObject({ path: '/schedule', body: { fireAt: NOW + 3_600_000, body: `Сдать отчёт | ${text}` } });
+  });
+
   it('час сменили у просроченной — отложенное цело, хотя день срока уже прошёл', async () => {
     const late = task({ dueDate: '2026-09-09' });
     await snoozeReminder(late, NOW + 3_600_000);
@@ -270,23 +281,6 @@ describe('очередь повтора на плохой связи', () => {
     await vi.waitFor(() => expect(calls).toHaveLength(2));
     calls[1].fail();
     await second;
-    calls[0].ok();
-    await first;
-    expect(pendingReminderRetries()).toEqual(['t1']);
-  });
-
-  it.each([
-    ['перенесли', () => scheduleReminder(task({ dueDate: '2026-09-11' }))],
-    ['сделали', () => cancelReminder('t1', true)],
-  ])('задачу %s, новый запрос дошёл раньше прежнего — на сервере может лежать старое, повторим', async (_, change) => {
-    const calls = slow();
-    const first = scheduleReminder(task({ dueTime: '16:00' }));
-    await vi.waitFor(() => expect(calls).toHaveLength(1));
-    const second = change();
-    await vi.waitFor(() => expect(calls).toHaveLength(2));
-    calls[1].ok();
-    await second;
-    expect(pendingReminderRetries()).toEqual([]);
     calls[0].ok();
     await first;
     expect(pendingReminderRetries()).toEqual(['t1']);

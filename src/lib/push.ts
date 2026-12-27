@@ -241,12 +241,6 @@ function startRequest(id: string): symbol {
   lastRequest.set(id, mine);
   return mine;
 }
-/** Сервер ответил. Запрос последний — задача повтора не ждёт. Следом уже ушёл
- *  другой — в каком порядке их принял сервер, неизвестно: пусть повторит. */
-function endRequest(id: string, mine: symbol) {
-  if (lastRequest.get(id) === mine) clearReminderRetry(id);
-  else queueReminderRetry(id);
-}
 
 /** Единственная дверь в /schedule. Текст — только шифротекстом (reminderSeal.ts):
  *  сервер хранит его до срока и видеть не должен. Не вышло зашифровать — уходит
@@ -300,7 +294,7 @@ export async function scheduleReminder(t: ReminderTask): Promise<boolean> {
     // Ушло без текста (сбой базы ключа) — стоит, но нейтральное; повтор
     // запечатает название, когда база оживёт.
     if (!sealed) throw new Error('schedule: not sealed');
-    endRequest(t.id, mine);
+    if (lastRequest.get(t.id) === mine) clearReminderRetry(t.id);
     return true;
   } catch {
     // Осталась в очереди. Раньше здесь стояло молчание с обещанием «переедет при
@@ -355,7 +349,7 @@ export async function snoozeReminder(t: ReminderTask, at: number, save?: () => P
  *  Не дошло (нет сети) — в очередь повтора: retryPendingReminders снимет,
  *  когда связь вернётся, раз задача уже не ждёт напоминания. */
 export async function cancelReminder(taskId: string, elsewhere = false): Promise<void> {
-  const mine = startRequest(taskId);
+  startRequest(taskId);
   clearReminderRetry(taskId);
   clearSnooze(taskId);
   // Без согласия снятие не уходит (цена паузы, названная Владу: напомнит о
@@ -374,8 +368,6 @@ export async function cancelReminder(taskId: string, elsewhere = false): Promise
       body: JSON.stringify({ taskId }),
     });
     if (!res.ok) throw new Error(`cancel ${res.status}`);
-    // Только у задач: таймер «Фокуса» (cancelPush) повтор снял бы уже новый.
-    if (elsewhere) endRequest(taskId, mine);
   } catch {
     queueReminderRetry(taskId);
   }
@@ -410,7 +402,7 @@ export async function reconcileIncomingReminder(before: SyncedTask | undefined, 
   // напоминанием «за день»), и снять его значило бы потерять. Своё отложенное
   // ставим заново (в нём срок словами, а срок сменился) или снимаем.
   const past = (x: SyncedTask | undefined) => ((x && reminderFireAt(x)) ?? 0) < Date.now();
-  if (same || (past(before) && past(after) && ![before, after].some((x) => x && snoozeOf(x)))) return;
+  if (same || (past(before) && past(after) && !(before && snoozeOf(before)))) return;
   await scheduleReminder(after);
 }
 
