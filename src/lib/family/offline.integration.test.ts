@@ -1043,6 +1043,29 @@ describe('история ещё читается', () => {
   });
 });
 
+describe('база один раз не приняла пришедшее', () => {
+  /** Ближайшая запись пришедшего срывается: база моргнула. */
+  function failOnce() {
+    const real = db.transaction.bind(db) as (...x: unknown[]) => unknown;
+    let left = 1;
+    vi.spyOn(db, 'transaction').mockImplementation(((...x: unknown[]) =>
+      x[1] === db.familyMessages && left-- > 0 ? Promise.reject(new Error('сбой базы')) : real(...x)) as never);
+  }
+
+  it('история всё равно прочитана, и правки дел уходят, не дожидаясь нового подключения', async () => {
+    const id = await shared();
+    offline();
+    await bob.write('привет');
+    failOnce();
+    await online();
+    await updateFamilyTask(F, id, { title: 'Моё' });
+    await settled();
+    vi.mocked(db.transaction).mockRestore();
+    expect((await bob.task(id)).title).toBe('Моё');
+    expect((await db.familyMessages.where('familyId').equals(F).toArray()).map((m) => m.text)).toEqual(['привет']);
+  });
+});
+
 describe('удалённое «у всех»', () => {
   it('уходит без содержимого — и сразу, и из очереди; на устройствах оно стирается', async () => {
     await online();

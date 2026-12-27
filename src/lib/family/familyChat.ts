@@ -441,7 +441,11 @@ class FamilyEngine {
       const maxSeq = items.reduce((mx, i) => Math.max(mx, i.seq), c.lastSeq);
       if (from === this.restarts && maxSeq > c.lastSeq) this.bumpSeq(maxSeq);
     };
-    return (this.applied = this.applied.then(run, run));
+    // Базу на телефоне изредка срывает на одной записи — пробуем ещё раз. Иначе
+    // следующая пачка увела бы курсор мимо сорванной, а правки дел ждали бы
+    // нового подключения.
+    const twice = () => run().catch(run);
+    return (this.applied = this.applied.then(twice, twice));
   }
 
   // Пакетное применение бэкфилла И живого потока: расшифровка ВНЕ транзакции,
