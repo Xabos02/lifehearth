@@ -598,6 +598,9 @@ export const EN: Record<string, string> = {
   'Остальные дни': 'Other days',
   'Доля выполненных привычек за {n}. Это ваши отметки, а не вывод о работоспособности.':
     'Share of habits completed over {n}. These are your check-ins, not a verdict on what works.',
+  'Силы по циклу': 'Energy across the cycle',
+  'Средняя отметка сил от 1 до 5 за {n}. Это ваши отметки, а не вывод о работоспособности.':
+    'Average energy from 1 to 5 over {n}. These are your check-ins, not a verdict on what works.',
   'Год': 'Year',
   'Циклы за период': 'Cycles in this range',
   ', менструация {n}': ', period {n}',
@@ -713,6 +716,9 @@ export const EN: Record<string, string> = {
   'Отметки в календаре': 'Calendar marks',
   'Дни менструации и диапазон прогноза в общем календаре приложения.':
     "Period days and the forecast range in the app's shared calendar.",
+  'Силы по дням цикла': 'Energy by cycle day',
+  'Средняя отметка сил в дни менструации, перед ней и в остальные дни. Только ваши числа, без выводов и советов.':
+    'Average energy on period days, just before them, and on other days. Just your numbers, no conclusions or advice.',
   'Привычки по дням цикла': 'Habits by cycle day',
   'Доля выполненных привычек в дни менструации, перед ней и в остальные дни. Только ваши числа, без выводов и советов.':
     'Share of habits completed on period days, just before them, and on other days. Just your numbers, no conclusions or advice.',
@@ -1814,6 +1820,8 @@ export const EN: Record<string, string> = {
   // Цикл
   'Пока мало данных. Сравнение появится, когда наберутся два завершённых цикла и регулярные отметки привычек.':
     'Not enough data yet. The comparison will appear once you have two completed cycles and regular habit check-ins.',
+  'Пока мало данных. Сравнение появится, когда наберутся два завершённых цикла и регулярные отметки в «Энергии».':
+    'Not enough data yet. The comparison will appear once you have two completed cycles and regular entries in “Energy”.',
   'За эти 12 месяцев ещё нет ни одного завершённого цикла.':
     'No completed cycles in these 12 months yet.',
   'Открыть': 'Open',
@@ -1823,6 +1831,13 @@ export const EN: Record<string, string> = {
   'Когда ничего не хочется — выберите способ под свои силы.':
     "When you don't feel like doing anything, pick an option that matches your energy.",
   '({n} дн.)': '({n} d)',
+  'Средняя отметка за 90\u00A0дней': 'Average rating over 90\u00A0days',
+  'После сна от 7\u00A0часов': 'After 7+\u00A0hours of sleep',
+  'После сна меньше 7\u00A0часов': 'After less than 7\u00A0hours of sleep',
+  'На следующий день после тренировки': 'The day after a workout',
+  'Без тренировки накануне': 'No workout the day before',
+  'Самочувствие до тренировки': 'Feeling before a workout',
+  'Самочувствие после тренировки': 'Feeling after a workout',
   'в среднем за 7 дней · отмечено {n} из 7': '7-day average · {n} of 7 logged',
   '4 недели · отмечено {n} дн.': '4 weeks · {n} days logged',
   // Накопления

@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import type { EnergyLevel, EnergyLog } from '../db/types';
+import type { EnergyLevel, EnergyLog, Workout } from '../db/types';
+import { addDaysKey } from './dates';
 import {
+  afterSleep,
+  afterWorkout,
+  aroundWorkout,
   byWeekday,
   dailyPoints,
   hasEnoughMarks,
@@ -181,5 +185,128 @@ describe('hasEnoughMarks', () => {
     expect(hasEnoughMarks(six)).toBe(false);
     six.set('2026-06-07', 3);
     expect(hasEnoughMarks(six)).toBe(true);
+  });
+});
+
+// Сон и тренировки рядом с силами. Дни идут подряд от START; в каждом тесте
+// видно, какому дню принадлежит отметка: сдвиг на день здесь — главная ошибка.
+const START = '2026-05-01';
+const day = (i: number) => addDaysKey(START, i);
+const WINDOW = windowDates(day(29), 30);
+/** Отметки в дни с такими номерами. */
+const markDays = (days: number[], level: EnergyLevel) => days.map((i) => [day(i), level] as [string, EnergyLevel]);
+const range = (from: number, count: number) => Array.from({ length: count }, (_, i) => from + i);
+const nights = (days: number[], hours: number) => days.map((i) => [day(i), hours] as [string, number]);
+
+describe('afterSleep', () => {
+  it('шесть дней в группе — молчим, семь — показываем', () => {
+    const sleep = new Map([...nights(range(0, 7), 8), ...nights(range(7, 7), 6)]);
+    const long = markDays(range(0, 7), 4);
+    expect(afterSleep(marks([...long, ...markDays(range(7, 6), 2)]), sleep, WINDOW)).toBeNull();
+    expect(afterSleep(marks([...markDays(range(0, 6), 4), ...markDays(range(7, 7), 2)]), sleep, WINDOW)).toBeNull();
+    expect(afterSleep(marks([...long, ...markDays(range(7, 7), 2)]), sleep, WINDOW)).toEqual([
+      { avg: 4, n: 7 },
+      { avg: 2, n: 7 },
+    ]);
+  });
+
+  it('ровно 7 часов — «от 7», без минуты — «меньше»', () => {
+    const sleep = new Map([...nights(range(0, 7), 7), ...nights(range(7, 7), 6.98)]);
+    const m = marks([...markDays(range(0, 7), 5), ...markDays(range(7, 7), 1)]);
+    expect(afterSleep(m, sleep, WINDOW)).toEqual([{ avg: 5, n: 7 }, { avg: 1, n: 7 }]);
+  });
+
+  it('ночь относится к дню, которым записана, а не к следующему', () => {
+    // Длинные ночи — по чётным дням, и силы в эти же дни 5. Сдвиг на день
+    // поменял бы группы местами.
+    const even = range(0, 14).filter((i) => i % 2 === 0);
+    const odd = range(0, 14).filter((i) => i % 2 === 1);
+    const sleep = new Map([...nights(even, 8), ...nights(odd, 5)]);
+    const m = marks([...markDays(even, 5), ...markDays(odd, 1)]);
+    expect(afterSleep(m, sleep, WINDOW)).toEqual([{ avg: 5, n: 7 }, { avg: 1, n: 7 }]);
+  });
+
+  it('день без записи сна или без отметки сил не считается никуда', () => {
+    const sleep = new Map([...nights(range(0, 9), 8), ...nights(range(9, 7), 5)]);
+    // Дни 7 и 8 — сон есть, сил нет; дни 16–20 — силы есть, сна нет.
+    const m = marks([...markDays(range(0, 7), 4), ...markDays(range(9, 7), 2), ...markDays(range(16, 5), 1)]);
+    expect(afterSleep(m, sleep, WINDOW)).toEqual([{ avg: 4, n: 7 }, { avg: 2, n: 7 }]);
+  });
+
+  it('дни вне окна не считаются', () => {
+    const sleep = new Map([...nights(range(0, 7), 8), ...nights(range(7, 7), 6)]);
+    const m = marks([...markDays(range(0, 7), 4), ...markDays(range(7, 7), 2)]);
+    expect(afterSleep(m, sleep, WINDOW.slice(1))).toBeNull();
+  });
+});
+
+const workout = (date: string, live?: { feelBefore?: EnergyLevel; feelAfter?: EnergyLevel }): Workout =>
+  ({ id: `w${(seq += 1)}`, date, type: 'strength', minutes: 30, ...(live ? { live } : {}) }) as Workout;
+
+describe('afterWorkout', () => {
+  const train = range(0, 14).filter((i) => i % 2 === 0);
+  const next = train.map((i) => i + 1);
+  const rest = range(2, 13).filter((i) => i % 2 === 0);
+
+  it('силы берутся на следующий день, остальные дни — вторая группа', () => {
+    const m = marks([...markDays(next, 5), ...markDays(rest, 2)]);
+    expect(afterWorkout(m, train.map((i) => workout(day(i))), WINDOW)).toEqual([{ avg: 5, n: 7 }, { avg: 2, n: 7 }]);
+  });
+
+  it('шесть дней после тренировки — молчим', () => {
+    const m = marks([...markDays(next.slice(1), 5), ...markDays(rest, 2)]);
+    expect(afterWorkout(m, train.map((i) => workout(day(i))), WINDOW)).toBeNull();
+  });
+
+  it('две записи за день — один день', () => {
+    const m = marks([...markDays(next, 5), ...markDays(rest, 2)]);
+    const twice = [...train, ...train].map((i) => workout(day(i)));
+    expect(afterWorkout(m, twice, WINDOW)![0]).toEqual({ avg: 5, n: 7 });
+  });
+
+  it('до первой записанной тренировки дни «без тренировки» не выдумываются', () => {
+    // Дневник тренировок начат на десятый день: про дни до него неизвестно
+    // ничего, и единицы оттуда не тянут вторую группу вниз.
+    const from = train.map((i) => i + 10);
+    const m = marks([
+      ...markDays(range(0, 11), 1),
+      ...markDays(from.map((i) => i + 1), 5),
+      ...markDays(rest.map((i) => i + 10), 2),
+    ]);
+    expect(afterWorkout(m, from.map((i) => workout(day(i))), WINDOW)).toEqual([{ avg: 5, n: 7 }, { avg: 2, n: 7 }]);
+  });
+
+  it('тренировка накануне первого дня окна считается', () => {
+    const m = marks([...markDays(next, 5), ...markDays(rest, 2)]);
+    const list = train.map((i) => workout(day(i)));
+    expect(afterWorkout(m, list, WINDOW.slice(1))![0]).toEqual({ avg: 5, n: 7 });
+  });
+
+  it('тренировок нет — нечего сравнивать', () => {
+    expect(afterWorkout(marks(markDays(range(0, 20), 3)), [], WINDOW)).toBeNull();
+  });
+});
+
+describe('aroundWorkout', () => {
+  const felt = (days: number[]) => days.map((i) => workout(day(i), { feelBefore: 2, feelAfter: 4 }));
+
+  it('шесть дней — молчим, семь — показываем', () => {
+    expect(aroundWorkout(felt(range(0, 6)), WINDOW)).toBeNull();
+    expect(aroundWorkout(felt(range(0, 7)), WINDOW)).toEqual([{ avg: 2, n: 7 }, { avg: 4, n: 7 }]);
+  });
+
+  it('две тренировки за день — один день: дней шесть, хотя тренировок семь', () => {
+    expect(aroundWorkout([...felt(range(0, 6)), ...felt([5])], WINDOW)).toBeNull();
+  });
+
+  it('отмечено только до или только после — не пара', () => {
+    const half = [workout(day(6), { feelBefore: 1 }), workout(day(7), { feelAfter: 1 }), workout(day(8))];
+    expect(aroundWorkout([...felt(range(0, 6)), ...half], WINDOW)).toBeNull();
+    expect(aroundWorkout([...felt(range(9, 7)), ...half], WINDOW)).toEqual([{ avg: 2, n: 7 }, { avg: 4, n: 7 }]);
+  });
+
+  it('вне окна не считается', () => {
+    expect(aroundWorkout(felt(range(0, 7)), WINDOW.slice(1))).toBeNull();
+    expect(aroundWorkout(felt(range(24, 7)), WINDOW)).toBeNull();
   });
 });

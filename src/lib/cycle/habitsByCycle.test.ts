@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Cycle } from '../../db/cycleTypes';
-import type { Habit, HabitLog } from '../../db/types';
-import { buildHabitsByCycle } from './habitsByCycle';
+import type { EnergyLevel, Habit, HabitLog } from '../../db/types';
+import { buildEnergyByCycle, buildHabitsByCycle } from './habitsByCycle';
 
 // Конструкторы минимальных сущностей: тестам важны расписание, цель и даты,
 // остальные поля BaseEntity — шум, который заполняем один раз здесь.
@@ -176,5 +176,64 @@ describe('buildHabitsByCycle', () => {
     expect(period.planned).toBe(20);
     expect(pre.planned).toBe(12);
     expect(result.rows.find((r) => r.window === 'other')).toBeUndefined();
+  });
+});
+
+describe('buildEnergyByCycle', () => {
+  const twoCycles = [cycle('2026-03-01'), cycle('2026-03-29')];
+  /** Силы в эти дни цикла (с нуля) у каждого из циклов. */
+  const marks = (cycles: Cycle[], level: (dayIndex: number) => EnergyLevel | undefined) =>
+    new Map(
+      cycles.flatMap((c) =>
+        allDates(c.startDate).flatMap((d, i) => {
+          const l = level(i);
+          return l === undefined ? [] : [[d, l] as [string, EnergyLevel]];
+        }),
+      ),
+    );
+
+  it('средняя и число дней по трём окнам', () => {
+    const byDate = marks(twoCycles, (i) => (i < 5 ? 2 : i >= 23 ? 3 : 4));
+    expect(buildEnergyByCycle(byDate, twoCycles)).toEqual({
+      cyclesUsed: 2,
+      rows: [
+        { window: 'period', avg: 2, n: 10 },
+        { window: 'preMenstrual', avg: 3, n: 10 },
+        { window: 'other', avg: 4, n: 36 },
+      ],
+    });
+  });
+
+  it('шесть дней в окне — окна нет, семь — есть', () => {
+    // Три дня менструации в каждом цикле — шесть; седьмой даёт четвёртый день первого.
+    const byDate = marks(twoCycles, (i) => (i < 3 || i >= 5 ? 3 : undefined));
+    expect(buildEnergyByCycle(byDate, twoCycles)!.rows.map((r) => r.window)).toEqual(['preMenstrual', 'other']);
+    byDate.set('2026-03-04', 3);
+    expect(buildEnergyByCycle(byDate, twoCycles)!.rows[0]).toEqual({ window: 'period', avg: 3, n: 7 });
+  });
+
+  it('одно окно сравнивать не с чем', () => {
+    const byDate = marks(twoCycles, (i) => (i >= 5 && i < 23 ? 3 : undefined));
+    expect(buildEnergyByCycle(byDate, twoCycles)).toBeUndefined();
+  });
+
+  it('цикл без единой отметки сил в счёт циклов не идёт', () => {
+    const cycles = [cycle('2026-02-01'), ...twoCycles];
+    expect(buildEnergyByCycle(marks(twoCycles, () => 3), cycles)!.cyclesUsed).toBe(2);
+    // Отметки только в одном из циклов — это «в тот месяц так вышло», хотя
+    // дней набралось бы: менструация здесь семь дней.
+    const long = cycle('2026-03-29', { periodEndDate: '2026-04-04', periodLengthDays: 7 });
+    expect(buildEnergyByCycle(marks([long], () => 3), [cycles[0], long])).toBeUndefined();
+  });
+
+  it('исключённый и текущий циклы не участвуют', () => {
+    const cycles = [
+      ...twoCycles,
+      cycle('2026-04-26', { excluded: 1 }),
+      cycle('2026-05-24', { endDate: undefined, lengthDays: undefined, status: 'current' }),
+    ];
+    const result = buildEnergyByCycle(marks(cycles, () => 3), cycles)!;
+    expect(result.cyclesUsed).toBe(2);
+    expect(result.rows.map((r) => r.n)).toEqual([10, 10, 36]);
   });
 });

@@ -1,5 +1,5 @@
-// Привычки по дням цикла: доля выполненного в дни менструации, в последние
-// дни перед следующей менструацией и в остальные дни.
+// Привычки и силы по дням цикла: доля выполненного и средняя отметка сил в дни
+// менструации, в последние дни перед следующей менструацией и в остальные дни.
 //
 // Это ретроспективный вид, и только он. Никакой автоматики поверх этих чисел
 // не строится сознательно: влияние фазы на работоспособность в исследованиях
@@ -13,7 +13,8 @@
 // цена того, чтобы показанное было правдой.
 
 import type { Cycle, LocalDate } from '../../db/cycleTypes';
-import type { Habit, HabitLog } from '../../db/types';
+import type { EnergyLevel, Habit, HabitLog } from '../../db/types';
+import { averageOver, ENOUGH_MARKS, type Average } from '../energy';
 import { isActiveOn, isLogDone } from '../habits';
 import { addDaysKey, toKey } from '../dates';
 
@@ -47,17 +48,43 @@ const PRE_WINDOW_DAYS = 5;
 
 const WINDOW_ORDER: HabitsCycleWindow[] = ['period', 'preMenstrual', 'other'];
 
-/** Раскладывает дни завершённых неисключённых циклов по трём окнам и считает
- *  «запланировано/выполнено» по всем привычкам разом.
+/** Дни завершённых неисключённых циклов, разложенные по трём окнам; undefined —
+ *  циклов меньше двух. Текущий незавершённый цикл не участвует: где у него окно
+ *  «перед менструацией», станет известно только когда она начнётся. */
+function daysByWindow(cycles: Cycle[]): { cyclesUsed: number; days: Map<LocalDate, HabitsCycleWindow> } | undefined {
+  const pool = cycles.filter(
+    (c) => c.excluded === 0 && c.endDate !== undefined && c.lengthDays !== undefined,
+  );
+  if (pool.length < MIN_CYCLES) return undefined;
+
+  const days = new Map<LocalDate, HabitsCycleWindow>();
+  for (const cycle of pool) {
+    const end = cycle.endDate!;
+    const preStart = addDaysKey(end, -(PRE_WINDOW_DAYS - 1));
+    for (let date = cycle.startDate; date <= end; date = addDaysKey(date, 1)) {
+      // Менструация сильнее пред-окна: при коротком цикле окна могут
+      // пересечься, и день должен попасть ровно в одно из них.
+      days.set(
+        date,
+        cycle.periodEndDate !== undefined && date <= cycle.periodEndDate
+          ? 'period'
+          : date >= preStart
+            ? 'preMenstrual'
+            : 'other',
+      );
+    }
+  }
+  return { cyclesUsed: pool.length, days };
+}
+
+/** «Запланировано/выполнено» по всем привычкам разом в каждом из трёх окон.
  *
  *  Правила честности счёта:
  *  - привычка участвует только с даты своего создания — иначе прошлые циклы
  *    записали бы ей провалы за время, когда её ещё не существовало;
  *  - берутся только живые неархивные привычки: у архивной нет способа узнать,
  *    в какие из прошлых дней она ещё была активна, и проще (и честнее для
- *    доли) не считать её вовсе, чем считать наполовину;
- *  - текущий незавершённый цикл не участвует: где у него окно «перед
- *    менструацией», станет известно только когда она начнётся. */
+ *    доли) не считать её вовсе, чем считать наполовину. */
 export function buildHabitsByCycle(
   habits: Habit[],
   logs: HabitLog[],
@@ -66,10 +93,8 @@ export function buildHabitsByCycle(
   const activeHabits = habits.filter((h) => !h.deletedAt && h.archivedAt === null);
   if (activeHabits.length === 0) return undefined;
 
-  const pool = cycles.filter(
-    (c) => c.excluded === 0 && c.endDate !== undefined && c.lengthDays !== undefined,
-  );
-  if (pool.length < MIN_CYCLES) return undefined;
+  const split = daysByWindow(cycles);
+  if (!split) return undefined;
 
   // Выполненные дни по каждой привычке: живой лог на дату + добранная цель
   // для количественной. Ключ — id привычки.
@@ -88,28 +113,15 @@ export function buildHabitsByCycle(
   };
 
   const createdDay = new Map(activeHabits.map((h) => [h.id, toKey(new Date(h.createdAt))]));
-  for (const cycle of pool) {
-    const end = cycle.endDate!;
-    const preStart = addDaysKey(end, -(PRE_WINDOW_DAYS - 1));
-    for (let date = cycle.startDate; date <= end; date = addDaysKey(date, 1)) {
-      // Менструация сильнее пред-окна: при коротком цикле окна могут
-      // пересечься, и день должен попасть ровно в одно из них.
-      const window: HabitsCycleWindow =
-        cycle.periodEndDate !== undefined && date <= cycle.periodEndDate
-          ? 'period'
-          : date >= preStart
-            ? 'preMenstrual'
-            : 'other';
-
-      for (const habit of activeHabits) {
-        if (date < createdDay.get(habit.id)!) continue;
-        // Замороженные дни честно выпадают из «запланировано» — заморозка это
-        // не подкрашивание, а та же логика расписаний, что и обычный
-        // непланируемый день.
-        if (!isActiveOn(habit, date)) continue;
-        totals[window].planned += 1;
-        if (doneByHabit.get(habit.id)!.has(date)) totals[window].done += 1;
-      }
+  for (const [date, window] of split.days) {
+    for (const habit of activeHabits) {
+      if (date < createdDay.get(habit.id)!) continue;
+      // Замороженные дни честно выпадают из «запланировано» — заморозка это
+      // не подкрашивание, а та же логика расписаний, что и обычный
+      // непланируемый день.
+      if (!isActiveOn(habit, date)) continue;
+      totals[window].planned += 1;
+      if (doneByHabit.get(habit.id)!.has(date)) totals[window].done += 1;
     }
   }
 
@@ -126,5 +138,31 @@ export function buildHabitsByCycle(
   // общий процент выполнения (он есть в самом разделе привычек).
   if (rows.length < 2) return undefined;
 
-  return { cyclesUsed: pool.length, rows };
+  return { cyclesUsed: split.cyclesUsed, rows };
+}
+
+export interface EnergyByCycle {
+  /** Сколько завершённых циклов, в которых есть отметки сил. */
+  cyclesUsed: number;
+  /** Только окна, где отметок хватает (ENOUGH_MARKS), в том же порядке. */
+  rows: ({ window: HabitsCycleWindow } & Average)[];
+}
+
+/** Средняя отметка сил в тех же трёх окнах. Циклы без единой отметки отсеяны
+ *  до счёта: дневник сил моложе истории циклов, и «за 14 циклов» под числами
+ *  из двух обещало бы то, чего нет. */
+export function buildEnergyByCycle(byDate: Map<LocalDate, EnergyLevel>, cycles: Cycle[]): EnergyByCycle | undefined {
+  const marked = [...byDate.keys()];
+  const split = daysByWindow(
+    cycles.filter((c) => marked.some((d) => d >= c.startDate && c.endDate !== undefined && d <= c.endDate)),
+  );
+  if (!split) return undefined;
+
+  const dates = [...split.days.keys()];
+  const rows = WINDOW_ORDER.map((window) => ({
+    window,
+    ...averageOver(byDate, dates.filter((d) => split.days.get(d) === window)),
+  })).filter((r) => r.n >= ENOUGH_MARKS);
+
+  return rows.length < 2 ? undefined : { cyclesUsed: split.cyclesUsed, rows };
 }

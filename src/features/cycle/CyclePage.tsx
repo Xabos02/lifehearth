@@ -7,7 +7,7 @@ import { ensureCycleSetup } from '../../lib/cycle/cycleRepo';
 import { todayKey, formatDayRange, addDaysKey } from '../../lib/dates';
 import { getLang, t, tPlur, tPlural } from '../../lib/i18n';
 import { CycleCalendar } from './CycleCalendar';
-import { CycleHabitsCard } from './CycleHabitsCard';
+import { CycleEnergyCard, CycleHabitsCard } from './CycleHabitsCard';
 import { DayLogSheet } from './DayLogSheet';
 import { useCycleData } from './useCycleData';
 import { CycleLock } from './CycleLock';
@@ -305,8 +305,11 @@ export function CyclePage() {
             )}
 
             {/* Монтируем только при включённом тумблере: у того, кто связку не
-                просил, не должно быть даже запроса к таблицам привычек из
-                этого раздела. */}
+                просил, не должно быть даже запроса к таблицам привычек и сил
+                из этого раздела. */}
+            {settings.integrations.energyCorrelation && (
+              <CycleEnergyCard cycles={data.cycles} />
+            )}
             {settings.integrations.habitsCorrelation && (
               <CycleHabitsCard cycles={data.cycles} />
             )}
