@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>Б: кнопка прямо в строке</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0;background:#f6f6fa}
+</style>
+</helmet>
+<div style="width: 1612px; height: 1954px; box-sizing: border-box; padding: 32px; background: #f6f6fa; color: #26262f; display: flex; flex-direction: column; gap: 20px; font-family: -apple-system, system-ui, sans-serif">
+<h1 style="margin: 0; font-size: 28px; line-height: 34px; font-weight: 700">Б: кнопка прямо в строке</h1>
+<div style="display: flex; flex-direction: column; gap: 8px">
+<p style="margin: 0; font-size: 17px; line-height: 25px"><b>На практике:</b> та же строка, справа «Перенести всё», пока есть что переносить: одно нажатие, список открывать не нужно.</p>
+<p style="margin: 0; font-size: 17px; line-height: 25px"><b>Минус:</b> срабатывает с первого нажатия, а в свёрнутой строке нет места предупредить, что повторяющиеся останутся. На ширине до 362 строка становится выше: в два ряда.</p>
+</div>
+<div style="display: flex; gap: 16px">
+<div style="display: flex; flex-direction: column; gap: 8px"><p style="margin: 0; font-size: 15px; line-height: 20px; color: #5f5f6b">Свёрнуто</p><img src="shots/b-row-dark.webp" alt="Свёрнуто" style="display: block; width: 375px; height: 812px; border-radius: 24px"></div>
+<div style="display: flex; flex-direction: column; gap: 8px"><p style="margin: 0; font-size: 15px; line-height: 20px; color: #5f5f6b">Раскрыли</p><img src="shots/b-open-dark.webp" alt="Раскрыли" style="display: block; width: 375px; height: 812px; border-radius: 24px"></div>
+<div style="display: flex; flex-direction: column; gap: 8px"><p style="margin: 0; font-size: 15px; line-height: 20px; color: #5f5f6b">Перенесли</p><img src="shots/b-after-dark.webp" alt="Перенесли" style="display: block; width: 375px; height: 812px; border-radius: 24px"></div>
+<div style="display: flex; flex-direction: column; gap: 8px"><p style="margin: 0; font-size: 15px; line-height: 20px; color: #5f5f6b">Раскрыли оставшиеся</p><img src="shots/b-left-dark.webp" alt="Раскрыли оставшиеся" style="display: block; width: 375px; height: 812px; border-radius: 24px"></div>
+</div>
+<div style="display: flex; gap: 16px">
+<div style="display: flex; flex-direction: column; gap: 8px"><p style="margin: 0; font-size: 15px; line-height: 20px; color: #5f5f6b">Свёрнуто</p><img src="shots/b-row-light.webp" alt="Свёрнуто" style="display: block; width: 375px; height: 812px; border-radius: 24px"></div>
+<div style="display: flex; flex-direction: column; gap: 8px"><p style="margin: 0; font-size: 15px; line-height: 20px; color: #5f5f6b">Раскрыли</p><img src="shots/b-open-light.webp" alt="Раскрыли" style="display: block; width: 375px; height: 812px; border-radius: 24px"></div>
+<div style="display: flex; flex-direction: column; gap: 8px"><p style="margin: 0; font-size: 15px; line-height: 20px; color: #5f5f6b">Перенесли</p><img src="shots/b-after-light.webp" alt="Перенесли" style="display: block; width: 375px; height: 812px; border-radius: 24px"></div>
+<div style="display: flex; flex-direction: column; gap: 8px"><p style="margin: 0; font-size: 15px; line-height: 20px; color: #5f5f6b">Раскрыли оставшиеся</p><img src="shots/b-left-light.webp" alt="Раскрыли оставшиеся" style="display: block; width: 375px; height: 812px; border-radius: 24px"></div>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1612,"height":1954}}'>
+class Component extends DCLogic {
+renderVals() { return {}; }
+}
+</script>
+</body>
+</html>
