@@ -431,6 +431,44 @@ describe('чужое удаление навсегда не стирает то�
   });
 });
 
+describe('удаление навсегда ещё не ушло, а записью тем временем пользовались на другом устройстве', () => {
+  const kill = async (table: 'notes' | 'habits', id: string) => {
+    await b.repo.remove(b.db.table<BaseEntity, string>(table), id);
+    await b.repo.purge([{ table, id, deletedAt: (await b.db.table<BaseEntity>(table).get(id))!.deletedAt! }]);
+    await sleep(3);
+  };
+
+  it.each(['', ', и здесь нажали «Перечитать всё заново»'])('к заметке приложили файл%s — она возвращается с текстом, а не пустой', async (again) => {
+    const { id } = await a.repo.create(a.db.notes, { title: 'Дача', content: 'было', tags: [], pinned: false, folderId: null });
+    await addFile(a, id, 'скан');
+    await sync(a, b, c);
+    await kill('notes', id);
+    await addFile(a, id, 'новый');
+    await sync(a);
+    if (again) await b.sync.requestFullResync();
+    await sync(b, a, c);
+    for (const d of [a, b, c]) {
+      expect(await note(d, id)).toMatchObject({ title: 'Дача', content: 'было', deletedAt: null });
+      expect(await files(d, id)).toEqual(['новый', 'скан']);
+    }
+  });
+
+  it('привычку отметили — она возвращается с названием, целью и всеми отметками', async () => {
+    const { id } = await a.repo.create(a.db.habits, {
+      name: 'Таблетки', emoji: '', color: '#5b7cfa', schedule: { type: 'daily' }, target: 2, unit: 'шт', goalId: null, archivedAt: null, sortOrder: 1,
+    });
+    await a.repo.create(a.db.habitLogs, { habitId: id, date: '2026-12-25', value: 1 });
+    await sync(a, b, c);
+    await kill('habits', id);
+    await a.repo.create(a.db.habitLogs, { habitId: id, date: '2026-12-27', value: 1 });
+    await sync(a, b, a, c);
+    for (const d of [a, b, c]) {
+      expect(await d.db.habits.get(id)).toMatchObject({ name: 'Таблетки', target: 2, unit: 'шт', deletedAt: null });
+      expect(await d.db.habitLogs.where('habitId').equals(id).count()).toBe(2);
+    }
+  });
+});
+
 // Копию восстанавливает b: importBackup зовёт обмен ленивым import(), а он
 // отдаёт модули устройства, загруженного последним.
 describe('восстановление из копии', () => {

@@ -525,9 +525,16 @@ async function pullPage(
       // снова живая. Время — сразу за удалением, а не «сейчас»: запись с
       // содержимым, если она у кого-то цела, должна оказаться новее.
       const revive = async (name: string, purged: Row) => {
+        gone.delete(`${name}:${purged.id}`);
+        // Удаление отсюда ещё не ушло — на сервере запись цела: пустую убираем,
+        // чтобы она не легла поверх, и читаем целую.
+        if ((await getSyncConfig())?.resend?.some((m) => m.id === purged.id && m.at === purged.updatedAt)) {
+          await db.table(name).delete(purged.id);
+          reread = true;
+          return;
+        }
         const at = later(purged.updatedAt);
         await db.table<Row>(name).put({ ...purged, deletedAt: null, purgedAt: undefined, updatedAt: at });
-        gone.delete(`${name}:${purged.id}`);
         resend.push({ table: name, id: purged.id, at });
       };
       for (const p of PARTS) {
@@ -973,13 +980,13 @@ const REREAD = (): Partial<SyncConfig> => ({
   reread: undefined,
 });
 
-/** То же и на отправку: уедет вся база, поимённый список не нужен. */
+/** То же и на отправку. Поимённый список остаётся, хотя уедет вся база: по нему
+ *  видно, какие удаления навсегда сервер ещё не получил (revive в pullPage). */
 const FULL_RESET = (c: SyncConfig | undefined): Partial<SyncConfig> => ({
   ...REREAD(),
   opaquePullSeq: 0,
   sentTo: c?.lastPushAt || c?.sentTo,
   lastPushAt: '',
-  resend: undefined,
 });
 
 /** Перечитать и переотправить всё с начала: восстановление из копии, кнопка
