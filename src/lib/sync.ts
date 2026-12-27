@@ -561,9 +561,14 @@ async function pullPage(
         const parts = PARTS.filter((p) => p.of === name);
         if (isPurged(obj)) {
           if (!local?.deletedAt && (await hasUnsent(c, name, local, obj))) {
-            // Своё новое время — и запись вернётся всем.
-            if (local) await table.put({ ...local, updatedAt: nowAfter(obj.updatedAt) });
-            else await revive(name, obj);
+            // Время — за удалением, и запись вернётся всем. Не «сейчас»: иначе она
+            // затёрла бы правку, которую после удаления сделали на третьем
+            // устройстве. Двойка — чтобы быть новее пустой ожившей (revive).
+            if (local) {
+              const at = later(later(obj.updatedAt));
+              await table.put({ ...local, updatedAt: at });
+              resend.push({ table: name, id: obj.id, at });
+            } else await revive(name, obj);
             continue;
           }
           gone.set(`${name}:${obj.id}`, obj);

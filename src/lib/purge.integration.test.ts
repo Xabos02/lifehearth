@@ -83,10 +83,12 @@ async function load(name: string): Promise<Device> {
 
 let a: Device;
 let b: Device;
+let c: Device;
 
 beforeAll(async () => {
   a = await load('a');
-  b = await load('b');
+  c = await load('c');
+  b = await load('b'); // последним: см. «восстановление из копии»
   vi.unstubAllEnvs();
 }, 30_000);
 
@@ -360,8 +362,7 @@ describe('чужое удаление навсегда не стирает то�
     await addFile(b, id, 'новый');
     if (when.startsWith('до')) await kill(id);
     if (again) await b.sync.requestFullResync();
-    // b дважды: своё новое время записи могло совпасть с границей первого круга.
-    await sync(b, b);
+    await sync(b);
     // Файл дошёл до сервера раньше записи: пустая, ожившая у a ради файла, не
     // должна затереть содержимое, которое идёт следом.
     server.get(`notes:${id}`)!.seq = ++seq;
@@ -369,6 +370,21 @@ describe('чужое удаление навсегда не стирает то�
     for (const d of [a, b]) {
       expect(await note(d, id)).toMatchObject({ content: 'было', deletedAt: null });
       expect(await files(d, id)).toEqual(['новый', 'скан']);
+    }
+  });
+
+  it.each(['правка', 'файл'])('сбережённая здесь запись (не отправлено: %s) не затирает правку, сделанную после удаления на третьем устройстве', async (what) => {
+    const id = await shared();
+    await sync(c);
+    if (what === 'файл') await addFile(b, id, 'новый');
+    else await b.repo.update(b.db.notes, id, { content: 'мелочь' });
+    await kill(id);
+    await c.repo.update(c.db.notes, id, { content: 'важное' });
+    // b выходит в сеть раньше c.
+    await sync(b, c, a, b);
+    for (const d of [a, b, c]) {
+      expect(await note(d, id)).toMatchObject({ content: 'важное', deletedAt: null });
+      expect(await files(d, id)).toEqual(what === 'файл' ? ['новый', 'скан'] : ['скан']);
     }
   });
 
@@ -504,7 +520,7 @@ describe('200 случайных шагов двух устройств', () => 
     await sync(a, b);
 
     for (let step = 0; step < 200; step++) {
-      const d = devices[rnd(2)];
+      const d = [a, b][rnd(2)];
       const id = ids[rnd(ids.length)];
       const n = (await note(d, id))!;
       const act = ['правка', 'файл', 'в корзину', 'навсегда', 'навсегда', 'вернуть', 'обмен', 'обмен', 'обмен', 'сеть', 'перечитать'][rnd(11)];
@@ -526,7 +542,7 @@ describe('200 случайных шагов двух устройств', () => 
       await sleep(2);
     }
 
-    for (const d of devices) d.on = true;
+    for (const d of [a, b]) d.on = true;
     await sync(a, b, a, b, a, b);
     for (const id of ids) {
       const trail = log.filter((l) => !/ n\d$/.test(l) || l.endsWith(`n${ids.indexOf(id)}`)).slice(-25).join('\n');
@@ -534,7 +550,7 @@ describe('200 случайных шагов двух устройств', () => 
       expect(na, trail).toEqual(nb);
       // Файлы никто не убирал: у видимой записи — все, что дошли до сервера.
       const stored = isPurged(na) ? [] : [...owner.keys()].filter((f) => owner.get(f) === id && server.has(`noteFiles:${f}`)).sort();
-      for (const d of devices) {
+      for (const d of [a, b]) {
         expect((await d.db.noteFiles.where('noteId').equals(id).primaryKeys()).sort(), trail).toEqual(stored);
       }
       const act = last.get(id);
@@ -673,7 +689,7 @@ describe('фото тяжёлой заметки — кусками', () => {
     const acts = ['текст', 'фото', 'фото', 'фото', 'убрать', 'открыть', 'старая: текст', 'старая: вырезать и вставить', 'старая: карточка',
       'в корзину', 'навсегда', 'вернуть', 'обмен', 'обмен', 'обмен', 'сеть', 'перечитать'];
     for (let step = 0; step < 120; step++) {
-      const d = devices[rnd(2)];
+      const d = [a, b][rnd(2)];
       const id = ids[rnd(2)];
       const act = acts[rnd(acts.length)];
       const n = (await note(d, id))!;
@@ -715,7 +731,7 @@ describe('фото тяжёлой заметки — кусками', () => {
       if (act === 'перечитать') await d.sync.requestFullResync();
       await sleep(2);
     }
-    for (const d of devices) d.on = true;
+    for (const d of [a, b]) d.on = true;
     await sync(a, b, a, b, a, b);
     for (const id of ids) {
       const trail = log.filter((l) => /обмен|сеть|перечитать/.test(l) || l.endsWith(`n${ids.indexOf(id)}`)).slice(-40).join('\n');
