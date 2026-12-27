@@ -1,5 +1,5 @@
 import 'fake-indexeddb/auto';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { MetricLog } from '../../db/types';
 import {
   MEASURES,
@@ -168,9 +168,12 @@ describe('правка и удаление старого замера', () => {
     expect(await profileWeight()).toBe(87);
   });
 
-  it('за день с двойником виден и правится тот, что изменён позже', async () => {
+  it('из двойников за день виден изменённый позже, и правка становится последней', async () => {
     await db.metricLogs.put({ ...log('2026-09-20', 90, null, '2099-01-01T00:00:00Z'), id: 'random' });
     expect((await measureOn('health:weight', '2026-09-20'))?.value).toBe(90);
+    await db.metricLogs.update('random', { updatedAt: '2026-09-20T00:00:00Z' });
+    await logMeasure('weight', '2026-09-20', 77);
+    expect((await measureOn('health:weight', '2026-09-20'))?.value).toBe(77);
   });
 });
 
@@ -266,12 +269,38 @@ describe('свой показатель', () => {
     expect((await own()).map((d) => d.title)).toEqual(['Талия']);
     await logMeasure(waist, '2026-01-10', 85);
     await logMeasure('weight', '2026-01-10', 78);
-    // Обещано «пропадут со всех ваших устройств» — в копии и обмене их тоже не остаётся.
+    const logOf = (id: string) => db.metricLogs.get(measureLogId(id, '2026-01-10'));
+
+    // Приложение закрыли посреди удаления: показатель ещё на экране — можно
+    // удалить снова. Наоборот замеры остались бы в базе, и убрать их было бы нечем.
+    vi.spyOn(db.metrics, 'bulkUpdate').mockRejectedValueOnce(new Error('закрыли'));
+    await expect(removeOwnMeasure(waist.id)).rejects.toThrow('закрыли');
+    expect(await own()).toHaveLength(1);
+    expect((await logOf(waist.id))?.deletedAt).toBeTruthy();
+
+    // Удалённые строки остаются в базе и в копии файлом — но без содержимого.
     await removeOwnMeasure(waist.id);
     expect(await own()).toEqual([]);
-    const alive = [...(await db.metricLogs.toArray()), ...(await db.metrics.toArray())].filter((r) => !r.deletedAt);
-    expect(alive.filter((r) => r.id.includes(waist.id))).toEqual([]);
-    expect((await db.metricLogs.get(measureLogId('health:weight', '2026-01-10')))?.deletedAt).toBeNull();
+    const gone = (await db.metrics.toArray()).filter((m) => m.id.includes(waist.id));
+    expect(gone).toHaveLength(2);
+    for (const m of gone) expect(m).toMatchObject({ deletedAt: expect.any(String), title: '', unit: '', currentValue: 0, targetValue: null });
+    expect(await logOf(waist.id)).toMatchObject({ deletedAt: expect.any(String), value: 0 });
+    expect(await logOf('health:weight')).toMatchObject({ deletedAt: null, value: 78 });
+
+    // Форма была открыта, а показатель удалили на другом устройстве: запись
+    // возвращает его с именем.
+    await logMeasure(waist, '2026-01-11', 84);
+    expect((await own()).map((d) => d.title)).toEqual(['Талия']);
+  });
+
+  it('хранит три знака после запятой: анализы бывают и 0,004', async () => {
+    await saveOwnMeasure(null, 'ТТГ', '');
+    const [tsh] = await own();
+    await logMeasure(tsh, '2026-01-10', 0.004);
+    await logMeasure(tsh, '2026-01-11', 1.015);
+    const logs = await db.metricLogs.toArray();
+    expect(logs.map((l) => formatMeasure(l.value, tsh)).sort()).toEqual(['0,004', '1,015']);
+    expect(measureTrend(logs, '2026-01-11').deltaPrev).toBe(1.011);
   });
 });
 

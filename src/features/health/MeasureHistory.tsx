@@ -1,4 +1,5 @@
-import { useState, type PointerEvent } from 'react';
+import { useRef, useState, type PointerEvent } from 'react';
+import { Button } from '../../components/ui/Button';
 import { differenceInCalendarDays } from 'date-fns';
 import { SegmentedControl } from '../../components/ui/SegmentedControl';
 import { GFaChevronRight, GFaPen } from '../../components/ui/glyphs';
@@ -31,6 +32,7 @@ interface Props {
   parts: { def: MeasureDef; logs: MetricLog[] }[];
   goal: MeasureGoal | null;
   onEdit: (date: string) => void;
+  onAdd: () => void;
   onGoal: () => void;
   /** Только у своего показателя. */
   onRename?: () => void;
@@ -38,7 +40,7 @@ interface Props {
 
 /** Замеры за месяц, полгода и год: график с числами, цель и список, где любой
  *  день открывается на правку. Содержимое шторки — открывается с карточки. */
-export function MeasureHistory({ title, parts, goal, onEdit, onGoal, onRename }: Props) {
+export function MeasureHistory({ title, parts, goal, onEdit, onAdd, onGoal, onRename }: Props) {
   const today = todayKey();
   const [{ def }] = parts;
   const pair = parts.length > 1;
@@ -131,6 +133,11 @@ export function MeasureHistory({ title, parts, goal, onEdit, onGoal, onRename }:
       ) : (
         <p className="py-3 text-sm text-lh-text-secondary">{dates.length ? t('За это время замеров нет') : t('Замеров пока нет')}</p>
       )}
+      {dates.length === 0 && (
+        <Button className="w-full" onClick={onAdd}>
+          {t('+ замер')}
+        </Button>
+      )}
 
       {/* Цель — после первого замера: без него не видно, в какую сторону к ней идти. */}
       <div className="divide-y divide-lh-border">
@@ -147,7 +154,7 @@ export function MeasureHistory({ title, parts, goal, onEdit, onGoal, onRename }:
               </span>
               {goal && now !== null && <span className="block text-xs text-lh-text-secondary">{goalText(def, goal, now)}</span>}
             </span>
-            <span className={`text-right tabular-nums ${goal ? '' : 'text-lh-accent'}`}>{goal ? measureText(goal.target, def) : t('Поставить')}</span>
+            <span className={`max-w-[55%] text-right tabular-nums wrap-anywhere ${goal ? '' : 'text-lh-accent'}`}>{goal ? measureText(goal.target, def) : t('Поставить')}</span>
             <Chevron />
           </button>
         )}
@@ -165,8 +172,8 @@ export function MeasureHistory({ title, parts, goal, onEdit, onGoal, onRename }:
           <div className="divide-y divide-lh-border" data-testid="measure-list">
             {dates.slice(0, shown).map((date) => (
               <button key={date} type="button" onClick={() => onEdit(date)} className={ROW}>
-                <span className="min-w-0 flex-1 text-sm text-lh-text-secondary">{dayText(date)}</span>
-                <span className="text-right tabular-nums">{dayValue(date)}</span>
+                <span className="shrink-0 text-sm text-lh-text-secondary">{dayText(date)}</span>
+                <span className="min-w-0 flex-1 text-right tabular-nums wrap-anywhere">{dayValue(date)}</span>
                 <Chevron />
               </button>
             ))}
@@ -189,7 +196,7 @@ function Chevron() {
 }
 
 const LINE = ['var(--lh-accent)', 'var(--lh-text-secondary)'];
-const GOAL_LINE = { stroke: 'var(--lh-text-secondary)', strokeWidth: 1.5, strokeDasharray: '4 4', vectorEffect: 'non-scaling-stroke' } as const;
+const GOAL_LINE = { stroke: 'var(--lh-text-secondary)', strokeWidth: 1.5, strokeDasharray: '4 5', vectorEffect: 'non-scaling-stroke' } as const;
 
 const W = 320;
 /** Высота в пикселях (h-36): по вертикали viewBox и экран совпадают, и подписи
@@ -236,6 +243,9 @@ function Chart({
   // сроке просвет короче шестой части графика глазом не прочесть.
   const gap = Math.max(14, Math.round(days / 6));
 
+  // Палец повёл вверх — это прокрутка шторки: браузер забирает касание
+  // (pointercancel), и день возвращается прежний.
+  const before = useRef(picked);
   const pick = (e: PointerEvent<HTMLDivElement>) => {
     const box = e.currentTarget.getBoundingClientRect();
     const at = ((e.clientX - box.left) / box.width) * W;
@@ -252,7 +262,11 @@ function Chart({
         <div
           className="touch-pan-y"
           data-testid="measure-chart"
-          onPointerDown={pick}
+          onPointerDown={(e) => {
+            before.current = picked;
+            pick(e);
+          }}
+          onPointerCancel={() => onPick(before.current)}
           onPointerMove={(e) => e.buttons > 0 && pick(e)}
         >
           <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" className="block h-36 w-full overflow-visible" role="img" aria-label={title}>

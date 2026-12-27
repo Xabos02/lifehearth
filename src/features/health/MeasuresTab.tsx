@@ -9,7 +9,7 @@ import { ICON } from '../../components/ui/icons';
 import { GFaChevronRight, GFaGaugeSimple, GFaHeart, GFaMoon, GFaPlus, GFaWeightScale } from '../../components/ui/glyphs';
 import { getLang, t } from '../../lib/i18n';
 import { formatRu, isDateKey, todayKey } from '../../lib/dates';
-import { parseDecimal, parseHoursMinutes, splitHours } from '../../lib/decimal';
+import { parseDecimal, parseHours, parseHoursMinutes, splitHours } from '../../lib/decimal';
 import type { MetricLog } from '../../db/types';
 import { useLoaded } from '../../hooks/useLoaded';
 import { MeasureHistory } from './MeasureHistory';
@@ -224,6 +224,7 @@ export function MeasuresTab() {
             parts={partsOf(historyDef).map((def) => ({ def, logs: byMetric.get(def.id) ?? [] }))}
             goal={goalFor(historyDef)}
             onEdit={(day) => setForm({ kind: 'entry', id: historyDef.id, day })}
+            onAdd={() => add(historyDef.id)}
             onGoal={() => setForm({ kind: 'goal', id: historyDef.id })}
             onRename={historyDef.own && (() => setForm({ kind: 'own', id: historyDef.id }))}
           />
@@ -329,8 +330,9 @@ function MeasureCard({
   return (
     <section className={`card relative p-4 ${PRESSED}`} data-testid={`measure-${def.key}`}>
       <div className="flex items-start justify-between gap-3">
-        <div className="min-w-0">{head}</div>
-        {series.length >= 2 && <Sparkline values={series} dot className="mt-1 h-12 w-[120px] shrink-0" />}
+        {/* Тесно («10 ч 45 м» на 320px) — уже становится линия, а не число. */}
+        <div className="max-w-full shrink-0">{head}</div>
+        {series.length >= 2 && <Sparkline values={series} dot className="mt-1 h-12 w-[120px] min-w-0" />}
       </div>
       <div className="mt-4 flex items-center justify-between gap-3 border-t border-lh-border pt-3">
         <p className="min-w-0 text-xs text-lh-text-secondary">{sub}</p>
@@ -406,8 +408,10 @@ function Sparkline({ values, className, dot = false }: { values: number[]; class
   );
 }
 
-/** Что набрано в полях показателя → число; NaN — ещё не число. */
-const typed = (def: MeasureDef, raw: string, raw2: string) => (def.key === 'sleep' ? parseHoursMinutes(raw, raw2) : parseDecimal(raw));
+/** Что набрано в полях показателя → число; NaN — ещё не число. Сон на
+ *  компьютере пишут и одним полем: «7:30», «7,5». */
+const typed = (def: MeasureDef, raw: string, raw2: string) =>
+  def.key !== 'sleep' ? parseDecimal(raw) : /\D/.test(raw) && !raw2 ? parseHours(raw) : parseHoursMinutes(raw, raw2);
 const inRange = (v: number, d: MeasureDef) => Number.isFinite(v) && v >= d.min && v <= d.max;
 
 /** Записанное значение — в поля: у сна часы и минуты, у остальных одно. */
@@ -438,6 +442,9 @@ function ValueFields({
   const sleep = def.key === 'sleep';
   const bp = def.key === 'bpSys';
   const digits = (e: ChangeEvent<HTMLInputElement>) => e.target.value.replace(/\D/g, '');
+  // Знаки, от которых меняется число, не стираем: «7:30» стало бы 730, «1,5» —
+  // 15 часами, «−2,5» — 2,5. Не прочиталось — «Сохранить» просто не нажать.
+  const typedText = (e: ChangeEvent<HTMLInputElement>) => e.target.value.replace(sleep ? /[^\d.,:]/g : /[^\d.,\p{Pd}−]/gu, '');
   const unit = measureUnit(def);
   return (
     <div className={sleep || bp ? 'flex gap-3' : ''}>
@@ -446,7 +453,7 @@ function ValueFields({
           inputMode={sleep || bp ? 'numeric' : 'decimal'}
           autoFocus
           value={raw}
-          onChange={(e: ChangeEvent<HTMLInputElement>) => onRaw(sleep || bp ? digits(e) : e.target.value.replace(/[^\d.,]/g, ''))}
+          onChange={(e: ChangeEvent<HTMLInputElement>) => onRaw(bp ? digits(e) : typedText(e))}
           onClear={() => onRaw('')}
           placeholder={def.placeholder === undefined ? '' : String(def.placeholder)}
         />
@@ -547,6 +554,9 @@ function GoalForm({ def, goal, trend, onClose }: { def: MeasureDef; goal: Measur
   const target = typed(def, raw, raw2);
   const from = measureNow(def, trend) ?? trend.last?.value ?? 0;
   const set = async (v: number | null) => {
+    // Цель та же — и направление прежнее: от достигнутой «сколько было» уже по
+    // другую сторону.
+    if (v !== null && raw === was && raw2 === was2) return onClose();
     await setMeasureGoal(def.id, v, from);
     onClose();
   };

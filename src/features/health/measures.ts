@@ -1,5 +1,5 @@
 import { db } from '../../db/db';
-import { createWithId, remove, uid, update } from '../../db/repo';
+import { createWithId, now, remove, uid, update, updateMany } from '../../db/repo';
 import type { Metric, MetricLog } from '../../db/types';
 import { addDaysKey, formatDayRange, formatDueDate, isDateKey, todayKey } from '../../lib/dates';
 import { updateSettings } from '../../hooks/useSettings';
@@ -64,7 +64,7 @@ export function ownMeasures(rows: Metric[]): MeasureDef[] {
   return rows
     .filter((m) => m.id.startsWith(OWN) && !m.deletedAt)
     .sort((a, b) => a.sortOrder - b.sortOrder || a.createdAt.localeCompare(b.createdAt))
-    .map((m) => ({ key: m.id, id: m.id, title: m.title, unit: m.unit, color: m.color, decimals: 2, min: 0, max: 999_999, own: true }));
+    .map((m) => ({ key: m.id, id: m.id, title: m.title, unit: m.unit, color: m.color, decimals: 3, min: 0, max: 999_999, own: true }));
 }
 
 /** Завести свой показатель (id — null) или поправить название и единицу. */
@@ -74,17 +74,23 @@ export async function saveOwnMeasure(id: string | null, title: string, unit: str
   await createWithId(db.metrics, OWN + uid(), { title, unit, currentValue: 0, targetValue: null, color: 'var(--lh-accent)', sortOrder });
 }
 
-/** Показатель уходит вместе с целью и замерами: иначе они навсегда остались бы
- *  в копии и обмене, а человек думал бы, что удалил. */
+/** Показатель уходит вместе с целью и замерами и без содержимого: удалённые
+ *  строки остаются в базе и в копии файлом. Замеры — первыми и разом:
+ *  приложение закрывают, едва показатель пропал с экрана, и недоудалённое потом
+ *  нечем было бы убрать. */
 export async function removeOwnMeasure(id: string): Promise<void> {
-  await remove(db.metrics, id);
-  await remove(db.metrics, goalId(id));
-  for (const l of await db.metricLogs.where('metricId').equals(id).toArray()) if (!l.deletedAt) await remove(db.metricLogs, l.id);
+  const deletedAt = now();
+  const logs = await db.metricLogs.where('metricId').equals(id).toArray();
+  await updateMany(db.metricLogs, logs.map((l) => ({ id: l.id, changes: { value: 0, deletedAt } })));
+  const empty = { title: '', unit: '', currentValue: 0, targetValue: null, deletedAt };
+  await updateMany(db.metrics, [id, goalId(id)].map((x) => ({ id: x, changes: empty })));
 }
 
 export interface MeasureGoal {
   target: number;
-  /** Сколько было, когда цель ставили: в какую сторону к ней идут. */
+  /** Сколько было, когда цель ставили: в какую сторону к ней идут.
+   *  ponytail: снимок, а не ссылка на замер. Был опечаткой и его исправили по
+   *  другую сторону цели — «цель достигнута» снимается заново поставленной. */
   from: number;
 }
 
@@ -97,6 +103,7 @@ export function goalOf(rows: Metric[], metricId: string): MeasureGoal | null {
  *  замера: ту каждое устройство заводит само, первым замером и с пустой целью
  *  (ensureMetric), — новый телефон, подключённый позже, стёр бы поставленную. */
 export async function setMeasureGoal(metricId: string, target: number | null, from: number): Promise<void> {
+  if (target === null) return remove(db.metrics, goalId(metricId));
   await createWithId(db.metrics, goalId(metricId), { title: '', unit: '', currentValue: from, targetValue: target, color: '', sortOrder: 0 });
 }
 
@@ -120,7 +127,8 @@ async function ensureMetric(def: MeasureDef): Promise<string> {
   const have = await db.metrics.get(def.id);
   if (have && !have.deletedAt) return have.id;
   if (have) {
-    await update(db.metrics, def.id, { deletedAt: null } as never);
+    // С именем: у удалённого своего показателя оно стёрто.
+    await update(db.metrics, def.id, { title: def.title, unit: def.unit, deletedAt: null });
     return def.id;
   }
   // Все недостающие виды — разом, а не только этот: строка метрики,
@@ -235,8 +243,8 @@ export function measureTrend(logs: MetricLog[], today: string, windowDays = 30):
   const prev = alive.length >= 2 ? alive[alive.length - 2] : null;
   const from = addDaysKey(today, -(windowDays - 1));
   const series = alive.filter((l) => l.date >= from).map((l) => ({ date: l.date, value: l.value }));
-  const delta30 = last && series.length >= 2 ? round2(last.value - series[0].value) : null;
-  const deltaPrev = last && prev ? round2(last.value - prev.value) : null;
+  const delta30 = last && series.length >= 2 ? round3(last.value - series[0].value) : null;
+  const deltaPrev = last && prev ? round3(last.value - prev.value) : null;
   const week = alive.filter((l) => l.date >= addDaysKey(today, -6));
   const avg7 = week.length ? week.reduce((s, l) => s + l.value, 0) / week.length : null;
   return { last, delta30, deltaPrev, avg7, series };
@@ -248,8 +256,8 @@ export function measureNow(def: MeasureDef, trend: MeasureTrend): number | null 
   return def.key === 'sleep' ? trend.avg7 : (trend.last?.value ?? null);
 }
 
-function round2(n: number): number {
-  return Math.round(n * 100) / 100;
+function round3(n: number): number {
+  return Math.round(n * 1000) / 1000;
 }
 
 /** Куски линии графика: где замеров не было дольше `gap` дней, она рвётся —

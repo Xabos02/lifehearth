@@ -157,7 +157,8 @@ export async function buildReport(): Promise<Report> {
     const line = `- ${title}: **${measureText(defs, trends.map((x) => x.last!.value))}** (${formatDayRange(last.date, last.date, { year: true })})`;
     // Среднее — только когда за окно больше одного замера: иначе это он сам.
     const avg = trends.map((x) => x.series.reduce((sum, p) => sum + p.value, 0) / x.series.length);
-    measures.push(title);
+    // В вопросе перед отправкой они внутри фразы: встроенные — строчными, свои — как написаны.
+    measures.push(def.own ? title : title.toLowerCase());
     measureLines.push(trends.every((x) => x.series.length > 1) ? `${line}, ${t('в среднем за 30 дней {v}', { v: measureText(defs, avg) })}` : line);
   }
   if (measures.length) L.push(`## ${t('Замеры')}`, ...measureLines, '');

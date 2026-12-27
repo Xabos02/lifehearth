@@ -40,6 +40,13 @@ test('вес за год: виден график с числами, весна 
   await page.mouse.click(box.x + box.width / 3, box.y + 40);
   await expect(page.getByTestId('measure-point')).toContainText(/(апреля|мая)$/);
   await expect(page.getByTestId('measure-point')).toContainText('86,');
+
+  // Прокрутка шторки начинается и с графика: выбранный день от неё не прыгает.
+  const spring = await page.getByTestId('measure-point').textContent();
+  await chart.dispatchEvent('pointerdown', { clientX: box.x + box.width - 1, clientY: box.y + 40 });
+  await expect(page.getByTestId('measure-point')).toContainText('Сегодня');
+  await chart.dispatchEvent('pointercancel');
+  await expect(page.getByTestId('measure-point')).toHaveText(spring!);
 });
 
 test('опечатка месячной давности исправляется из списка, профиль остаётся на последнем весе', async ({ page }) => {
@@ -88,6 +95,9 @@ test('цель по весу: линия на графике и «до цели 
   const goal = page.getByRole('button', { name: /^Цель/ });
   await goal.click();
   await sheet(page).getByLabel('Цель, кг').fill('75,6');
+  // Крестик не выбрасывает набранное молча.
+  await sheet(page).getByRole('button', { name: 'Закрыть' }).click();
+  expect(await answerConfirm(page, false)).toContain('Закрыть без сохранения?');
   await sheet(page).getByRole('button', { name: 'Сохранить' }).click();
   await expect(goal).toContainText('до цели осталось 2,4 кг');
   await expect(page.getByTestId('measure-goal-line')).toHaveCount(1);
@@ -99,7 +109,11 @@ test('цель по весу: линия на графике и «до цели 
   await sheet(page).getByRole('button', { name: 'Сохранить' }).click();
   await expect(card).toContainText('цель достигнута');
 
+  // «Сохранить» без правок ничего не меняет: направление цели прежнее.
   await card.getByRole('button', { name: 'Вес', exact: true }).click();
+  await goal.click();
+  await sheet(page).getByRole('button', { name: 'Сохранить' }).click();
+  await expect(goal).toContainText('цель достигнута');
   await goal.click();
   await sheet(page).getByRole('button', { name: 'Убрать цель' }).click();
   await expect(goal).toContainText('Поставить');
@@ -118,12 +132,16 @@ test('свой показатель: завести, записать, пере�
   await sheet(page).getByLabel('Единица, если есть').fill('см');
   await sheet(page).getByRole('button', { name: 'Сохранить' }).click();
 
-  await own.getByRole('button', { name: '+ замер: Талия' }).click();
+  // Замеров ещё нет — записать первый можно прямо из истории.
+  await own.getByRole('button', { name: /^Талия/ }).click();
+  await sheet(page).getByRole('button', { name: '+ замер' }).click();
+  // Минус не стирается молча: «−2,5» не станет «2,5».
+  await sheet(page).getByLabel('Талия, см').fill('-2,5');
+  await expect(sheet(page).getByRole('button', { name: 'Сохранить' })).toBeDisabled();
   await sheet(page).getByLabel('Талия, см').fill('82,5');
   await sheet(page).getByRole('button', { name: 'Сохранить' }).click();
   await expect(own).toContainText(/82,5\s*см/);
 
-  await own.getByRole('button', { name: /^Талия/ }).click();
   await expect(page.getByTestId('measure-point')).toContainText('82,5 см');
   await page.getByRole('button', { name: 'Название и единица' }).click();
   await sheet(page).getByLabel('Название').fill('Обхват талии');

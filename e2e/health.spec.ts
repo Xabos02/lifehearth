@@ -603,4 +603,15 @@ test('сон двумя полями: 7 и 30 — 7 ч 30 м, 60 минут со
   await open();
   await expect(hours).toHaveValue('7');
   await expect(minutes).toHaveValue('30');
+
+  // На компьютере пишут и по-старому, одним полем: раньше так записывалось.
+  await minutes.fill('');
+  await hours.fill('6:45');
+  await save.click();
+  await expect(card).toContainText('6 ч 45 м');
+  await open();
+  await minutes.fill('');
+  await hours.fill('1,5'); // не 15 часов
+  await save.click();
+  await expect(card).toContainText('1 ч 30 м');
 });
