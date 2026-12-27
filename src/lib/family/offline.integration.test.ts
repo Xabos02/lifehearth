@@ -27,7 +27,7 @@ const { FamilyRoom } = await import('../../../worker/src/familyRoom.js');
 const { db } = await import('../../db/db');
 const { generateKey, newAccountId, randomToken } = await import('../crypto');
 const { decFamily, ensureBoxKeys, registerMember } = await import('./familyKeys');
-const { getFamilyConfig } = await import('./familyState');
+const { getFamilyConfig, patchFamilyConfig } = await import('./familyState');
 const chat = await import('./familyChat');
 
 // На каждый тест своя группа: движок прошлой ещё полсекунды дописывает её курсор.
@@ -336,5 +336,12 @@ describe('удалённое «у всех»', () => {
       expect(await db.familyMessages.get(id)).toMatchObject({ text: '', deletedAt: expect.any(String) });
       expect((await db.familyMessages.get(id))?.image ?? null).toBeNull();
     }
+  });
+});
+
+describe('строка группы', () => {
+  it('две записи в один миг не стирают друг друга', async () => {
+    await Promise.all([patchFamilyConfig(F, { familyName: 'Дача 2027' }), patchFamilyConfig(F, { lastSeq: 7 })]);
+    expect(await cfg()).toMatchObject({ familyName: 'Дача 2027', lastSeq: 7 });
   });
 });
