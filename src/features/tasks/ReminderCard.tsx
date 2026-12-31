@@ -111,6 +111,9 @@ export function ReminderCard({ id, top, onClose }: { id: string; top: boolean; o
     // «Вечером» на простоявшей карточке уже прошло — перерисовать без него.
     if (isPast(at)) return setNow(Date.now);
     onClose();
+    // Ответа ждём до пяти секунд, а под пальцем уже лежит «Вернуть» прежней
+    // задачи: второе касание сняло бы с неё отметку. Плашка без кнопки её сменяет.
+    toast(dates ? t('Перенесено на завтра') : t('Откладываем…'));
     const sent = await snoozeReminder(
       next,
       at,

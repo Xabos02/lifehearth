@@ -10,12 +10,13 @@ type Sent = { path: string; body: { taskId: string; fireAt?: number } };
 
 /** Приложение с включёнными уведомлениями и задачей r1 на сегодня, 14:15.
  *  Отдаёт то, что ушло на сервер. */
-async function start(page: Page, { task = {}, path = '/', net = true }: { task?: object; path?: string; net?: boolean } = {}) {
+async function start(page: Page, { task = {}, path = '/', net = true, delay = 0 }: { task?: object; path?: string; net?: boolean; delay?: number } = {}) {
   const sent: Sent[] = [];
-  await page.context().route(WORKER_MATCH, (route) => {
+  await page.context().route(WORKER_MATCH, async (route) => {
     const { pathname } = new URL(route.request().url());
     if (!net) return route.abort('internetdisconnected');
     if (pathname === '/schedule' || pathname === '/cancel') sent.push({ path: pathname, body: route.request().postDataJSON() });
+    if (delay) await new Promise((r) => setTimeout(r, delay));
     return route.fulfill({ json: { ok: true }, headers: { 'Access-Control-Allow-Origin': '*' } });
   });
   await seedReminder(page, task);
@@ -133,11 +134,11 @@ test('«Вечером» на карточке, простоявшей до но
 });
 
 /** Вторая задача с таким же напоминанием. */
-const addSecond = (page: Page) =>
-  page.evaluate(async () => {
+const addSecond = (page: Page, over: object = {}) =>
+  page.evaluate(async (over) => {
     const { db } = await import('/src/db/db.ts');
-    await db.tasks.put({ ...(await db.tasks.get('r1'))!, id: 'r2', title: 'Полить цветы' });
-  });
+    await db.tasks.put({ ...(await db.tasks.get('r1'))!, id: 'r2', title: 'Полить цветы', ...over });
+  }, over);
 
 test('два напоминания подряд: двойной тап по «Готово» отмечает только верхнюю задачу', async ({ page }) => {
   // Без движения шторка не гасит второй тап — самый строгий случай.
@@ -185,6 +186,30 @@ for (const [when, late] of [
     await page.touchscreen.tap(x + width / 2, y + height / 2);
     await expect(page.getByText('Перенесено на завтра · напоминание в 14:15')).toBeVisible();
     expect((await row(page, 'tasks', 'r2')).dueDate).toBe('2026-12-15');
+    expect((await row(page, 'tasks', 'r1')).completedAt).toBeTruthy();
+  });
+}
+
+// Срок сегодня — «Завтра» переносит и его; впереди («за день») — только напоминание.
+for (const [due, dueDate] of [
+  ['сегодня', '2026-12-14'],
+  ['завтра', '2026-12-15'],
+]) {
+  test(`двойное касание «Завтра» при медленном ответе не возвращает первую задачу: срок второй — ${due}`, async ({ page }) => {
+    await start(page, { delay: 1500 });
+    await addSecond(page, { dueDate, remindBefore: due === 'завтра' ? 1440 : 0 });
+    await tap(page, 'r1');
+    await settled(card(page));
+    await button(page, /^Готово/).click();
+    await expect(page.getByText('Сделано', { exact: true })).toBeVisible();
+    await tap(page, 'r2');
+    const flowers = await settled(card(page, 'Полить цветы'));
+    const { x, y, width, height } = (await flowers.getByRole('button', { name: /^Завтра/ }).boundingBox())!;
+    await page.touchscreen.tap(x + width / 2, y + height / 2);
+    // Карточка ушла, сервер ещё молчит — второе касание того же места.
+    await expect(flowers).toHaveCount(0);
+    await page.touchscreen.tap(x + width / 2, y + height / 2);
+    await expect(page.getByText(/^(Перенесено на завтра · напоминание|Отложено · завтра)/)).toBeVisible();
     expect((await row(page, 'tasks', 'r1')).completedAt).toBeTruthy();
   });
 }

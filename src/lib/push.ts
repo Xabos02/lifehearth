@@ -444,21 +444,28 @@ export async function retryPendingReminders(
   // очереди как «без подписки»).
   if (!ids.length || !hasConsent()) return 0;
   let done = 0;
-  for (const id of ids) {
-    // По одной и перед самой постановкой: на медленной сети очередь идёт секунды,
-    // и задачу за это время успевают перенести или отложить.
-    const t = (await load([id])).find((x) => x.id === id);
+  const read = async (id: string) => (await load([id])).find((x) => x.id === id);
+  const send = async (id: string, t: ReminderTask | undefined) => {
     // Задачу, которая напоминания больше не ждёт (удалили, выполнили, пока не
     // было сети), — снять и на сервере: отмена могла не дойти. Удалось — сама
     // уходит из очереди; нет — останется до следующего раза.
-    if (!t) await cancelReminder(id, true);
+    if (!t) return cancelReminder(id, true);
     // Без своей подписки ставить нечего — живую задачу из очереди убираем.
-    else if (!storedSub()) clearReminderRetry(id);
-    else {
-      await scheduleReminder(t);
-      if (!pendingReminderRetries().includes(id)) done++;
-    }
+    if (!storedSub()) return clearReminderRetry(id);
+    await scheduleReminder(t);
+    if (!pendingReminderRetries().includes(id)) done++;
+  };
+  // По одной, и задача читается перед самой отправкой: на медленной сети очередь
+  // идёт секунды, и задачу за это время успевают перенести, отложить или вернуть.
+  // Снятия — первыми: приложение могут убрать, не дождавшись и первого ответа, и
+  // телефон напомнил бы о сделанном.
+  const waiting: string[] = [];
+  for (const id of ids) {
+    const t = await read(id);
+    if (t && (snoozeOf(t) ?? reminderFireAt(t) ?? 0) >= Date.now()) waiting.push(id);
+    else await send(id, t);
   }
+  for (const id of waiting) await send(id, await read(id));
   return done;
 }
 

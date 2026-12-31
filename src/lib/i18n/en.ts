@@ -1710,6 +1710,7 @@ export const EN: Record<string, string> = {
   'Через час': 'In 1 hour',
   'Вечером': 'Tonight',
   'Открыть задачу': 'Open task',
+  'Откладываем…': 'Snoozing…',
   'Отложено · {day} в {time}': 'Snoozed · {day} at {time}',
   'Перенесено на завтра · напоминание в {time}': 'Moved to tomorrow · reminder at {time}',
   'Перенесено на завтра, но без напоминания. Откройте приложение, когда будет связь':

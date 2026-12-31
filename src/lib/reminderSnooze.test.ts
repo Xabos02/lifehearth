@@ -41,10 +41,10 @@ const offline = () => {
 };
 /** Медленная сеть: на каждый запрос отвечает тест, в каком порядке захочет. */
 const slow = () => {
-  const calls: { ok(): void; fail(): void }[] = [];
-  globalThis.fetch = (() =>
+  const calls: { path: string; ok(): void; fail(): void }[] = [];
+  globalThis.fetch = ((url: string) =>
     new Promise<Response>((resolve, reject) => {
-      calls.push({ ok: () => resolve(new Response('{"ok":true}')), fail: () => reject(new Error('обрыв')) });
+      calls.push({ path: new URL(url).pathname, ok: () => resolve(new Response('{"ok":true}')), fail: () => reject(new Error('обрыв')) });
     })) as typeof fetch;
   return calls;
 };
@@ -314,12 +314,41 @@ describe('очередь повтора на плохой связи', () => {
     expect(sent).toMatchObject([{ path: '/schedule', body: { taskId: 't2', fireAt: at('2026-09-10T18:00:00') } }]);
   });
 
-  it('пока повторяется одна задача, другую отложили — отложенное не снимается', async () => {
-    const rows: Record<string, ReminderTask> = { t1: task({ dueTime: '16:00' }), t2: task({ id: 't2' }) };
+  it.each([
+    ['сделали', undefined],
+    ['оставили без напоминания', task({ id: 't2', remindBefore: null })],
+  ])('задачу %s без сети — её снятие уходит первым: ответа на постановку могут не дождаться', async (_, t2) => {
+    const rows: Record<string, ReminderTask | undefined> = { t1: task({ dueTime: '16:00' }), t2, t3: task({ id: 't3' }) };
+    // t3 отложена: свой срок прошёл, но её ставят, а не снимают.
+    await snoozeReminder(rows.t3!, NOW + 3_600_000);
+    for (const id of ['t1', 't3', 't2']) queueReminderRetry(id);
+    const calls = slow();
+    void retryPendingReminders(async (ids) => ids.flatMap((id) => rows[id] ?? []));
+    await vi.waitFor(() => expect(calls).toHaveLength(1));
+    expect(calls[0].path).toBe('/cancel');
+  });
+
+  it('пока снималась одна задача, отметку с другой сняли — её напоминание остаётся', async () => {
+    const rows: Record<string, ReminderTask> = {};
     queueReminderRetry('t1');
     queueReminderRetry('t2');
     const calls = slow();
-    const retry = retryPendingReminders(async (ids) => ids.map((id) => rows[id]));
+    const retry = retryPendingReminders(async (ids) => ids.flatMap((id) => rows[id] ?? []));
+    await vi.waitFor(() => expect(calls).toHaveLength(1));
+    online();
+    rows.t2 = task({ id: 't2', dueTime: '18:00' });
+    calls[0].ok();
+    await retry;
+    expect(sent).toMatchObject([{ path: '/schedule', body: { taskId: 't2' } }]);
+  });
+
+  it('пока повторяется одна задача, другую отложили — отложенное не снимается', async () => {
+    // t1 сделали без сети: снятия уходят первыми, и t2 с прошедшим сроком — среди них.
+    const rows: Record<string, ReminderTask> = { t2: task({ id: 't2' }) };
+    queueReminderRetry('t1');
+    queueReminderRetry('t2');
+    const calls = slow();
+    const retry = retryPendingReminders(async (ids) => ids.flatMap((id) => rows[id] ?? []));
     await vi.waitFor(() => expect(calls).toHaveLength(1));
     online();
     const next = { ...rows.t2, dueDate: '2026-09-11' };
