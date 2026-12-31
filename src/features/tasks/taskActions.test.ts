@@ -9,7 +9,7 @@ vi.mock('../../lib/push', () => ({
 
 import { db } from '../../db/db';
 import { create } from '../../db/repo';
-import { scheduleReminder } from '../../lib/push';
+import { cancelReminder, scheduleReminder } from '../../lib/push';
 import type { Task } from '../../db/types';
 import { isSleeping, launchTasks, moveToToday, newTaskSortOrder, skipTask, toggleTask } from './taskActions';
 import { addDaysKey, todayKey } from '../../lib/dates';
@@ -363,26 +363,55 @@ describe('moveToToday: просроченные — на сегодня и об�
     expect(now.get('manual')).toMatchObject({ dueDate: today });
     expect(await db.tasks.get('daily')).toEqual(daily);
     // Без напоминания — без запроса: сервер не узнаёт о правке.
-    expect(reminded()).toEqual([`once ${today} 10:00`]);
+    await vi.waitFor(() => expect(reminded()).toEqual([`once ${today} 10:00`]));
   });
 
   it('«Вернуть» ставит прежние сроки, начало периода и напоминания', async () => {
     const before = await stored();
     const undo = await moveToToday(tasks);
-    vi.mocked(scheduleReminder).mockClear();
+    await vi.waitFor(() => expect(reminded()).toHaveLength(1));
     await undo();
     expect(await stored()).toEqual(before);
-    expect(reminded()).toEqual([`once ${old} 10:00`]);
+    await vi.waitFor(() => expect(reminded().slice(1)).toEqual([`once ${old} 10:00`]));
   });
 
-  it('«Вернуть» снимает напоминание только после того, как его поставили', async () => {
+  it('«Вернуть» не трогает дело, которому после переноса дали другой срок', async () => {
+    const undo = await moveToToday(tasks);
+    const friday = addDaysKey(today, 3);
+    await db.tasks.update('once', { dueDate: friday });
+    await undo();
+    expect((await db.tasks.get('once'))!.dueDate).toBe(friday);
+    expect((await db.tasks.get('manual'))!.dueDate).toBe(old);
+  });
+
+  // Сервер отвечает медленно: первая постановка ещё в пути, когда нажали «Вернуть».
+  async function undoOnSlowNet(meanwhile: Partial<Task>) {
     let done = () => {};
     const slow = new Promise<void>((r) => (done = r));
     vi.mocked(scheduleReminder).mockImplementationOnce(async () => (await slow) as never);
     const undo = await moveToToday(tasks);
+    await vi.waitFor(() => expect(reminded()).toEqual([`once ${today} 10:00`]));
     await undo();
-    expect(reminded()).toEqual([`once ${today} 10:00`]);
+    expect(reminded()).toHaveLength(1);
+    await db.tasks.update('once', meanwhile);
     done();
+  }
+
+  it('«Вернуть» снимает напоминание только после того, как его поставили', async () => {
+    await undoOnSlowNet({});
     await vi.waitFor(() => expect(reminded()).toEqual([`once ${today} 10:00`, `once ${old} 10:00`]));
+  });
+
+  it('пока сеть думала, дело отложили на завтра — уходит этот срок, а не снятие', async () => {
+    const tomorrow = addDaysKey(today, 1);
+    await undoOnSlowNet({ dueDate: tomorrow });
+    await vi.waitFor(() => expect(reminded()).toEqual([`once ${today} 10:00`, `once ${tomorrow} 10:00`]));
+  });
+
+  it('пока сеть думала, дело отметили — напоминание снимается, а не остаётся о сделанном', async () => {
+    vi.mocked(cancelReminder).mockClear();
+    await undoOnSlowNet({ completedAt: '2026-10-20T10:00:00.000Z' });
+    await vi.waitFor(() => expect(cancelReminder).toHaveBeenCalledWith('once'));
+    expect(reminded()).toHaveLength(1);
   });
 });
