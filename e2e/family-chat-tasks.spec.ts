@@ -119,6 +119,20 @@ test('длинное название: 52 точки и ничего не выл
     await expect(head(page).getByText('ещё 1')).toBeInViewport({ ratio: 1 });
   }
   await expect(head(page).locator('.text-danger')).toContainText('Вчера');
+
+  // Длинное имя обрезается само, а срок виден целиком.
+  await page.evaluate(async () => {
+    const { db } = await import('/src/db/db.ts');
+    await db.familyMembers.update('mom2', { displayName: 'Александра Константиновна' });
+  });
+  for (const width of [393, 320]) {
+    await page.setViewportSize({ width, height: 667 });
+    await expect(head(page)).toContainText('Константиновна');
+    const due = await head(page).locator('.text-danger').boundingBox();
+    const more = await head(page).getByText('ещё 1').boundingBox();
+    expect(due!.x + due!.width, `${width}px`).toBeLessThanOrEqual(more!.x);
+    expect(await height(page), `${width}px`).toBeCloseTo(52, 1);
+  }
 });
 
 test('касание раскрывает задачи в чате: срок, заметка, отметка на месте; лента не двигается', async ({ page }) => {
@@ -150,11 +164,16 @@ test('касание раскрывает задачи в чате: срок, з
   await expect.poll(async () => (await taskRow(page, 'Купить масло'))?.completedAt).toBeNull();
   await row(page, 'Купить масло').getByRole('button', { name: 'Выполнить' }).click();
   await expect(head(page)).toContainText('Задачи · 1');
+  // Сделанное уже не горит красным.
+  await expect(row(page, 'Купить масло').locator('.text-danger')).toHaveCount(0);
 
   await head(page).click();
   await expect(head(page)).toHaveAttribute('aria-expanded', 'false');
   await expect(head(page)).toContainText('Отвезти машину');
   await expect(head(page)).not.toContainText('ещё');
+  // Свернул — выполненное из списка ушло.
+  await head(page).click();
+  await expect(strip(page).getByRole('listitem')).toHaveCount(1);
 });
 
 test('отметил последнюю: список не обрывается, полоса уходит при сворачивании, переписка на месте', async ({ page }) => {
@@ -175,6 +194,34 @@ test('отметил последнюю: список не обрывается,
   await putTasks(page, 'p-mom', [{ title: 'Полить цветы' }]);
   await expect(head(page)).toContainText('Полить цветы');
   await expect(head(page)).toHaveAttribute('aria-expanded', 'false');
+
+  // Последнюю закрыл другой, пока список раскрыт: то же самое.
+  await head(page).click();
+  await putTasks(page, 'p-mom', [{ title: 'Полить цветы', done: true }]);
+  await expect(strip(page)).toHaveCount(0);
+  await putTasks(page, 'p-mom', [{ title: 'Купить корм' }]);
+  await expect(head(page)).toHaveAttribute('aria-expanded', 'false');
+});
+
+test('поле ввода растёт: посередине читаемое место стоит, у низа видно последнее сообщение', async ({ page }) => {
+  await putLongChat(page);
+  await page.goto('/more/family?g=p-mom');
+  await expect.poll(() => below(page)).toBeLessThan(2);
+  const tall = (await input(page).boundingBox())!.height;
+  await input(page).fill('1\n2\n3\n4\n5');
+  await expect.poll(async () => (await input(page).boundingBox())!.height).toBeGreaterThan(tall + 40);
+  await expect.poll(() => below(page)).toBeLessThan(2);
+  await input(page).fill('');
+  await expect.poll(async () => (await input(page).boundingBox())!.height).toBeCloseTo(tall, 0);
+  await expect.poll(() => below(page)).toBeLessThan(2);
+
+  await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => setTimeout(r))));
+  await page.locator('[class*="overscroll-contain"][class*="px-1"]').evaluate((el) => (el.scrollTop -= 500));
+  const mid = await topOf(page, 'l25');
+  await input(page).fill('1\n2\n3\n4\n5');
+  await expect.poll(async () => (await input(page).boundingBox())!.height).toBeGreaterThan(tall + 40);
+  await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => setTimeout(r))));
+  expect(await topOf(page, 'l25')).toBeCloseTo(mid, 0);
 });
 
 test('полоса появилась и ушла — читаемое место ленты не прыгает, и у низа, и посередине', async ({ page }) => {
@@ -241,6 +288,13 @@ test('раскрытая полоса: правка, «Новая задача»
   await page.getByRole('button', { name: 'Сохранить' }).click();
   await expect(row(page, 'Полить фикус')).toContainText('→ всем');
 
+  // Escape закрывает форму, а не форму вместе со списком под ней.
+  await row(page, 'Полить фикус').getByRole('button', { name: /Полить фикус/ }).click();
+  await expect(page.getByRole('dialog')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(head(page)).toHaveAttribute('aria-expanded', 'true');
+
   await strip(page).getByRole('button', { name: 'Новая задача' }).click();
   await page.getByPlaceholder('Название задачи').fill('Купить корм');
   await page.getByRole('button', { name: 'Сохранить' }).click();
@@ -275,6 +329,27 @@ test('свернуть можно касанием ленты, полем вво
   await page.keyboard.press('Escape');
   await expect(head(page)).toHaveAttribute('aria-expanded', 'false');
   await expect(head(page)).toBeFocused();
+
+  // Со строки задачи — тоже.
+  await page.keyboard.press('Enter');
+  await row(page, 'Отвезти машину').getByRole('button', { name: /Отвезти машину/ }).focus();
+  await page.keyboard.press('Escape');
+  await expect(head(page)).toBeFocused();
+  await expect(head(page)).toHaveAttribute('aria-expanded', 'false');
+
+  // Safari не даёт кнопке фокус по касанию: Escape и поле, где курсор уже
+  // стоит, работают и тогда.
+  const tapNoFocus = () => head(page).evaluate((el: HTMLElement) => el.click());
+  await head(page).evaluate((el: HTMLElement) => el.blur());
+  await tapNoFocus();
+  await expect(head(page)).toHaveAttribute('aria-expanded', 'true');
+  await page.keyboard.press('Escape');
+  await expect(head(page)).toHaveAttribute('aria-expanded', 'false');
+  await input(page).focus();
+  await tapNoFocus();
+  await expect(head(page)).toHaveAttribute('aria-expanded', 'true');
+  await input(page).click();
+  await expect(head(page)).toHaveAttribute('aria-expanded', 'false');
 });
 
 test('много задач на низком экране: прокручивается список, «Новая задача» и поле ввода на виду', async ({ page }) => {
@@ -326,6 +401,11 @@ test('собеседник ещё не вошёл — задачу постав�
   await expect(page.getByText('Вас исключили из этой группы.', { exact: false })).toBeVisible();
   await expect(page.getByText('Как ты сегодня?')).toBeVisible();
   await expect(strip(page)).toHaveCount(0);
+  await patch({ removedAt: undefined, groupDeletedAt: new Date().toISOString() });
+  await page.goto('/more/family?g=p-mom');
+  await expect(page.getByText('Как ты сегодня?')).toBeVisible();
+  await expect(strip(page)).toHaveCount(0);
+  await patch({ removedAt: new Date().toISOString(), groupDeletedAt: undefined });
   await page.goto('/more/family');
   await expect(page.getByRole('button', { name: /Мама.*Вас исключили/ })).toBeVisible();
   await expect(page.getByRole('button', { name: /Мама.*активн/ })).toHaveCount(0);

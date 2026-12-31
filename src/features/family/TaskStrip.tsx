@@ -35,16 +35,28 @@ export function TaskStrip({
     setDoneHere([]);
   };
 
-  // Фокус ушёл с полосы (поле ввода, Tab дальше) — она сворачивается. Шторка
-  // задачи поверх неё не в счёт: закроют — и список на месте.
+  // Ушли с полосы (касание поля ввода, Tab дальше, Escape) — она сворачивается.
+  // Пока поверх шторка задачи, всё это её: закроют — и список на месте.
+  // Слушаем документ: Safari не даёт нажатой кнопке фокус.
   useEffect(() => {
     if (!open) return;
-    const away = (e: FocusEvent) => {
-      const el = e.target as Element;
-      if (!ref.current?.contains(el) && !el.closest('[role="dialog"]')) close();
+    const covered = () => document.querySelector('[role="dialog"]') !== null;
+    const away = (e: Event) => {
+      if (!covered() && !ref.current?.contains(e.target as Node)) close();
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || covered()) return;
+      ref.current?.querySelector<HTMLElement>('[aria-expanded]')?.focus();
+      close();
     };
     document.addEventListener('focusin', away);
-    return () => document.removeEventListener('focusin', away);
+    document.addEventListener('pointerdown', away);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('focusin', away);
+      document.removeEventListener('pointerdown', away);
+      document.removeEventListener('keydown', onKey);
+    };
   }, [open]);
 
   if (!rows) return null;
@@ -59,10 +71,13 @@ export function TaskStrip({
   const meta = (task: FamilyTask) => {
     const late = !task.completedAt && task.dueDate !== null && task.dueDate < todayKey();
     return (
-      <>
-        → {members.find((m) => m.id === task.assigneeId)?.displayName ?? t('всем')}
-        {task.dueDate && <span className={late ? 'font-medium text-danger' : ''}> · {formatDueDate(task.dueDate)}</span>}
-      </>
+      // Обрезается имя, а не срок.
+      <span className="flex text-xs text-lh-text-secondary">
+        <span className="truncate">→ {members.find((m) => m.id === task.assigneeId)?.displayName ?? t('всем')}</span>
+        {task.dueDate && (
+          <span className={`shrink-0 whitespace-pre ${late ? 'font-medium text-danger' : ''}`}> · {formatDueDate(task.dueDate)}</span>
+        )}
+      </span>
     );
   };
   const top = shown[0];
@@ -73,11 +88,6 @@ export function TaskStrip({
       data-testid="task-strip"
       // Поля и отступ экрана полоса съедает: она во всю ширину, вплотную к шапке.
       className="relative z-20 -mx-4 -mt-4 mb-2 shrink-0"
-      onKeyDown={(e) => {
-        if (e.key !== 'Escape' || !open) return;
-        ref.current?.querySelector<HTMLElement>('[aria-expanded]')?.focus();
-        close();
-      }}
     >
       {/* Касание ленты сворачивает, а не открывает меню сообщения под пальцем. */}
       {open && <div aria-hidden className="fixed inset-0" onClick={close} />}
@@ -96,7 +106,7 @@ export function TaskStrip({
           <span className="min-w-0 flex-1">
             <span className="sr-only">{t('Задача')}: </span>
             <span className="block truncate text-sm leading-snug font-medium">{top.title}</span>
-            <span className="block truncate text-xs text-lh-text-secondary">{meta(top)}</span>
+            {meta(top)}
           </span>
         )}
         {!open && active.length > 1 && (
@@ -135,7 +145,7 @@ export function TaskStrip({
                     <span className={`block leading-snug break-words ${task.completedAt ? 'text-lh-text-secondary line-through' : ''}`}>
                       {task.title}
                     </span>
-                    <span className="mt-0.5 block text-xs text-lh-text-secondary">{meta(task)}</span>
+                    <span className="mt-0.5 block">{meta(task)}</span>
                     {task.notes && (
                       <span className="mt-1.5 block text-sm leading-snug break-words whitespace-pre-line text-lh-text-secondary">
                         {task.notes}

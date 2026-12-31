@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type PointerEvent as ReactPointerEvent } from 'react';
+import { flushSync } from 'react-dom';
 import Dexie from 'dexie';
 import { useLiveQuery } from 'dexie-react-hooks';
 import type { LucideIcon } from 'lucide-react';
@@ -99,6 +100,10 @@ const NEAR_BOTTOM = 120;
 
 // Знак раздела «Задачи» — из реестра (PROTOCOL §20).
 const TasksIcon = SECTION_BY_ID.get('tasks')!.icon;
+
+/** Где лента и какой она высоты. Верх — по вёрстке, а не по экрану: клавиатура
+ *  iPhone двигает экранные координаты. */
+const readFeedBox = (el: HTMLElement) => ({ top: el.parentElement!.offsetTop, height: el.clientHeight });
 
 /** мм:сс из секунд. */
 function fmtDur(sec: number): string {
@@ -1033,18 +1038,21 @@ export function ChatTab({ familyId, onNewTask }: { familyId: string; onNewTask: 
     }
   }, [list.length, firstUnreadId]);
 
-  // Лента стала выше или ниже (появилась полоса задач, вырос ответ над полем) —
-  // сдвигаем прокрутку на столько же: читаемое место остаётся под глазами, а
-  // последнее сообщение — у поля ввода. У самого низа растущую ленту браузер
-  // уже прижал сам.
+  // Лента сменила высоту. Человек у самого низа — последнее сообщение остаётся
+  // над полем ввода; листает — читаемое место стоит на экране: сдвигаем на
+  // столько, на сколько уехал верх ленты (полоса задач), а рост поля ввода
+  // снизу не трогаем.
+  const feedBox = useRef({ top: 0, height: 0 });
   useEffect(() => {
     const el = scrollRef.current;
     if (!el) return;
-    let height = el.clientHeight;
+    feedBox.current = readFeedBox(el);
     const ro = new ResizeObserver(() => {
-      const grew = el.clientHeight - height;
-      height = el.clientHeight;
-      if (grew < 0 || el.scrollHeight - el.scrollTop - el.clientHeight > 1) el.scrollTop -= grew;
+      const was = feedBox.current;
+      const now = (feedBox.current = readFeedBox(el));
+      const shrunk = Math.max(0, was.height - now.height);
+      const below = el.scrollHeight - el.scrollTop - el.clientHeight;
+      el.scrollTop += below - shrunk <= 1 ? shrunk : now.top - was.top;
     });
     ro.observe(el);
     return () => ro.disconnect();
@@ -1077,6 +1085,8 @@ export function ChatTab({ familyId, onNewTask }: { familyId: string; onNewTask: 
     const nr = node.getBoundingClientRect();
     const sr = scrollEl.getBoundingClientRect();
     scrollEl.scrollTop += nr.top - sr.top - 72;
+    // Место отмерено по нынешней ленте: закрытый только что поиск не в счёт.
+    feedBox.current = readFeedBox(scrollEl);
     setHighlightId(id);
     if (highlightTimer.current) clearTimeout(highlightTimer.current);
     highlightTimer.current = setTimeout(() => setHighlightId(null), 1300);
@@ -1344,7 +1354,8 @@ export function ChatTab({ familyId, onNewTask }: { familyId: string; onNewTask: 
                   <button
                     key={h.message.clientMsgId}
                     onClick={() => {
-                      setSearchOpen(false);
+                      // Сначала убрать панель, потом мерить, куда прыгать.
+                      flushSync(() => setSearchOpen(false));
                       revealMessage(h.message);
                     }}
                     className="flex w-full items-baseline gap-2 border-b border-lh-border/50 px-3 py-2 text-left last:border-0 active:bg-lh-surface-2"
