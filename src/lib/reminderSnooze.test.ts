@@ -172,6 +172,35 @@ describe('отложенное напоминание', () => {
     expect(sent[1]).toMatchObject({ path: '/schedule', body: { fireAt: NOW + 3_600_000, body: `Сдать отчёт | ${text}` } });
   });
 
+  it.each([
+    ['свой час впереди — напомнит по нему, вернули — снова в отложенное', '09:12', '2026-09-10T14:15:00'],
+    ['отложили за полночь — перенос его не снимает', '23:10', '2026-09-11T00:10:00'],
+  ])('просроченную перенесли на сегодня и нажали «Вернуть»: %s', async (_, now, moved) => {
+    vi.setSystemTime(at(`2026-09-10T${now}:00`));
+    const late = task({ dueDate: '2026-09-08' });
+    const when = snoozeAt('hour', late);
+    await snoozeReminder(late, when);
+    await scheduleReminder({ ...late, dueDate: '2026-09-10' });
+    await scheduleReminder(late);
+    expect(sent.map((s) => s.body.fireAt)).toEqual([when, at(moved), when]);
+  });
+
+  it.each([
+    ['здесь', (_: ReminderTask, after: ReminderTask) => scheduleReminder(after)],
+    ['на другом устройстве', reconcileIncomingReminder],
+  ])('сдвинули на день раньше по ошибке и вернули %s — отложенное снова в силе', async (_, edit) => {
+    const early = task({ dueDate: '2026-09-09' });
+    await snoozeReminder(task(), NOW + 3_600_000);
+    vi.setSystemTime(NOW + 60_000);
+    await edit(task(), early);
+    await edit(early, task());
+    expect(sent.map((s) => [s.path, s.body.fireAt])).toEqual([
+      ['/schedule', NOW + 3_600_000],
+      ['/cancel', undefined],
+      ['/schedule', NOW + 3_600_000],
+    ]);
+  });
+
   it('час сменили у просроченной — отложенное цело, хотя день срока уже прошёл', async () => {
     const late = task({ dueDate: '2026-09-09' });
     await snoozeReminder(late, NOW + 3_600_000);
@@ -191,7 +220,8 @@ describe('отложенное напоминание', () => {
       { path: '/schedule', body: { fireAt: NOW + 3_600_000, body: 'Сдать отчёт | Через 45\u00A0мин · 16:00' } },
     ]);
     await scheduleReminder({ ...before, remindBefore: null }); // напоминание выключили совсем
-    expect(sent.at(-1)!.path).toBe('/cancel');
+    await scheduleReminder(before); // и включили снова: отложенное уже забыто
+    expect(sent.slice(3).map((s) => s.path)).toEqual(['/cancel', '/cancel']);
   });
 
   it('правка названия его не снимает, а новый срок — отменяет', async () => {

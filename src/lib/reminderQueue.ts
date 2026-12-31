@@ -60,10 +60,11 @@ export function pendingReminderRetries(): string[] {
 //
 // Помнить нужно, чтобы повтор без сети и правка названия поставили отложенное
 // время, а не сняли напоминание как прошедшее. for — срок, при котором
-// откладывали: его сменили — отложенное больше не в счёт (кроме stale ниже).
+// откладывали: его сменили — отложенное больше не в счёт (кроме stale ниже),
+// пока не вернут.
 
 const SNOOZE_KEY = 'life-hub-reminder-snooze';
-type Snoozes = Record<string, { at: number; for: string }>;
+type Snoozes = Record<string, { at: number; for: string; off?: boolean }>;
 type Dated = Pick<Task, 'id' | 'dueDate' | 'dueTime' | 'remindBefore'>;
 
 const termOf = (t: Dated) => `${t.dueDate} ${t.dueTime ?? ''} ${t.remindBefore}`;
@@ -94,12 +95,20 @@ export function clearSnooze(taskId: string): void {
   if (gone) writeSnoozes(rest);
 }
 
+/** Новый срок отменил отложенное. Не стираем, а выключаем: вернут прежний срок
+ *  («Вернуть» после переноса, правка обратно) — вернётся и отложенное. */
+export function switchSnooze(taskId: string, on: boolean): void {
+  const all = readSnoozes();
+  if (all[taskId]) writeSnoozes({ ...all, [taskId]: { ...all[taskId], off: !on } });
+}
+
 /** Когда напомнить об отложенной задаче; null — не откладывали, время прошло
  *  или у задачи с тех пор сменили срок. stale — напоминать по её сроку уже
  *  поздно: другого напоминания не будет, и отложенное в силе и при новом. Кроме
- *  перенесённого на день раньше него: «Завтра» нажали по ошибке и вернули срок. */
+ *  перенесённого на день раньше и прежнего срока, и самого отложенного: «Завтра»
+ *  нажали по ошибке и вернули срок. */
 export function snoozedUntil(t: Dated, stale: boolean): number | null {
   const s = readSnoozes()[t.id];
   if (!s || s.for === termOf(t)) return s?.at ?? null;
-  return stale && (s.for.startsWith(`${t.dueDate} `) || toKey(new Date(s.at)) <= t.dueDate!) ? s.at : null;
+  return stale && !s.off && (s.for.slice(0, 10) <= t.dueDate! || toKey(new Date(s.at)) <= t.dueDate!) ? s.at : null;
 }
