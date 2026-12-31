@@ -1,4 +1,4 @@
-import type { EnergyLevel, EnergyLog } from '../db/types';
+import type { EnergyLevel, EnergyLog, Workout } from '../db/types';
 import { addDaysKey, isoWeekday, todayKey } from './dates';
 import { getLang } from './i18n';
 
@@ -159,6 +159,56 @@ export function splitByLevel(
     low: { avg: lowN === 0 ? null : lowSum / lowN, n: lowN },
     high: { avg: highN === 0 ? null : highSum / highN, n: highN },
   };
+}
+
+/** Две группы дней рядом; null — хотя бы в одной меньше ENOUGH_MARKS дней:
+ *  сравнение с парой случайных дней читалось бы как знание. */
+export type DayPair = [Average, Average] | null;
+
+const pair = (a: Average, b: Average): DayPair => (a.n >= ENOUGH_MARKS && b.n >= ENOUGH_MARKS ? [a, b] : null);
+
+/** С какого часа ночь — «от 7 часов». */
+const LONG_SLEEP_HOURS = 7;
+
+/** Силы после сна от 7 часов и после более короткого. sleep — «день → часы»:
+ *  сон записывают утром, и ночь лежит в том дне, который она начинает, —
+ *  сдвигать нечего. Дни без записи сна не идут никуда. */
+export function afterSleep(
+  byDate: Map<string, EnergyLevel>,
+  sleep: Map<string, number>,
+  dates: string[],
+): DayPair {
+  const nights = dates.filter((d) => sleep.has(d));
+  return pair(
+    averageOver(byDate, nights.filter((d) => sleep.get(d)! >= LONG_SLEEP_HOURS)),
+    averageOver(byDate, nights.filter((d) => sleep.get(d)! < LONG_SLEEP_HOURS)),
+  );
+}
+
+/** Силы на следующий день после тренировки и в дни, когда накануне её не было.
+ *  До первой записи дневника тренировок нет, и «накануне не было» про те дни
+ *  сказать нельзя — они не считаются. */
+export function afterWorkout(
+  byDate: Map<string, EnergyLevel>,
+  workouts: Workout[],
+  dates: string[],
+): DayPair {
+  const trained = new Set(workouts.map((w) => w.date));
+  const first = [...trained].sort()[0];
+  if (first === undefined) return null;
+  const known = dates.filter((d) => d > first);
+  const dayAfter = (d: string) => trained.has(addDaysKey(d, -1));
+  return pair(averageOver(byDate, known.filter(dayAfter)), averageOver(byDate, known.filter((d) => !dayAfter(d))));
+}
+
+/** Самочувствие до и после тренировки — где отмечено и то и другое. n — дни,
+ *  а не тренировки, как у соседних строк. */
+export function aroundWorkout(workouts: Workout[], dates: string[]): DayPair {
+  const window = new Set(dates);
+  const felt = workouts.filter((w) => window.has(w.date) && w.live?.feelBefore && w.live.feelAfter);
+  const n = new Set(felt.map((w) => w.date)).size;
+  const mean = (key: 'feelBefore' | 'feelAfter') => felt.reduce((sum, w) => sum + w.live![key]!, 0) / felt.length;
+  return pair({ avg: mean('feelBefore'), n }, { avg: mean('feelAfter'), n });
 }
 
 /** Хватает ли отметок, чтобы показывать аналитику. */

@@ -6,12 +6,20 @@ import { Screen } from '../../components/layout/Screen';
 import { Button } from '../../components/ui/Button';
 import { Field, Input } from '../../components/ui/Input';
 import { Haptic } from '../../components/ui/Haptic';
+import { Sheet } from '../../components/ui/Sheet';
 import { hashPin } from '../../lib/crypto';
 import { isUnlocked, lockCycleSection, subscribeLock } from './lockState';
 import { CycleLock } from './CycleLock';
 import { db } from '../../db/db';
-import type { CycleSettings } from '../../db/cycleTypes';
-import { DEFAULT_CYCLE_SETTINGS, putDay, updateCycleSettings } from '../../lib/cycle/cycleRepo';
+import type { CycleSettings, SymptomDef } from '../../db/cycleTypes';
+import {
+  DEFAULT_CYCLE_SETTINGS,
+  putDay,
+  renameSymptom,
+  setSymptomEnabled,
+  updateCycleSettings,
+} from '../../lib/cycle/cycleRepo';
+import { findSymptom, SYMPTOM_LABEL_MAX } from '../../lib/cycle/symptoms';
 import { parseCycleCsv, type ImportReport } from '../../lib/cycle/importCsv';
 import { formatRu } from '../../lib/dates';
 import { AUTO_TASK_TEMPLATES, MAX_ACTIVE_AUTO_TASKS } from '../../lib/cycle/autoTasks';
@@ -274,6 +282,97 @@ function ImportSection() {
   );
 }
 
+/** Свои симптомы: исправить название или убрать из отметок дня. Добавляют их
+ *  там, где отмечают, поэтому пустого раздела с одной кнопкой здесь нет. */
+function OwnSymptomsSection() {
+  const defs = useLiveQuery(() => db.cycleSymptoms.toArray(), []) ?? [];
+  const [picked, setPicked] = useState<SymptomDef | null>(null);
+  const own = defs.filter((s) => !s.builtIn && s.enabled).sort((a, b) => a.order - b.order);
+  if (own.length === 0) return null;
+
+  return (
+    <section>
+      <h2 className="mb-1.5 px-1 lh-section">{t('Свои симптомы')}</h2>
+      <div className="card divide-y divide-lh-border">
+        {own.map((s) => (
+          <button
+            key={s.key}
+            type="button"
+            onClick={() => setPicked(s)}
+            className="block min-h-12 w-full px-4 py-2.5 text-left font-medium wrap-anywhere active:opacity-70"
+          >
+            {s.label}
+          </button>
+        ))}
+      </div>
+      {picked && <SymptomSheet symptom={picked} defs={defs} onClose={() => setPicked(null)} />}
+    </section>
+  );
+}
+
+function SymptomSheet({
+  symptom,
+  defs,
+  onClose,
+}: {
+  symptom: SymptomDef;
+  defs: SymptomDef[];
+  onClose: () => void;
+}) {
+  const [label, setLabel] = useState(symptom.label);
+  const same = findSymptom(defs, label);
+  const taken = same !== undefined && same.key !== symptom.key;
+
+  async function save() {
+    await renameSymptom(symptom.key, label);
+    onClose();
+  }
+
+  async function hide() {
+    const ok = await confirmAction({
+      title: t('Убрать «{name}» из отметок дня?', { name: symptom.label }),
+      message: t('Прошлые отметки останутся — и в днях, и в «Отчёте для врача». Чтобы вернуть, добавьте симптом с тем же названием'),
+      confirmLabel: t('Убрать симптом'),
+    });
+    if (!ok) return;
+    await setSymptomEnabled(symptom.key, false);
+    onClose();
+  }
+
+  return (
+    <Sheet open onClose={onClose} title={t('Изменить симптом')}>
+      <form
+        className="space-y-4 pb-2"
+        onSubmit={(e) => {
+          e.preventDefault();
+          void save();
+        }}
+      >
+        <div>
+          <Field label={t('Название')}>
+            <Input value={label} onChange={(e) => setLabel(e.target.value)} maxLength={SYMPTOM_LABEL_MAX} />
+          </Field>
+          {/* Место под строкой занято всегда: кнопка не прыгает, пока печатают. */}
+          <p className="mt-1.5 min-h-6 px-1 text-sm text-danger" role="status">
+            {taken &&
+              (same.enabled
+                ? t('Такой симптом уже есть')
+                : t('Такой симптом убран раньше. Вернуть — в отметках дня, «+ Свой симптом»'))}
+          </p>
+        </div>
+        <div className="flex gap-2">
+          <Button type="button" variant="danger" onClick={() => void hide()}>
+            {t('Убрать симптом')}
+          </Button>
+          <Button type="submit" className="flex-1" disabled={!label.trim() || taken}>
+            {t('Сохранить')}
+          </Button>
+        </div>
+      </form>
+    </Sheet>
+  );
+}
+
 export function CycleSettingsPage() {
   const row = useLiveQuery(() => db.cycleSettings.get('app'), []);
   const s: CycleSettings = row ?? { ...DEFAULT_CYCLE_SETTINGS, updatedAt: '' };
@@ -342,11 +441,16 @@ export function CycleSettingsPage() {
               checked={s.integrations.calendarMarks}
               onChange={(v) => setIntegration('calendarMarks', v)}
             />
-            {/* Тумблер «Сравнение с энергией» здесь стоял с обещанием, которое
-                нечем выполнить: дневных отметок энергии в приложении нет —
-                раздел «Энергия» хранит способы восстановления, а не уровень по
-                дням. Флаг energyCorrelation остаётся в схеме на случай, если
-                дневник энергии появится; из интерфейса обещание убрано. */}
+            {/* Числа видны только внутри раздела, за его кодом: «Энергия»,
+                «Статистика» и отчёт о цикле не знают (privacy.test.ts). */}
+            <ToggleRow
+              label={t('Силы по дням цикла')}
+              hint={t(
+                'Средняя отметка сил в дни менструации, перед ней и в остальные дни. Только ваши числа, без выводов и советов.',
+              )}
+              checked={s.integrations.energyCorrelation}
+              onChange={(v) => setIntegration('energyCorrelation', v)}
+            />
             <ToggleRow
               label={t('Привычки по дням цикла')}
               hint={t(
@@ -383,6 +487,8 @@ export function CycleSettingsPage() {
             />
           </div>
         </section>
+
+        <OwnSymptomsSection />
 
         <PinSection settings={s} />
 
