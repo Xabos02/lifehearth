@@ -1,6 +1,7 @@
 import { db, SCHEMA_VERSION, showCycleForFemale } from './db';
+import { isPurged, later } from './purge';
 import { now } from './repo';
-import type { Settings } from './types';
+import type { BaseEntity, Settings } from './types';
 import { t } from '../lib/i18n';
 import { todayKey } from '../lib/dates';
 
@@ -270,6 +271,18 @@ export async function importBackup(b: BackupFile): Promise<void> {
       // сервере, но локально исчезают, а человек об этом не узнает.
       if (rows.length === 0 && CHUNK_TABLES.has(name)) continue;
       const table = db.table(name);
+      // Удалённое здесь навсегда копия возвращает, а его пустая строка на
+      // сервере новее строки из копии и стёрла бы её опять. Поэтому время — сразу
+      // за удалением: не «сейчас», иначе копия затёрла бы правку, которую с тех
+      // пор сделали на другом устройстве.
+      const gone = new Map<string, string>();
+      if (!CHUNK_TABLES.has(name)) await table.filter(isPurged).each((r: BaseEntity) => void gone.set(r.id, r.updatedAt));
+      if (gone.size) {
+        rows = (rows as BaseEntity[]).map((r) => {
+          const at = gone.get(r.id);
+          return at && !isPurged(r) && r.updatedAt < at ? { ...r, updatedAt: later(at) } : r;
+        });
+      }
       await table.clear();
       // bulkPut идемпотентен по первичному ключу id — переносит дубли id
       // из файла, не роняя всю транзакцию (в отличие от bulkAdd). Строки
