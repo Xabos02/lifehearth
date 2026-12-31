@@ -1,11 +1,13 @@
 import { useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { db } from '../../db/db';
+import { useInstallFirst } from '../../hooks/useInstallBanner';
 import { updateSettings } from '../../hooks/useSettings';
 import { ICON } from '../../components/ui/icons';
 import { GFaCheck, GFaFireFlameCurved, GFaLock, GFaMars, GFaVenus } from '../../components/ui/glyphs';
 import { Haptic } from '../../components/ui/Haptic';
 import { getLang, t } from '../../lib/i18n';
+import { InstallFirst } from './InstallFirst';
 
 /**
  * Обязательный выбор пола при первом запуске — раньше вводного тура и всего
@@ -22,10 +24,16 @@ import { getLang, t } from '../../lib/i18n';
  */
 export function GenderGate() {
   const settings = useLiveQuery(() => db.settings.get('app'), []);
+  const install = useInstallFirst();
   const [picked, setPicked] = useState<'female' | 'male' | null>(null);
 
-  // Пока настройки не загружены — не мигаем гейтом; выбор сделан — гейта нет.
-  if (!settings || settings.gender) return null;
+  // Пока настройки не загружены — не мигаем гейтом.
+  if (!settings) return null;
+  // iPhone, открыта ссылка: сначала установка, знакомство — уже внутри. Только
+  // тому, кто здесь ни разу его не закончил: повтор «Обучения» из настроек
+  // обнуляет onboardingDone, но порядок разделов у такого человека уже выбран.
+  if (install && !settings.onboardingDone && !settings.sectionsPriorityDone) return <InstallFirst start={install} />;
+  if (settings.gender) return null; // выбор сделан — гейта нет
 
   const OPTIONS = [
     { value: 'female' as const, label: t('Женский'), Icon: GFaVenus },

@@ -96,7 +96,7 @@ function PriorityStep({ settings }: { settings: Settings }) {
       <div className="relative min-h-0 flex-1 overflow-y-auto">
         <div className="mx-auto w-full max-w-md px-4 pb-6 pt-[calc(env(safe-area-inset-top)+32px)]">
           <div className="px-2 pb-5">
-            <p className="text-sm text-lh-text-secondary">{t('Последний шаг')}</p>
+            <p className="text-sm text-lh-text-secondary">{t('Почти готово')}</p>
             <h2 className="mt-1.5 text-[30px] font-light leading-[1.15] tracking-[-.6px]">{t('Что для вас важнее всего?')}</h2>
             <p className="mt-2.5 text-sm leading-normal text-lh-text-secondary">
               {t('Поднимите важное наверх и скройте лишнее: первые {n} сразу видны в «Ещё». Порядок можно менять в настройках.', { n: HOME_VISIBLE_STEP })}
