@@ -93,10 +93,11 @@ function TaskList({
   // список под пальцем.
   const [fold, setFold] = useState<'none' | 'closed' | 'open'>('none');
   if (fold === 'none' && overdue.length > 3) setFold('closed');
-  // После переноса под пальцем вместо кнопки — чужое дело: второй тап двойного
-  // касания отмечал его или открывал. Полсекунды карточка нажатий не берёт.
+  // При переносе список сворачивается, и под пальцем вместо кнопки — чужое
+  // дело: второй тап двойного касания отмечал его или открывал. Полсекунды
+  // карточка нажатий не берёт.
   const [still, setStill] = useState(false);
-  const onMoved = () => {
+  const onMove = () => {
     setFold('closed'); // видно, куда дела встали
     setStill(true);
     setTimeout(() => setStill(false), 600);
@@ -111,7 +112,7 @@ function TaskList({
           tasks={overdue}
           open={fold === 'open'}
           onToggle={() => setFold(fold === 'open' ? 'closed' : 'open')}
-          onMoved={onMoved}
+          onMove={onMove}
         />
       )}
       {[...(fold === 'closed' ? [] : overdue), ...tasks].map((t) => (
@@ -132,19 +133,19 @@ function OverdueHead({
   tasks,
   open,
   onToggle,
-  onMoved,
+  onMove,
 }: {
   tasks: Task[];
   open: boolean;
   onToggle: () => void;
-  onMoved: () => void;
+  onMove: () => void;
 }) {
   const toast = useToast();
   const movable = tasks.filter((task) => !repeatsByRule(task)).length;
 
   async function moveAll() {
+    onMove(); // до записи: база перерисовывает список раньше, чем вернётся await
     const undo = await moveToToday(tasks);
-    onMoved();
     toast(t('Перенесено на сегодня: {n}', { n: movable }), {
       action: { label: t('Вернуть'), onClick: () => void undo() },
     });
