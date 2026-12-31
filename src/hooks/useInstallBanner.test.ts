@@ -17,7 +17,8 @@ describe('installStart', () => {
     ['Chrome', ios(' CriOS/140.0.7339.39 Mobile/15E148 Safari/604.1'), 'other'],
     ['Яндекс Браузер', ios(' Version/18.0 YaBrowser/25.8.0.100.10 Mobile/15E148 Safari/604.1'), 'other'],
     ['Edge', ios(' Version/18.0 EdgiOS/140.0.0.0 Mobile/15E148 Safari/604.1'), 'other'],
-    ['окно внутри мессенджера', ios(' Mobile/15E148'), 'other'],
+    ['окно внутри приложения', ios(' Mobile/15E148'), 'other'],
+    ['окно Telegram', ios(' Version/27.2.1 Mobile/24B156 Safari/604.1', '27_2_1'), 'other'],
     ['iPad', 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15', null],
     ['Android', 'Mozilla/5.0 (Linux; Android 15; Pixel 9) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Mobile Safari/537.36', null],
   ])('%s', (_, ua, start) => expect(installStart(ua, false)).toBe(start));

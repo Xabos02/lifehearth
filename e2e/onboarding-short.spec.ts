@@ -114,20 +114,30 @@ test('установленное приложение: пол, два слайд
   await expect(heading(page, 'Запишите одно дело')).toBeVisible();
   const save = button(page, 'Записать');
   await expect(save).toBeDisabled();
-  // «Назад» возвращает к слайду, а не в начало.
+  // «Назад» возвращает к слайду, а не в начало, и не стирает набранное.
+  const field = page.getByRole('textbox', { name: 'Первое дело' });
+  await field.fill('Полить цветы');
   await button(page, 'Назад').click();
   await expect(heading(page, 'Семья')).toBeVisible();
   await button(page, 'Далее').click();
-  await page.getByRole('textbox', { name: 'Первое дело' }).fill('Полить цветы');
+  await expect(field).toHaveValue('Полить цветы');
   expect(await audit(page, 'первое дело')).toEqual([]);
   // Над клавиатурой iPhone (336 из 852) остаётся 516.
   const box = (await save.boundingBox())!;
   expect(box.y + box.height).toBeLessThan(500);
-  await save.click();
+  // Двойное касание: дело одно, а второй тап не достаётся порядку разделов — на
+  // этом месте встанет его «глаз» и спрятал бы раздел.
+  await save.evaluate((b: HTMLElement) => {
+    const r = b.getBoundingClientRect();
+    b.click();
+    b.click();
+    setTimeout(() => (document.elementFromPoint(r.right - 21, r.top + r.height / 2) as HTMLElement).click(), 250);
+  });
 
   // Дальше — порядок разделов и согласие, как раньше, и приложение с делом.
   await expect(heading(page, 'Что для вас важнее всего?')).toBeVisible();
   await expect(page.getByText('Последний шаг')).toHaveCount(0); // за ним ещё согласие
+  await expect(page.getByText('Скрыто', { exact: true })).toHaveCount(0);
   await button(page, 'Готово').click();
   await button(page, 'Не сейчас').click();
   await expect(page.locator('[data-task-id]').getByText('Полить цветы')).toBeVisible();
@@ -149,12 +159,28 @@ test('срок первого дела: кнопкой «Завтра» и сл�
   await expect(heading(page, 'Запишите одно дело')).toHaveCount(0);
   expect(await tasks(page)).toEqual([['Полить цветы', 'завтра', null]]);
 
-  await page.evaluate(async () => {
-    const { db } = await import('/src/db/db.ts');
-    await db.tasks.clear();
-    await db.settings.update('app', { onboardingDone: null });
-  });
-  await toTask();
+  const again = async () => {
+    await page.evaluate(async () => {
+      const { db } = await import('/src/db/db.ts');
+      await db.tasks.clear();
+      await db.settings.update('app', { onboardingDone: null });
+    });
+    await toTask();
+  };
+  // Дописан только час — день по-прежнему решает кнопка.
+  await again();
+  await field.fill('Полить цветы');
+  await page.getByRole('radio', { name: 'Завтра' }).click();
+  await field.fill('Полить цветы в 10');
+  await expect(page.getByText('завтра · в 10:00')).toBeVisible();
+  await button(page, 'Записать').click();
+  await expect(heading(page, 'Запишите одно дело')).toHaveCount(0);
+  expect(await tasks(page)).toEqual([['Полить цветы', 'завтра', '10:00']]);
+
+  await again();
+  await page.getByRole('radio', { name: 'Завтра' }).click();
+  await field.fill('Полить цветы сегодня в 10');
+  await expect(page.getByText('сегодня · в 10:00')).toBeVisible();
   // Срок назван словами — кнопки «Сегодня / Завтра» уступают место тому, что понято.
   await field.fill('Полить цветы завтра в 10');
   await expect(page.getByText('завтра · в 10:00')).toBeVisible();

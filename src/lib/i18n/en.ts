@@ -1350,8 +1350,8 @@ export const EN: Record<string, string> = {
   'На экран «Домой»': 'Add to Home Screen',
   'ниже в\u00A0списке, затем «Добавить»': 'further down, then “Add”',
   'Откройте LifeHearth новым значком': 'Open LifeHearth from its new icon',
-  'Сразу видите «Поделиться»? Начните с\u00A0неё. Кнопок нет совсем? Откройте ссылку в\u00A0самом\u00A0Safari.':
-    'See “Share” right away? Start with it. No buttons at all? Open the link in Safari itself.',
+  'Сразу видите «Поделиться»? Начните с\u00A0неё.': 'See “Share” right away? Start with it.',
+  'Нет такой кнопки или пункта в\u00A0списке? Откройте ссылку в\u00A0самом\u00A0Safari.': 'No such button or list item? Open the link in Safari itself.',
   'Начните с\u00A0этой кнопки внизу Safari': 'Start with this button at the bottom of Safari',
   'Посмотреть так': 'Just look around',
   'Откройте ссылку в\u00A0Safari': 'Open the link in Safari',
@@ -1359,6 +1359,7 @@ export const EN: Record<string, string> = {
     'It’s the easiest place to add LifeHearth to your Home Screen from. Copy the address and paste it into Safari: we’ll show you what to tap.',
   'Скопировать адрес': 'Copy the address',
   'Первое дело': 'First task',
+  'Записано': 'Saved',
   'Запишите одно дело': 'Write down one task',
   'Что крутится в\u00A0голове прямо сейчас?': 'What’s on your mind right now?',
   'Например, позвонить маме': 'For example, call Mom',

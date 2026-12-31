@@ -51,6 +51,7 @@ export function OnboardingOverlay() {
 function Tour() {
   const [step, setStep] = useState(0);
   const [task, setTask] = useState(false);
+  const [draft, setDraft] = useState({ text: '', tomorrow: false }); // «Назад» не стирает набранное
   const swipeStart = useRef<{ x: number; y: number } | null>(null);
   const navigate = useNavigate();
   const tasks = useLiveQuery(() => db.tasks.count(), []);
@@ -83,7 +84,7 @@ function Tour() {
   const leave = ask ? () => setTask(true) : finish;
   const next = last ? leave : () => setStep((s) => s + 1);
 
-  if (task) return <FirstTask onBack={() => setTask(false)} onDone={finish} />;
+  if (task) return <FirstTask draft={draft} setDraft={setDraft} onBack={() => setTask(false)} onDone={finish} />;
 
   return (
     <div className="fixed inset-0 z-[80] flex flex-col overflow-y-auto bg-lh-bg">

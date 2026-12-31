@@ -9,6 +9,7 @@ import {
   GFaMobileScreen,
   GFaSquarePlus,
 } from '../../components/ui/glyphs';
+import { Haptic } from '../../components/ui/Haptic';
 import { ICON } from '../../components/ui/icons';
 import { skipInstallFirst, type InstallStart } from '../../hooks/useInstallBanner';
 import { INSTALL_URL } from '../../lib/appInstall';
@@ -27,7 +28,7 @@ import { t } from '../../lib/i18n';
  */
 export function InstallFirst({ start }: { start: InstallStart }) {
   return (
-    <div className="fixed inset-0 z-[90] flex flex-col overflow-y-auto bg-lh-bg">
+    <div role="dialog" aria-modal="true" aria-labelledby="install-title" className="fixed inset-0 z-[90] flex flex-col overflow-y-auto bg-lh-bg">
       <div className="mx-auto flex w-full max-w-md flex-1 flex-col px-6 pb-[env(safe-area-inset-bottom)] pt-[calc(env(safe-area-inset-top)+16px)]">
         {start === 'other' ? <OpenInSafari /> : <Steps start={start} />}
         <button
@@ -43,7 +44,7 @@ export function InstallFirst({ start }: { start: InstallStart }) {
 }
 
 const AppIcon = () => (
-  <img src={`${import.meta.env.BASE_URL}icons/icon-192.png`} alt="" className="size-14 shrink-0 rounded-[13px]" />
+  <img src={`${import.meta.env.BASE_URL}icons/icon-192.png`} alt="" className="size-14 shrink-0 rounded-xl" />
 );
 
 function Steps({ start }: { start: Exclude<InstallStart, 'other'> }) {
@@ -64,7 +65,7 @@ function Steps({ start }: { start: Exclude<InstallStart, 'other'> }) {
     <>
       <div className="flex items-center gap-3.5">
         <AppIcon />
-        <h2 className="text-2xl font-light max-[350px]:text-lg">{t('Поставьте на\u00A0экран\u00A0«Домой»')}</h2>
+        <h2 id="install-title" className="text-2xl font-light max-[350px]:text-lg">{t('Поставьте на\u00A0экран\u00A0«Домой»')}</h2>
       </div>
       <p className="mt-3 text-base leading-normal text-lh-text-secondary">
         {t('Записи из\u00A0Safari туда не\u00A0переносятся, поэтому сначала установка.')}
@@ -80,12 +81,12 @@ function Steps({ start }: { start: Exclude<InstallStart, 'other'> }) {
           </li>
         ))}
       </ol>
-      {/* Вкладки можно держать сверху или двумя рядами — страница этого не узнаёт. */}
-      {start !== 'share' && (
-        <p className="mt-3 px-1 text-xs text-lh-text-secondary">
-          {t('Сразу видите «Поделиться»? Начните с\u00A0неё. Кнопок нет совсем? Откройте ссылку в\u00A0самом\u00A0Safari.')}
-        </p>
-      )}
+      {/* Чего страница узнать не может: вкладки сверху или двумя рядами и Safari,
+          открытый внутри другого приложения (строка та же, пункта в списке нет). */}
+      <p className="mt-3 px-1 text-xs text-lh-text-secondary">
+        {start !== 'share' && `${t('Сразу видите «Поделиться»? Начните с\u00A0неё.')} `}
+        {t('Нет такой кнопки или пункта в\u00A0списке? Откройте ссылку в\u00A0самом\u00A0Safari.')}
+      </p>
       <div aria-hidden className="mt-auto pt-4">
         <div className="rounded-2xl border border-lh-border bg-lh-surface px-4 pt-3 pb-4">
           <p className="mb-2.5 text-center text-xs text-lh-text-secondary">{t('Начните с\u00A0этой кнопки внизу Safari')}</p>
@@ -107,7 +108,7 @@ function OpenInSafari() {
   return (
     <>
       <AppIcon />
-      <h2 className="mt-5 text-[30px] font-light leading-[1.15] tracking-[-.6px]">{t('Откройте ссылку в\u00A0Safari')}</h2>
+      <h2 id="install-title" className="mt-5 text-[30px] font-light leading-[1.15] tracking-[-.6px]">{t('Откройте ссылку в\u00A0Safari')}</h2>
       <p className="mt-2.5 text-base leading-normal text-lh-text-secondary">
         {t('Оттуда проще всего поставить LifeHearth на\u00A0экран\u00A0«Домой». Скопируйте адрес и вставьте его в\u00A0Safari: там покажем, что нажать.')}
       </p>
@@ -122,6 +123,7 @@ function OpenInSafari() {
       >
         {copied ? <GFaCheck size={ICON.action} /> : <GFaCopy size={ICON.action} />}
         {copied ? t('Скопировано') : t('Скопировать адрес')}
+        <Haptic />
       </button>
     </>
   );
