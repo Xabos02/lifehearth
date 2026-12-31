@@ -362,7 +362,8 @@ describe('moveToToday: просроченные — на сегодня и об�
     expect(now.get('period')).toMatchObject({ dueDate: today, startDate: null });
     expect(now.get('manual')).toMatchObject({ dueDate: today });
     expect(await db.tasks.get('daily')).toEqual(daily);
-    expect(reminded()).toEqual([`once ${today} 10:00`, `period ${today} null`, `manual ${today} null`]);
+    // Без напоминания — без запроса: сервер не узнаёт о правке.
+    expect(reminded()).toEqual([`once ${today} 10:00`]);
   });
 
   it('«Вернуть» ставит прежние сроки, начало периода и напоминания', async () => {
@@ -371,6 +372,17 @@ describe('moveToToday: просроченные — на сегодня и об�
     vi.mocked(scheduleReminder).mockClear();
     await undo();
     expect(await stored()).toEqual(before);
-    expect(reminded()).toEqual([`once ${old} 10:00`, `period ${old} null`, `manual ${old} null`]);
+    expect(reminded()).toEqual([`once ${old} 10:00`]);
+  });
+
+  it('«Вернуть» снимает напоминание только после того, как его поставили', async () => {
+    let done = () => {};
+    const slow = new Promise<void>((r) => (done = r));
+    vi.mocked(scheduleReminder).mockImplementationOnce(async () => (await slow) as never);
+    const undo = await moveToToday(tasks);
+    await undo();
+    expect(reminded()).toEqual([`once ${today} 10:00`]);
+    done();
+    await vi.waitFor(() => expect(reminded()).toEqual([`once ${today} 10:00`, `once ${old} 10:00`]));
   });
 });

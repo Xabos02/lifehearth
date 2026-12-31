@@ -69,6 +69,40 @@ test('16 просроченных — одна строка; перенос дв
   expect(await stored(page)).toEqual(before);
 });
 
+test('двойной тап по кнопке не задевает дело, вставшее под палец', async ({ page }) => {
+  await open(page, [...once(3), repeat[0]]);
+  await line(page, 4).click();
+  // Значок кнопки стоит в колонке галочек: второй тап отмечал чужое дело.
+  const box = (await move(page).boundingBox())!;
+  await page.evaluate(async ([x, y]) => {
+    const tap = () => document.elementFromPoint(x, y)!.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+    const button = document.elementFromPoint(x, y)!.closest('button')!;
+    tap();
+    while (button.isConnected) await new Promise(requestAnimationFrame);
+    tap();
+  }, [box.x + 27, box.y + 22]);
+  await expect(line(page, 1)).toBeVisible();
+  await expect(page.getByText('0 из 5 готово')).toBeVisible();
+  // Защита короткая: дальше список живой.
+  await page.locator('[data-task-id]').first().getByRole('button', { name: 'Выполнить' }).click();
+  await expect(page.getByText('1 из 5 готово')).toBeVisible();
+});
+
+test('экран оставили с вечера: утром одно вчерашнее дело стоит открыто, а не строкой', async ({ page }) => {
+  await open(page, once(4));
+  await line(page, 4).click();
+  await move(page).click();
+  await expect(anyLine(page)).toHaveCount(0);
+  await page.evaluate(async () => {
+    const { db } = await import('/src/db/db.ts');
+    await db.tasks.filter((t) => t.id !== 't0').modify({ completedAt: new Date().toISOString() });
+  });
+  await page.clock.setFixedTime(new Date('2027-01-13T07:00:00'));
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await expect(task(page, ONCE[0])).toContainText('Просрочено · вчера');
+  await expect(anyLine(page)).toHaveCount(0);
+});
+
 test('одни повторяющиеся — кнопки переноса нет, сказано, что с ними делать', async ({ page }) => {
   await open(page, [...repeat, { ...repeat[0], title: 'Ещё одна' }]);
   await expect(line(page, 4)).toContainText('повторяющиеся');
@@ -80,6 +114,7 @@ test('одни повторяющиеся — кнопки переноса не
 test('три просроченных стоят открыто; свернувшаяся строка держится, пока экран открыт', async ({ page }) => {
   await open(page, once(3));
   await expect(page.locator('[data-task-id]')).toHaveCount(4);
+  await expect(page.locator('[data-task-id]').last()).toContainText('Дело на сегодня');
   await expect(anyLine(page)).toHaveCount(0);
 
   await page.evaluate(async () => {
@@ -87,6 +122,8 @@ test('три просроченных стоят открыто; свернув�
     await db.tasks.put({ ...(await db.tasks.get('t0'))!, id: 'more', title: 'Четвёртая' });
   });
   await line(page, 4).click();
+  await expect(page.locator('[data-task-id]').last()).toContainText('Дело на сегодня');
+  await expect(page.getByText('Кроме повторяющихся')).toHaveCount(0);
   await task(page, 'Четвёртая').getByRole('button', { name: 'Выполнить' }).click();
   // Осталось три — список под пальцем не распускается.
   await expect(line(page, 3)).toHaveAttribute('aria-expanded', 'true');

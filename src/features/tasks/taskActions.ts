@@ -216,9 +216,12 @@ export const repeatsByRule = (task: Task): boolean => Boolean(task.recurrence &&
  */
 export async function moveToToday(tasks: Task[]): Promise<() => Promise<void>> {
   const before = tasks.filter((t) => !repeatsByRule(t));
+  // По очереди: на медленной сети снятие от «Вернуть» обгоняло бы постановку, и
+  // отменённое напоминание оставалось на сервере. Дела без напоминания туда не ходят.
+  let sent: Promise<unknown> = Promise.resolve();
   const write = async (rows: Task[]) => {
     await updateMany(db.tasks, rows.map(({ id, dueDate, startDate }) => ({ id, changes: { dueDate, startDate } })));
-    for (const t of rows) void scheduleReminder(t);
+    sent = sent.then(() => Promise.all(rows.filter((t) => t.remindBefore != null).map((t) => scheduleReminder(t))));
   };
   const today = todayKey();
   await write(before.map((t) => ({ ...t, dueDate: today, startDate: null })));

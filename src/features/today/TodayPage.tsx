@@ -91,16 +91,30 @@ function TaskList({
   // шестнадцать старых дел уводили сегодняшние под экран. Свернулись — строка
   // держится, пока экран открыт: иначе третья отметка подряд распускала бы
   // список под пальцем.
-  const [folded, setFolded] = useState(false);
-  if (overdue.length > 3 && !folded) setFolded(true);
-  const [open, setOpen] = useState(false);
+  const [fold, setFold] = useState<'none' | 'closed' | 'open'>('none');
+  if (fold === 'none' && overdue.length > 3) setFold('closed');
+  // После переноса под пальцем вместо кнопки — чужое дело: второй тап двойного
+  // касания отмечал его или открывал. Полсекунды карточка нажатий не берёт.
+  const [still, setStill] = useState(false);
+  const onMoved = () => {
+    setFold('closed'); // видно, куда дела встали
+    setStill(true);
+    setTimeout(() => setStill(false), 600);
+  };
   // Макет: все задачи дня — в ОДНОЙ карточке через разделители; просроченные
   // сверху (их выделяет красная полоса и подпись срока в самой строке),
   // выполненные — внизу, зачёркнутые.
   return (
-    <div className="card divide-y divide-lh-border px-4">
-      {folded && overdue.length > 0 && <OverdueHead tasks={overdue} open={open} onOpen={setOpen} />}
-      {[...(folded && !open ? [] : overdue), ...tasks].map((t) => (
+    <div className={`card divide-y divide-lh-border px-4 ${still ? 'pointer-events-none' : ''}`}>
+      {fold !== 'none' && overdue.length > 0 && (
+        <OverdueHead
+          tasks={overdue}
+          open={fold === 'open'}
+          onToggle={() => setFold(fold === 'open' ? 'closed' : 'open')}
+          onMoved={onMoved}
+        />
+      )}
+      {[...(fold === 'closed' ? [] : overdue), ...tasks].map((t) => (
         <TaskItem
           key={t.id}
           inDay
@@ -114,13 +128,23 @@ function TaskList({
 }
 
 /** «Просрочено · N», а в раскрытом — «Перенести всё на сегодня» над списком. */
-function OverdueHead({ tasks, open, onOpen }: { tasks: Task[]; open: boolean; onOpen: (open: boolean) => void }) {
+function OverdueHead({
+  tasks,
+  open,
+  onToggle,
+  onMoved,
+}: {
+  tasks: Task[];
+  open: boolean;
+  onToggle: () => void;
+  onMoved: () => void;
+}) {
   const toast = useToast();
   const movable = tasks.filter((task) => !repeatsByRule(task)).length;
 
   async function moveAll() {
     const undo = await moveToToday(tasks);
-    onOpen(false); // видно, куда дела встали
+    onMoved();
     toast(t('Перенесено на сегодня: {n}', { n: movable }), {
       action: { label: t('Вернуть'), onClick: () => void undo() },
     });
@@ -132,7 +156,7 @@ function OverdueHead({ tasks, open, onOpen }: { tasks: Task[]; open: boolean; on
         <button
           type="button"
           aria-expanded={open}
-          onClick={() => onOpen(!open)}
+          onClick={onToggle}
           className="flex w-full items-center gap-3 py-3.5 pr-3 pl-4 text-left leading-snug active:opacity-70"
         >
           <span className="flex w-[22px] shrink-0 justify-center text-lh-text-secondary">
@@ -143,7 +167,7 @@ function OverdueHead({ tasks, open, onOpen }: { tasks: Task[]; open: boolean; on
           </span>
           {/* На 320 рядом со счётом не помещается. */}
           {movable === 0 && (
-            <span className="hidden text-xs text-lh-text-secondary min-[360px]:inline">{t('повторяющиеся')}</span>
+            <span className="hidden truncate text-xs text-lh-text-secondary min-[360px]:inline">{t('повторяющиеся')}</span>
           )}
         </button>
       </div>
@@ -166,7 +190,7 @@ function OverdueHead({ tasks, open, onOpen }: { tasks: Task[]; open: boolean; on
               </span>
             </button>
           ) : (
-            <p className="py-3 pr-3 pl-[50px] text-xs text-lh-text-secondary">{t('Отметьте или пропустите каждую')}</p>
+            <p className="py-3 pr-3 pl-12.5 text-xs text-lh-text-secondary">{t('Отметьте или пропустите каждую')}</p>
           )}
         </div>
       )}
@@ -275,7 +299,9 @@ export function TodayPage() {
             {t('{done} из {total} готово', { done: todayDone.length, total: totalToday })}
           </span>
         </div>
-        <TaskList overdue={overdue} tasks={[...todayOpen, ...todayDone]} projectById={projectById} onEdit={openEdit} />
+        {/* key — день: оставленный с вечера экран утром решает заново, иначе одно
+            вчерашнее дело вставало свёрнутой строкой «Просрочено · 1». */}
+        <TaskList key={today} overdue={overdue} tasks={[...todayOpen, ...todayDone]} projectById={projectById} onEdit={openEdit} />
       </section>
     ),
     // Строка раздела «Женские дни». Сама решает, показываться ли: без
