@@ -265,6 +265,20 @@ describe('срок по частям: ни день, ни час не теряю
     }
   });
 
+  it('час словом («вечером») берёт день заголовка, а период — сам заголовок', () => {
+    const due = (s: string) => captureMany(s).map((x) => [x.heading, x.startDate, x.dueDate, x.dueTime]);
+    expect(due('Завтра:\nпозвонить маме вечером')[1]).toEqual([false, null, '2027-01-13', '19:00']);
+    expect(due('Завтра:\nзал на выходных, к 10')[1]).toEqual([false, null, '2027-01-13', '10:00']);
+    expect(due('В субботу:\n- уборка утром')[1]).toEqual([false, null, '2027-01-16', '09:00']);
+    expect(captureOne('Ужин с Олей вечером\n16 января')).toMatchObject({ dueDate: '2027-01-16', dueTime: '19:00' });
+    expect(due('С 20 по 25 января\nполить цветы')).toEqual([
+      [true, '2027-01-20', '2027-01-25', null],
+      [false, '2027-01-20', '2027-01-25', null],
+    ]);
+    expect(looksLikeList('Отпуск\nс 20 по 25 января')).toBe(false);
+    expect(captureOne('Отпуск\nс 20 по 25 января').said).toBe('с 20 по 25 января');
+  });
+
   it('подписанные день и час ниже — об одном: порознь к чужому сроку не пристают', () => {
     expect(captureOne('Позвонить в клинику в 18:00\nВы записаны на приём\nДата: 25 января\nВремя: 10:00')).toMatchObject({
       dueDate: '2027-01-12',
@@ -278,6 +292,9 @@ describe('срок по частям: ни день, ни час не теряю
     expect(captureOne('Позвонить маме в 19:00\nЗавтра в 9:00\nврач')).toMatchObject({ dueDate: '2027-01-12', dueTime: '19:00' });
     expect(captureOne('Приём в 10:00\nул. Ленина 5\nДата: 25 января')).toMatchObject({ dueDate: '2027-01-25', dueTime: '10:00' });
     expect(captureOne('Приём\nДата: 20 января\nврач Иванов\nВремя: 10:00')).toMatchObject({ dueDate: '2027-01-20', dueTime: '10:00' });
+    // День тот же, что в названии, — и час его.
+    for (const text of ['Приём у врача 20 января\nДата: 20 января\nВремя: 10:00', 'Приём 20 января\nклиника\nДата: 20 января\nв 10:00'])
+      expect(captureOne(text)).toMatchObject({ dueDate: '2027-01-20', dueTime: '10:00' });
   });
 
   it('значок календаря или часов перед сроком ему не мешает, а в названии остаётся', () => {
@@ -286,13 +303,17 @@ describe('срок по частям: ни день, ни час не теряю
       expect(captureOne(text)).toMatchObject({ title: 'Маникюр', dueDate: '2027-01-15', dueTime: '12:00' });
     }
     expect(captureMany('⏰ Подъём завтра в 7\n🎂 15 января').map((x) => [x.title, x.heading])).toEqual([['⏰ Подъём', false], ['🎂', false]]);
+    expect(captureMany('🏊 вт, чт\nкупить хлеб').map((x) => x.heading)).toEqual([false, false]);
   });
 
   it('по-английски: «Date tomorrow» — свидание, а не подпись; «7pm» — час, а не число', () => {
     setLang('en');
     try {
       expect(captureMany('Date tomorrow 19:00\nBuy flowers').map((x) => [x.heading, x.dueDate])).toEqual([[false, '2027-01-13'], [false, null]]);
-      expect(captureOne('Party\nDate: January 23\nTime: 19:00')).toMatchObject({ dueDate: '2027-01-23', dueTime: '19:00' });
+      for (const text of ['Party\nDate: January 23\nTime: 19:00', 'Party\nJanuary 23\nStart 19:00', 'Party\nJanuary 23\nin the evening'])
+        expect(captureOne(text)).toMatchObject({ dueDate: '2027-01-23', dueTime: '19:00' });
+      expect(captureMany('Tonight\nbuy bread')[1].dueDate).toBe('2027-01-12');
+      expect(captureMany('Tomorrow:\ngym\nin 3 days, at noon\ncall mom')[3]).toMatchObject({ dueDate: '2027-01-15', dueTime: '12:00' });
       for (const text of ['Party\nSaturday 7pm\nJanuary 23', 'Party\nJanuary 23\nSaturday, 7:00 pm'])
         expect(captureOne(text)).toMatchObject({ dueDate: '2027-01-23', dueTime: '19:00' });
     } finally {
@@ -315,6 +336,7 @@ describe('срок по частям: ни день, ни час не теряю
     };
     expect(last('Завтра с 10:00 до 12:00\nпридёт мастер')).toEqual(['2027-01-13', '10:00']);
     expect(last('20 января с 18:00 до 21:00\nДень рождения\nКупить торт')).toEqual(['2027-01-20', '18:00']);
+    expect(last('Среда, пятница с 10:00 до 12:00\nмастер')).toEqual(['2027-01-13', '10:00']);
     expect(last('Завтра\nс 10:00 до 12:00\nмастер')).toEqual(['2027-01-13', '10:00']);
   });
 

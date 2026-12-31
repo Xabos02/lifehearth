@@ -238,7 +238,7 @@ test('второе касание не попадает в кнопку, вст�
     const box = (await button(page, name).boundingBox())!;
     for (let i = 0; i < 2; i++) {
       await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height * part);
-      await page.waitForTimeout(250);
+      await page.waitForTimeout(120);
     }
   };
   await button(page, 'Вставить из буфера').click();

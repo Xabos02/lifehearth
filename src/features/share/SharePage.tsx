@@ -139,6 +139,7 @@ function useStrayTapGuard() {
     };
     const scroll = () => {
       last.on = null;
+      stray = false;
     };
     document.addEventListener('pointerdown', down, true);
     document.addEventListener('click', click, true);

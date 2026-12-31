@@ -46,9 +46,9 @@ const PLAIN = (row: string) =>
   !/[.!?:]$|https?:|\+?\d[\d ()-]{8,}/.test(row.replace(/\s!{1,3}$/, '').replace(/(\d\s?\p{L}{1,4})\.$/u, '$1'));
 /** Подпись перед сроком: «Дата: 15 января», «Время приёма: 10:00», «Начало в 19:00».
  *  Слова — только эти: «Дата рождения мамы: 20 января» — дело, а не подпись.
- *  «Date» и «Start» — ещё и дела («Date tomorrow»), им нужен знак. */
+ *  «Date» и «Start» — ещё и дела («Date tomorrow»), им нужен знак или час. */
 const LABEL =
-  /^(?:(?:дата|время)\s(?:и\sвремя|при[её]ма|визита|посещения|записи|встречи|собрания|начала|проведения|мероприятия|события|доставки|заезда|вылета|отправления)\s?:|(?:date\sand|start)\s(?:time|date)\s?:|(?:дата|время|когда|начало|when|starts)\s?[:—–-]?|(?:date|time|start)\s?[:—–-])\s(?=\S)/i;
+  /^(?:(?:дата|время)\s(?:и\sвремя|при[её]ма|визита|посещения|записи|встречи|собрания|начала|проведения|мероприятия|события|доставки|заезда|вылета|отправления)\s?:|(?:date\sand|start)\s(?:time|date)\s?:|(?:дата|время|когда|начало|when|starts)\s?[:—–-]?|(?:date|time|start)\s?[:—–-]|(?:time|start)(?=\s\d))\s(?=\S)/i;
 const WEEKDAY = new RegExp(`^(?:${[WEEKDAYS, WEEKDAYS_BY, WEEKDAYS_EN].flatMap(Object.keys).join('|')})$`, 'i');
 
 /** Значок перед сроком: «📅 15 января», «🕐 12:00». */
@@ -88,11 +88,16 @@ interface Row extends ParsedTask {
  *  название этого не скажет: оно равно строке и когда вырезано всё («Завтра»), и
  *  когда вырезать не вышло («Зал вт, чт»). Поэтому дописываем слово и ищем его.
  *  Дни недели — тоже срок: из «вт, чт» разбор берёт один, а оба оставляет. */
-const rest = (row: string) =>
-  words(parseQuickTask(`${row.replace(LABEL, '')}, щщ`).title.toLowerCase())
-    .slice(0, -1)
-    .filter((w) => !WEEKDAY.test(w) && !/^(?:и|или|во?|по|and|or|on)$/.test(w))
+const left = (row: string, probe: string) =>
+  parseQuickTask(row.replace(LABEL, '') + probe)
+    .title.slice(0, -2)
+    .toLowerCase()
+    .split(/[\s\p{P}]+/u)
+    .filter((w) => w && !WEEKDAY.test(w) && !/^(?:и|или|во?|по|and|or|on)$/.test(w))
     .join(' ');
+/** «Врач, к 10» разбор понимает перед запятой, а «вечером» — без неё. */
+const PROBES = [' щщ', ', щщ'];
+const isDue = (row: string) => PROBES.some((p) => !left(row, p));
 
 const parse = (row: string): Row => {
   const text = row.replace(MARK, '') || row;
@@ -102,7 +107,7 @@ const parse = (row: string): Row => {
   if (!p.dueDate) return { ...p, said: '', hourOnly: false };
   // Срок — слова, которых по порядку нет в названии. Вся строка — срок
   // («Завтра»): тогда он остаётся и названием.
-  const all = p.title === line && !rest(line);
+  const all = p.title === line && isDue(line);
   const title = all ? [] : words(p.title.toLowerCase());
   let k = 0;
   // И дни, которые разбор оставил в названии («Зал вт, чт»): поменяют их — срок другой.
@@ -122,7 +127,7 @@ const onlyHour = (line: string, p: ParsedTask): boolean =>
   p.dueDate === todayKey() &&
   !p.recurrence &&
   !/\b(?:tonight|this)\b/i.test(line) &&
-  rest(line) === rest(`${line} ${t('Завтра')}`);
+  PROBES.some((probe) => left(line, probe) === left(`${line} ${t('Завтра')}`, probe));
 
 /** Срок строки, в которой кроме него ничего нет: «Завтра», «пятница 19:00»,
  *  «Дела на завтра», «Время: 10:00». */
@@ -131,12 +136,12 @@ function onlyDue(row: string): ParsedTask | null {
   const p = parseQuickTask(line);
   if (!p.dueDate) return null;
   if (/^(?:дела|задачи|план|расписание|список(?: дел)?|tasks|plan|schedule|to-?do(?: list)?|things to do)$/i.test(p.title)) return p;
-  if (p.title === line) return rest(line) ? null : p;
+  if (p.title === line) return isDue(line) ? p : null;
   // «Вторник, 12 января»: разбор взял одно из двух, а верно число — день недели
   // сам по себе значит ближайший следующий.
   // А «до 12:00» от «Завтра с 10:00 до 12:00» — не день.
   const other = onlyDue(p.title);
-  return other && (/\d/.test(p.title) && !onlyHour(p.title, other) ? other : p);
+  return other && (/\d/.test(p.title) && !onlyHour(p.title, other) ? { ...other, dueTime: p.dueTime ?? other.dueTime } : p);
 }
 
 const dueOf = ({ dueDate, startDate, dueTime, recurrence }: Due): Due => ({ dueDate, startDate, dueTime, recurrence });
@@ -152,7 +157,10 @@ function join<T extends Row>(a: T, b: Row): T {
   if (a.hourOnly && !b.hourOnly) return { ...a, ...dueOf(b), dueTime: a.dueTime, hourOnly: false };
   // «Пятница» и «22 января» — один день, и верно число: пятница сама по себе — ближайшая.
   const same =
-    !b.hourOnly && !a.startDate && !b.startDate && byName(a) !== byName(b) && isoWeekday(a.dueDate) === isoWeekday(b.dueDate);
+    !b.hourOnly &&
+    !a.startDate &&
+    !b.startDate &&
+    (a.dueDate === b.dueDate || (byName(a) !== byName(b) && isoWeekday(a.dueDate) === isoWeekday(b.dueDate)));
   return {
     ...a,
     dueDate: same && byName(a) ? b.dueDate : a.dueDate,
@@ -217,13 +225,15 @@ export function captureOne(text: string): CaptureItem {
   let near = true; // пока строки со сроком идут подряд
   // Подписанные ниже — вместе об одном: чужой «Дата: 25 января» — и «Время: 10:00» чужое.
   let below: Row | null = null;
+  let tied = false; // строка сразу под подписанной
   for (const row of all.slice(k).map((l) => l.trim()).filter(Boolean)) {
     const label = LABEL.test(bare(row));
-    const part: Row | null = row.length <= 60 && (near || label) && onlyDue(bare(row)) ? parse(row) : null;
+    const part: Row | null = row.length <= 60 && (near || label || tied) && onlyDue(bare(row)) ? parse(row) : null;
     // «Вечером» под «15 января» — его час, а под «Сдать отчёт завтра» — уже про другое.
     near &&= part !== null && (alone || (!label && (!part.hourOnly || /\d/.test(row))));
+    tied = !near && part !== null && (label || tied);
     if (near) from = add(from, part!);
-    else if (part && label) below = below ? add(below, part) : part;
+    else if (tied) below = below ? add(below, part!) : part;
   }
   if (below) from = add(from, below);
   return {
@@ -247,7 +257,8 @@ export function captureMany(text: string): CaptureItem[] {
     const own = parse(row);
     const item = { ...own, row, notes: '', heading: heads[i] };
     if (heads[i]) {
-      const next: Row = { ...own, ...dueOf(onlyDue(bare(row)) ?? own) };
+      const due = onlyDue(bare(row)) ?? own;
+      const next: Row = { ...own, ...dueOf(due), hourOnly: own.hourOnly && due.dueDate === own.dueDate };
       // Соседние заголовки — об одном («15 января», «10:00»), а час без дня — о дне выше.
       head = head && (heads[i - 1] || next.hourOnly) ? join(next, head) : next;
       return { ...item, ...dueOf(head) };
