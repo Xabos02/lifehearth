@@ -188,3 +188,59 @@ test('цель возвращается из корзины со своими з
   await expect(page.getByText('1 из 2 задач', { exact: true })).toBeVisible();
   await expect(page.getByText('Книга о ремонте', { exact: true })).toBeVisible();
 });
+
+// Пока телефон был на прежней версии, она приняла пустую строку удалённого
+// навсегда, а файлы под ней оставила: о них она не знает, и они занимали бы
+// место невидимо. Файл новее удаления — чей-то свежий, его не трогаем.
+test('корзина стирает файлы удалённого навсегда, оставшиеся от прежней версии', async ({ page }) => {
+  await openApp(page, '/more/settings');
+  await page.evaluate(async () => {
+    const { db } = await import('/src/db/db.ts');
+    const at = '2026-12-20T10:00:00.000Z';
+    const gone = { createdAt: at, updatedAt: at, deletedAt: at, purgedAt: at };
+    await db.notes.bulkPut([
+      { ...gone, id: 'n1', title: 'Удалено навсегда', content: '', tags: [], pinned: false },
+      { ...gone, id: 'n2', title: 'В корзине', content: 'текст', tags: [], pinned: false, purgedAt: undefined },
+    ] as never[]);
+    const file = (id: string, noteId: string, updatedAt: string) => ({
+      id, noteId, fileId: id, idx: 0, total: 1, name: id, mime: '', size: 1, data: 'data:,x', createdAt: at, updatedAt, deletedAt: null,
+    });
+    await db.noteFiles.bulkPut([
+      file('old', 'n1', '2026-12-19T10:00:00.000Z'), file('new', 'n1', '2026-12-21T10:00:00.000Z'), file('alive', 'n2', '2026-12-19T10:00:00.000Z'),
+    ] as never[]);
+  });
+  await page.goto('/more/trash');
+  await expect(page.getByTestId('trash-n2')).toBeVisible();
+  await expect(page.getByTestId('trash-n1')).toHaveCount(0);
+  await expect
+    .poll(() => page.evaluate(async () => (await import('/src/db/db.ts')).db.noteFiles.toCollection().primaryKeys()))
+    .toEqual(['alive', 'new']);
+});
+
+test('«Очистить корзину» спрашивает, сколько записей исчезнет, и убирает все, кроме восстановленной', async ({ page }) => {
+  await openApp(page, '/tasks');
+  await seed(page, true);
+  await page.goto('/more/trash');
+  const rows = page.locator('[data-testid^="trash-"]');
+  await expect(rows).toHaveCount(5);
+  const clear = page.getByRole('button', { name: 'Очистить корзину', exact: true });
+
+  await clear.click();
+  expect(await answerConfirm(page, false)).toMatch(/Удалить навсегда 5\u00A0записей\?[\s\S]*на всех ваших устройствах/);
+  await expect(rows).toHaveCount(5);
+
+  // Пока вопрос открыт, запись восстановили на другом устройстве.
+  await clear.click();
+  await page.evaluate(async () => {
+    const { db } = await import('/src/db/db.ts');
+    await db.tasks.update('t3', { deletedAt: null, updatedAt: new Date().toISOString() });
+  });
+  await answerConfirm(page, true);
+  await expect(page.getByText('Корзина пуста')).toBeVisible();
+  expect(
+    await page.evaluate(async () => {
+      const { db } = await import('/src/db/db.ts');
+      return (await db.tasks.toArray()).map((x) => x.title).sort();
+    }),
+  ).toEqual(['Помыть посуду', 'Удалено навсегда', 'Удалено навсегда', 'Удалено навсегда']);
+});
