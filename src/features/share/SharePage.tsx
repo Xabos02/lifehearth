@@ -116,7 +116,8 @@ function change(fn: (c: Capture) => Capture) {
 
 /** Экран перестраивается после каждой кнопки, и второе касание в то же место
  *  попадало в чужую: «Вернуть» — в «В заметки», «Править текст» — в «Вставить».
- *  Такое касание не считается; касания в другом месте и той же кнопки — как были. */
+ *  Такое касание не считается; в другом месте, по той же кнопке, после прокрутки
+ *  и спустя полсекунды — считается: это уже нажали нарочно. */
 function useStrayTapGuard() {
   useEffect(() => {
     let last: { at: number; x: number; y: number; on: Element | null } = { at: -Infinity, x: 0, y: 0, on: null };
@@ -125,22 +126,27 @@ function useStrayTapGuard() {
       // Кнопка раньше метки: метка внутри неё — только щелчок (Haptic).
       const el = e.target as Element;
       const on = el.closest('button, a') ?? el.closest('label, input, textarea');
-      const again = e.timeStamp - last.at < 700 && Math.hypot(e.clientX - last.x, e.clientY - last.y) < 30;
+      const again = e.timeStamp - last.at < 500 && Math.hypot(e.clientX - last.x, e.clientY - last.y) < 30;
       stray = again && last.on !== null && on !== last.on;
       last = { at: e.timeStamp, x: e.clientX, y: e.clientY, on: stray ? last.on : on };
     };
     const click = (e: MouseEvent) => {
-      if (stray && e.timeStamp - last.at < 700) {
+      if (stray && e.timeStamp - last.at < 500) {
         e.preventDefault();
         e.stopPropagation();
       }
       stray = false;
     };
+    const scroll = () => {
+      last.on = null;
+    };
     document.addEventListener('pointerdown', down, true);
     document.addEventListener('click', click, true);
+    document.addEventListener('pointercancel', scroll, true);
     return () => {
       document.removeEventListener('pointerdown', down, true);
       document.removeEventListener('click', click, true);
+      document.removeEventListener('pointercancel', scroll, true);
     };
   }, []);
 }

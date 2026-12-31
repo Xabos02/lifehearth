@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { setLang } from './i18n';
 import { captureMany, captureOne, captureRows, follow, looksLikeList, type Mark } from './captureSplit';
 
 // Вторник, 12 января 2027. Только Date: таймеры fake-indexeddb не трогаем.
@@ -250,6 +251,63 @@ describe('срок по частям: ни день, ни час не теряю
     expect(captureMany('22 января\n15 января\nдача').at(-1)!.dueDate).toBe('2027-01-15');
   });
 
+  it('строка из одних дней недели — срок, а не дело', () => {
+    const last = (s: string) => captureMany(s).map((x) => [x.heading, x.dueDate, x.dueTime]).at(-1);
+    expect(last('Понедельник\nзал\nСреда, пятница\nбассейн')).toEqual([false, '2027-01-13', null]);
+    expect(captureMany('Пн, ср, пт\nзал в 19').map((x) => [x.heading, x.dueDate, x.dueTime])).toEqual([
+      [true, '2027-01-13', null],
+      [false, '2027-01-13', '19:00'],
+    ]);
+    expect(last('Завтра, к 10\nкупить хлеб\nпозвонить')).toEqual([false, '2027-01-13', '10:00']);
+    for (const days of ['пн, ср, пт', 'в среду и пятницу', 'Ср или чт']) {
+      expect(looksLikeList(`Английский\n${days}`)).toBe(false);
+      expect(captureOne(`Английский\n${days}\n19:00`)).toMatchObject({ dueDate: '2027-01-13', dueTime: '19:00' });
+    }
+  });
+
+  it('подписанные день и час ниже — об одном: порознь к чужому сроку не пристают', () => {
+    expect(captureOne('Позвонить в клинику в 18:00\nВы записаны на приём\nДата: 25 января\nВремя: 10:00')).toMatchObject({
+      dueDate: '2027-01-12',
+      dueTime: '18:00',
+    });
+    expect(captureOne('Оплатить билеты до 14 января\nКонцерт\nДата: 22 января\nВремя: 19:00')).toMatchObject({
+      dueDate: '2027-01-14',
+      dueTime: null,
+    });
+    expect(captureOne('Приём\nДата выдачи направления 10.01.2027\nДата: 20.01.2027\nВремя: 9:30').dueTime).toBeNull();
+    expect(captureOne('Позвонить маме в 19:00\nЗавтра в 9:00\nврач')).toMatchObject({ dueDate: '2027-01-12', dueTime: '19:00' });
+    expect(captureOne('Приём в 10:00\nул. Ленина 5\nДата: 25 января')).toMatchObject({ dueDate: '2027-01-25', dueTime: '10:00' });
+    expect(captureOne('Приём\nДата: 20 января\nврач Иванов\nВремя: 10:00')).toMatchObject({ dueDate: '2027-01-20', dueTime: '10:00' });
+  });
+
+  it('значок календаря или часов перед сроком ему не мешает, а в названии остаётся', () => {
+    for (const text of ['Маникюр\n📅 15 января\n🕐 12:00\n📍 Ленина 5', 'Маникюр\n🗓️ Дата: 15 января\n⏰ Время: 12:00\nЛенина 5']) {
+      expect(looksLikeList(text)).toBe(false);
+      expect(captureOne(text)).toMatchObject({ title: 'Маникюр', dueDate: '2027-01-15', dueTime: '12:00' });
+    }
+    expect(captureMany('⏰ Подъём завтра в 7\n🎂 15 января').map((x) => [x.title, x.heading])).toEqual([['⏰ Подъём', false], ['🎂', false]]);
+  });
+
+  it('по-английски: «Date tomorrow» — свидание, а не подпись; «7pm» — час, а не число', () => {
+    setLang('en');
+    try {
+      expect(captureMany('Date tomorrow 19:00\nBuy flowers').map((x) => [x.heading, x.dueDate])).toEqual([[false, '2027-01-13'], [false, null]]);
+      expect(captureOne('Party\nDate: January 23\nTime: 19:00')).toMatchObject({ dueDate: '2027-01-23', dueTime: '19:00' });
+      for (const text of ['Party\nSaturday 7pm\nJanuary 23', 'Party\nJanuary 23\nSaturday, 7:00 pm'])
+        expect(captureOne(text)).toMatchObject({ dueDate: '2027-01-23', dueTime: '19:00' });
+    } finally {
+      setLang('ru');
+    }
+  });
+
+  it('час отдельной строкой не отменяет поправленный день, а другой день — отменяет', () => {
+    const said = (s: string) => captureOne(s).said;
+    expect(said('Врач завтра\nв 10:00')).toBe(said('Врач завтра'));
+    expect(said('Приём\n15 января\n10:00')).toBe(said('Приём\n15 января'));
+    expect(said('Приём в 10:00\n15 января')).not.toBe(said('Приём в 10:00\n16 января'));
+    expect(said('Приём в пятницу\n15 января')).not.toBe(said('Приём в пятницу\n22 января'));
+  });
+
   it('часы от и до в заголовке: день не теряется, час — первый', () => {
     const last = (s: string) => {
       const { dueDate, dueTime } = captureMany(s).at(-1)!;
@@ -305,6 +363,25 @@ describe('правки переезжают за своей строкой', () 
     expect(once[0]).toEqual(typo);
     expect(go('Позвонить в сервис про краан\nхлеб', 'Позвонить в сервис про кран\nхлеб', ...once)).toEqual([typo, null]);
   });
+  it('снятую строку стёрли, начав со следующей, — соседка не страдает', () => {
+    const off = (row: string): Mark => ({ row, said: '', on: false });
+    const wipe = (gone: string, stays: string, marks: (Mark | null)[]) => {
+      let was = `Зал\n${gone}\n${stays}\nСыр`;
+      let now: (Mark | null)[] | null = marks;
+      for (let k = gone.length; k >= 0; k--) {
+        const next = `Зал\n${gone.slice(0, k)}${stays}\nСыр`;
+        now = follow(was, next, now!);
+        was = next;
+      }
+      return now;
+    };
+    const due: Mark = { row: 'Врач завтра', said: 'завтра', due: { dueDate: '2027-01-28' } };
+    expect(wipe('Банк', 'Врач завтра', [null, off('Банк'), null, null])).toEqual([null, null, null]);
+    expect(wipe('Банк', 'Врач', [null, off('Банк'), null, null])).toEqual([null, null, null]);
+    expect(wipe('Банк открыть вклад', 'Врач', [null, off('Банк открыть вклад'), null, null])).toEqual([null, null, null]);
+    expect(wipe('Банк', 'Врач завтра', [null, null, due, null])!.map((m) => m?.due)).toEqual([undefined, due.due, undefined]);
+  });
+
   it('на место строки встал другой текст — правка не про него', () => {
     const one = (was: string, now: string) => go(`молоко\n${was}\nхлеб`, `молоко\n${now}\nхлеб`, null, mark(was), null)![1];
     expect(one('Купить молоко', 'Мы решили собрать всех на даче: приезжайте, мясо и овощи купим сами, молоко есть')).toBeNull();

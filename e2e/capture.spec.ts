@@ -262,6 +262,37 @@ test('второе касание не попадает в кнопку, вст�
   await expect(page).toHaveURL(/\/share$/);
 });
 
+test('нарочное касание не глушится: день в шторке под пальцем и строка после прокрутки', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 667 });
+  await openCapture(page, { shared: 'Позвонить маме завтра в 10' });
+  const due = (await button(page, /^Позвонить маме/).boundingBox())!;
+  const at = [due.x + 40, due.y + due.height - 6] as const;
+  await page.touchscreen.tap(...at);
+  const today = page.getByRole('dialog').getByRole('button', { name: 'Сегодня' });
+  await page.waitForTimeout(550); // шторка выехала
+  await page.touchscreen.tap(...at); // «Сегодня» встало под палец
+  await expect(today).toHaveAttribute('aria-pressed', 'true');
+  await button(page, 'Готово').tap();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+
+  await field(page).fill(Array.from({ length: 20 }, (_, i) => `Дело ${i + 1}`).join('\n'));
+  await expect(button(page, 'В задачи · 20')).toBeVisible();
+  const cdp = await page.context().newCDPSession(page);
+  const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', y?: number) =>
+    cdp.send('Input.dispatchTouchEvent', { type, touchPoints: y === undefined ? [] : [{ x: 180, y }] });
+  const feed = page.locator('[data-app-scroll]');
+  const was = await feed.evaluate((el) => el.scrollTop);
+  await touch('touchStart', 340);
+  for (const y of [310, 270, 240]) await touch('touchMove', y);
+  await page.waitForTimeout(60); // палец замер — без инерции, она съела бы касание сама
+  await touch('touchMove', 240);
+  await touch('touchEnd');
+  await page.waitForTimeout(60);
+  await page.touchscreen.tap(180, 340);
+  expect(await feed.evaluate((el) => el.scrollTop)).toBeGreaterThan(was + 40);
+  await expect(page.getByRole('dialog')).toBeVisible();
+});
+
 for (const [width, height] of [[320, 568], [375, 667], [393, 852]])
   test(`письмо из десяти строк: срок виден до нажатия, ${width}×${height}`, async ({ page }) => {
     await page.setViewportSize({ width, height });
