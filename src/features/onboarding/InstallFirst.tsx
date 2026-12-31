@@ -81,13 +81,19 @@ function Steps({ start }: { start: Exclude<InstallStart, 'other'> }) {
           </li>
         ))}
       </ol>
-      {/* Чего страница узнать не может: вкладки сверху или двумя рядами и Safari,
-          открытый внутри другого приложения (строка та же, пункта в списке нет). */}
-      <p className="mt-3 px-1 text-xs text-lh-text-secondary">
-        {start !== 'share' && `${t('Сразу видите «Поделиться»? Начните с\u00A0неё.')} `}
-        {t('Кнопок нет совсем или в\u00A0списке нет «На экран „Домой“»? Откройте ссылку в\u00A0самом\u00A0Safari.')}
-      </p>
-      <div aria-hidden className="mt-auto pt-4">
+      {/* Чего страница узнать не может: вкладки сверху или двумя рядами; список с 26-й
+          открывается коротким, остальное под круглой стрелкой; Safari, открытый внутри
+          другого приложения (строка та же, пункта в списке нет). */}
+      <div className="mt-3 space-y-1 px-1 text-xs text-lh-text-secondary">
+        {start !== 'share' && (
+          <>
+            <p>{t('Сразу видите «Поделиться»? Начните с\u00A0неё.')}</p>
+            <p>{t('Не\u00A0видно «На\u00A0экран „Домой“»? Прокрутите список или нажмите круглую кнопку со\u00A0стрелкой вниз.')}</p>
+          </>
+        )}
+        <p>{t('Кнопок или пункта «На\u00A0экран „Домой“» нет совсем? Откройте ссылку в\u00A0самом\u00A0Safari.')}</p>
+      </div>
+      <div aria-hidden className="mt-auto pt-3">
         <div className="rounded-2xl border border-lh-border bg-lh-surface px-4 pt-3 pb-4">
           <p className="mb-2.5 text-center text-xs text-lh-text-secondary">{t('Начните с\u00A0этой кнопки внизу Safari')}</p>
           <SafariBar start={start} />

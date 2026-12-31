@@ -236,6 +236,8 @@ for (const [name, userAgent, steps, first] of [
       await expect(page.getByRole('listitem')).toHaveCount(steps);
       await expect(page.getByRole('listitem').first()).toContainText(first);
       await expect(page.getByRole('listitem').last()).toContainText('Откройте LifeHearth новым значком');
+      // С 26-й «На экран „Домой“» бывает спрятан: человек уже в Safari, и совет «откройте Safari» тут лишний.
+      await expect(page.getByText('круглую кнопку со стрелкой вниз')).toHaveCount(steps === 4 ? 1 : 0);
       expect(await audit(page, name)).toEqual([]);
     });
   });
