@@ -235,8 +235,38 @@ describe('срок по частям: ни день, ни час не теряю
     expect(captureOne('Собрание завтра\nв пятницу в 10 придёт мастер')).toMatchObject({ dueDate: '2027-01-13', dueTime: null });
     expect(captureOne('Конференция 15 января\n10:00\nОткрытие\n13:00\nОбед').dueTime).toBe('10:00');
     expect(captureOne('Отпуск с 20 по 25 января\nпоезд\n6:00')).toMatchObject({ startDate: '2027-01-20', dueTime: null });
-    expect(captureOne('Начало отпуска 15 января\nбилеты\n10:00')).toMatchObject({ title: 'Начало отпуска', dueTime: '10:00' });
+    expect(captureOne('Начало отпуска 15 января\nбилеты\n10:00')).toMatchObject({ title: 'Начало отпуска', dueTime: null });
+    expect(captureOne('Позвонить маме в 19:00\nПолить цветы\nЗавтра\nсдать отчёт')).toMatchObject({ dueDate: '2027-01-12', dueTime: '19:00' });
+    expect(captureOne('Сдать отчёт завтра\nВечером\nкино\nужин')).toMatchObject({ dueDate: '2027-01-13', dueTime: null });
+    expect(captureOne('Забрать заказ до 15 января\nВремя работы: с 9:00 до 21:00')).toMatchObject({ dueDate: '2027-01-15', dueTime: null });
   });
+
+  it('из нескольких чисел — первое, а число рядом с именем дня уточняет его', () => {
+    expect(captureOne('Курс английского\n15 января\n22 января\n29 января').dueDate).toBe('2027-01-15');
+    expect(captureOne('Бронь отеля\nДата заезда: 15 января\nДата выезда: 22 января').dueDate).toBe('2027-01-15');
+    expect(captureOne('Тренировка в пятницу\nСоревнования\n22 января').dueDate).toBe('2027-01-15');
+    expect(captureOne('Спектакль\nсуббота, 19:00\n23 января')).toMatchObject({ dueDate: '2027-01-23', dueTime: '19:00' });
+    expect(captureOne('Ждём вас в среду в 19:00\n20 января\nкафе')).toMatchObject({ dueDate: '2027-01-20', dueTime: '19:00' });
+    expect(captureMany('22 января\n15 января\nдача').at(-1)!.dueDate).toBe('2027-01-15');
+  });
+
+  it('часы от и до в заголовке: день не теряется, час — первый', () => {
+    const last = (s: string) => {
+      const { dueDate, dueTime } = captureMany(s).at(-1)!;
+      return [dueDate, dueTime];
+    };
+    expect(last('Завтра с 10:00 до 12:00\nпридёт мастер')).toEqual(['2027-01-13', '10:00']);
+    expect(last('20 января с 18:00 до 21:00\nДень рождения\nКупить торт')).toEqual(['2027-01-20', '18:00']);
+    expect(last('Завтра\nс 10:00 до 12:00\nмастер')).toEqual(['2027-01-13', '10:00']);
+  });
+
+  it.each(['Дата рождения мамы: 20 января', 'Время тренировки: 19:00', 'Начало отпуска: 20 января'])(
+    'дело, похожее на подпись, — дело: %s',
+    (row) => {
+      expect(captureMany(`${row}\nКупить подарок`).map((x) => [x.heading, x.dueDate !== null])).toEqual([[false, true], [false, false]]);
+      expect(looksLikeList(`- Купить торт\n- ${row}\n- Позвонить гостям`)).toBe(true);
+    },
+  );
 });
 
 describe('правки переезжают за своей строкой', () => {
@@ -275,6 +305,12 @@ describe('правки переезжают за своей строкой', () 
     expect(once[0]).toEqual(typo);
     expect(go('Позвонить в сервис про краан\nхлеб', 'Позвонить в сервис про кран\nхлеб', ...once)).toEqual([typo, null]);
   });
+  it('на место строки встал другой текст — правка не про него', () => {
+    const one = (was: string, now: string) => go(`молоко\n${was}\nхлеб`, `молоко\n${now}\nхлеб`, null, mark(was), null)![1];
+    expect(one('Купить молоко', 'Мы решили собрать всех на даче: приезжайте, мясо и овощи купим сами, молоко есть')).toBeNull();
+    expect(one('Проверить отчёт', 'Сдать отчёт за декабрь')).toBeNull();
+    expect(one('Забрать костюм из химчистки', 'Отвезти костюм в химчистку')).toBeNull();
+  });
   it('общий только значок — это другая строка', () => {
     expect(go('- [ ] хлеб\n- [ ] соль', '- [ ] врач\n- [ ] банк', mark('- [ ] хлеб'), null)).toBeNull();
   });
@@ -289,6 +325,9 @@ describe('правки переезжают за своей строкой', () 
     expect(said('завтра позвонить в сервис в 10')).toBe('завтра в 10');
     expect(said('завтра позвонить в сервис про кран в 10')).toBe('завтра в 10');
     expect(said('позвонить в сервис #дом')).toBe('');
+    // Дни, которые остались в названии, — тоже срок: их поменяют, и поправленный не про них.
+    expect(said('Занятия вт, чт в 19:00')).toBe('вт чт в 19:00');
+    expect(said('Занятия вт, чт')).toBe('вт чт');
     // Знаки у слов срок не меняют.
     expect(said('завтра позвонить в сервис.')).toBe('завтра');
     expect(said('позвонить в сервис, завтра в 10.')).toBe('завтра в 10');

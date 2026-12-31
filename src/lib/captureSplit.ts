@@ -1,5 +1,5 @@
 import { t } from './i18n';
-import { parseQuickTask, type ParsedTask } from './nlDate';
+import { parseQuickTask, WEEKDAYS, WEEKDAYS_BY, WEEKDAYS_EN, type ParsedTask } from './nlDate';
 import { isoWeekday, todayKey } from './dates';
 
 // Разбор текста «Захвата»: одно дело (первая строка — название, остальное — в
@@ -44,9 +44,11 @@ const BLANK = /^(?:[\s\-–—⁃‣*+=_.…•·▪◦●○■□⬜☐☑☒�
 const PLAIN = (row: string) =>
   row.length <= 60 &&
   !/[.!?:]$|https?:|\+?\d[\d ()-]{8,}/.test(row.replace(/\s!{1,3}$/, '').replace(/(\d\s?\p{L}{1,4})\.$/u, '$1'));
-/** Подпись перед сроком: «Дата: 15 января», «Время приёма: 10:00», «Начало в 19:00». */
+/** Подпись перед сроком: «Дата: 15 января», «Время приёма: 10:00», «Начало в 19:00».
+ *  Слова — только эти: «Дата рождения мамы: 20 января» — дело, а не подпись. */
 const LABEL =
-  /^(?:(?:дата|время|date|time)(?:\s\p{L}+){1,2}\s?:|(?:дата|время|когда|начало|срок|date|time|when|starts?)\s?[:—–-]?)\s(?=\S)/iu;
+  /^(?:(?:дата|время)\s(?:и\sвремя|при[её]ма|визита|посещения|записи|встречи|собрания|начала|проведения|мероприятия|события|доставки|заезда|вылета|отправления)\s?:|(?:date\sand|start)\s(?:time|date)\s?:|(?:дата|время|когда|начало|date|time|when|starts?)\s?[:—–-]?)\s(?=\S)/i;
+const WEEKDAY = new RegExp(`^(?:${[WEEKDAYS, WEEKDAYS_BY, WEEKDAYS_EN].flatMap(Object.keys).join('|')})$`, 'i');
 
 const lines = (text: string) => text.split(/\r\n?|[\n\u2028\u2029]/);
 
@@ -93,17 +95,24 @@ const parse = (row: string): Row => {
   const all = p.title === line && !rest(line);
   const title = all ? [] : words(p.title.toLowerCase());
   let k = 0;
-  const said = words(text).filter((w) => !(title[k] === w.toLowerCase() && ++k));
+  // И дни, которые разбор оставил в названии («Зал вт, чт»): поменяют их — срок другой.
+  const said = words(text).filter((w) => !(title[k] === w.toLowerCase() && ++k) || WEEKDAY.test(w));
   return {
     ...p,
     // «Дата: 15 января» — не «Дата:». «Среда — врач»: день вырезан, тире осталось.
     title: `${p.title} щщ`.replace(LABEL, '') === 'щщ' ? line : p.title.replace(/^[-–—]\s+(?=\S)/, ''),
     said: said.join(' '),
-    // Допишем день — и он встанет на место, остальное не изменится.
-    hourOnly:
-      p.dueTime !== null && p.dueDate === todayKey() && !p.recurrence && rest(line) === rest(`${line} ${t('Завтра')}`),
+    hourOnly: onlyHour(line, p),
   };
 };
+
+/** Назван только час: допишем день — и он встанет на место, остальное не изменится. */
+const onlyHour = (line: string, p: ParsedTask): boolean =>
+  p.dueTime !== null &&
+  p.dueDate === todayKey() &&
+  !p.recurrence &&
+  !/\b(?:tonight|this)\b/i.test(line) &&
+  rest(line) === rest(`${line} ${t('Завтра')}`);
 
 /** Срок строки, в которой кроме него ничего нет: «Завтра», «пятница 19:00»,
  *  «Дела на завтра», «Время: 10:00». */
@@ -115,23 +124,31 @@ function onlyDue(row: string): ParsedTask | null {
   if (p.title === line) return rest(line) ? null : p;
   // «Вторник, 12 января»: разбор взял одно из двух, а верно число — день недели
   // сам по себе значит ближайший следующий.
+  // А «до 12:00» от «Завтра с 10:00 до 12:00» — не день.
   const other = onlyDue(p.title);
-  return other && (/\d/.test(p.title) ? other : p);
+  return other && (/\d/.test(p.title) && !onlyHour(p.title, other) ? other : p);
 }
 
 const dueOf = ({ dueDate, startDate, dueTime, recurrence }: Due): Due => ({ dueDate, startDate, dueTime, recurrence });
+
+/** День назван только именем: «пятница», «в среду в 19». */
+const byName = ({ said }: Row): boolean =>
+  said.split(' ').some((w) => WEEKDAY.test(w)) && !/\d/.test(said.replace(/\d{1,2}:\d\d|(?:^|\s)(?:в|at)\s\d{1,2}(?=\s|$)/gi, ''));
 
 /** Срок по частям: «15 января», а «10:00» — соседней строкой. Чего нет в a — из b. */
 function join<T extends Row>(a: T, b: Row): T {
   if (!b.dueDate) return a;
   if (!a.dueDate) return { ...a, ...dueOf(b), hourOnly: b.hourOnly };
   if (a.hourOnly && !b.hourOnly) return { ...a, ...dueOf(b), dueTime: a.dueTime, hourOnly: false };
-  // «20 января», под ним «среда» — один день, и верно число: оно либо сегодня,
-  // либо дальше ближайшей среды.
-  const same = !a.hourOnly && !b.hourOnly && isoWeekday(a.dueDate) === isoWeekday(b.dueDate) && !a.startDate && !b.startDate;
-  const day = same && [a.dueDate, b.dueDate].sort()[a.dueDate === todayKey() || b.dueDate === todayKey() ? 0 : 1];
-  // Час периоду («с 20 по 25») не подходит: он не про последний день.
-  return { ...a, dueDate: day || a.dueDate, dueTime: a.dueTime ?? ((same || b.hourOnly) && !a.startDate ? b.dueTime : null) };
+  // «Пятница» и «22 января» — один день, и верно число: пятница сама по себе — ближайшая.
+  const same =
+    !b.hourOnly && !a.startDate && !b.startDate && byName(a) !== byName(b) && isoWeekday(a.dueDate) === isoWeekday(b.dueDate);
+  return {
+    ...a,
+    dueDate: same && byName(a) ? b.dueDate : a.dueDate,
+    // Час периоду («с 20 по 25») не подходит: он не про последний день.
+    dueTime: a.dueTime ?? ((same || b.hourOnly) && !a.startDate ? b.dueTime : null),
+  };
 }
 
 /** Над пунктами — дело со сроком («Врач завтра в 10»), а пункты — подробности к
@@ -171,23 +188,21 @@ export function looksLikeList(text: string): boolean {
 }
 
 /** Весь текст — одно дело. Срок — из первой строки, иначе первый найденный ниже;
- *  недостающий день или час — из строк, где кроме срока ничего нет. */
+ *  недостающий день или час — из строк сразу под ним и подписанных («Время: 10:00»). */
 export function captureOne(text: string): CaptureItem {
   const all = lines(text.trim());
   const at = Math.max(0, all.findIndex((l) => !BLANK.test(l)));
   const first = parse(all[at].trim());
   let from = first;
-  for (const row of all.slice(at + 1)) {
-    if (from.dueDate) break;
-    from = parse(row.trim());
-  }
-  for (const row of all.slice(at + 1)) {
-    if (!from.dueDate || (from.dueTime && !from.hourOnly)) break;
-    if (row.length > 60 || BLANK.test(row) || !onlyDue(bare(row.trim()))) continue;
-    const part = parse(row.trim());
-    const both = join(from, part);
-    if (both.dueDate === from.dueDate && both.dueTime === from.dueTime && both.hourOnly === from.hourOnly) continue;
-    from = { ...both, said: `${from.said} ${part.said}` };
+  let k = at + 1;
+  for (; !from.dueDate && k < all.length; k++) from = parse(all[k].trim());
+  const alone = onlyDue(bare(all[k - 1].trim())) !== null;
+  let near = true; // пока строки со сроком идут подряд
+  for (const row of all.slice(k).map((l) => l.trim()).filter(Boolean)) {
+    const part: Row | null = row.length <= 60 && (near || LABEL.test(bare(row))) && onlyDue(bare(row)) ? parse(row) : null;
+    // «Вечером» под «15 января» — его час, а под «Сдать отчёт завтра» — уже про другое.
+    near = part !== null && (alone || !part.hourOnly || /\d/.test(row));
+    if (near) from = { ...join(from, part!), said: `${from.said} ${part!.said}` };
   }
   return {
     ...first,
@@ -229,14 +244,20 @@ function ends<T>(a: ArrayLike<T>, b: ArrayLike<T>): [number, number] {
   return [i, j];
 }
 
-/** Та же строка, в которой что-то исправили: цела хотя бы половина прежней — по
- *  краям или, если правок несколько, по парам соседних букв. */
+/** Та же строка, в которой что-то исправили: цела хотя бы половина прежней. */
 function akin(was: string, now: string): boolean {
   const [a, b] = [was.replace(MARK, ''), now.replace(MARK, '')];
   const [i, j] = ends<string>(a, b);
-  if (i + j >= a.length / 2) return true;
-  const pairs = Array.from({ length: a.length - 1 }, (_, k) => a.slice(k, k + 2));
-  return pairs.length > 0 && pairs.filter((x) => b.includes(x)).length >= pairs.length / 2;
+  return i + j >= a.length / 2;
+}
+
+/** То же, когда исправили в нескольких местах: у строк общие две трети пар
+ *  соседних букв. У опечатки пропадают две-три пары, у другого дела — почти все. */
+function alike(was: string, now: string): boolean {
+  const pairs = (s: string) => Array.from({ length: Math.max(0, s.length - 1) }, (_, k) => s.slice(k, k + 2));
+  const [a, b] = [pairs(was.replace(MARK, '')), pairs(now.replace(MARK, ''))];
+  const both = new Set(b);
+  return a.length > 0 && a.filter((x) => both.has(x)).length >= (Math.max(a.length, b.length) * 2) / 3;
 }
 
 /** Текст изменили — правки человека переходят к тем же строкам: нетронутые
@@ -252,11 +273,11 @@ export function follow(was: string, now: string, marks: (Mark | null)[]): (Mark 
   let same = i + j > 0;
   const middle = b.slice(i, b.length - j).map((row) => {
     let at = left.findIndex((x) => x.row === row);
-    if (at < 0) at = left.findIndex((x) => !next.has(x.row) && akin(x.row, row));
+    if (at < 0) at = left.findIndex((x) => !next.has(x.row) && (akin(x.row, row) || (x.mark && alike(x.row, row))));
     if (at < 0) return null;
     same = true;
     const [{ mark }] = left.splice(at, 1);
-    if (!mark || !akin(mark.row, row)) return null;
+    if (!mark || !(akin(mark.row, row) || alike(mark.row, row))) return null;
     // Дописали — помним её длиннее: иначе «с почты» в конце после «Срочно» в
     // начале уже не узнать.
     return row.length > mark.row.length ? { ...mark, row } : mark;

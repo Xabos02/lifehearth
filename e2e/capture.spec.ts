@@ -228,11 +228,13 @@ test('«Вернуть» поверх набранного: сроки и гал
   await expect(button(page, 'В задачи · 3')).toBeVisible();
 });
 
-test('второе касание «В задачи» и «Вернуть» не попадает в кнопку, вставшую под палец', async ({ page }) => {
+test('второе касание не попадает в кнопку, вставшую под палец', async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 667 });
   await openCapture(page, { clip: Array.from({ length: 8 }, (_, i) => `Дело ${i + 1}`).join('\n') });
   /** Два касания подряд в одно место: part — доля высоты кнопки сверху. */
   const twice = async (name: string | RegExp, part: number) => {
+    await page.waitForTimeout(700); // прошлое касание — уже не «только что»
+    await button(page, name).evaluate((el) => el.scrollIntoView({ block: 'center' }));
     const box = (await button(page, name).boundingBox())!;
     for (let i = 0; i < 2; i++) {
       await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height * part);
@@ -240,6 +242,13 @@ test('второе касание «В задачи» и «Вернуть» не
     }
   };
   await button(page, 'Вставить из буфера').click();
+  await twice('Править текст', 0.5);
+  await expect(field(page)).toHaveValue(/^Дело 1\n(?:.*\n){6}Дело 8$/);
+  await twice('Готово', 0.5);
+  await expect(button(page, 'В задачи · 8')).toBeVisible();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  // Своя галочка — не чужая кнопка: снять и вернуть подряд можно.
+  await page.getByRole('checkbox', { name: 'Дело 1', exact: true }).dblclick();
   await page.getByRole('checkbox', { name: 'Дело 2' }).click();
   await twice('В задачи · 7', 0.2);
   await expect(field(page)).toHaveValue('');

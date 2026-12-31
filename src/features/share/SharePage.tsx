@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react';
+import { useEffect, useMemo, useState, type ChangeEvent } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { GFaCalendar, GFaCheck, GFaClipboard, GFaPen } from '../../components/ui/glyphs';
@@ -114,6 +114,37 @@ function change(fn: (c: Capture) => Capture) {
   live?.change(fn);
 }
 
+/** Экран перестраивается после каждой кнопки, и второе касание в то же место
+ *  попадало в чужую: «Вернуть» — в «В заметки», «Править текст» — в «Вставить».
+ *  Такое касание не считается; касания в другом месте и той же кнопки — как были. */
+function useStrayTapGuard() {
+  useEffect(() => {
+    let last: { at: number; x: number; y: number; on: Element | null } = { at: -Infinity, x: 0, y: 0, on: null };
+    let stray = false;
+    const down = (e: PointerEvent) => {
+      // Кнопка раньше метки: метка внутри неё — только щелчок (Haptic).
+      const el = e.target as Element;
+      const on = el.closest('button, a') ?? el.closest('label, input, textarea');
+      const again = e.timeStamp - last.at < 700 && Math.hypot(e.clientX - last.x, e.clientY - last.y) < 30;
+      stray = again && last.on !== null && on !== last.on;
+      last = { at: e.timeStamp, x: e.clientX, y: e.clientY, on: stray ? last.on : on };
+    };
+    const click = (e: MouseEvent) => {
+      if (stray && e.timeStamp - last.at < 700) {
+        e.preventDefault();
+        e.stopPropagation();
+      }
+      stray = false;
+    };
+    document.addEventListener('pointerdown', down, true);
+    document.addEventListener('click', click, true);
+    return () => {
+      document.removeEventListener('pointerdown', down, true);
+      document.removeEventListener('click', click, true);
+    };
+  }, []);
+}
+
 /** Дела — одной транзакцией: все или ни одного. С конца, потому что новая
  *  задача встаёт над прежними, а порядок должен остаться как в списке. */
 async function createTasks(items: CaptureItem[]): Promise<Task[]> {
@@ -185,12 +216,10 @@ export function SharePage() {
   /** Номер дела, чей срок открыт в шторке. */
   const [dueOf, setDueOf] = useState<number | null>(null);
   const [opened, setOpened] = useState<Task | null>(null);
-  /** Когда экран перестроился сам — после «В задачи» и «Вернуть». */
-  const movedAt = useRef(-Infinity);
+  useStrayTapGuard();
   useEffect(() => {
     live = {
       change: (fn) => {
-        movedAt.current = performance.now();
         setCapture(fn);
         setDueOf(null); // строки сдвинулись — шторка осталась бы у чужой
       },
@@ -358,16 +387,7 @@ export function SharePage() {
         </button>
       }
     >
-      {/* Кнопки сдвинулись под пальцем: второе касание «Вернуть» попадало в «В
-          заметки», а «В задачи» — в «Вставить из буфера». */}
-      <div
-        className="flex flex-col gap-6"
-        onClickCapture={(e) => {
-          if (performance.now() - movedAt.current > 500) return;
-          e.preventDefault();
-          e.stopPropagation();
-        }}
-      >
+      <div className="flex flex-col gap-6">
         {n < 2 && (
           <p className="-mt-2 text-sm text-lh-text-secondary">
             {t('Быстро сохраните мысль, ссылку или текст из другого приложения — разложите по полкам потом.')}
@@ -420,7 +440,8 @@ export function SharePage() {
                 pinned ? 'bottom-32 [@media(min-height:500px)]:sticky [body:has([role=status]_button)_&]:bottom-[calc(env(safe-area-inset-bottom)+190px)]' : ''
               }`}
             >
-              <ItemText item={items[0]} title={n > 1 || describeParsed(items[0]) !== null} />
+              {/* У письма первая строка и так перед глазами — здесь её одной строкой. */}
+              <ItemText item={items[0]} title={n > 1 || describeParsed(items[0]) !== null} clamp={n > 1 ? 'line-clamp-1' : undefined} />
               <GFaCalendar size={ICON.action} className="shrink-0 text-lh-text-secondary" />
             </button>
           )}
@@ -430,6 +451,7 @@ export function SharePage() {
             }`}
           >
             <button
+              key={String(inList)} // другая кнопка на том же месте — см. useStrayTapGuard
               type="button"
               onClick={inList ? () => setTyping(true) : () => void pasteFromClipboard()}
               className="flex h-11 items-center gap-2 px-1 text-sm text-lh-accent active:opacity-60"
@@ -533,13 +555,23 @@ export function SharePage() {
 }
 
 /** Что получится: название, срок и сколько строк уйдёт в заметки дела. */
-function ItemText({ item, title = true, muted = false }: { item: CaptureItem; title?: boolean; muted?: boolean }) {
+function ItemText({
+  item,
+  title = true,
+  muted = false,
+  clamp = 'line-clamp-3',
+}: {
+  item: CaptureItem;
+  title?: boolean;
+  muted?: boolean;
+  clamp?: string;
+}) {
   const when = describeParsed(item);
   const rest = captureRows(item.notes).length;
   return (
     <span className="min-w-0 flex-1">
       {title && (
-        <span className={`line-clamp-3 text-base wrap-anywhere ${muted ? 'text-lh-text-secondary' : ''}`}>{item.title}</span>
+        <span className={`${clamp} text-base wrap-anywhere ${muted ? 'text-lh-text-secondary' : ''}`}>{item.title}</span>
       )}
       <span className={`block text-xs ${when && !muted ? 'text-lh-accent' : 'text-lh-text-secondary'}`}>
         {when ?? t('без срока')}
