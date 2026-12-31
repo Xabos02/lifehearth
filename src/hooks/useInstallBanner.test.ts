@@ -14,6 +14,8 @@ describe('installStart', () => {
     ['Safari 26', ios(' Version/26.2 Mobile/15E148 Safari/604.1'), 'dots'],
     ['Safari 18', ios(' Version/18.6 Mobile/15E148 Safari/604.1', '18_6'), 'share'],
     ['Safari 16.4', ios(' Version/16.4 Mobile/15E148 Safari/604.1', '16_4'), 'share'],
+    ['Safari 15.6 с запятой в версии', ios(' Version/15.6,2 Mobile/15E148 Safari/604.1', '15_7'), 'share'],
+    ['iPod touch', ios(' Version/15.6 Mobile/15E148 Safari/604.1', '15_8').replace('(iPhone', '(iPod touch'), 'share'],
     ['Chrome', ios(' CriOS/140.0.7339.39 Mobile/15E148 Safari/604.1'), 'other'],
     ['Яндекс Браузер', ios(' Version/18.0 YaBrowser/25.8.0.100.10 Mobile/15E148 Safari/604.1'), 'other'],
     ['Edge', ios(' Version/18.0 EdgiOS/140.0.0.0 Mobile/15E148 Safari/604.1'), 'other'],

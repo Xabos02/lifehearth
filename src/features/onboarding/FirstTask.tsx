@@ -13,9 +13,10 @@ import { newTaskSortOrder } from '../tasks/taskActions';
 type Draft = { text: string; tomorrow: boolean };
 
 // Время без дня разбор сам ставит на сегодня («в 10», «вечером»). День при этом не
-// назван, и решают кнопки. ponytail: сегодняшняя дата числом тоже сойдёт за
-// неназванную, если нажать «Завтра»; точнее — признак из nlDate.
-const TODAY_WORD = /(^|\s)(сегодня|today|tonight)(?![\p{L}\d])/iu;
+// назван, и решают кнопки. ponytail: «через час» и сегодняшняя дата числом тоже
+// сойдут за неназванный, если нажать «Завтра» (подсказка это покажет); точнее —
+// признак из nlDate.
+const TODAY_WORD = /(^|\s)(сегодня|today|tonight|this\s(?:morning|afternoon|evening))(?![\p{L}\d])/iu;
 const parse = (text: string) => {
   const p = parseQuickTask(text);
   const timeOnly = p.dueDate === todayKey() && !!p.dueTime && !p.startDate && !p.recurrence && !TODAY_WORD.test(text);

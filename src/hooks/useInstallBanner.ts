@@ -45,7 +45,7 @@ export type InstallStart = 'menu' | 'dots' | 'share' | 'other';
 // но с настоящим номером прошивки — у Safari он заморожен на 15E148. Версию берём
 // только отсюда: номер iOS Safari с 26-й заморозил на 18_6/18_7.
 const SAFARI_UA =
-  /^Mozilla\/5\.0 \(iPhone;[^)]*\) AppleWebKit\/[\d.]+ \(KHTML, like Gecko\) Version\/(\d+)[\d.]* Mobile\/15E148 Safari\/[\d.]+$/;
+  /^Mozilla\/5\.0 \((?:iPhone|iPod touch);[^)]*\) AppleWebKit\/[\d.]+ \(KHTML, like Gecko\) Version\/(\d+)[\d.,]* Mobile\/15E148 Safari\/[\d.]+$/;
 
 /** null — не iPhone или уже открыто значком: ставить нечего. */
 export function installStart(ua = navigator.userAgent, standalone = isStandalone()): InstallStart | null {

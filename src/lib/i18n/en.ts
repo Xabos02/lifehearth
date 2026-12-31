@@ -1351,7 +1351,8 @@ export const EN: Record<string, string> = {
   'ниже в\u00A0списке, затем «Добавить»': 'further down, then “Add”',
   'Откройте LifeHearth новым значком': 'Open LifeHearth from its new icon',
   'Сразу видите «Поделиться»? Начните с\u00A0неё.': 'See “Share” right away? Start with it.',
-  'Нет такой кнопки или пункта в\u00A0списке? Откройте ссылку в\u00A0самом\u00A0Safari.': 'No such button or list item? Open the link in Safari itself.',
+  'Кнопок нет совсем или в\u00A0списке нет «На экран „Домой“»? Откройте ссылку в\u00A0самом\u00A0Safari.':
+    'No buttons at all, or no “Add to Home Screen” in the list? Open the link in Safari itself.',
   'Начните с\u00A0этой кнопки внизу Safari': 'Start with this button at the bottom of Safari',
   'Посмотреть так': 'Just look around',
   'Откройте ссылку в\u00A0Safari': 'Open the link in Safari',

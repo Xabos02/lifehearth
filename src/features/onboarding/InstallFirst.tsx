@@ -85,7 +85,7 @@ function Steps({ start }: { start: Exclude<InstallStart, 'other'> }) {
           открытый внутри другого приложения (строка та же, пункта в списке нет). */}
       <p className="mt-3 px-1 text-xs text-lh-text-secondary">
         {start !== 'share' && `${t('Сразу видите «Поделиться»? Начните с\u00A0неё.')} `}
-        {t('Нет такой кнопки или пункта в\u00A0списке? Откройте ссылку в\u00A0самом\u00A0Safari.')}
+        {t('Кнопок нет совсем или в\u00A0списке нет «На экран „Домой“»? Откройте ссылку в\u00A0самом\u00A0Safari.')}
       </p>
       <div aria-hidden className="mt-auto pt-4">
         <div className="rounded-2xl border border-lh-border bg-lh-surface px-4 pt-3 pb-4">

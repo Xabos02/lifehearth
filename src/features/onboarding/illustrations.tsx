@@ -7,7 +7,7 @@ import type { ReactNode } from "react";
 // килобайты. Исходники, в том числе рисунки прежних шести слайдов, —
 // design/onboarding/ (канва «Обучение — картинки слайдов»).
 //
-// Цвета через переменные, которые ставит обёртка слайда (OnboardingOverlay):
+// Цвета через переменные, которые ставит .onb-illo (index.css):
 // --ember / --ember-2 — угли, currentColor — штрих.
 
 function Frame({ children }: { children: ReactNode }) {
