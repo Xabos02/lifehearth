@@ -585,10 +585,13 @@ async function pullPage(
         // «новейший побеждает» не сработал бы, и входящая затёрла бы свежую.
         const local = await table.get(obj.id);
         // Здесь запись цела, а пришла возвращённая после удаления: пустая или с
-        // правкой старше здешней. Вернётся всем она, а не пришедшая.
+        // правкой старше здешней. Вернётся всем она, а не пришедшая. Вместо пустой —
+        // и та, что лежит здесь в корзине: содержимое больше нигде могло не уцелеть.
         const older = local && writtenAt(obj) < writtenAt(local);
-        if (local && !local.deletedAt && !local.purgedAt && !obj.deletedAt && obj.updatedAt >= local.updatedAt && (older || isHollow(obj))) {
-          await keep(name, local, later(obj.updatedAt));
+        if (local && !local.purgedAt && !obj.deletedAt && obj.updatedAt >= local.updatedAt && ((older && !local.deletedAt) || isHollow(obj))) {
+          const kept = { ...local, deletedAt: null };
+          await keep(name, kept, later(obj.updatedAt));
+          if (name === 'tasks') taskChanges.push({ before: undefined, after: kept });
           continue;
         }
         // Время равно, а правки разные — вернули оба, и сервер взял более позднюю.
@@ -611,7 +614,7 @@ async function pullPage(
             if (local && !isPurged(local)) {
               const kept = { ...local, deletedAt: null };
               await keep(name, kept, later(later(obj.updatedAt)));
-              if (name === 'tasks') taskChanges.push({ before: local, after: kept });
+              if (name === 'tasks') taskChanges.push({ before: undefined, after: kept });
               // Файл мог и не уйти: часы переводили. Не дойдёт он — удалить запись смогут только здесь.
               const missed = (r: Row) => partKind(r) === 'file' && !obj.prior?.files?.includes(r.id);
               for (const p of parts) {
@@ -639,7 +642,9 @@ async function pullPage(
         // Эхо — по ЛОКАЛЬНЫМ имени и id: push проверяет по ним же.
         remoteApplied.set(`${c.accountId}:${name}:${obj.id}`, obj.updatedAt);
         applied++;
-        if (name === 'tasks') taskChanges.push({ before: local, after: obj });
+        // У возвращённой (prior — от keep) напоминание снял удаливший, хотя здесь она
+        // выглядит прежней: before пуст, чтобы его поставили заново.
+        if (name === 'tasks') taskChanges.push({ before: obj.prior?.at === obj.updatedAt && !obj.deletedAt ? undefined : local, after: obj });
         if (name === 'metricLogs' && obj.metricId === 'health:weight') weightIn = true;
       }
       if (reread) await patchSyncConfig({ reread }, c.accountId);

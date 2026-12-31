@@ -668,24 +668,48 @@ describe('чужое удаление навсегда не стирает то�
     }
   });
 
-  // Напоминание телефон снял, когда задача легла в корзину.
-  it('задача возвращается из корзины с файлом — телефон снова ставит её напоминание', async () => {
+  // Новый телефон о записи не знал и завёл ради файла пустую.
+  it('невиденный файл первым прочитал новый телефон, а запись цела в корзине здесь — возвращается она, а не пустая', async () => {
+    const id = await shared();
+    await addFile(b, id, 'новый');
+    await sleep(3);
+    await a.repo.remove(a.db.notes, id);
+    await sleep(3);
+    // a в фоне: «в корзину» отправлено, чужое не прочитано.
+    onPull = () => Promise.reject(new TypeError('Failed to fetch'));
+    await a.sync.runSync({ pushFirst: true }).catch(() => {});
+    onPull = null;
+    await sync(b);
+    expect(await inTrash(b, id)).toBe(true);
+    await purge(a, id);
+    await sync(a, c, b, c, a);
+    for (const d of [a, b, c]) {
+      expect(await note(d, id)).toMatchObject({ title: 'Дача', content: 'было', deletedAt: null });
+      expect(await files(d, id)).toEqual(['новый', 'скан']);
+    }
+  });
+
+  // Напоминание на сервере одно, и снял его удаливший — даже если здесь задача
+  // выглядит прежней.
+  it.each(['лежала здесь в корзине', 'здесь о корзине не знали', 'вернул её другой, а здесь о корзине не знали'])('задача возвращается с файлом (%s) — телефон снова ставит её напоминание', async (when) => {
     const { id } = await a.repo.create(a.db.tasks, {
       title: 'Врач', notes: '', projectId: null, goalId: null, priority: 0, dueDate: '2099-01-01', dueTime: '14:30', duration: null,
       remindBefore: 15, completedAt: null, checklist: [], recurrence: null, tags: [], sortOrder: 1,
     });
-    await sync(a, b);
+    await sync(a, b, c);
     await b.repo.create(b.db.taskFiles, { taskId: id, fileId: 'новый', idx: 0, total: 1, name: 'x', mime: 'x', size: 1, data: 'data:,x' });
     await sleep(3);
     await a.repo.remove(a.db.tasks, id);
-    await sync(a, b);
+    if (when.startsWith('лежала')) await sync(a, b);
     await a.repo.purge([{ table: 'tasks', id, deletedAt: (await a.db.tasks.get(id))!.deletedAt! }]);
     await sync(a);
+    const phone = when.startsWith('вернул') ? c : b;
+    if (phone === c) await sync(b);
     const store = new Map([['life-hub-push-sub', '{}']]);
     vi.stubGlobal('localStorage', { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => store.set(k, v) });
-    await sync(b);
-    expect(await b.db.tasks.get(id)).toMatchObject({ title: 'Врач', deletedAt: null });
-    await vi.waitFor(() => expect(vi.mocked(fetch).mock.calls.map(([url]) => String(url))).toContain('https://b.test/schedule'));
+    await sync(phone);
+    expect(await phone.db.tasks.get(id)).toMatchObject({ title: 'Врач', deletedAt: null });
+    await vi.waitFor(() => expect(vi.mocked(fetch).mock.calls.map(([url]) => String(url))).toContain(`https://${phone === c ? 'c' : 'b'}.test/schedule`));
   });
 
   it('здесь запись уже стёрта, к открытой заметке приложили файл, а её стёрли ещё и на третьем устройстве — целая возвращается с ним, а не пустая', async () => {
