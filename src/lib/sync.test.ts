@@ -20,7 +20,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 const { db, DEFAULT_SETTINGS } = await import('../db/db');
 const { generateKey, encodePairing, encryptJSON, decryptJSON, exportKeyRaw, importKeyRaw, wireId, wireIdKey } = await import('./crypto');
 const { clearSyncConfig, getSyncConfig, patchSyncConfig, saveSyncConfig } = await import('./syncState');
-const { runSync, batchByBytes, connectSync, unsentCount } = await import('./sync');
+const { runSync, batchByBytes, connectSync, unsentRecords, fitsServer, syncRunning } = await import('./sync');
 const { liveQuery } = await import('dexie');
 
 const realFetch = globalThis.fetch;
@@ -77,6 +77,9 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
+  // Круг, который тест запустил и не дождался, на медленной машине доживал до
+  // следующего: там runSync отвечал null, и падал он.
+  await vi.waitFor(() => expect(syncRunning()).toBe(false));
   globalThis.fetch = realFetch;
   vi.restoreAllMocks();
   // Чистим ВСЕ таблицы, а не список поимённо: список молча устаревает, и
@@ -632,6 +635,20 @@ describe('запись, которую сервер не примет, не ве
     expect(r?.oversized).toBe(1);
   });
 
+  it('fitsServer до байта сходится с тем, что отсеет отправка', async () => {
+    const key = await generateKey();
+    // Шифротекст в 1,6 млн знаков — это 1 199 972 байта записи.
+    const row = (bytes: number) => {
+      const r = { id: 'n1', title: 'Дача', content: '' };
+      const empty = new TextEncoder().encode(JSON.stringify(r)).length;
+      return { ...r, content: 'x'.repeat(bytes - empty) };
+    };
+    for (const [bytes, fits] of [[1_199_972, true], [1_199_973, false]] as const) {
+      expect((await encryptJSON(key, row(bytes))).length <= 1_600_000).toBe(fits);
+      expect(fitsServer(row(bytes))).toBe(fits);
+    }
+  });
+
   it('отметка о ней держится и в следующих обменах, пока её не облегчили и не отправили', async () => {
     await seedSync();
     const pause = () => new Promise((r) => setTimeout(r, 5));
@@ -1094,9 +1111,9 @@ describe('перешли в другой аккаунт — принятое и�
   it('после обмена, в котором сорвалась отправка', async () => {
     const { move, inNew } = await phone();
     await expect(runSync()).rejects.toThrow();
-    expect(await unsentCount()).toBe(1); // в прежнем аккаунте чужая уже есть
+    expect(await unsentRecords()).toHaveLength(1); // в прежнем аккаунте чужая уже есть
     await move();
-    expect(await unsentCount()).toBe(2); // а в новом — ещё нет
+    expect(await unsentRecords()).toHaveLength(2); // а в новом — ещё нет
     await runSync();
     expect(inNew.sort()).toEqual(['fromA', 'mine']);
   });
@@ -1115,7 +1132,7 @@ describe('сколько ждёт отправки', () => {
     await db.tasks.put({ id: 'sent', title: 'a', updatedAt: old, deletedAt: null } as never);
     mockQuietNetwork();
     await runSync();
-    expect(await unsentCount()).toBe(0);
+    expect(await unsentRecords()).toHaveLength(0);
 
     // Чужая правка пришла, а отправка после неё сорвалась: метка у принятой
     // записи свежее курсора, но отправлять её незачем.
@@ -1127,7 +1144,7 @@ describe('сколько ждёт отправки', () => {
     mockFetch((url) => (url.includes('/sync/pull') ? jsonRes({ records, hasMore: false, nextAfter: 1 }) : jsonRes500()));
     await expect(runSync()).rejects.toThrow();
     expect((await db.tasks.get('theirs'))?.title).toBe('b');
-    expect(await unsentCount()).toBe(1);
+    expect(await unsentRecords()).toHaveLength(1);
   });
 });
 

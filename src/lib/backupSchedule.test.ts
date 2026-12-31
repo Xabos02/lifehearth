@@ -1,7 +1,7 @@
 // Когда автокопия делается, а когда нет.
 
 import { describe, expect, it } from 'vitest';
-import { RETRY_AFTER_FAIL_MS, shouldBackupNow } from './backupSchedule';
+import { RETRY_AFTER_FAIL_MS, backupStopped, shouldBackupNow } from './backupSchedule';
 
 const NOW = new Date('2026-08-22T12:00:00.000Z').getTime();
 const iso = (msAgo: number) => new Date(NOW - msAgo).toISOString();
@@ -48,5 +48,28 @@ describe('расписание облачной копии', () => {
         NOW,
       ),
     ).toBe(false);
+  });
+});
+
+describe('автокопия остановилась', () => {
+  const daily = { autoBackup: 'cloud', autoBackupEvery: 'daily', cloudBackupFailedAt: iso(5 * 60_000) };
+
+  it('разовый сбой при свежей копии — ещё нет; не вышло и на второй день — да', () => {
+    expect(backupStopped({ ...daily, lastCloudBackupAt: iso(DAY + HOUR) }, NOW)).toBe(false);
+    expect(backupStopped({ ...daily, lastCloudBackupAt: iso(2 * DAY + HOUR) }, NOW)).toBe(true);
+    const weekly = { ...daily, autoBackupEvery: 'weekly' };
+    expect(backupStopped({ ...weekly, lastCloudBackupAt: iso(5 * DAY) }, NOW)).toBe(false);
+    expect(backupStopped({ ...weekly, lastCloudBackupAt: iso(9 * DAY) }, NOW)).toBe(true);
+  });
+
+  it('приостановлена до решения человека или не вышла ни разу — сразу да', () => {
+    expect(backupStopped({ ...daily, lastCloudBackupAt: iso(HOUR), cloudBackupBlocked: iso(HOUR) }, NOW)).toBe(true);
+    expect(backupStopped(daily, NOW)).toBe(true);
+  });
+
+  it('не падала — старая копия значит, что приложение не открывали; выключена — молчим', () => {
+    expect(backupStopped({ autoBackup: 'cloud', lastCloudBackupAt: iso(30 * DAY) }, NOW)).toBe(false);
+    expect(backupStopped({ ...daily, autoBackup: 'off', cloudBackupBlocked: iso(HOUR) }, NOW)).toBe(false);
+    expect(backupStopped(undefined, NOW)).toBe(false);
   });
 });
