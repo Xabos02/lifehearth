@@ -43,6 +43,9 @@ interface Props {
   titleHiddenPrefix?: string;
   /** контент занимает всю высоту (для чата): сам скроллится внутри, без резерва снизу */
   fill?: boolean;
+  /** Контент не короче экрана: колонка тянется до низа, и последнюю группу
+   *  можно прижать к нему через mt-auto. Прокрутка обычная, как без него. */
+  stretch?: boolean;
   /** Минималистичная шапка: заголовок в одну строку обычным кеглем.
    *
    *  Для экранов, где шапка — не главное на экране, а служебная полоса над
@@ -136,6 +139,7 @@ export function Screen({
   eyebrow,
   titleHiddenPrefix,
   fill = false,
+  stretch = false,
   compact = false,
   titleLead,
   onTitlePress,
@@ -166,7 +170,7 @@ export function Screen({
     // встаёт в конец. На экранах без кнопки переменная нулевая — остаётся
     // обычный pb-4.
     <div
-      className={fill ? 'flex h-full flex-col' : 'min-h-full shrink-0'}
+      className={fill ? 'flex h-full flex-col' : `min-h-full shrink-0 ${stretch ? 'flex flex-col' : ''}`}
       style={fill ? undefined : { paddingBottom: 'calc(1rem + var(--fab-strip, 0px))' }}
     >
       {/* Широкие экраны (Mac/Windows/iPad): контент — центральная колонка
@@ -259,7 +263,7 @@ export function Screen({
         className={
           fill
             ? 'mx-auto min-h-0 w-full max-w-lg flex-1 overflow-hidden px-4 pt-4'
-            : 'mx-auto w-full max-w-lg px-4 pt-4'
+            : `mx-auto w-full max-w-lg px-4 pt-4 ${stretch ? 'flex flex-1 flex-col' : ''}`
         }
       >
         {children}
