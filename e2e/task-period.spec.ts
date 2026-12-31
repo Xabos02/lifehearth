@@ -4,11 +4,16 @@ import { test, expect, openApp } from './fixtures';
 // dueDate (просрочка и напоминание по нему), startDate добавляет окно — с
 // него задача видна в «Сегодня» и на каждом дне окна в календаре.
 
-import { addDaysKey, todayKey } from '../src/lib/dates';
+import { todayKey } from '../src/lib/dates';
 
 test('задача с периодом: создание, подпись диапазона, «Сегодня», календарь', async ({ page }) => {
-  const start = addDaysKey(todayKey(), -2);
-  const due = addDaysKey(todayKey(), 3);
+  // Часы прибиты к середине месяца: сетка календаря начинается с дней прошлого,
+  // и 31 декабря первой ячейкой «30» было 30 ноября. Срок — дальше недели от
+  // нажатого дня: ближе задачу показал бы и блок «Дальше на неделе», и пустой
+  // список дня остался бы незамеченным.
+  await page.clock.setFixedTime(new Date('2026-08-12T10:00:00'));
+  const start = '2026-08-10';
+  const due = '2026-08-25';
 
   await openApp(page, '/tasks');
   await page.getByRole('button', { name: 'Добавить', exact: true }).click();
@@ -24,7 +29,7 @@ test('задача с периодом: создание, подпись диа�
   // текстом» — это шит, и его innerText пуст (текст живёт в value textarea).
   await expect(page.locator('textarea[placeholder="Название"]')).toHaveCount(0);
 
-  // Подпись — диапазон, а не одна дата (дедлайн «через 3 дня» — датой).
+  // Подпись — диапазон, а не одна дата (дедлайн 25 августа — датой).
   const row = page.getByText('Сдать лист в кадры');
   await expect(row).toBeVisible();
   const label = await page
@@ -40,13 +45,8 @@ test('задача с периодом: создание, подпись диа�
 
   // Календарь: день внутри окна (вчера) содержит задачу, хотя дедлайн позже.
   await openApp(page, '/calendar');
-  const yesterday = addDaysKey(todayKey(), -1);
-  const dayNum = Number(yesterday.slice(8, 10));
   // Ячейка дня подписана полной датой («11 августа 2026…») — ловим по началу.
-  await page
-    .getByRole('button', { name: new RegExp(`^${dayNum} `) })
-    .first()
-    .click();
+  await page.getByRole('button', { name: /^11 августа 2026/ }).click();
   await expect(page.getByText('Сдать лист в кадры')).toBeVisible();
 
   // Переживает перезагрузку.
