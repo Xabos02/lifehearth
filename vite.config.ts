@@ -53,8 +53,9 @@ export default defineConfig(({ command }) => ({
           { src: 'icons/maskable-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
         ],
         // Приём «Поделиться» (Android/десктоп Chromium; iOS WebKit это не
-        // поддерживает — там вход в /share идёт через ярлык Shortcuts и кнопку
-        // «Вставить из буфера»). GET-навигация ловится SPA-роутером на /share.
+        // поддерживает — там в /share вставляют кнопкой «Вставить из буфера»;
+        // ссылка из ярлыка открылась бы в Safari, где своя, отдельная база).
+        // GET-навигация ловится SPA-роутером на /share.
         share_target: {
           action: '/lifehearth/share',
           method: 'GET',

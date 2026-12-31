@@ -94,6 +94,8 @@ const EN_PLURALS: Record<string, [string, string]> = {
   папок: ['folder', 'folders'],
   открытых: ['open', 'open'],
   строк: ['line', 'lines'],
+  дел: ['task', 'tasks'],
+  отдельных: ['separate', 'separate'],
   повторов: ['rep', 'reps'],
   подходов: ['set', 'sets'],
 };

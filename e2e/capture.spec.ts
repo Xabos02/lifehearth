@@ -1,0 +1,193 @@
+import { test, expect, openApp, type Page } from './fixtures';
+
+// «Захват» показывает, что понял, до сохранения (канва design/capture-preview, А):
+// у одного дела — название и срок под текстом, список из нескольких строк
+// становится строками прямо в поле — у каждой галочка и свой срок. Раньше срок
+// узнавали уже в «Задачах», письмо целиком уходило в название, а список покупок
+// становился одним делом.
+
+const LETTER = `Собрание жильцов дома
+Добрый день!
+Собираемся в пятницу в 19:00 в холле первого этажа.
+В повестке:
+1. Ремонт крыши
+2. Новые почтовые ящики
+Спасибо, правление`;
+
+const LIST = `- Молоко, хлеб и сыр
+- Лампочки в коридор
+- Забрать посылку завтра до 18:00
+- Позвонить в сервис в пятницу в 10
+- Полить цветы каждый вторник`;
+
+const field = (page: Page) => page.getByPlaceholder('Что сохранить?');
+const button = (page: Page, name: string | RegExp) => page.getByRole('button', { name, exact: typeof name === 'string' });
+const row = (page: Page, title: string) => page.getByRole('listitem').filter({ has: page.getByRole('checkbox', { name: title }) });
+
+/** Живые дела в порядке списка «Задач». */
+const tasks = (page: Page) =>
+  page.evaluate(async () => {
+    const { db } = await import('/src/db/db.ts');
+    return (await db.tasks.toArray())
+      .filter((t) => !t.deletedAt)
+      .sort((a, b) => a.sortOrder - b.sortOrder)
+      .map(({ title, notes, dueDate, dueTime, recurrence }) => ({ title, notes, dueDate, dueTime, recurrence }));
+  });
+
+/** «Захват» во вторник, 12 января 2027; в буфере обмена лежит text. */
+async function openCapture(page: Page, { clip = '', shared = '', language = 'ru' } = {}) {
+  await page.clock.setFixedTime(new Date(2027, 0, 12, 9, 12));
+  await page.addInitScript((text) => {
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { readText: async () => text } });
+  }, clip);
+  await openApp(page, shared ? `/share?text=${encodeURIComponent(shared)}` : '/share', { language });
+}
+
+test('письмо: срок виден до нажатия, название — первая строка, остальное в заметках', async ({ page }) => {
+  await openCapture(page, { shared: LETTER });
+  const result = button(page, /^Собрание жильцов дома/);
+  await expect(result).toContainText('15 января · в 19:00');
+  await expect(result).toContainText('Остальные 6 строк — в заметки дела');
+
+  await button(page, 'В задачи').click();
+  await expect(page.getByText('Создано', { exact: true })).toBeVisible();
+  await expect(field(page)).toHaveValue('');
+  expect(await tasks(page)).toEqual([
+    { title: 'Собрание жильцов дома', notes: LETTER.slice(LETTER.indexOf('\n') + 1), dueDate: '2027-01-15', dueTime: '19:00', recurrence: null },
+  ]);
+
+  // Остались на экране, второе дело — сразу; «Открыть» ведёт в само дело.
+  await button(page, 'Открыть').click();
+  await expect(page.getByRole('dialog').getByRole('textbox').first()).toHaveValue('Собрание жильцов дома');
+
+  // Присланный текст был и в адресе: перезагрузка не возвращает его в поле.
+  await page.reload();
+  await expect(field(page)).toHaveValue('');
+});
+
+test('поправленный срок уходит в дело, а новый срок в тексте важнее поправленного', async ({ page }) => {
+  await openCapture(page, { shared: 'Позвонить в сервис' });
+  await button(page, 'без срока').click();
+  const due = page.getByRole('dialog', { name: 'Срок' });
+  await due.getByRole('button', { name: 'Сегодня' }).click();
+  await due.getByLabel('Время начала').fill('15:00');
+  await due.getByRole('button', { name: 'Готово' }).click();
+  await expect(button(page, /сегодня · в 15:00$/)).toBeVisible();
+
+  // Дописали слова — правка на месте. Дописали другой день — верх за текстом:
+  // слово уже вырезано из названия, и молча терять его нельзя.
+  await field(page).fill('Позвонить в сервис про кран');
+  await expect(button(page, /^Позвонить в сервис про кран.*сегодня · в 15:00$/)).toBeVisible();
+  await field(page).fill('Позвонить в сервис про кран в субботу');
+  await expect(button(page, /^Позвонить в сервис про кран.*16 января$/)).toBeVisible();
+
+  // Поле очистили — следующее дело начинается без чужой правки.
+  await field(page).fill('');
+  await field(page).fill('Позвонить в сервис');
+  await expect(button(page, 'без срока')).toBeVisible();
+});
+
+test('список из буфера: пять дел одним нажатием, правки держатся своих строк, «Вернуть» убирает все', async ({ page }) => {
+  await openCapture(page, { clip: LIST });
+  await button(page, 'Вставить из буфера').click();
+  await expect(page.getByRole('checkbox', { checked: true })).toHaveCount(5);
+  await expect(button(page, 'В задачи · 5')).toBeVisible();
+  await expect(row(page, 'Забрать посылку')).toContainText('завтра · в 18:00');
+  await expect(row(page, 'Позвонить в сервис')).toContainText('15 января · в 10:00');
+  await expect(row(page, 'Полить цветы')).toContainText('19 января, вт · каждую неделю');
+
+  const due = page.getByRole('dialog', { name: 'Срок' });
+  await row(page, 'Молоко, хлеб и сыр').getByRole('button').click();
+  await due.getByRole('button', { name: 'Завтра' }).click();
+  await due.getByLabel('Время начала').fill('08:30');
+  await due.getByRole('button', { name: 'Готово' }).click();
+  await row(page, 'Полить цветы').getByRole('button').click();
+  await expect(due.getByText('Повтор: каждую неделю по Вт')).toBeVisible();
+  await due.getByRole('button', { name: 'Сегодня' }).click();
+  await due.getByRole('button', { name: 'Готово' }).click();
+  await page.getByRole('checkbox', { name: 'Лампочки в коридор' }).click();
+  await expect(button(page, 'В задачи · 4')).toBeVisible();
+
+  // Строка сверху сдвигает остальные — правки остаются у своих.
+  await button(page, 'Править текст').click();
+  await expect(field(page)).toBeFocused();
+  await field(page).fill(`- Батарейки\n${LIST}`);
+  await button(page, 'Готово').click();
+  await expect(row(page, 'Молоко, хлеб и сыр')).toContainText('завтра · в 08:30');
+  await expect(page.getByRole('checkbox', { name: 'Лампочки в коридор' })).not.toBeChecked();
+
+  await button(page, 'В задачи · 5').click();
+  await expect(page.getByText('Создано 5 дел')).toBeVisible();
+  const weekly = { type: 'weekly', interval: 1, weekdays: [2] };
+  expect((await tasks(page)).map((t) => [t.title, t.dueDate, t.dueTime, t.recurrence])).toEqual([
+    ['Батарейки', null, null, null],
+    ['Молоко, хлеб и сыр', '2027-01-13', '08:30', null],
+    ['Забрать посылку', '2027-01-13', '18:00', null],
+    ['Позвонить в сервис', '2027-01-15', '10:00', null],
+    ['Полить цветы', '2027-01-12', null, weekly],
+  ]);
+
+  // Уже пишут следующее — «Вернуть» не затирает его, а ставит своё выше.
+  await field(page).fill('Новое дело');
+  await button(page, 'Вернуть').click();
+  await expect(page.getByRole('checkbox')).toHaveCount(7);
+  await expect(page.getByRole('checkbox', { name: 'Новое дело' })).toBeVisible();
+  await expect(row(page, 'Молоко, хлеб и сыр')).toContainText('завтра · в 08:30');
+  await expect(page.getByRole('checkbox', { name: 'Лампочки в коридор' })).not.toBeChecked();
+  expect(await tasks(page)).toEqual([]);
+});
+
+test('«Вернуть» с другого экрана: дела убраны, текст ждёт в «Захвате»', async ({ page }) => {
+  for (const comeBack of [false, true]) {
+    await openCapture(page, { shared: 'молоко\nхлеб' });
+    await button(page, 'В задачи · 2').click();
+    await button(page, 'Закрыть').click();
+    await expect(page).toHaveURL(/\/$/);
+    if (comeBack) {
+      await page.evaluate(() => history.back());
+      await expect(field(page)).toHaveValue('');
+    }
+    await button(page, 'Вернуть').click();
+    await expect.poll(() => tasks(page)).toEqual([]);
+    if (!comeBack) await page.goto('/share');
+    await expect(page.getByRole('checkbox')).toHaveCount(2);
+  }
+});
+
+test('набирают руками: поле и клавиатура на месте, сроки — после «Готово»', async ({ page }) => {
+  await openCapture(page);
+  await field(page).pressSequentially('Купить:\nмолоко\nхлеб завтра');
+  await expect(field(page)).toBeFocused();
+  await button(page, 'Готово').click();
+  // «Купить:» — заголовок, а не дело: виден, но без галочки.
+  await expect(page.getByRole('checkbox', { name: 'Купить:' })).not.toBeChecked();
+  await expect(button(page, 'В задачи · 2')).toBeVisible();
+
+  // «Одно дело» — всё вместе; клавиатура при этом не выскакивает.
+  await button(page, 'Одно дело').click();
+  await expect(button(page, /^Купить:.*завтра.*Остальные 2 строки — в заметки дела$/)).toBeVisible();
+  await expect(field(page)).not.toBeFocused();
+});
+
+test('длинный список: кнопки на экране, зоны касания строки не перекрываются', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 568 });
+  await openCapture(page, { shared: Array.from({ length: 14 }, (_, i) => `${i + 1}. Дело номер ${i + 1}`).join('\n') });
+  await expect(button(page, 'В задачи · 14')).toBeInViewport({ ratio: 1 });
+  const hit = await page.getByRole('checkbox', { name: 'Дело номер 1', exact: true }).evaluate((el) => {
+    const r = el.getBoundingClientRect();
+    const [x, y] = [r.x + r.width / 2, r.y + r.height / 2];
+    const at = (dx: number, dy: number) => document.elementFromPoint(x + dx, y + dy)?.closest('button') === el;
+    return [at(-21, 0), at(21, 0), at(0, -21), at(0, 21)];
+  });
+  expect(hit).toEqual([true, true, true, true]);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+});
+
+test('английский: те же подписи', async ({ page }) => {
+  await openCapture(page, { shared: '- milk\n- call mom tomorrow at 10', language: 'en' });
+  await expect(button(page, '2 separate')).toBeVisible();
+  await expect(button(page, /^milk.*no due date$/)).toBeVisible();
+  await expect(button(page, /^call mom.*tomorrow · at 10:00$/)).toBeVisible();
+  await button(page, 'To Tasks · 2').click();
+  await expect(page.getByText('Created 2 tasks')).toBeVisible();
+});

@@ -1192,7 +1192,10 @@ export function describeParsed(p: ParsedTask): string | null {
     if (p.dueTime) parts.push(t('в {time}', { time: p.dueTime }));
   }
   // «17 августа, пн · каждую неделю», «… · каждую неделю по Вт, Чт», «… · каждый месяц 10-го числа».
-  if (p.recurrence?.type === 'weekly' && p.recurrence.weekdays.length === 1) parts.push(t('каждую неделю'));
+  // Дни повтора — словами, когда по дате их не видно: их несколько или первый раз
+  // перенесли на другой день.
+  const own = p.dueDate && p.recurrence?.type === 'weekly' && p.recurrence.weekdays.join() === String(isoWeekday(p.dueDate));
+  if (own) parts.push(t('каждую неделю'));
   else if (p.recurrence)
     parts.push(`${p.recurrence.type === 'weekly' ? t('каждую неделю') : t('каждый месяц')} ${lowerFirst(describeRecurrence(p.recurrence))}`);
   if (p.priority > 0) parts.push(t(PRIORITY_HINT[p.priority]));
