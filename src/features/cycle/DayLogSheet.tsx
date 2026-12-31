@@ -4,11 +4,11 @@ import { GFaTrashCan } from '../../components/ui/glyphs';
 import { Sheet } from '../../components/ui/Sheet';
 import { Button } from '../../components/ui/Button';
 import { Haptic } from '../../components/ui/Haptic';
-import { Field, Textarea } from '../../components/ui/Input';
+import { Field, Input, Textarea } from '../../components/ui/Input';
 import { db } from '../../db/db';
 import type { BleedingLevel, Severity, SymptomEntry } from '../../db/cycleTypes';
-import { deleteDay, putDay } from '../../lib/cycle/cycleRepo';
-import { SYMPTOM_GROUP_LABELS } from '../../lib/cycle/symptoms';
+import { addCustomSymptom, deleteDay, putDay } from '../../lib/cycle/cycleRepo';
+import { findSymptom, SYMPTOM_GROUP_LABELS, SYMPTOM_LABEL_MAX, symptomLabel } from '../../lib/cycle/symptoms';
 import { formatRu } from '../../lib/dates';
 import { t } from '../../lib/i18n';
 import { ICON } from '../../components/ui/icons';
@@ -64,6 +64,8 @@ function DayLogForm({ date, onClose }: { date: string; onClose: () => void }) {
   const [symptoms, setSymptoms] = useState<SymptomEntry[] | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  /** Название своего симптома; null — поле свёрнуто в кнопку. */
+  const [ownLabel, setOwnLabel] = useState<string | null>(null);
 
   // Пока Dexie не ответил, показываем то, что уже есть в форме; после ответа —
   // сохранённое, если человек ещё ничего не менял. undefined у bleeding значит
@@ -72,8 +74,13 @@ function DayLogForm({ date, onClose }: { date: string; onClose: () => void }) {
   const currentSymptoms = symptoms ?? existing?.symptoms ?? [];
   const currentNote = note ?? existing?.note ?? '';
 
-  const enabled = (symptomDefs ?? []).filter((s) => s.enabled).sort((a, b) => a.order - b.order);
-  const groups = [...new Set(enabled.map((s) => s.group))];
+  // Убранный симптом виден в том дне, где он отмечен: иначе старую отметку не
+  // увидеть и не снять, хотя в отчёт для врача она идёт.
+  const visible = (symptomDefs ?? [])
+    .filter((s) => s.enabled || existing?.symptomKeys?.includes(s.key))
+    .sort((a, b) => a.order - b.order);
+  // «Свои» — всегда: в этой группе стоит кнопка, которой заводят первый.
+  const groups = [...new Set([...visible.map((s) => s.group), 'custom' as const])];
 
   const entryFor = (key: string): SymptomEntry | undefined =>
     currentSymptoms.find((s) => s.key === key);
@@ -96,13 +103,26 @@ function DayLogForm({ date, onClose }: { date: string; onClose: () => void }) {
     setSymptoms(next);
   }
 
+  /** Заводит набранный симптом и сразу отмечает его в этом дне. */
+  async function addOwn(): Promise<SymptomEntry[]> {
+    if (!ownLabel?.trim()) return currentSymptoms;
+    const { key, scale } = await addCustomSymptom(ownLabel);
+    const mark = (list: SymptomEntry[]) =>
+      list.some((s) => s.key === key) ? list : [...list, scale === 'severity' ? { key, severity: 1 as const } : { key }];
+    setSymptoms((prev) => mark(prev ?? currentSymptoms));
+    setOwnLabel(null);
+    return mark(currentSymptoms);
+  }
+
   async function save() {
     if (saving) return;
     setSaving(true);
     try {
+      // Набрали название и нажали сразу «Сохранить» — симптом тоже записан.
+      const withOwn = await addOwn();
       await putDay(date, {
         ...(currentBleeding !== undefined ? { bleeding: currentBleeding } : {}),
-        symptoms: currentSymptoms,
+        symptoms: withOwn,
         note: currentNote.trim() || undefined,
       });
       onClose();
@@ -120,7 +140,7 @@ function DayLogForm({ date, onClose }: { date: string; onClose: () => void }) {
   return (
     <Sheet
       open
-      dirty={bleeding !== undefined || symptoms !== null || note !== null}
+      dirty={bleeding !== undefined || symptoms !== null || note !== null || Boolean(ownLabel?.trim())}
       onClose={onClose}
       title={formatRu(date, 'd MMMM')}
     >
@@ -166,7 +186,7 @@ function DayLogForm({ date, onClose }: { date: string; onClose: () => void }) {
         {groups.map((g) => (
           <Group key={g} label={t(SYMPTOM_GROUP_LABELS[g])}>
             <div className="flex flex-wrap gap-2">
-              {enabled
+              {visible
                 .filter((s) => s.group === g)
                 .map((s) => {
                   const e = entryFor(s.key);
@@ -176,13 +196,13 @@ function DayLogForm({ date, onClose }: { date: string; onClose: () => void }) {
                       type="button"
                       onClick={() => toggleSymptom(s.key, s.scale)}
                       aria-pressed={Boolean(e)}
-                      className={`min-h-11 rounded-xl border px-3 py-2 text-sm transition-colors ${
+                      className={`min-h-11 max-w-full rounded-xl border px-3 py-2 text-sm wrap-anywhere transition-colors ${
                         e
                           ? 'border-lh-accent bg-lh-accent-dim font-medium text-lh-accent'
                           : 'border-lh-border bg-lh-surface-2 text-lh-text-secondary'
                       }`}
                     >
-                      {t(s.label)}
+                      {symptomLabel(s)}
                       {e?.severity !== undefined && (
                         // Без opacity: золото на своей подложке подобрано ровно
                         // под 4.5, и /80 опускало «слабо» до 3.2 (тёмная — 3.98).
@@ -196,7 +216,45 @@ function DayLogForm({ date, onClose }: { date: string; onClose: () => void }) {
                     </button>
                   );
                 })}
+              {g === 'custom' && ownLabel === null && (
+                <button
+                  type="button"
+                  onClick={() => setOwnLabel('')}
+                  className="min-h-11 rounded-xl border border-dashed border-lh-border-strong px-3 py-2 text-sm text-lh-text-secondary active:opacity-60"
+                >
+                  {t('+ Свой симптом')}
+                </button>
+              )}
             </div>
+            {g === 'custom' && ownLabel !== null && (
+              <form
+                className="mt-2 flex gap-2"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  void addOwn();
+                }}
+              >
+                <Input
+                  autoFocus
+                  value={ownLabel}
+                  onChange={(e) => setOwnLabel(e.target.value)}
+                  aria-label={t('Название симптома')}
+                  placeholder={t('Например, озноб')}
+                  maxLength={SYMPTOM_LABEL_MAX}
+                  className="min-w-0 flex-1"
+                />
+                <Button type="submit" variant="secondary" disabled={!ownLabel.trim()}>
+                  {t('Добавить')}
+                </Button>
+              </form>
+            )}
+            {/* Встроенный отметится в своей группе выше, за краем экрана: без
+                строки «Добавить» выглядело бы как потерянное название. */}
+            {g === 'custom' && ownLabel && findSymptom(symptomDefs ?? [], ownLabel)?.enabled && (
+              <p className="mt-1.5 px-1 text-sm text-lh-text-secondary" role="status">
+                {t('Такой симптом уже есть в списке выше')}
+              </p>
+            )}
           </Group>
         ))}
 
