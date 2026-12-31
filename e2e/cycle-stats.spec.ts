@@ -138,5 +138,13 @@ test('годный цикл старше последних 12 помечен с
   await expect(rows.nth(11)).not.toContainText('не учитывается');
   await expect(page.getByText('не учитывается', { exact: true })).toHaveCount(0);
 
+  // Шторка такого цикла не обещает другой прогноз: его и так не берут.
+  const sheet = page.getByRole('dialog');
+  await rows.nth(13).click();
+  await expect(sheet.getByText(/его и так не берут: в расчёт идут последние 12 циклов/)).toBeVisible();
+  await sheet.getByRole('button', { name: 'Закрыть' }).click();
+  await rows.nth(11).click();
+  await expect(sheet.getByText(/посчитаются без этого цикла/)).toBeVisible();
+
   expect(errors).toEqual([]);
 });

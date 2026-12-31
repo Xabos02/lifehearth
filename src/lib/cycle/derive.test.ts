@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { cycleDayFor, daysBetween, deriveCycles, findPeriodRuns } from './derive';
+import { cycleDayFor, daysBetween, deriveCycles, findPeriodRuns, overrideFor } from './derive';
 import type { BleedingLevel, CycleDayLog, CycleEpisode } from '../../db/cycleTypes';
 import { MENSTRUAL_LEVELS } from '../../db/cycleTypes';
 
@@ -220,6 +220,42 @@ describe('deriveCycles', () => {
     });
     expect(cycles[0]).toMatchObject({ excluded: 1, excludeReason: 'illness' });
     expect(cycles[1].excluded).toBe(0);
+  });
+
+  it('правка остаётся у цикла, когда уточнили его первый день', () => {
+    // Ключ правки — дата начала. Дописали забытый день — начало сдвинулось, и
+    // «не считать этот цикл» молча отваливалось.
+    const overrides = [
+      { startDate: '2026-01-30', excluded: 1 as const, createdAt: NOW, updatedAt: NOW },
+    ];
+    const cycles = deriveCycles({
+      days: [
+        ...cycle('2026-01-01', 5, 28),
+        ...cycle('2026-01-29', 5, 28), // в правке начало было 30 января
+        ...cycle('2026-02-26', 5, 28),
+      ],
+      overrides,
+      today: '2026-03-20',
+      now: NOW,
+    });
+    expect(cycles.map((c) => c.excluded)).toEqual([0, 1, 0]);
+
+    // Дальше недели это уже не тот же цикл.
+    const far = deriveCycles({
+      days: cycle('2026-02-07', 5, 28),
+      overrides,
+      today: '2026-03-01',
+      now: NOW,
+    });
+    expect(far[0].excluded).toBe(0);
+  });
+
+  it('из двух правок рядом с началом берётся ближайшая', () => {
+    // После «Снова считать» строка остаётся пустой, и соседней она не помеха.
+    const at = (startDate: string, excluded?: 1) => ({ startDate, excluded, createdAt: NOW, updatedAt: NOW });
+    const overrides = [at('2026-01-23'), at('2026-01-30', 1)];
+    expect(overrideFor('2026-01-29', overrides)?.excluded).toBe(1);
+    expect(overrideFor('2026-01-24', overrides)?.excluded).toBeUndefined();
   });
 
   it('исключает циклы, пересекающиеся с эпизодом', () => {

@@ -13,7 +13,7 @@
 // сознательно — это чистая функция, которую проще проверить тестами, чем
 // компонент.
 
-import type { BleedingLevel, Cycle, LocalDate } from '../../db/cycleTypes';
+import type { BleedingLevel, Cycle, CycleExcludeReason, LocalDate } from '../../db/cycleTypes';
 import { formatRu } from '../dates';
 import { getLang, t } from '../i18n';
 
@@ -60,6 +60,7 @@ export interface YearCycleSummary {
   lengthDays: number;
   periodLengthDays?: number;
   excluded: boolean;
+  excludeReason?: CycleExcludeReason;
 }
 
 export interface YearOverview {
@@ -186,6 +187,7 @@ export function buildYearOverview(
       lengthDays: c.lengthDays!,
       periodLengthDays: c.periodLengthDays,
       excluded: c.excluded === 1,
+      excludeReason: c.excludeReason,
     }));
 
   return { months, cycles: cyclesInPeriod };

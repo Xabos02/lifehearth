@@ -68,6 +68,22 @@ describe('poolForPrediction', () => {
     expect(pool.map((c) => c.lengthDays)).toEqual([50, 55, 48]);
   });
 
+  it('исключение убирает из пула только сам цикл, а остальные не трогает', () => {
+    // Широкий фильтр или узкий, решали уже без исключённых: из 28, 31 и 50
+    // убрали 31 — и 50, которые выбросом и были, входили в прогноз.
+    const lens = (lengths: number[], excluded: number[]) => {
+      const cycles = chain('2026-01-01', lengths);
+      for (const i of excluded) cycles[i].excluded = 1;
+      return poolForPrediction(cycles).pool.map((c) => c.lengthDays);
+    };
+    expect(lens([28, 31, 50], [1])).toEqual([28]);
+    expect(lens([28, 29, 50, 52], [2])).toEqual([28, 29, 52]);
+    // Не считать все прежние, а циклы теперь длинные: прогноз — по ним, а не «нет».
+    expect(lens([28, 28, 28, 50, 52], [0, 1, 2])).toEqual([50, 52]);
+    // И один оставшийся прежний их не перевешивает: длинных среди учтённых больше.
+    expect(lens([28, 28, 28, 28, 50, 52, 51], [0, 1, 2])).toEqual([28, 50, 52, 51]);
+  });
+
   it('подтверждённый пользователем цикл с пропусками остаётся в пуле', () => {
     const cycles = chain('2026-01-01', [28, 29]);
     cycles[0].hasDataGaps = 1;

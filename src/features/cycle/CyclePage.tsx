@@ -7,7 +7,7 @@ import { ensureCycleSetup } from '../../lib/cycle/cycleRepo';
 import { todayKey, formatDayRange, addDaysKey } from '../../lib/dates';
 import { getLang, t, tPlur, tPlural } from '../../lib/i18n';
 import { CycleCalendar } from './CycleCalendar';
-import { CycleHabitsCard } from './CycleHabitsCard';
+import { CycleEnergyCard, CycleHabitsCard } from './CycleHabitsCard';
 import { DayLogSheet } from './DayLogSheet';
 import { useCycleData } from './useCycleData';
 import { CycleLock } from './CycleLock';
@@ -99,7 +99,7 @@ export function CyclePage() {
           currentDay,
         )
       : null;
-  const showStats = data.cycles.some((c) => c.lengthDays !== undefined && c.excluded === 0);
+  const showStats = data.cycles.some((c) => c.lengthDays !== undefined);
 
   return (
     <Screen
@@ -226,10 +226,10 @@ export function CyclePage() {
               </section>
             )}
 
-            {/* Секция — пока есть хоть один завершённый неисключённый цикл,
-                даже если в выборку прогноза не вошёл ни один (stats.n = 0):
-                иначе с ней пропадала бы и ссылка на «Обзор за год», где
-                выпавший цикл помечен «не учитывается». */}
+            {/* Секция — пока есть хоть один завершённый цикл, даже если в
+                выборку прогноза не вошёл ни один (stats.n = 0): иначе с ней
+                пропадала бы и ссылка на «Обзор за год», где выпавший цикл
+                помечен «не учитывается», а исключённый возвращают в расчёт. */}
             {showStats && (
               <section>
                 <h2 className="mb-2.5 px-1 lh-section">{t('Статистика')}</h2>
@@ -305,8 +305,13 @@ export function CyclePage() {
             )}
 
             {/* Монтируем только при включённом тумблере: у того, кто связку не
-                просил, не должно быть даже запроса к таблицам привычек из
-                этого раздела. */}
+                просил, не должно быть даже запроса к таблицам привычек и сил
+                из этого раздела. */}
+            {settings.integrations.energyCorrelation && (
+              // Те же циклы, что в «Статистике» выше: в цикле с пропущенной
+              // менструацией её дни ушли бы в «Остальные».
+              <CycleEnergyCard cycles={data.cycles.filter((c) => data.eligible.has(c.startDate))} />
+            )}
             {settings.integrations.habitsCorrelation && (
               <CycleHabitsCard cycles={data.cycles} />
             )}

@@ -28,8 +28,8 @@ import type {
 import { MENSTRUAL_LEVELS } from '../../db/cycleTypes';
 import { todayKey } from '../dates';
 import { cycleAllowed } from '../sections';
-import { deriveCycles } from './derive';
-import { builtInSymptoms } from './symptoms';
+import { deriveCycles, overrideFor } from './derive';
+import { builtInSymptoms, cleanLabel, findSymptom } from './symptoms';
 import { planAutoTasks } from './autoTasks';
 import { predictNextPeriod } from './predict';
 
@@ -161,13 +161,18 @@ export async function putOverride(
   changes: Partial<Omit<CycleOverride, 'startDate' | 'createdAt' | 'updatedAt'>>,
 ): Promise<void> {
   const ts = now();
-  const prev = await db.cycleOverrides.get(startDate);
-  await db.cycleOverrides.put({
-    ...prev,
-    ...changes,
-    startDate,
-    createdAt: prev?.createdAt ?? ts,
-    updatedAt: ts,
+  await db.transaction('rw', db.cycleOverrides, async () => {
+    // Правка могла быть сделана до того, как уточнили первый день, — переносим
+    // её под нынешнюю дату, иначе прежняя осталась бы лежать рядом с новой.
+    const prev = overrideFor(startDate, await db.cycleOverrides.toArray());
+    if (prev && prev.startDate !== startDate) await db.cycleOverrides.delete(prev.startDate);
+    await db.cycleOverrides.put({
+      ...prev,
+      ...changes,
+      startDate,
+      createdAt: prev?.createdAt ?? ts,
+      updatedAt: ts,
+    });
   });
   await rebuildCycles();
 }
@@ -294,26 +299,43 @@ export async function syncAutoTasks(): Promise<number> {
   return changed;
 }
 
-export async function addCustomSymptom(
-  label: string,
-  scale: SymptomDef['scale'] = 'severity',
-): Promise<void> {
+/** Свой симптом. Название, которое в справочнике уже есть, второй раз не
+ *  заводится: дни с ним легли бы в отчёт двумя строками. Убранный симптом с
+ *  таким названием возвращается вместе со своей историей. */
+export async function addCustomSymptom(label: string): Promise<SymptomDef> {
+  // Справочник, начатый со своего симптома, встроенных уже не получил бы.
+  await ensureCycleSetup();
   const ts = now();
-  const key = 'custom_' + crypto.randomUUID().slice(0, 8);
-  const maxOrder = (await db.cycleSymptoms.toArray()).reduce((m, s) => Math.max(m, s.order), 0);
-  await db.cycleSymptoms.put({
-    key,
-    group: 'custom',
-    scale,
-    label: label.trim(),
-    builtIn: false,
-    enabled: true,
-    order: maxOrder + 10,
-    createdAt: ts,
-    updatedAt: ts,
+  // Транзакция — от двойного нажатия: второй вызов ждёт первый и находит его.
+  return db.transaction('rw', db.cycleSymptoms, async () => {
+    const all = await db.cycleSymptoms.toArray();
+    const same = findSymptom(all, label);
+    const def: SymptomDef = same
+      ? { ...same, enabled: true, updatedAt: ts }
+      : {
+          key: 'custom_' + crypto.randomUUID().slice(0, 8),
+          group: 'custom',
+          scale: 'severity',
+          label: cleanLabel(label),
+          builtIn: false,
+          enabled: true,
+          order: Math.max(0, ...all.map((s) => s.order)) + 10,
+          createdAt: ts,
+          updatedAt: ts,
+        };
+    await db.cycleSymptoms.put(def);
+    return def;
   });
 }
 
+/** Прежние отметки получают новое имя сами: они держатся за ключ. */
+export async function renameSymptom(key: string, label: string): Promise<void> {
+  await db.cycleSymptoms.update(key, { label: cleanLabel(label), updatedAt: now() });
+}
+
+/** «Убрать» — это спрятать, а не стереть: дни с симптомом остаются, и отчёту
+ *  для врача нужно его название. К тому же строк в справочнике не становится
+ *  меньше, чем в облачной копии, и та не считает это потерей (cloudBackup.ts). */
 export async function setSymptomEnabled(key: string, enabled: boolean): Promise<void> {
   await db.cycleSymptoms.update(key, { enabled, updatedAt: now() });
 }

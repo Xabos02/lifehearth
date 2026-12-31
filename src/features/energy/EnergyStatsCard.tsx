@@ -15,6 +15,7 @@ import {
 import { useNavLayout } from '../../hooks/useNavLayout';
 import type { EnergyLevel } from '../../db/types';
 import { getLang, t } from '../../lib/i18n';
+import { EnergyPairs } from './EnergyPairs';
 import { useEnergySplits } from './useEnergySplits';
 import { GFaArrowRightLong } from '../../components/ui/glyphs';
 import { ICON } from '../../components/ui/icons';
@@ -179,6 +180,7 @@ export function EnergyStatsCard() {
           />
         </div>
       ) : null}
+      <EnergyPairs byDate={byDate} />
     </StatCard>
   );
 }
