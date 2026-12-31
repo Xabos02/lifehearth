@@ -99,6 +99,21 @@ test('поправленный срок уходит в дело, а новый 
   await button(page, 'Готово').click();
   await expect(row(page, 'Позвонить в сервис про краны')).toContainText('сегодня · в 15:00');
 
+  // Строку со сроком удалили — другому делу он не достался.
+  await button(page, 'Править текст').click();
+  await field(page).fill('купить хлеб');
+  await expect(button(page, 'без срока')).toBeVisible();
+  await field(page).fill('');
+  await field(page).fill('Позвонить в сервис про кран');
+  await button(page, 'без срока').click();
+  await due.getByRole('button', { name: 'Сегодня' }).click();
+  await due.getByLabel('Время начала').fill('15:00');
+  await due.getByRole('button', { name: 'Готово' }).click();
+
+  // Срочное дело стоит над пунктами — у него свой срок, и оно не заголовок.
+  await field(page).fill('Позвонить в сервис про кран\n- хлеб\n- сыр');
+  await expect(button(page, 'В задачи · 3')).toBeVisible();
+
   // Допишут не строку, а письмо — срок тоже при нём.
   await button(page, 'Править текст').click();
   await field(page).fill('Позвонить в сервис про краны');
@@ -199,14 +214,14 @@ test('список из буфера: пять дел одним нажатие�
 });
 
 test('«Вернуть» поверх набранного: сроки и галочки — какими были на экране', async ({ page }) => {
-  await openCapture(page, { shared: 'Завтра купить\n- молоко\n- хлеб' });
+  await openCapture(page, { shared: 'Завтра:\n- молоко\n- хлеб' });
   await row(page, 'хлеб').getByRole('button').click();
   await page.getByLabel('Время начала').fill('18:00');
   await page.getByRole('dialog').getByRole('button', { name: 'Готово' }).click();
   await button(page, 'В задачи · 2').click();
   await field(page).fill('Позвонить в сервис');
   await button(page, 'Вернуть').click();
-  await expect(page.getByRole('checkbox', { name: 'Купить' })).not.toBeChecked();
+  await expect(page.getByRole('checkbox', { name: 'Завтра' })).not.toBeChecked();
   await expect(row(page, 'молоко')).toContainText('завтра');
   await expect(row(page, 'хлеб')).toContainText('завтра · в 18:00');
   await expect(row(page, 'Позвонить в сервис')).toContainText('без срока');

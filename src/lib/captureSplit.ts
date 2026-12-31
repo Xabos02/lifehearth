@@ -49,9 +49,22 @@ const lines = (text: string) => text.split(/\r\n?|[\n\u2028\u2029]/);
 export const captureRows = (text: string): string[] =>
   lines(text).map((l) => l.trim()).filter((l) => !BLANK.test(l));
 
-/** Знаки в конце мешают разбору: «Собираемся завтра.», «Завтра:». «!!» отдельным
- *  словом — важность, её не трогаем. */
-const bare = (row: string) => row.replace(MARK, '').replace(/([^\s.!…:])[.!…:]+$/, '$1');
+/** Знаки, которые мешают разбору срока: в конце строки («Собираемся завтра.»,
+ *  «Завтра:») и двоеточие после дня («Пн: зал в 19»). «!!» отдельным словом —
+ *  важность, её не трогаем. */
+const bare = (row: string) =>
+  row
+    .replace(MARK, '')
+    .replace(/([^\s.!…:])[.!…:]+$/, '$1')
+    .replace(/^([^:]{2,20}):(?=\s)/, (all, day: string) => (onlyDue(day) ? day : all));
+
+/** Слова строки без меток, важности и знаков по краям. */
+const words = (s: string) =>
+  s
+    .split(/\s+/)
+    .filter((w) => !/^[#!]/.test(w))
+    .map((w) => w.replace(/^[^\p{L}\d]+|[^\p{L}\d]+$/gu, ''))
+    .filter(Boolean);
 
 const parse = (row: string): ParsedTask & { said: string } => {
   const text = row.replace(MARK, '') || row;
@@ -60,32 +73,43 @@ const parse = (row: string): ParsedTask & { said: string } => {
   if (!p.dueDate) return { ...p, said: '' };
   // Срок — слова, которых по порядку нет в названии. Вся строка — срок
   // («Завтра»): тогда он остаётся и названием.
-  const title = p.title === bare(row) ? [] : p.title.toLowerCase().split(/\s+/);
+  const title = p.title === bare(row) ? [] : words(p.title.toLowerCase());
   let k = 0;
-  const said = text.split(/\s+/).filter((w) => !(title[k] === w.toLowerCase() && ++k) && !/^[#!]/.test(w));
-  return { ...p, said: said.join(' ') };
+  const said = words(text).filter((w) => !(title[k] === w.toLowerCase() && ++k));
+  // «Среда — врач»: день вырезан, тире осталось.
+  return { ...p, title: p.title.replace(/^[-–—]\s+(?=\S)/, ''), said: said.join(' ') };
 };
 
-/** Срок строки, в которой кроме него ничего нет: «Завтра:», «пятница 19:00». */
+/** Срок строки, в которой кроме него ничего нет: «Завтра», «пятница 19:00»,
+ *  «Дела на завтра». */
 function onlyDue(row: string): ParsedTask | null {
   const p = parseQuickTask(row);
   if (!p.dueDate) return null;
-  if (p.title === row) return p;
-  // «Среда, 20 января»: разбор взял одно из двух, верно то, что дальше.
+  if (p.title === row || /^(?:дела|задачи|план|расписание|список(?: дел)?|tasks|plan|schedule|to-?do(?: list)?|things to do)$/i.test(p.title))
+    return p;
+  // «Вторник, 12 января»: разбор взял одно из двух, а верно число — день недели
+  // сам по себе значит ближайший следующий.
   const rest = onlyDue(p.title);
-  return rest && (rest.dueDate! > p.dueDate ? rest : p);
+  return rest && (/\d/.test(p.title) ? rest : p);
 }
 
+/** Над пунктами — дело со сроком («Врач завтра в 10»), а пункты — подробности к
+ *  нему: не заголовок, иначе само дело молча не создалось бы. */
+const deedAbove = (rows: string[]): boolean =>
+  !rows[0].endsWith(':') && !MARK.test(rows[0]) && parse(rows[0]).dueDate !== null && onlyDue(bare(rows[0])) === null;
+
 /** Заголовки: первая строка — «Купить:», «Завтра» или без значка над пунктами;
- *  ниже — строки с двоеточием, а в плане по дням и следующие дни. */
+ *  ниже — строки с двоеточием, а в плане по дням и следующие дни. Пункт с
+ *  двоеточием среди пунктов — дело: «- Оплатить счёт:». */
 function headings(rows: string[]): boolean[] {
+  const colon = (i: number) => rows[i].endsWith(':') && !(MARK.test(rows[i]) && MARK.test(rows[i + 1]));
   const first =
-    rows.length > 2 &&
-    (rows[0].endsWith(':') ||
+    rows.length > 1 &&
+    (colon(0) ||
       onlyDue(bare(rows[0])) !== null ||
-      (!MARK.test(rows[0]) && rows.slice(1).every((r) => MARK.test(r))));
+      (rows.length > 2 && !MARK.test(rows[0]) && rows.slice(1).every((r) => MARK.test(r)) && !deedAbove(rows)));
   return rows.map((row, i) =>
-    i === 0 ? first : i < rows.length - 1 && (row.endsWith(':') || (first && onlyDue(bare(row)) !== null)),
+    i === 0 ? first : i < rows.length - 1 && (colon(i) || (first && onlyDue(bare(row)) !== null)),
   );
 }
 
@@ -93,10 +117,13 @@ function headings(rows: string[]): boolean[] {
  *  строкой среди коротких — это одна встреча, а не несколько дел. */
 export function looksLikeList(text: string): boolean {
   const rows = captureRows(text);
+  if (rows.length > 1 && MARK.test(rows[1]) && deedAbove(rows)) return false;
   const heads = headings(rows);
   const body = rows.filter((_, i) => !heads[i]);
+  // Под днём («Завтра:») и одна строка — дело: названия «Завтра» никто не ждёт.
+  const day = heads[0] && onlyDue(bare(rows[0])) !== null;
   return (
-    body.length > 1 &&
+    body.length > (day ? 0 : 1) &&
     (body.every((r) => MARK.test(r)) || (body.every(PLAIN) && !body.some((r) => onlyDue(bare(r)) !== null)))
   );
 }
@@ -175,7 +202,10 @@ export function follow(was: string, now: string, marks: (Mark | null)[]): (Mark 
     if (at < 0) return null;
     same = true;
     const [{ mark }] = left.splice(at, 1);
-    return mark && akin(mark.row, row) ? mark : null;
+    if (!mark || !akin(mark.row, row)) return null;
+    // Дописали — помним её длиннее: иначе «с почты» в конце после «Срочно» в
+    // начале уже не узнать.
+    return row.length > mark.row.length ? { ...mark, row } : mark;
   });
   if (!same) return null;
   const kept = all.map((x) => x.mark);

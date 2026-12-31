@@ -55,7 +55,7 @@ interface Capture {
   text: string;
   /** Правки по строкам, в их порядке; null — строку не трогали. */
   marks: (Mark | null)[];
-  /** Правка «одного дела». */
+  /** Правка «одного дела»; null — действует правка первой строки. */
   one: Mark | null;
   /** «Одно дело» или «N отдельных», если выбрал человек; null — решаем сами. */
   many: boolean | null;
@@ -72,8 +72,14 @@ function read({ text, marks, one, many: chosen }: Capture) {
   // Единственная строка — уже строка списка: допишут вторую, и её срок при ней.
   const byRow = many || rows.length === 1;
   const items = (byRow ? rows : [captureOne(text)]).map((item, i) => {
-    const mark = byRow ? marks[i] : one;
-    return { ...item, ...(mark?.said === item.said && mark.due), on: !many || (mark?.on ?? !item.heading) };
+    const mark = byRow ? marks[i] : (one ?? marks[0]);
+    const due = { ...item, ...(mark?.said === item.said && mark.due) };
+    return {
+      ...due,
+      dueTime: due.dueDate && due.dueTime, // дня не стало — не нужен и час
+      // Строке назначили день — это дело, даже если она стоит над пунктами.
+      on: !many || (mark?.on ?? (!item.heading || Boolean(mark?.due?.dueDate))),
+    };
   });
   return { n: rows.length, parts: rows.filter((r) => !r.heading).length, many, byRow, items };
 }
@@ -217,12 +223,11 @@ export function SharePage() {
     setCapture((c) => {
       const moved = follow(c.text, text, c.marks);
       const single = captureRows(text).length === 1;
-      // Осталась одна строка от письма — его срок при ней.
-      const first = moved?.[0] ?? (n > 1 && moved ? c.one : null);
       return {
         text,
-        marks: single ? [first] : (moved ?? []),
-        one: single ? first : moved && c.one,
+        // Осталась одна строка от письма — его срок при ней.
+        marks: single && moved && !byRow ? [c.one ?? moved[0]] : (moved ?? []),
+        one: single ? null : moved && c.one,
         many: moved && c.many,
         // Вставили несколько строк — показываем, что получится. Набирают руками —
         // поле остаётся: строки прибавляются по одной.
@@ -235,12 +240,10 @@ export function SharePage() {
   function mark(i: number, patch: Pick<Mark, 'due' | 'on'>) {
     const { row, said } = items[i];
     setCapture((c) => {
-      const was = byRow ? c.marks[i] : c.one;
+      const was = byRow ? c.marks[i] : (c.one ?? c.marks[0]);
       const next: Mark = { on: was?.on, ...patch, row, said, due: { ...(was?.said === said && was.due), ...patch.due } };
       if (!byRow) return { ...c, one: next };
-      const marks = Array.from({ length: n }, (_, k) => (k === i ? next : (c.marks[k] ?? null)));
-      // Допишут не вторую строку, а письмо — срок нужен и «одному делу».
-      return { ...c, marks, one: n === 1 ? next : c.one };
+      return { ...c, marks: Array.from({ length: n }, (_, k) => (k === i ? next : (c.marks[k] ?? null))) };
     });
   }
 
