@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ChangeEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { GFaCalendar, GFaCheck, GFaClipboard, GFaPen } from '../../components/ui/glyphs';
@@ -12,9 +12,10 @@ import { SegmentedControl } from '../../components/ui/SegmentedControl';
 import { Sheet } from '../../components/ui/Sheet';
 import { useToast } from '../../components/ui/toastContext';
 import { db } from '../../db/db';
-import { create, now, updateMany } from '../../db/repo';
+import { create, remove } from '../../db/repo';
 import type { Task } from '../../db/types';
 import { useDayRollover } from '../../hooks/useDayRollover';
+import { useKeyboardInset } from '../../hooks/useKeyboardInset';
 import { TaskEditSheet } from '../tasks/TaskEditSheet';
 import { newTaskSortOrder, tasksOf } from '../tasks/taskActions';
 import {
@@ -22,6 +23,7 @@ import {
   captureOne,
   captureRows,
   follow,
+  headings,
   looksLikeList,
   type CaptureItem,
   type Due,
@@ -67,11 +69,11 @@ const draft = (): Capture => ({ ...EMPTY, ...loadDraft('capture') });
 
 /** Что получится из захваченного: дела с правками человека. */
 function read({ text, marks, one, many: chosen }: Capture) {
-  const rows = captureMany(text);
+  const rows = captureRows(text);
   const many = rows.length > 1 && (chosen ?? looksLikeList(text));
   // Единственная строка — уже строка списка: допишут вторую, и её срок при ней.
   const byRow = many || rows.length === 1;
-  const items = (byRow ? rows : [captureOne(text)]).map((item, i) => {
+  const items = (byRow ? captureMany(text) : [captureOne(text)]).map((item, i) => {
     const mark = byRow ? marks[i] : (one ?? marks[0]);
     const due = { ...item, ...(mark?.said === item.said && mark.due) };
     return {
@@ -81,7 +83,7 @@ function read({ text, marks, one, many: chosen }: Capture) {
       on: !many || (mark?.on ?? (!item.heading || Boolean(mark?.due?.dueDate))),
     };
   });
-  return { n: rows.length, parts: rows.filter((r) => !r.heading).length, many, byRow, items };
+  return { n: rows.length, parts: headings(rows).filter((h) => !h).length, many, byRow, items };
 }
 
 /** Возвращённый список встаёт над тем, что успели набрать после сохранения.
@@ -183,9 +185,12 @@ export function SharePage() {
   /** Номер дела, чей срок открыт в шторке. */
   const [dueOf, setDueOf] = useState<number | null>(null);
   const [opened, setOpened] = useState<Task | null>(null);
+  /** Когда экран перестроился сам — после «В задачи» и «Вернуть». */
+  const movedAt = useRef(-Infinity);
   useEffect(() => {
     live = {
       change: (fn) => {
+        movedAt.current = performance.now();
         setCapture(fn);
         setDueOf(null); // строки сдвинулись — шторка осталась бы у чужой
       },
@@ -197,16 +202,6 @@ export function SharePage() {
   }, []);
 
   const canCreate = value.trim().length > 0;
-  // Кнопки прилипают к низу ленты — курсор в длинном тексте не должен уходить
-  // под них: 104 кнопки, по 12 сверху и снизу, и просвет.
-  useEffect(() => {
-    const feed = document.querySelector<HTMLElement>('[data-app-scroll]');
-    if (!feed || !canCreate) return;
-    feed.style.scrollPaddingBottom = '132px';
-    return () => {
-      feed.style.scrollPaddingBottom = '';
-    };
-  }, [canCreate]);
   // «Завтра» считается от сегодня: экран, открытый с вечера, после полуночи
   // разбирает текст заново.
   const today = useDayRollover();
@@ -217,6 +212,20 @@ export function SharePage() {
   );
   const chosen = items.filter((it) => it.on);
   const inList = many && !typing;
+  // Срок письма прилипает над кнопками: у длинного он уходил под них. С клавиатурой
+  // и на лежачем телефоне остаётся на месте: он закрыл бы сам текст.
+  const pinned = useKeyboardInset() === 0;
+  // Кнопки прилипают к низу ленты — курсор в длинном тексте не должен уходить под
+  // них: 104 кнопки, по 12 сверху и снизу, и просвет; над ними срок — до 128.
+  const covered = canCreate && (many || !pinned ? '132px' : 'min(260px, 50vh)');
+  useEffect(() => {
+    const feed = document.querySelector<HTMLElement>('[data-app-scroll]');
+    if (!feed || !covered) return;
+    feed.style.scrollPaddingBottom = covered;
+    return () => {
+      feed.style.scrollPaddingBottom = '';
+    };
+  }, [covered]);
   const dueItem = dueOf === null ? undefined : items[dueOf];
 
   function edit(text: string) {
@@ -324,12 +333,15 @@ export function SharePage() {
 
   /** «Вернуть»: созданные дела — в «Корзину», текст с правками — обратно. */
   async function undo(made: Task[], was: Capture) {
-    const deletedAt = now();
     try {
-      await updateMany(db.tasks, made.map(({ id }) => ({ id, changes: { deletedAt } })));
+      await db.transaction('rw', db.tasks, async () => {
+        for (const { id } of made) await remove(db.tasks, id);
+      });
       change((cur) => putBack(was, cur));
     } catch {
-      toast(t('Не удалось вернуть. Попробуйте ещё раз'));
+      toast(t('Не удалось вернуть. Попробуйте ещё раз'), {
+        action: { label: t('Вернуть'), onClick: () => void undo(made, was) },
+      });
     }
   }
 
@@ -346,14 +358,24 @@ export function SharePage() {
         </button>
       }
     >
-      <div className="flex flex-col gap-6">
+      {/* Кнопки сдвинулись под пальцем: второе касание «Вернуть» попадало в «В
+          заметки», а «В задачи» — в «Вставить из буфера». */}
+      <div
+        className="flex flex-col gap-6"
+        onClickCapture={(e) => {
+          if (performance.now() - movedAt.current > 500) return;
+          e.preventDefault();
+          e.stopPropagation();
+        }}
+      >
         {n < 2 && (
           <p className="-mt-2 text-sm text-lh-text-secondary">
             {t('Быстро сохраните мысль, ссылку или текст из другого приложения — разложите по полкам потом.')}
           </p>
         )}
 
-        <section className="card transition-[border-color,box-shadow] focus-within:border-lh-accent-border focus-within:ring-2 focus-within:ring-lh-accent-dim">
+        {/* clip, а не hidden: внутри hidden срок прилипал бы к самой карточке. */}
+        <section className="card !overflow-clip transition-[border-color,box-shadow] focus-within:border-lh-accent-border focus-within:ring-2 focus-within:ring-lh-accent-dim">
           {n > 1 && (
             <div className="border-b border-lh-border p-3">
               <SegmentedControl
@@ -394,7 +416,9 @@ export function SharePage() {
             <button
               type="button"
               onClick={() => setDueOf(0)}
-              className="mt-3 flex min-h-14 w-full items-center gap-3 border-t border-lh-border px-4 py-3 text-left active:opacity-60"
+              className={`mt-3 flex min-h-14 w-full items-center gap-3 border-t border-lh-border bg-lh-surface px-4 py-3 text-left active:bg-lh-surface-2 ${
+                pinned ? 'bottom-32 [@media(min-height:500px)]:sticky [body:has([role=status]_button)_&]:bottom-[calc(env(safe-area-inset-bottom)+190px)]' : ''
+              }`}
             >
               <ItemText item={items[0]} title={n > 1 || describeParsed(items[0]) !== null} />
               <GFaCalendar size={ICON.action} className="shrink-0 text-lh-text-secondary" />

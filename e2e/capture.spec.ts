@@ -228,6 +228,52 @@ test('«Вернуть» поверх набранного: сроки и гал
   await expect(button(page, 'В задачи · 3')).toBeVisible();
 });
 
+test('второе касание «В задачи» и «Вернуть» не попадает в кнопку, вставшую под палец', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 667 });
+  await openCapture(page, { clip: Array.from({ length: 8 }, (_, i) => `Дело ${i + 1}`).join('\n') });
+  /** Два касания подряд в одно место: part — доля высоты кнопки сверху. */
+  const twice = async (name: string | RegExp, part: number) => {
+    const box = (await button(page, name).boundingBox())!;
+    for (let i = 0; i < 2; i++) {
+      await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height * part);
+      await page.waitForTimeout(250);
+    }
+  };
+  await button(page, 'Вставить из буфера').click();
+  await page.getByRole('checkbox', { name: 'Дело 2' }).click();
+  await twice('В задачи · 7', 0.2);
+  await expect(field(page)).toHaveValue('');
+  expect(await tasks(page)).toHaveLength(7);
+
+  await twice('Вернуть', 0.5);
+  await expect(button(page, 'В задачи · 7')).toBeVisible();
+  await expect(page.getByRole('checkbox', { name: 'Дело 2' })).not.toBeChecked();
+  expect(await tasks(page)).toEqual([]);
+  expect(await page.evaluate(async () => (await import('/src/db/db.ts')).db.notes.count())).toBe(0);
+  await expect(page).toHaveURL(/\/share$/);
+});
+
+for (const [width, height] of [[320, 568], [375, 667], [393, 852]])
+  test(`письмо из десяти строк: срок виден до нажатия, ${width}×${height}`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    await openCapture(page, { shared: `${LETTER}\nВопросы — заранее.\nЗахватите ручку.\nЖдём всех.` });
+    const seen = () =>
+      button(page, /^Собрание жильцов дома/).evaluate((el) => {
+        const r = el.getBoundingClientRect();
+        return [2, r.height / 2, r.height - 2].map((y) => document.elementFromPoint(r.x + r.width / 2, r.y + y)?.closest('button') === el);
+      });
+    await expect(button(page, /^Собрание жильцов дома/)).toContainText('15 января · в 19:00');
+    expect(await seen()).toEqual([true, true, true]);
+    // И с плашкой: кнопки поднялись над ней, срок — вместе с ними.
+    await button(page, 'В задачи').click();
+    await field(page).fill(LETTER);
+    await expect(button(page, 'Открыть')).toBeVisible();
+    expect(await seen()).toEqual([true, true, true]);
+    // На лежачем телефоне места мало: срок не прилипает и не закрывает сам текст.
+    await page.setViewportSize({ width: height, height: Math.min(width, 393) });
+    await expect(button(page, /^Собрание жильцов дома/)).toHaveCSS('position', 'static');
+  });
+
 test('набранное, пока дело записывалось, не стирается', async ({ page }) => {
   await openCapture(page, { shared: 'Первое дело' });
   await button(page, 'В задачи').evaluate((el: HTMLButtonElement) => {
