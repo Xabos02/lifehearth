@@ -15,6 +15,7 @@ globalThis.localStorage = {
 // Текст уходит шифротекстом; здесь важно, какой он, а не как закрыт.
 vi.mock('./reminderSeal', () => ({ sealReminderText: async (title: string, body: string) => `${title} | ${body}` }));
 
+import { setConsentFlag } from './consent';
 import { cancelReminder, reconcileIncomingReminder, retryPendingReminders, scheduleReminder, snoozeAt, snoozeReminder, type ReminderTask } from './push';
 import { pendingReminderRetries, queueReminderRetry } from './reminderQueue';
 
@@ -199,6 +200,24 @@ describe('отложенное напоминание', () => {
       ['/cancel', undefined],
       ['/schedule', NOW + 3_600_000],
     ]);
+  });
+
+  it('«за неделю»: срок сдвинули на день раньше, но он ещё впереди — отложенное цело', async () => {
+    const week = task({ dueDate: '2026-09-13', remindBefore: 10080 });
+    await snoozeReminder(week, NOW + 3_600_000);
+    await scheduleReminder({ ...week, dueDate: '2026-09-12' });
+    expect(sent.at(-1)).toMatchObject({ path: '/schedule', body: { fireAt: NOW + 3_600_000 } });
+  });
+
+  it('на паузе согласия убрали напоминание и поставили такое же — отложенное забыто', async () => {
+    await snoozeReminder(task(), NOW + 3_600_000);
+    vi.setSystemTime(NOW + 60_000);
+    setConsentFlag(false);
+    await scheduleReminder(task({ remindBefore: null }));
+    await scheduleReminder(task());
+    setConsentFlag(true);
+    await retryPendingReminders(async () => [task()]);
+    expect(sent.map((s) => s.path)).toEqual(['/schedule', '/cancel']);
   });
 
   it('час сменили у просроченной — отложенное цело, хотя день срока уже прошёл', async () => {

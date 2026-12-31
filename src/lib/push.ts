@@ -267,8 +267,10 @@ async function postSchedule(
 export async function scheduleReminder(t: ReminderTask): Promise<boolean> {
   const snoozed = snoozeOf(t);
   // Новый срок отменил отложенное — выключить: когда пройдёт и новый срок,
-  // правка названия иначе вернула бы отменённое.
-  switchSnooze(t.id, snoozed != null);
+  // правка названия иначе вернула бы отменённое. Убрали напоминание совсем —
+  // забыть, и на паузе тоже.
+  if (reminderFireAt(t) == null) clearSnooze(t.id);
+  else switchSnooze(t.id, snoozed != null);
   if (!storedSub()) {
     // На паузе без согласия — в очередь повтора: после «Принимаю» SyncRunner
     // поставит то, что человек успел завести или передвинуть.
@@ -277,9 +279,9 @@ export async function scheduleReminder(t: ReminderTask): Promise<boolean> {
   }
   const fireAt = snoozed ?? reminderFireAt(t);
   if (fireAt == null || fireAt < Date.now()) {
-    // Срок прошёл — снять только на сервере: выключенное отложенное ещё вернётся
-    // вместе с прежним сроком. Убрали напоминание совсем — забыть и его.
-    await (fireAt == null ? cancelReminder : sendCancel)(t.id);
+    // Снять только на сервере: выключенное отложенное ещё вернётся вместе с
+    // прежним сроком.
+    await sendCancel(t.id);
     return false;
   }
   // Тон уведомлений: без эмодзи, коротко и по делу (title — название задачи).
