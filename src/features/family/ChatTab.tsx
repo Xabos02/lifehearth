@@ -75,6 +75,7 @@ import { isAlive, snippetOf } from './chats';
 import { MemberAvatar } from './MemberAvatar';
 import { HIT_SLOP_44, HIT_SLOP_44_POSITIONED } from '../../components/ui/hitSlop';
 import { ICON } from '../../components/ui/icons';
+import { SECTION_BY_ID } from '../../lib/sections';
 import { confirmAction } from '../../components/ui/confirmStore';
 import { Haptic } from '../../components/ui/Haptic';
 import { buzz } from '../../lib/feedback';
@@ -95,6 +96,9 @@ const READ_WINDOW = 400;
 
 // Ближе этого к концу ленты человек «внизу»: новое доскролливается и видно.
 const NEAR_BOTTOM = 120;
+
+// Знак раздела «Задачи» — из реестра (PROTOCOL §20).
+const TasksIcon = SECTION_BY_ID.get('tasks')!.icon;
 
 /** мм:сс из секунд. */
 function fmtDur(sec: number): string {
@@ -684,7 +688,7 @@ function MessageRow({
   );
 }
 
-export function ChatTab({ familyId }: { familyId: string }) {
+export function ChatTab({ familyId, onNewTask }: { familyId: string; onNewTask: () => void }) {
   const toast = useToast();
   // Размер окна держим вместе с группой, к которой он относится: при переходе
   // в другую группу он вычисляется заново прямо в рендере. Сброс эффектом
@@ -1028,6 +1032,23 @@ export function ChatTab({ familyId }: { familyId: string }) {
       });
     }
   }, [list.length, firstUnreadId]);
+
+  // Лента стала выше или ниже (появилась полоса задач, вырос ответ над полем) —
+  // сдвигаем прокрутку на столько же: читаемое место остаётся под глазами, а
+  // последнее сообщение — у поля ввода. У самого низа растущую ленту браузер
+  // уже прижал сам.
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    let height = el.clientHeight;
+    const ro = new ResizeObserver(() => {
+      const grew = el.clientHeight - height;
+      height = el.clientHeight;
+      if (grew < 0 || el.scrollHeight - el.scrollTop - el.clientHeight > 1) el.scrollTop -= grew;
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
 
   // Показать сообщение, до которого человек не долистывал: находка поиска или
   // цитата на старое сообщение. Лента держит в разметке только хвост
@@ -1532,7 +1553,9 @@ export function ChatTab({ familyId }: { familyId: string }) {
         )}
       </div>
 
-      {!gone && <div className="shrink-0 border-t border-lh-border bg-lh-bg">
+      {/* z-20: поле ввода выше подложки раскрытой полосы задач (TaskStrip) —
+          одно касание и сворачивает её, и ставит курсор. */}
+      {!gone && <div className="relative z-20 shrink-0 border-t border-lh-border bg-lh-bg">
         {editingId && (
           <div className="flex items-center gap-2 px-1 pt-2 text-sm text-lh-text-secondary">
             <GFaPen size={ICON.inline} className="shrink-0 text-lh-accent" />
@@ -1707,6 +1730,16 @@ export function ChatTab({ familyId }: { familyId: string }) {
           >
             <GFaFile size={ICON.inline} className="text-lh-accent" />
             {t('Файл')}
+          </button>
+          <button
+            onClick={() => {
+              setAttachSheetOpen(false);
+              onNewTask();
+            }}
+            className="flex w-full items-center gap-3 rounded-xl bg-lh-surface-2 p-3.5 text-left active:opacity-80"
+          >
+            <TasksIcon size={ICON.inline} className="text-lh-accent" />
+            {t('Задача')}
           </button>
         </div>
       </Sheet>
