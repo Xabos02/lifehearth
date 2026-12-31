@@ -258,6 +258,7 @@ describe('срок по частям: ни день, ни час не теряю
       [true, '2027-01-13', null],
       [false, '2027-01-13', '19:00'],
     ]);
+    expect(last('16 января (суббота)\nзал')).toEqual([false, '2027-01-16', null]);
     expect(last('Завтра, к 10\nкупить хлеб\nпозвонить')).toEqual([false, '2027-01-13', '10:00']);
     for (const days of ['пн, ср, пт', 'в среду и пятницу', 'Ср или чт']) {
       expect(looksLikeList(`Английский\n${days}`)).toBe(false);
@@ -292,6 +293,9 @@ describe('срок по частям: ни день, ни час не теряю
     expect(captureOne('Позвонить маме в 19:00\nЗавтра в 9:00\nврач')).toMatchObject({ dueDate: '2027-01-12', dueTime: '19:00' });
     expect(captureOne('Приём в 10:00\nул. Ленина 5\nДата: 25 января')).toMatchObject({ dueDate: '2027-01-25', dueTime: '10:00' });
     expect(captureOne('Приём\nДата: 20 января\nврач Иванов\nВремя: 10:00')).toMatchObject({ dueDate: '2027-01-20', dueTime: '10:00' });
+    // Час назвали не в самом деле, а строкой ниже: день всё равно тот, что подписан.
+    for (const text of ['Соревнования\nСбор в 8:30\nДата: 23 января\nНачало: 10:00', 'Соревнования\nСбор в 8:30\n23 января, 10:00'])
+      expect(captureOne(text)).toMatchObject({ dueDate: '2027-01-23', dueTime: '08:30' });
     // День тот же, что в названии, — и час его.
     for (const text of ['Приём у врача 20 января\nДата: 20 января\nВремя: 10:00', 'Приём 20 января\nклиника\nДата: 20 января\nв 10:00'])
       expect(captureOne(text)).toMatchObject({ dueDate: '2027-01-20', dueTime: '10:00' });
@@ -312,6 +316,7 @@ describe('срок по частям: ни день, ни час не теряю
       expect(captureMany('Date tomorrow 19:00\nBuy flowers').map((x) => [x.heading, x.dueDate])).toEqual([[false, '2027-01-13'], [false, null]]);
       for (const text of ['Party\nDate: January 23\nTime: 19:00', 'Party\nJanuary 23\nStart 19:00', 'Party\nJanuary 23\nin the evening'])
         expect(captureOne(text)).toMatchObject({ dueDate: '2027-01-23', dueTime: '19:00' });
+      expect(captureMany('Tomorrow\nfinish this report at 6pm\ngym this evening').slice(1).map((x) => x.dueDate)).toEqual(['2027-01-13', '2027-01-12']);
       expect(captureMany('Tonight\nbuy bread')[1].dueDate).toBe('2027-01-12');
       expect(captureMany('Tomorrow:\ngym\nin 3 days, at noon\ncall mom')[3]).toMatchObject({ dueDate: '2027-01-15', dueTime: '12:00' });
       for (const text of ['Party\nSaturday 7pm\nJanuary 23', 'Party\nJanuary 23\nSaturday, 7:00 pm'])
@@ -337,6 +342,7 @@ describe('срок по частям: ни день, ни час не теряю
     expect(last('Завтра с 10:00 до 12:00\nпридёт мастер')).toEqual(['2027-01-13', '10:00']);
     expect(last('20 января с 18:00 до 21:00\nДень рождения\nКупить торт')).toEqual(['2027-01-20', '18:00']);
     expect(last('Среда, пятница с 10:00 до 12:00\nмастер')).toEqual(['2027-01-13', '10:00']);
+    expect(last('Завтра 10:00, в пятницу 12:00\nпоказ квартиры')).toEqual(['2027-01-15', '12:00']);
     expect(last('Завтра\nс 10:00 до 12:00\nмастер')).toEqual(['2027-01-13', '10:00']);
   });
 

@@ -126,7 +126,7 @@ const onlyHour = (line: string, p: ParsedTask): boolean =>
   p.dueTime !== null &&
   p.dueDate === todayKey() &&
   !p.recurrence &&
-  !/\b(?:tonight|this)\b/i.test(line) &&
+  !/\b(?:tonight|this\s(?:morning|afternoon|evening))\b/i.test(line) &&
   PROBES.some((probe) => left(line, probe) === left(`${line} ${t('Завтра')}`, probe));
 
 /** Срок строки, в которой кроме него ничего нет: «Завтра», «пятница 19:00»,
@@ -139,9 +139,12 @@ function onlyDue(row: string): ParsedTask | null {
   if (p.title === line) return isDue(line) ? p : null;
   // «Вторник, 12 января»: разбор взял одно из двух, а верно число — день недели
   // сам по себе значит ближайший следующий.
-  // А «до 12:00» от «Завтра с 10:00 до 12:00» — не день.
-  const other = onlyDue(p.title);
-  return other && (/\d/.test(p.title) && !onlyHour(p.title, other) ? { ...other, dueTime: p.dueTime ?? other.dueTime } : p);
+  // А «до 12:00» от «Завтра с 10:00 до 12:00» — не день и не час начала.
+  const more = p.title.replace(/[()]/g, '');
+  const other = onlyDue(more);
+  if (!other || !/\d/.test(more) || onlyHour(more, other)) return other && p;
+  const until = /(?:^|\s)(?:до|to|till|until)\s\d/i.test(more);
+  return { ...other, dueTime: (until ? p.dueTime : other.dueTime) ?? p.dueTime ?? other.dueTime };
 }
 
 const dueOf = ({ dueDate, startDate, dueTime, recurrence }: Due): Due => ({ dueDate, startDate, dueTime, recurrence });
@@ -167,13 +170,6 @@ function join<T extends Row>(a: T, b: Row): T {
     // Час периоду («с 20 по 25») не подходит: он не про последний день.
     dueTime: a.dueTime ?? ((same || b.hourOnly) && !a.startDate ? b.dueTime : null),
   };
-}
-
-/** Срок из строки b в дополнение к a. Свой час у обеих — это разные дела. Слова b
- *  идут в счёт, только когда она назвала день: дописали час — поправленный день цел. */
-function add(a: Row, b: Row): Row {
-  if (a.hourOnly && b.dueTime && b.dueTime !== a.dueTime) return a;
-  return { ...join(a, b), said: !b.hourOnly && (a.hourOnly || byName(a)) ? `${a.said} ${b.said}` : a.said };
 }
 
 /** Над пунктами — дело со сроком («Врач завтра в 10»), а пункты — подробности к
@@ -222,6 +218,12 @@ export function captureOne(text: string): CaptureItem {
   let k = at + 1;
   for (; !from.dueDate && k < all.length; k++) from = parse(all[k].trim());
   const alone = onlyDue(bare(all[k - 1].trim())) !== null;
+  // Час в самом деле («Позвонить в 18:00»), а ниже — день с другим часом: это о другом.
+  // Слова b идут в счёт, только когда она назвала день: дописали час — поправленный день цел.
+  const add = (a: Row, b: Row): Row =>
+    first.hourOnly && a.hourOnly && b.dueTime && b.dueTime !== a.dueTime
+      ? a
+      : { ...join(a, b), said: !b.hourOnly && (a.hourOnly || byName(a)) ? `${a.said} ${b.said}` : a.said };
   let near = true; // пока строки со сроком идут подряд
   // Подписанные ниже — вместе об одном: чужой «Дата: 25 января» — и «Время: 10:00» чужое.
   let below: Row | null = null;
