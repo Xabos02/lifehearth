@@ -7,10 +7,11 @@ import type { FamilyTask, FamilyMember, Priority } from '../../db/types';
 import { PRESET_COLORS } from '../colors';
 import { getFamilyConfig } from './familyState';
 import { sendItem } from './familyChat';
-import { noteUnsent, same } from './taskMerge';
+import { noteUnsent, same, unsentAt } from './taskMerge';
 import { cancelReminder, scheduleReminder, type ReminderTask } from '../push';
 import { t } from '../i18n';
 import { orderUnderHigh, renumberUnderHigh } from '../taskOrder';
+import type { Unsent } from '../sync';
 
 function stripMeta<T extends { id: string; seq: number; familyId: string; pendingNotify?: unknown; unsent?: unknown; deletedHere?: unknown }>(
   row: T,
@@ -54,6 +55,28 @@ function colorFor(id: string): string {
   let h = 0;
   for (let i = 0; i < id.length; i++) h = (h * 31 + id.charCodeAt(i)) >>> 0;
   return PRESET_COLORS[h % PRESET_COLORS.length];
+}
+
+/** Общие дела и новые сообщения, которых сервер ещё не подтвердил. Группы, куда
+ *  писать уже некуда (исключили, удалили), не в счёт.
+ *
+ *  Сообщение без номера индекс seq не держит — его видно по разнице ключей, и
+ *  саму переписку со снимками и голосовыми читать не нужно. ponytail: правка
+ *  или удаление уже доставленного сообщения сюда не попадает — номер у него
+ *  есть; понадобится — нужен индекс по status. */
+export async function unsentFamily(): Promise<Unsent[]> {
+  const open = new Set((await db.family.toArray()).filter((f) => f.enabled && !f.removedAt && !f.groupDeletedAt).map((f) => f.familyId));
+  if (!open.size) return [];
+  const numbered = new Set(await db.familyMessages.orderBy('seq').primaryKeys());
+  const rest = (await db.familyMessages.toCollection().primaryKeys()).filter((id) => !numbered.has(id));
+  const messages = (await db.familyMessages.bulkGet(rest)).filter(
+    (m) => m?.status === 'pending' && open.has(m.familyId) && !m.system && !m.reaction && !m.fileChunk,
+  );
+  const tasks = (await db.familyTasks.where('seq').equals(0).toArray()).filter((x) => open.has(x.familyId));
+  return [
+    ...messages.map((m) => ({ table: 'familyMessages', id: m!.clientMsgId, at: m!.createdAt })),
+    ...tasks.map((x) => ({ table: 'familyTasks', id: x.id, at: unsentAt(x) ?? '' })),
+  ];
 }
 
 export async function upsertSelfMember(familyId: string, displayName: string): Promise<void> {
