@@ -206,9 +206,14 @@ export function TodayPlate({
   );
 }
 
-/** Строка внизу «Сегодня»: что убрано и как вернуть. Нет убранных — нет строки. */
+/** Строка внизу «Сегодня»: что убрано и как вернуть. Нет убранных — нет строки.
+ *
+ *  Стоит в самом низу, в полосе под «+» (--fab-strip), слева от кнопки: место
+ *  там и так пустует. Унёс человек «+» на своё место — кнопка может оказаться и
+ *  слева, поэтому строка остаётся над полосой, как всё остальное. */
 export function HiddenPlatesRow() {
-  const hidden = (useSettings().todayHidden ?? []).filter((id) => id in PLATES);
+  const settings = useSettings();
+  const hidden = (settings.todayHidden ?? []).filter((id) => id in PLATES);
   const [open, setOpen] = useState(false);
   if (hidden.length === 0) return null;
   const order = Object.keys(PLATES).filter((id) => hidden.includes(id));
@@ -219,10 +224,12 @@ export function HiddenPlatesRow() {
       <button
         type="button"
         onClick={() => setOpen(true)}
-        className="mx-auto mb-5 flex min-h-11 items-center gap-1.5 px-3 text-sm text-lh-text-secondary active:opacity-60"
+        className={`flex items-center gap-1.5 px-1 text-left text-sm text-lh-text-secondary active:opacity-60 ${
+          settings.fabPosition ? 'mb-5 min-h-11' : 'mr-18 mb-[calc(var(--fab-strip,0px)*-1)] min-h-[max(2.75rem,var(--fab-strip,0px))]'
+        }`}
       >
         {t('Скрыто: {names}', { names })}
-        <GFaChevronRight size={ICON.inline} />
+        <GFaChevronRight size={ICON.inline} className="shrink-0" />
       </button>
       <Sheet open={open} onClose={() => setOpen(false)} title={t('Плашки на «Сегодня»')}>
         <p className="mb-3 text-sm text-lh-text-secondary">

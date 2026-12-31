@@ -228,8 +228,26 @@ export function TodayPage() {
     ),
   };
 
+  const split = order.indexOf('tasks') + 1;
+  const renderBlock = (id: BlockId) => (
+    <DragBlock
+      key={id}
+      id={id}
+      onGrab={(at, target) => {
+        const held = target.closest<HTMLElement>('[data-plate]')?.dataset.plate ?? null;
+        setPlate(held);
+        start(id, at, order.filter((x) => Boolean(blockEl(x)?.offsetHeight)), held === 'weather' ? 'tasks' : null);
+      }}
+      dimmed={taken === id}
+      line={lineAt(id)}
+    >
+      {blocks[id]}
+    </DragBlock>
+  );
+
   return (
     <Screen
+      stretch
       title={hello}
       titleHiddenPrefix={t('Сегодня')}
       eyebrow={formatHeaderDate()}
@@ -237,40 +255,33 @@ export function TodayPage() {
         <IconButton icon={GFaMagnifyingGlass} size={ICON.base} label={t('Поиск')} to="/search" />
       }
     >
-      {order.map((id) => (
-        <DragBlock
-          key={id}
-          id={id}
-          onGrab={(at, target) => {
-            const held = target.closest<HTMLElement>('[data-plate]')?.dataset.plate ?? null;
-            setPlate(held);
-            start(id, at, order.filter((x) => Boolean(blockEl(x)?.offsetHeight)), held === 'weather' ? 'tasks' : null);
-          }}
-          dimmed={taken === id}
-          line={lineAt(id)}
-        >
-          {blocks[id]}
-        </DragBlock>
-      ))}
+      <div>{order.slice(0, split).map(renderBlock)}</div>
+      {/* Всё, что ниже задач, прижато к низу экрана: в день без задач «Спорт» не
+          висит посередине (Влад, 31.12.2026). Экран заполнен — mt-auto ничего не
+          добавляет, и лента идёт подряд, как раньше. */}
+      <div className="mt-auto">
+        {order.slice(split).map(renderBlock)}
+
+        {/* Служебная строка — под блоками дня: единственный блок экрана, который
+            просит что-то у человека, а не показывает его день. */}
+        <ProtectDataCard />
+
+        {/* Новая задача и силы — двумя тонкими строками под блоками, чтобы не
+            занимать место у дня (Влад, 24.12.2026; канва design/today-bottom, А).
+            Их не переносят, но убрать удержанием можно, как любую плашку. */}
+        <TodayPlate id="quick-add">
+          <QuickAddBar plate defaultDueDate={todayKey} />
+        </TodayPlate>
+        <TodayPlate id="energy">
+          <EnergyTodayLine />
+        </TodayPlate>
+
+        {/* Убранные удержанием плашки — здесь же и возвращаются (канва
+            «Сегодня — удаление и возврат плашек», выбран А). Последней: строка
+            встаёт в полосу слева от «+». */}
+        <HiddenPlatesRow />
+      </div>
       {taken && ghost('block-ghost')}
-
-      {/* Убранные удержанием плашки — здесь же и возвращаются (канва
-          «Сегодня — удаление и возврат плашек», выбран А). */}
-      <HiddenPlatesRow />
-
-      {/* Служебная строка — под блоками дня: единственный блок экрана, который
-          просит что-то у человека, а не показывает его день. */}
-      <ProtectDataCard />
-
-      {/* Новая задача и силы — двумя тонкими строками в самом низу, чтобы не
-          занимать место у дня (Влад, 24.12.2026; канва design/today-bottom, А).
-          Их не переносят, но убрать удержанием можно, как любую плашку. */}
-      <TodayPlate id="quick-add">
-        <QuickAddBar plate defaultDueDate={todayKey} />
-      </TodayPlate>
-      <TodayPlate id="energy">
-        <EnergyTodayLine />
-      </TodayPlate>
 
       <Fab
         onClick={() => {
