@@ -11,7 +11,7 @@ import { db } from '../../db/db';
 import { create } from '../../db/repo';
 import { scheduleReminder } from '../../lib/push';
 import type { Task } from '../../db/types';
-import { isSleeping, launchTasks, newTaskSortOrder, skipTask, toggleTask } from './taskActions';
+import { isSleeping, launchTasks, newSortOrder, newTaskSortOrder, skipTask, toggleTask } from './taskActions';
 import { todayKey } from '../../lib/dates';
 
 const { reminderFireAt } = await vi.importActual<typeof import('../../lib/push')>('../../lib/push');
@@ -298,6 +298,13 @@ describe('ручной повтор: отметка усыпляет, запус
 // Место новой задачи считается по тому же списку, что на экране: при
 // выключенной группировке временные стоят вперемешку с обычными, а задачи
 // удалённого проекта — в «Без проекта». Иначе новая вставала над важной.
+describe('newSortOrder', () => {
+  it('в одну миллисекунду — всё равно разный: позже созданное выше', () => {
+    const [a, b, c] = [newSortOrder(), newSortOrder(), newSortOrder()];
+    expect(a > b && b > c).toBe(true);
+  });
+});
+
 describe('newTaskSortOrder: список как на экране', () => {
   const row = (id: string, priority: 0 | 3, sortOrder: number, extra: Partial<Task> = {}) => ({
     id, title: id, notes: '', projectId: null, goalId: null, priority, dueDate: null, dueTime: null,

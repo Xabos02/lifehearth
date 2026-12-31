@@ -1821,6 +1821,8 @@ export const EN: Record<string, string> = {
   'Повтор: {when}': 'Repeats: {when}',
   'Создано': 'Created',
   'Создано {tasks}': 'Created {tasks}',
+  'Не удалось сохранить. Текст на экране цел — попробуйте ещё раз': "Couldn't save. Your text is still here — try again",
+  'Не удалось вернуть. Попробуйте ещё раз': "Couldn't undo. Try again",
   // Цели
   'Просрочена': 'Overdue',
   // Цикл

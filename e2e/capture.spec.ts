@@ -59,8 +59,15 @@ test('письмо: срок виден до нажатия, название �
   // Остались на экране, второе дело — сразу; «Открыть» ведёт в само дело.
   await button(page, 'Открыть').click();
   await expect(page.getByRole('dialog').getByRole('textbox').first()).toHaveValue('Собрание жильцов дома');
+});
 
-  // Присланный текст был и в адресе: перезагрузка не возвращает его в поле.
+test('присланный текст поправили — перезагрузка возвращает поправленный, а не присланный', async ({ page }) => {
+  await openCapture(page, { shared: 'Статья о балконах' });
+  await field(page).fill('Прочитать статью о балконах');
+  await page.reload();
+  await expect(field(page)).toHaveValue('Прочитать статью о балконах');
+  await button(page, 'В задачи').click();
+  await expect(page.getByText('Создано', { exact: true })).toBeVisible();
   await page.reload();
   await expect(field(page)).toHaveValue('');
 });
@@ -81,10 +88,58 @@ test('поправленный срок уходит в дело, а новый 
   await field(page).fill('Позвонить в сервис про кран в субботу');
   await expect(button(page, /^Позвонить в сервис про кран.*16 января$/)).toBeVisible();
 
+  // Дописали вторую строку — срок первой, поставленный раньше, при ней.
+  await field(page).fill('Позвонить в сервис про кран');
+  await field(page).fill('Позвонить в сервис про кран\nкупить хлеб');
+  await button(page, 'Готово').click();
+  await expect(row(page, 'Позвонить в сервис про кран')).toContainText('сегодня · в 15:00');
+  // Исправили букву в самой строке — тоже при ней.
+  await button(page, 'Править текст').click();
+  await field(page).fill('Позвонить в сервис про краны\nкупить хлеб');
+  await button(page, 'Готово').click();
+  await expect(row(page, 'Позвонить в сервис про краны')).toContainText('сегодня · в 15:00');
+
   // Поле очистили — следующее дело начинается без чужой правки.
+  await button(page, 'Править текст').click();
   await field(page).fill('');
   await field(page).fill('Позвонить в сервис');
   await expect(button(page, 'без срока')).toBeVisible();
+});
+
+test('«Убрать» снимает и день с часом, и повтор', async ({ page }) => {
+  await openCapture(page, { shared: '- Полить цветы каждый вторник\n- Вынести мусор каждую среду в 20:00' });
+  const due = page.getByRole('dialog', { name: 'Срок' });
+  await row(page, 'Полить цветы').getByRole('button').click();
+  await due.getByText('Повтор:').locator('..').getByRole('button', { name: 'Убрать' }).click();
+  await due.getByRole('button', { name: 'Готово' }).click();
+  await row(page, 'Вынести мусор').getByRole('button').click();
+  await due.getByRole('button', { name: 'Убрать' }).first().click();
+  await due.getByRole('button', { name: 'Готово' }).click();
+  await button(page, 'В задачи · 2').click();
+  await expect(page.getByText('Создано 2 дела')).toBeVisible();
+  expect((await tasks(page)).map((t) => [t.dueDate, t.dueTime, t.recurrence])).toEqual([
+    ['2027-01-19', null, null],
+    [null, null, null],
+  ]);
+});
+
+test('список встаёт под важными делами, а его порядок не сбивается', async ({ page }) => {
+  await openCapture(page);
+  await page.evaluate(async () => {
+    const { db } = await import('/src/db/db.ts');
+    const { create } = await import('/src/db/repo.ts');
+    const add = (title: string, priority: 0 | 3, sortOrder: number) =>
+      create(db.tasks, { title, notes: '', projectId: null, goalId: null, priority, dueDate: null, dueTime: null, duration: null, remindBefore: null, completedAt: null, checklist: [], recurrence: null, tags: [], sortOrder });
+    await add('Важное', 3, 1000);
+    await add('Обычное', 0, 2000);
+  });
+  const list = Array.from({ length: 24 }, (_, i) => `Дело ${i + 1}`);
+  await field(page).fill(list.map((title, i) => `- ${title}${i === 10 ? ' !!!' : ''}`).join('\n'));
+  await button(page, 'В задачи · 24').click();
+  await expect(page.getByText('Создано 24 дела')).toBeVisible();
+  expect((await tasks(page)).map((t) => t.title)).toEqual([
+    'Дело 11', 'Важное', ...list.filter((title) => title !== 'Дело 11'), 'Обычное',
+  ]);
 });
 
 test('список из буфера: пять дел одним нажатием, правки держатся своих строк, «Вернуть» убирает все', async ({ page }) => {
@@ -131,15 +186,19 @@ test('список из буфера: пять дел одним нажатие�
   await field(page).fill('Новое дело');
   await button(page, 'Вернуть').click();
   await expect(page.getByRole('checkbox')).toHaveCount(7);
-  await expect(page.getByRole('checkbox', { name: 'Новое дело' })).toBeVisible();
+  await expect(page.getByRole('checkbox').last()).toHaveAccessibleName('Новое дело');
   await expect(row(page, 'Молоко, хлеб и сыр')).toContainText('завтра · в 08:30');
   await expect(page.getByRole('checkbox', { name: 'Лампочки в коридор' })).not.toBeChecked();
   expect(await tasks(page)).toEqual([]);
 });
 
-test('«Вернуть» с другого экрана: дела убраны, текст ждёт в «Захвате»', async ({ page }) => {
+test('«Вернуть» с другого экрана: дела убраны, список с правками ждёт в «Захвате»', async ({ page }) => {
   for (const comeBack of [false, true]) {
-    await openCapture(page, { shared: 'молоко\nхлеб' });
+    await openCapture(page, { shared: 'молоко\nхлеб\nсыр' });
+    await page.getByRole('checkbox', { name: 'хлеб' }).click();
+    // Ушли и вернулись, не сохранив, — снятая галочка на месте.
+    await button(page, 'Закрыть').click();
+    await page.evaluate(() => history.back());
     await button(page, 'В задачи · 2').click();
     await button(page, 'Закрыть').click();
     await expect(page).toHaveURL(/\/$/);
@@ -150,7 +209,8 @@ test('«Вернуть» с другого экрана: дела убраны, 
     await button(page, 'Вернуть').click();
     await expect.poll(() => tasks(page)).toEqual([]);
     if (!comeBack) await page.goto('/share');
-    await expect(page.getByRole('checkbox')).toHaveCount(2);
+    await expect(page.getByRole('checkbox')).toHaveCount(3);
+    await expect(page.getByRole('checkbox', { name: 'хлеб' })).not.toBeChecked();
   }
 });
 
@@ -162,6 +222,7 @@ test('набирают руками: поле и клавиатура на ме�
   // «Купить:» — заголовок, а не дело: виден, но без галочки.
   await expect(page.getByRole('checkbox', { name: 'Купить:' })).not.toBeChecked();
   await expect(button(page, 'В задачи · 2')).toBeVisible();
+  await expect(button(page, '2 отдельных')).toBeVisible();
 
   // «Одно дело» — всё вместе; клавиатура при этом не выскакивает.
   await button(page, 'Одно дело').click();
@@ -169,7 +230,7 @@ test('набирают руками: поле и клавиатура на ме�
   await expect(field(page)).not.toBeFocused();
 });
 
-test('длинный список: кнопки на экране, зоны касания строки не перекрываются', async ({ page }) => {
+test('длинный текст: кнопки на экране, их не закрывает ни плашка, ни сами они — строку с курсором', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 568 });
   await openCapture(page, { shared: Array.from({ length: 14 }, (_, i) => `${i + 1}. Дело номер ${i + 1}`).join('\n') });
   await expect(button(page, 'В задачи · 14')).toBeInViewport({ ratio: 1 });
@@ -181,6 +242,41 @@ test('длинный список: кнопки на экране, зоны ка
   });
   expect(hit).toEqual([true, true, true, true]);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+
+  // Плашка после сохранения не ложится на кнопки: «В заметки» попадало в «Вернуть».
+  await button(page, 'В задачи · 14').click();
+  await expect(button(page, 'Вернуть')).toBeVisible();
+  await field(page).fill(Array.from({ length: 14 }, (_, i) => `Строка ${i + 1}.`).join('\n'));
+  for (const name of ['В задачи', 'В заметки']) {
+    const clear = await button(page, name).evaluate((el) => {
+      const r = el.getBoundingClientRect();
+      return [0.1, 0.5, 0.9].map((y) => document.elementFromPoint(r.x + r.width / 2, r.y + r.height * y)?.closest('button') === el);
+    });
+    expect(clear).toEqual([true, true, true]);
+  }
+  // И курсор в конце длинного текста не уходит под них.
+  await expect(button(page, 'Вернуть')).toBeHidden();
+  await field(page).press('Control+End');
+  await field(page).pressSequentially('\nЕщё строка.');
+  const top = (await button(page, 'В задачи').boundingBox())!.y;
+  const end = (await field(page).boundingBox())!;
+  expect(end.y + end.height).toBeLessThanOrEqual(top - 12);
+});
+
+test('база не приняла запись: об этом сказано, текст на месте, дел нет', async ({ page }) => {
+  await openCapture(page, { shared: 'молоко\nхлеб' });
+  await page.evaluate(() => {
+    const add = IDBObjectStore.prototype.add;
+    let n = 0;
+    IDBObjectStore.prototype.add = function (...args) {
+      if (this.name === 'tasks' && ++n === 2) throw new DOMException('нет места', 'QuotaExceededError');
+      return add.apply(this, args as [unknown]);
+    };
+  });
+  await button(page, 'В задачи · 2').click();
+  await expect(page.getByText('Не удалось сохранить. Текст на экране цел — попробуйте ещё раз')).toBeVisible();
+  await expect(page.getByRole('checkbox')).toHaveCount(2);
+  expect(await tasks(page)).toEqual([]);
 });
 
 test('английский: те же подписи', async ({ page }) => {

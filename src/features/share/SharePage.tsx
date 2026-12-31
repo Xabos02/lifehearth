@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ChangeEvent } from 'react';
+import { useEffect, useMemo, useState, type ChangeEvent, type Dispatch, type SetStateAction } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { GFaCalendar, GFaCheck, GFaClipboard, GFaPen } from '../../components/ui/glyphs';
@@ -16,8 +16,8 @@ import { create, now, updateMany } from '../../db/repo';
 import type { Task } from '../../db/types';
 import { useDayRollover } from '../../hooks/useDayRollover';
 import { TaskEditSheet } from '../tasks/TaskEditSheet';
-import { newTaskSortOrder } from '../tasks/taskActions';
-import { captureMany, captureOne, captureRows, looksLikeList, type CaptureItem, type Due } from '../../lib/captureSplit';
+import { newTaskSortOrder, tasksOf } from '../tasks/taskActions';
+import { captureMany, captureOne, captureRows, follow, looksLikeList, type CaptureItem, type Due } from '../../lib/captureSplit';
 import { loadDraft, saveDraft } from '../../lib/family/draft';
 import { describeParsed } from '../../lib/nlDate';
 // Тот же разбор, что у вставки в редакторе заметок: своя копия здесь не знала
@@ -40,56 +40,68 @@ function firstLine(text: string): string {
   return (text.split('\n').map((s) => s.trim()).find(Boolean) ?? '').slice(0, 300);
 }
 
-/** Текст и правки человека к разобранному — всё, что возвращает «Вернуть». */
+/** Текст и правки человека к разобранному — всё, что лежит в черновике и что
+ *  возвращает «Вернуть». */
 interface Capture {
   text: string;
-  /** Поправленные сроки: ключ дела → что поменяли. */
-  fix: Record<string, Partial<Due>>;
-  /** Дела с переставленной галочкой: у обычных она стоит, у заголовка — нет. */
-  flipped: Record<string, boolean>;
+  /** Поправленные сроки: ключ дела → что поменяли. said — слова срока, с
+   *  которыми поправили: написали в тексте другой день — верх за текстом. */
+  fix: Record<string, { said: string; due: Partial<Due> }>;
+  /** Галочки, которых касался человек. Без него стоит у всех, кроме заголовка. */
+  on: Record<string, boolean>;
   /** «Одно дело» или «N отдельных», если выбрал человек; null — решаем сами. */
   many: boolean | null;
+  /** Набирают текст: у списка вместо строк с галочками — поле. */
+  typing: boolean;
 }
-const EMPTY: Capture = { text: '', fix: {}, flipped: {}, many: null };
+const EMPTY: Capture = { text: '', fix: {}, on: {}, many: null, typing: false };
+const draft = (): Capture => ({ ...EMPTY, ...loadDraft('capture') });
 
 /** Возвращённый список встаёт над тем, что успели набрать после сохранения. */
 const putBack = (was: Capture, cur: Capture): Capture => ({
   text: cur.text.trim() ? `${was.text}\n${cur.text}` : was.text,
   fix: { ...was.fix, ...cur.fix },
-  flipped: { ...was.flipped, ...cur.flipped },
+  on: { ...was.on, ...cur.on },
   many: true,
+  typing: false,
 });
 
 /** Открытый сейчас «Захват». Плашка живёт дольше экрана: «Вернуть» и «Открыть»
  *  жмут и после ухода с него, и после возврата — уже на новый его экземпляр. */
-let live: { restore: (was: Capture) => void; open: (task: Task) => void } | null = null;
+let live: { change: Dispatch<SetStateAction<Capture>>; open: (task: Task) => void } | null = null;
+
+/** Правка захваченного, где бы оно сейчас ни было: на экране или в черновике. */
+function change(fn: (c: Capture) => Capture) {
+  if (live) live.change(fn);
+  else saveDraft('capture', fn(draft()));
+}
 
 /** Дела — одной транзакцией: все или ни одного. С конца, потому что новая
- *  задача встаёт над прежними, а порядок должен остаться как в списке; доля
- *  миллисекунды — чтобы созданные в одну и ту же не перемешались. */
+ *  задача встаёт над прежними, а порядок должен остаться как в списке. */
 async function createTasks(items: CaptureItem[]): Promise<Task[]> {
   const made: Task[] = [];
   await db.transaction('rw', db.tasks, db.projects, db.settings, async () => {
+    const list = await tasksOf(null);
     for (const { title, notes, priority, tags, dueDate, startDate, dueTime, recurrence } of [...items].reverse()) {
-      made.push(
-        await create(db.tasks, {
-          title,
-          notes,
-          projectId: null,
-          goalId: null,
-          priority,
-          dueDate,
-          startDate,
-          dueTime,
-          duration: null,
-          remindBefore: null,
-          completedAt: null,
-          checklist: [],
-          recurrence,
-          tags,
-          sortOrder: (await newTaskSortOrder(null, priority)) - made.length / 1000,
-        }),
-      );
+      const task = await create(db.tasks, {
+        title,
+        notes,
+        projectId: null,
+        goalId: null,
+        priority,
+        dueDate,
+        startDate,
+        dueTime,
+        duration: null,
+        remindBefore: null,
+        completedAt: null,
+        checklist: [],
+        recurrence,
+        tags,
+        sortOrder: await newTaskSortOrder(null, priority, false, list),
+      });
+      made.push(task);
+      list.push(task);
     }
   });
   return made;
@@ -115,36 +127,44 @@ export function SharePage() {
   const initial = Array.from(
     new Set([sp.get('title'), sp.get('text'), sp.get('url')].filter(Boolean) as string[]),
   ).join('\n');
-  // Недописанное переживает перезагрузку и уход с экрана; присланное из
-  // другого приложения важнее старого черновика.
-  const [capture, setCapture] = useState<Capture>(() => ({
-    ...EMPTY,
-    text: initial || (loadDraft('capture')?.text ?? ''),
-  }));
-  const { text: value, fix, flipped } = capture;
+  // Недописанное переживает перезагрузку и уход с экрана вместе с правками;
+  // присланное из другого приложения важнее старого черновика.
+  const [capture, setCapture] = useState<Capture>(() => {
+    if (initial) return { ...EMPTY, text: initial };
+    const was = draft();
+    return { ...was, typing: !(was.many ?? looksLikeList(was.text)) };
+  });
+  const { text: value, fix, typing } = capture;
   useEffect(() => {
-    saveDraft('capture', { text: value });
-  }, [value]);
+    saveDraft('capture', capture);
+  }, [capture]);
+  // Присланный текст лежит и в адресе. Он уже в поле и в черновике, а адрес
+  // вернул бы его при перезагрузке — поверх исправленного или уже сохранённого.
+  useEffect(() => {
+    if (initial) setSp({}, { replace: true });
+  }, [initial, setSp]);
   const [busy, setBusy] = useState(false);
-  /** Набирают текст: у списка вместо строк с галочками — поле. */
-  const [typing, setTyping] = useState(() => !initial && !looksLikeList(value));
   /** Ключ дела, чей срок открыт в шторке. */
   const [dueOf, setDueOf] = useState<string | null>(null);
   const [opened, setOpened] = useState<Task | null>(null);
   useEffect(() => {
-    live = {
-      restore: (was) => {
-        setCapture((cur) => putBack(was, cur));
-        setTyping(false);
-      },
-      open: setOpened,
-    };
+    live = { change: setCapture, open: setOpened };
     return () => {
       live = null;
     };
   }, []);
 
   const canCreate = value.trim().length > 0;
+  // Кнопки прилипают к низу ленты — курсор в длинном тексте не должен уходить
+  // под них: 104 кнопки, по 12 сверху и снизу, и просвет.
+  useEffect(() => {
+    const feed = document.querySelector<HTMLElement>('[data-app-scroll]');
+    if (!feed || !canCreate) return;
+    feed.style.scrollPaddingBottom = '132px';
+    return () => {
+      feed.style.scrollPaddingBottom = '';
+    };
+  }, [canCreate]);
   // «Завтра» считается от сегодня: экран, открытый с вечера, после полуночи
   // разбирает текст заново.
   const today = useDayRollover();
@@ -154,23 +174,40 @@ export function SharePage() {
     [value, today],
   );
   const many = n > 1 && (capture.many ?? listed);
-  const items = (many ? rows : [one]).map((it) => ({ ...it, ...fix[it.key] }));
-  const isOn = (it: CaptureItem) => !many || Boolean(flipped[it.key]) === it.heading;
+  // Единственная строка — уже строка списка: допишут вторую, и её срок при ней.
+  const items = (many || n === 1 ? rows : [one]).map((it) =>
+    fix[it.key]?.said === it.said ? { ...it, ...fix[it.key].due } : it,
+  );
+  const isOn = (it: CaptureItem) => !many || (capture.on[it.key] ?? !it.heading);
   const chosen = items.filter(isOn);
   const inList = many && !typing;
 
   function edit(text: string) {
-    // Поле опустело — дальше другой текст, прежние правки не про него.
-    setCapture((c) => (text.trim() ? { ...c, text } : { ...EMPTY, text }));
-    // Вставили несколько строк — показываем, что получится. Набирают руками —
-    // поле остаётся: строки прибавляются по одной.
-    setTyping(captureRows(text).filter((row) => !value.includes(row)).length < 2);
+    // Исправили строку — её правки при ней; текст другой — прежние не про него.
+    const moved = follow(value, text);
+    const carry = <T,>(all: Record<string, T>): Record<string, T> =>
+      moved ? Object.fromEntries(Object.entries(all).map(([key, v]) => [moved[key] ?? key, v])) : {};
+    setCapture((c) => ({
+      text,
+      fix: carry(c.fix),
+      on: carry(c.on),
+      many: moved && c.many,
+      // Вставили несколько строк — показываем, что получится. Набирают руками —
+      // поле остаётся: строки прибавляются по одной.
+      typing: captureRows(text).filter((row) => !value.includes(row)).length < 2,
+    }));
   }
+  const setTyping = (on: boolean) => setCapture((c) => ({ ...c, typing: on }));
 
-  const fixDue = (key: string, patch: Partial<Due>) =>
-    setCapture((c) => ({ ...c, fix: { ...c.fix, [key]: { ...c.fix[key], ...patch } } }));
-  const flip = (key: string) =>
-    setCapture((c) => ({ ...c, flipped: { ...c.flipped, [key]: !c.flipped[key] } }));
+  const dueItem = items.find((it) => it.key === dueOf);
+  function fixDue(patch: Partial<Due>) {
+    if (!dueItem) return;
+    const { key, said } = dueItem;
+    const entry = { said, due: { ...(fix[key]?.said === said && fix[key].due), ...patch } };
+    // Допишут не вторую строку, а письмо — срок нужен и «одному делу».
+    setCapture((c) => ({ ...c, fix: { ...c.fix, [key]: entry, ...(n === 1 && { [one.key]: entry }) } }));
+  }
+  const flip = (it: CaptureItem) => setCapture((c) => ({ ...c, on: { ...c.on, [it.key]: !isOn(it) } }));
 
   // Последние три записи — задачи и заметки вместе, по времени создания.
   // Отдельного признака «пришло через захват» у записей нет, поэтому честно
@@ -180,6 +217,8 @@ export function SharePage() {
       db.tasks.filter((x) => !x.deletedAt).toArray(),
       db.notes.filter((x) => !x.deletedAt).toArray(),
     ]);
+    // Список создан в одну миллисекунду — его дела в том порядке, что в «Задачах».
+    tasks.sort((a, b) => a.sortOrder - b.sortOrder);
     return [
       ...tasks.map((x) => ({ id: x.id, kind: 'task' as const, title: x.title, createdAt: x.createdAt, to: '/tasks' })),
       ...notes.map((x) => ({ id: x.id, kind: 'note' as const, title: x.title, createdAt: x.createdAt, to: `/notes/${x.id}` })),
@@ -195,8 +234,7 @@ export function SharePage() {
         toast(t('Буфер обмена пуст'));
         return;
       }
-      setCapture((c) => ({ ...c, text: c.text.trim() ? `${c.text}\n${text}` : text }));
-      setTyping(false);
+      setCapture((c) => ({ ...c, text: c.text.trim() ? `${c.text}\n${text}` : text, typing: false }));
     } catch {
       toast(t('Не удалось прочитать буфер обмена. Вставьте текст вручную'));
     }
@@ -207,16 +245,12 @@ export function SharePage() {
     setBusy(true);
     try {
       const made = await createTasks(chosen);
-      setCapture(EMPTY);
-      setTyping(false);
-      saveDraft('capture', { text: '' });
-      // Присланный текст лежит и в адресе: без этого перезагрузка вернула бы его
-      // в поле, и дело создали бы второй раз.
-      if (initial) setSp({}, { replace: true });
+      // Набранное, пока дела записывались, не стираем.
+      change((c) => (c.text === value ? EMPTY : c));
       if (many) {
         toast(t('Создано {tasks}', { tasks: tPlur(made.length, ['дело', 'дела', 'дел']) }), {
           tone: 'success',
-          action: { label: t('Вернуть'), onClick: () => undo(made, capture) },
+          action: { label: t('Вернуть'), onClick: () => void undo(made, capture) },
         });
       } else {
         toast(t('Создано'), {
@@ -224,6 +258,8 @@ export function SharePage() {
           action: { label: t('Открыть'), onClick: () => (live ? live.open(made[0]) : navigate('/tasks')) },
         });
       }
+    } catch {
+      toast(t('Не удалось сохранить. Текст на экране цел — попробуйте ещё раз'));
     } finally {
       setBusy(false);
     }
@@ -245,6 +281,17 @@ export function SharePage() {
       navigate(`/notes/${note.id}`);
     } finally {
       setBusy(false);
+    }
+  }
+
+  /** «Вернуть»: созданные дела — в «Корзину», текст с правками — обратно. */
+  async function undo(made: Task[], was: Capture) {
+    const deletedAt = now();
+    try {
+      await updateMany(db.tasks, made.map(({ id }) => ({ id, changes: { deletedAt } })));
+      change((cur) => putBack(was, cur));
+    } catch {
+      toast(t('Не удалось вернуть. Попробуйте ещё раз'));
     }
   }
 
@@ -274,13 +321,10 @@ export function SharePage() {
               <SegmentedControl
                 options={[
                   { value: 'one', label: t('Одно дело') },
-                  { value: 'many', label: tPlur(n, ['отдельное', 'отдельных', 'отдельных']) },
+                  { value: 'many', label: tPlur(rows.filter((r) => !r.heading).length, ['отдельное', 'отдельных', 'отдельных']) },
                 ]}
                 value={many ? 'many' : 'one'}
-                onChange={(v) => {
-                  setCapture((c) => ({ ...c, many: v === 'many' }));
-                  setTyping(false);
-                }}
+                onChange={(v) => setCapture((c) => ({ ...c, many: v === 'many', typing: false }))}
               />
             </div>
           )}
@@ -291,7 +335,7 @@ export function SharePage() {
                   key={it.key}
                   item={it}
                   on={isOn(it)}
-                  onToggle={() => flip(it.key)}
+                  onToggle={() => flip(it)}
                   onDue={() => setDueOf(it.key)}
                 />
               ))}
@@ -311,7 +355,7 @@ export function SharePage() {
           {!many && canCreate && (
             <button
               type="button"
-              onClick={() => setDueOf(one.key)}
+              onClick={() => setDueOf(items[0].key)}
               className="mt-3 flex min-h-14 w-full items-center gap-3 border-t border-lh-border px-4 py-3 text-left active:opacity-60"
             >
               <ItemText item={items[0]} title={n > 1 || describeParsed(items[0]) !== null} />
@@ -350,8 +394,15 @@ export function SharePage() {
         </section>
 
         {/* Длинный текст уводил кнопки за край — пока есть что сохранять, они
-            прилипают к низу ленты. */}
-        <div className={canCreate ? 'sticky bottom-0 z-10 -mx-4 -my-3 bg-lh-bg px-4 py-3' : 'flex flex-col gap-2'}>
+            прилипают к низу ленты. Пока висит плашка с кнопкой — над ней: иначе
+            палец, целясь в «В заметки», попадал в «Вернуть». */}
+        <div
+          className={
+            canCreate
+              ? 'sticky bottom-0 z-10 -mx-4 -my-3 bg-lh-bg px-4 py-3 [body:has([role=status]_button)_&]:bottom-[calc(env(safe-area-inset-bottom)+62px)]'
+              : 'flex flex-col gap-2'
+          }
+        >
           <section className="grid grid-cols-2 gap-3">
             <button
               type="button"
@@ -410,8 +461,8 @@ export function SharePage() {
         )}
       </div>
       <DueSheet
-        item={items.find((it) => it.key === dueOf)}
-        onChange={(patch) => fixDue(dueOf!, patch)}
+        item={dueItem}
+        onChange={fixDue}
         onClose={() => setDueOf(null)}
       />
       <TaskEditSheet open={opened !== null} onClose={() => setOpened(null)} task={opened} />
@@ -419,18 +470,10 @@ export function SharePage() {
   );
 }
 
-/** «Вернуть»: созданные дела — в «Корзину», текст с правками — обратно в поле. */
-function undo(made: Task[], was: Capture) {
-  const deletedAt = now();
-  void updateMany(db.tasks, made.map(({ id }) => ({ id, changes: { deletedAt } })));
-  if (live) live.restore(was);
-  else saveDraft('capture', { text: putBack(was, { ...EMPTY, text: loadDraft('capture')?.text ?? '' }).text });
-}
-
 /** Что получится: название, срок и сколько строк уйдёт в заметки дела. */
 function ItemText({ item, title = true, muted = false }: { item: CaptureItem; title?: boolean; muted?: boolean }) {
   const when = describeParsed(item);
-  const rest = item.notes.split('\n').filter((l) => l.trim()).length;
+  const rest = captureRows(item.notes).length;
   return (
     <span className="min-w-0 flex-1">
       {title && (
