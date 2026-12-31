@@ -49,10 +49,10 @@ export function NoteAttachments({
   // Облик Abacus, макет 05: плашка h-14 на surface с рамкой, плитка 36 со
   // значком-контуром, имя 15 и размер 13, справа «Скачать» золотом. Тот же
   // компонент — у файлов в форме задачи (TaskEditSheet), поэтому отступ сверху
-  // прежний mt-4, а не 24px макета: под подписью «Файлы» формы он был бы
-  // лишним.
+  // прежний mt-4, а не 24px макета. first:mt-0 — для неё же: у задачи без фото
+  // файлы идут первыми в блоке, и отступ там уже есть.
   return (
-    <div className="mt-4 space-y-2" data-testid="note-attachments">
+    <div className="mt-4 space-y-2 first:mt-0" data-testid="note-attachments">
       {files.map((f) => {
         const Icon = iconFor(fileKindLabel(f.mime, f.name));
         const ready = Boolean(f.data);
