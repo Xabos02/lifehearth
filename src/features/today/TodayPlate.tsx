@@ -209,8 +209,8 @@ export function TodayPlate({
 /** Строка внизу «Сегодня»: что убрано и как вернуть. Нет убранных — нет строки.
  *
  *  Стоит в самом низу, в полосе под «+» (--fab-strip), слева от кнопки: место
- *  там и так пустует. Унёс человек «+» на своё место — кнопка может оказаться и
- *  слева, поэтому строка остаётся над полосой, как всё остальное. */
+ *  там и так пустует. Унесли «+» от правого края — кнопка может лечь на строку,
+ *  и та остаётся над полосой, как всё остальное. */
 export function HiddenPlatesRow() {
   const settings = useSettings();
   const hidden = (settings.todayHidden ?? []).filter((id) => id in PLATES);
@@ -218,6 +218,10 @@ export function HiddenPlatesRow() {
   if (hidden.length === 0) return null;
   const order = Object.keys(PLATES).filter((id) => hidden.includes(id));
   const names = order.map((id) => t(PLATES[id].label)).join(', ');
+  // Решает место кнопки, а не то, двигали ли её: дрожь пальца на удержании тоже
+  // пишет fabPosition. 272 — половина колонки, 92 — поле экрана и mr-18 строки.
+  const plus = settings.fabPosition;
+  const beside = !plus || plus.x >= Math.min(window.innerWidth, window.innerWidth / 2 + 272) - 92;
 
   return (
     <>
@@ -225,7 +229,7 @@ export function HiddenPlatesRow() {
         type="button"
         onClick={() => setOpen(true)}
         className={`flex items-center gap-1.5 px-1 text-left text-sm text-lh-text-secondary active:opacity-60 ${
-          settings.fabPosition ? 'mb-5 min-h-11' : 'mr-18 mb-[calc(var(--fab-strip,0px)*-1)] min-h-[max(2.75rem,var(--fab-strip,0px))]'
+          beside ? 'mr-18 mb-[calc(var(--fab-strip,0px)*-1)] min-h-[max(2.75rem,var(--fab-strip,0px))]' : 'mb-5 min-h-11'
         }`}
       >
         {t('Скрыто: {names}', { names })}

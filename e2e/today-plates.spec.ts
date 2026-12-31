@@ -132,4 +132,25 @@ test('ниже задач всё прижато к низу: «Скрыто» �
   await expect(page.locator('[data-task-id]')).toHaveCount(12);
   await page.locator('#app-scroll').evaluate((el) => el.scrollTo(0, el.scrollHeight));
   await check('конец длинного дня');
+
+  // «+» сдвинули на пиксель (дрожь на удержании) — строка на месте; унесли
+  // влево — уходит из-под кнопки наверх.
+  const put = (x: number) =>
+    page.evaluate(async (x) => {
+      const { db } = await import('/src/db/db.ts');
+      await db.settings.update('app', { fabPosition: { x, y: 9999 } });
+    }, x);
+  const plus = page.getByRole('button', { name: 'Добавить', exact: true });
+  await put((await plus.boundingBox())!.x - 1);
+  await expect.poll(() => plus.evaluate((el) => el.style.left)).not.toBe('');
+  await page.locator('#app-scroll').evaluate((el) => el.scrollTo(0, el.scrollHeight));
+  await check('«+» дрогнул');
+  await put(12);
+  await expect
+    .poll(async () => {
+      await page.locator('#app-scroll').evaluate((el) => el.scrollTo(0, el.scrollHeight));
+      const [r, p] = await Promise.all([row, plus].map((l) => l.boundingBox().then((b) => b!)));
+      return p.x < 20 && r.y + r.height <= p.y;
+    })
+    .toBe(true);
 });

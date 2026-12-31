@@ -45,8 +45,8 @@ const TodayIcon = SECTION_BY_ID.get('today')!.icon;
 // ради чего на него заходят.
 // Погода осталась первой намеренно: это одна строка про сегодняшний
 // день, а не служебная просьба, и с неё день и начинают смотреть.
-// Поля новой задачи и «Энергии» здесь нет: они стоят двумя тонкими строками в
-// самом низу у всех (Влад, 24.12.2026) — и у того, кто раньше поднял энергию
+// Поля новой задачи и «Энергии» здесь нет: они стоят двумя тонкими строками под
+// всеми блоками у всех (Влад, 24.12.2026) — и у того, кто раньше поднял энергию
 // выше: незнакомое id из сохранённого порядка orderBlocks отбрасывает.
 const BLOCKS = ['weather', 'tasks', 'cycle', 'sport', 'habits', 'reminders'] as const;
 type BlockId = (typeof BLOCKS)[number];
@@ -228,23 +228,6 @@ export function TodayPage() {
     ),
   };
 
-  const split = order.indexOf('tasks') + 1;
-  const renderBlock = (id: BlockId) => (
-    <DragBlock
-      key={id}
-      id={id}
-      onGrab={(at, target) => {
-        const held = target.closest<HTMLElement>('[data-plate]')?.dataset.plate ?? null;
-        setPlate(held);
-        start(id, at, order.filter((x) => Boolean(blockEl(x)?.offsetHeight)), held === 'weather' ? 'tasks' : null);
-      }}
-      dimmed={taken === id}
-      line={lineAt(id)}
-    >
-      {blocks[id]}
-    </DragBlock>
-  );
-
   return (
     <Screen
       stretch
@@ -255,13 +238,28 @@ export function TodayPage() {
         <IconButton icon={GFaMagnifyingGlass} size={ICON.base} label={t('Поиск')} to="/search" />
       }
     >
-      <div>{order.slice(0, split).map(renderBlock)}</div>
       {/* Всё, что ниже задач, прижато к низу экрана: в день без задач «Спорт» не
-          висит посередине (Влад, 31.12.2026). Экран заполнен — mt-auto ничего не
-          добавляет, и лента идёт подряд, как раньше. */}
-      <div className="mt-auto">
-        {order.slice(split).map(renderBlock)}
-
+          висит посередине (Влад, 31.12.2026). Держит его распорка после задач;
+          экран заполнен — она пустая, и лента идёт подряд. Распорка в общем
+          списке, а не две обёртки: блок, перенесённый через задачи, иначе
+          пересоздавался бы и моргал. */}
+      {order.flatMap((id) => [
+        <DragBlock
+          key={id}
+          id={id}
+          onGrab={(at, target) => {
+            const held = target.closest<HTMLElement>('[data-plate]')?.dataset.plate ?? null;
+            setPlate(held);
+            start(id, at, order.filter((x) => Boolean(blockEl(x)?.offsetHeight)), held === 'weather' ? 'tasks' : null);
+          }}
+          dimmed={taken === id}
+          line={lineAt(id)}
+        >
+          {blocks[id]}
+        </DragBlock>,
+        id === 'tasks' && <div key="gap" aria-hidden className="mt-auto" />,
+      ])}
+      <div>
         {/* Служебная строка — под блоками дня: единственный блок экрана, который
             просит что-то у человека, а не показывает его день. */}
         <ProtectDataCard />
