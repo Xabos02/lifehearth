@@ -196,7 +196,9 @@ test('полоса появилась и ушла — читаемое мест�
   await expect(strip(page)).toHaveCount(0);
   await expect.poll(() => topOf(page, 'l39')).toBeCloseTo(last, 0);
 
-  // Листает старое: сообщение под глазами остаётся там же.
+  // Листает старое: сообщение под глазами остаётся там же. Кадр — чтобы лента
+  // узнала новую высоту: скрипт успевает прокрутить её раньше, палец — нет.
+  await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => setTimeout(r))));
   await page.locator('[class*="overscroll-contain"][class*="px-1"]').evaluate((el) => (el.scrollTop -= 500));
   const mid = await topOf(page, 'l25');
   await complete(false);
