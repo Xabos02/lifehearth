@@ -127,11 +127,12 @@ test('установленное приложение: пол, два слайд
   expect(box.y + box.height).toBeLessThan(500);
   // Двойное касание: дело одно, а второй тап не достаётся порядку разделов — на
   // этом месте встанет его «глаз» и спрятал бы раздел.
-  await save.evaluate((b: HTMLElement) => {
+  await save.evaluate(async (b: HTMLElement) => {
     const r = b.getBoundingClientRect();
     b.click();
     b.click();
-    setTimeout(() => (document.elementFromPoint(r.right - 21, r.top + r.height / 2) as HTMLElement).click(), 250);
+    await new Promise((done) => setTimeout(done, 250));
+    document.elementFromPoint(r.right - 21, r.top + r.height / 2)!.dispatchEvent(new MouseEvent('click', { bubbles: true }));
   });
 
   // Дальше — порядок разделов и согласие, как раньше, и приложение с делом.
