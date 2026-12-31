@@ -82,7 +82,6 @@ const EN_PLURALS: Record<string, [string, string]> = {
   'завершённых циклов': ['completed cycle', 'completed cycles'],
   'активных целей': ['active goal', 'active goals'],
   отметок: ['entry', 'entries'],
-  файлов: ['file', 'files'],
   участников: ['member', 'members'],
   активных: ['active', 'active'],
   непрочитанных: ['unread', 'unread'],
@@ -98,6 +97,7 @@ const EN_PLURALS: Record<string, [string, string]> = {
   отдельных: ['separate', 'separate'],
   повторов: ['rep', 'reps'],
   подходов: ['set', 'sets'],
+  записей: ['record', 'records'],
 };
 
 /** Склонение с учётом языка: русские формы — как в plural(), английская пара

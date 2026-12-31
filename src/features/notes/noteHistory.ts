@@ -123,6 +123,14 @@ export class NoteHistory {
     return this.future.length > 0;
   }
 
+  /** Картинки во всех шагах: фото, переехавшее в куски, меняет вид и здесь —
+   *  иначе отмена вернула бы в текст полный снимок. */
+  images(): HTMLImageElement[] {
+    return [...this.past, ...this.future].flatMap(({ nodes }) =>
+      nodes.flatMap((n) => (n instanceof HTMLImageElement ? [n] : n instanceof Element ? [...n.querySelectorAll('img')] : [])),
+    );
+  }
+
   /** Содержимое подменили целиком (правка с другого устройства): шаги к
    *  прежнему тексту стёрли бы её. */
   reset(): void {

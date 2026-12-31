@@ -1,4 +1,4 @@
-import { useMemo, useRef } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 // Иконки разделов — из реестра, по той же причине, что и на экране поиска:
 // свой список означал бы один раздел двумя разными рисунками в одном кадре.
@@ -7,20 +7,22 @@ import { GFaClock, GFaFolder, GFaRotateLeft, GFaTrashCan } from '../../component
 import type { LucideIcon } from 'lucide-react';
 import type { Table } from 'dexie';
 import { Screen } from '../../components/layout/Screen';
+import { Button } from '../../components/ui/Button';
 import { EmptyState } from '../../components/ui/EmptyState';
 import { HIT_SLOP_44 } from '../../components/ui/hitSlop';
 import { useToast } from '../../components/ui/toastContext';
 import { db } from '../../db/db';
-import { update } from '../../db/repo';
+import { isPurged, type PurgeTable } from '../../db/purge';
+import { dropPurgedParts, purge, update } from '../../db/repo';
 import { formatRu, toKey } from '../../lib/dates';
 import type { BaseEntity } from '../../db/types';
-import { t } from '../../lib/i18n';
+import { t, tPlural } from '../../lib/i18n';
 import { ICON } from '../../components/ui/icons';
 import { confirmAction } from '../../components/ui/confirmStore';
 
 interface TrashEntry {
   table: Table<BaseEntity, string>;
-  tableName: string;
+  tableName: PurgeTable;
   id: string;
   title: string;
   deletedAt: string;
@@ -44,13 +46,13 @@ export function TrashPage() {
   const entries = useMemo<TrashEntry[]>(() => {
     const collect = (
       table: Table<BaseEntity, string>,
-      tableName: string,
+      tableName: PurgeTable,
       icon: LucideIcon,
       rows: BaseEntity[] | undefined,
       titleOf: (row: Record<string, unknown>) => string,
     ): TrashEntry[] =>
       (rows ?? [])
-        .filter((r): r is BaseEntity & { deletedAt: string } => r.deletedAt != null)
+        .filter((r): r is BaseEntity & { deletedAt: string } => r.deletedAt != null && !isPurged(r))
         .map((r) => ({
           table,
           tableName,
@@ -75,6 +77,8 @@ export function TrashPage() {
       ...collect(db.workoutTemplates, 'workoutTemplates', SECTION_BY_ID.get('health')!.icon, templates, (r) => str(r.name)),
     ].sort((a, b) => b.deletedAt.localeCompare(a.deletedAt));
   }, [tasks, notes, goals, projects, learning, expenses, energy, places, habits, templates]);
+
+  useEffect(() => void dropPurgedParts().catch(() => {}), []);
 
   // Защита от повторного срабатывания, пока идёт асинхронная операция (двойной тап).
   const busyRef = useRef(false);
@@ -104,29 +108,21 @@ export function TrashPage() {
     }
   }
 
-  async function handlePurge(entry: TrashEntry) {
+  async function handlePurge(list: TrashEntry[]) {
     if (busyRef.current) return;
-    if (!(await confirmAction(t('Удалить навсегда?')))) return;
+    if (
+      !(await confirmAction({
+        title:
+          list.length === 1
+            ? t('Удалить навсегда?')
+            : t('Удалить навсегда {n}\u00A0{records}?', { n: list.length, records: tPlural(list.length, ['запись', 'записи', 'записей']) }),
+        message: t('Содержимое исчезнет на всех ваших устройствах'),
+      }))
+    )
+      return;
     busyRef.current = true;
     try {
-      // Каскадно убираем дочерние логи и части плана, иначе они остаются
-      // мусором в БД и бэкапе.
-      if (entry.tableName === 'learningItems') {
-        await db.learningLogs.where('itemId').equals(entry.id).delete();
-        await db.learningParts.where('itemId').equals(entry.id).delete();
-      }
-      if (entry.tableName === 'habits') await db.habitLogs.where('habitId').equals(entry.id).delete();
-      // Чанки файлов-вложений заметки: пока заметка лежала в корзине, они
-      // оставались живыми (иначе восстановление вернуло бы её без файлов).
-      if (entry.tableName === 'notes') {
-        await db.noteFiles.where('noteId').equals(entry.id).delete();
-      }
-      // То же для файлов задачи — иначе чанки живут в базе и бэкапе вечно.
-      if (entry.tableName === 'tasks') {
-        await db.taskFiles.where('taskId').equals(entry.id).delete();
-        await db.taskPhotos.where('taskId').equals(entry.id).delete();
-      }
-      await db.table(entry.tableName).delete(entry.id);
+      await purge(list.map((e) => ({ table: e.tableName, id: e.id, deletedAt: e.deletedAt })));
       toast(t('Удалено навсегда'));
     } finally {
       busyRef.current = false;
@@ -186,7 +182,7 @@ export function TrashPage() {
                   <button
                     aria-label={t('Удалить навсегда')}
                     className={`flex size-9 shrink-0 items-center justify-center rounded-full text-danger active:opacity-60 ${HIT_SLOP_44}`}
-                    onClick={() => void handlePurge(entry)}
+                    onClick={() => void handlePurge([entry])}
                   >
                     <GFaTrashCan size={ICON.action} />
                   </button>
@@ -194,6 +190,9 @@ export function TrashPage() {
               );
             })}
           </div>
+          <Button variant="secondary" className="w-full text-danger!" onClick={() => void handlePurge(entries)}>
+            {t('Очистить корзину')}
+          </Button>
         </div>
       )}
     </Screen>

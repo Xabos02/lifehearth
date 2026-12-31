@@ -152,7 +152,9 @@ function renderInline(node: Node): string {
     const src = node.getAttribute('src');
     if (!src) return '';
     const alt = node.getAttribute('alt');
-    return `<img src="${esc(src)}"${alt ? ` alt="${esc(alt)}"` : ''}>`;
+    // Фото тяжёлой заметки: в src превью, полный снимок — по ссылке (notePhotos).
+    const photo = node.getAttribute('data-photo');
+    return `<img src="${esc(src)}"${photo ? ` data-photo="${esc(photo)}"` : ''}${alt ? ` alt="${esc(alt)}"` : ''}>`;
   }
   const inner = Array.from(node.childNodes)
     .map((n) => (isList(n) ? renderList(n) : renderInline(n)))

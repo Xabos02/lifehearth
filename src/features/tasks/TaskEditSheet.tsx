@@ -58,7 +58,7 @@ import { NoteAttachments } from '../notes/NoteAttachments';
 import { HIT_SLOP_44, HIT_SLOP_44_POSITIONED } from '../../components/ui/hitSlop';
 import { formatDuration } from '../../lib/duration';
 import { addMinutesToTime } from '../../lib/taskDates';
-import { t, tPlur } from '../../lib/i18n';
+import { t } from '../../lib/i18n';
 import { useAutoCapitalizeTextarea } from '../../lib/useAutoCapitalizeTextarea';
 import { usePomodoroActions } from '../focus/pomodoro';
 import { ICON } from '../../components/ui/icons';
@@ -86,6 +86,9 @@ const FOCUS_RING = 'has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-inset 
 // Поле внутри группы — на холсте, как трек приоритета в макете: на той же
 // подложке, что и группа, его выдавала бы одна тонкая рамка.
 const ON_CANVAS = 'bg-lh-canvas!';
+// «Фото» и «Файл» под текстом задачи: ряд той же высоты и подложки, что группы.
+const ATTACH =
+  'flex min-h-13 items-center justify-center gap-2.5 rounded-lh-card border border-lh-border bg-lh-surface-2 text-sm font-medium text-lh-accent active:opacity-60';
 // Название и заметки — текст без рамки поверх шторки (макет 03).
 const BARE =
   'min-w-0 flex-1 resize-none overflow-hidden bg-transparent p-0 text-lh-text-primary placeholder:text-lh-text-secondary outline-none';
@@ -255,7 +258,7 @@ function TaskEditForm({ onClose, onCreated, task, defaults }: TaskEditProps) {
   const [micField, setMicField] = useState<'title' | 'notes'>('title');
   // Раскрытый составной ряд «Когда»: время и длительность или повторение.
   const [expanded, setExpanded] = useState<'time' | 'repeat' | null>(null);
-  // Ряд «Ещё»: фото, файлы, временная, копирование.
+  // Ряд «Ещё»: временная, копирование.
   const [more, setMore] = useState(false);
   const [projectId, setProjectId] = useState<string | null>(
     task ? task.projectId : (defaults?.projectId ?? null),
@@ -744,15 +747,6 @@ function TaskEditForm({ onClose, onCreated, task, defaults }: TaskEditProps) {
   // выбранную дату не было бы видно нигде в форме.
   const customDue = dueDate !== null && dueDate !== today && dueDate !== tomorrow;
 
-  const fileCount = savedFiles.length + pendingFiles.length;
-  const moreCount = [
-    photos.length ? tPlur(photos.length, ['фото', 'фото', 'фото']) : '',
-    fileCount ? tPlur(fileCount, ['файл', 'файла', 'файлов']) : '',
-    temporary ? t('временная') : '',
-  ]
-    .filter(Boolean)
-    .join(' · ');
-
   // Шапка — крошки вместо слова «Задача» (макет 03): точка цвета папки и путь
   // к ней. Заголовок для читалки остаётся: «Задача: Работа › Раунд A».
   const crumbs = (
@@ -905,6 +899,102 @@ function TaskEditForm({ onClose, onCreated, task, defaults }: TaskEditProps) {
               )}
             </div>
           </div>
+        </div>
+
+        {/* Фото и файлы — сразу под текстом задачи, двумя крупными кнопками
+            (канва design/task-attach, Б). Раньше они лежали в «Ещё» в самом низу
+            формы: при открытии их не было видно ни кнопок, ни приложенного. */}
+        <div>
+          {/* gap-4: крестик сидит на углу миниатюры и выходит за неё на 6px,
+              зона касания 44 — ещё на 10px дальше. При зазоре 8px она
+              ложилась на соседнюю миниатюру, 16px убирают перекрытие. pt-1.5 —
+              по той же причине: зазор до ряда тегов. */}
+          {photos.length > 0 && (
+            <div className="flex flex-wrap gap-4 pt-1.5">
+              {photos.map((src, i) => (
+                <div key={i} className="relative">
+                  <button type="button" onClick={() => setViewPhoto(src)} aria-label={t('Открыть фото')}>
+                    <img src={src} alt="" className="size-20 rounded-xl border border-lh-border object-cover" />
+                  </button>
+                  <button
+                    type="button"
+                    aria-label={t('Удалить фото')}
+                    onClick={() => setPhotos((prev) => prev.filter((_, j) => j !== i))}
+                    className={`absolute -right-1.5 -top-1.5 flex size-6 items-center justify-center rounded-full border border-lh-border-strong bg-lh-surface text-lh-text-secondary active:opacity-60 ${HIT_SLOP_44_POSITIONED}`}
+                  >
+                    <GFaXmark size={ICON.inline} />
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+          {/* Записанные — общей карточкой с заметками: тап скачивает, крестик
+              удаляет. Только что прикреплённые — отдельным списком, они ещё не
+              в базе и уйдут туда при сохранении; плашка та же, что у
+              записанных (макет 05), чтобы два вида файла не спорили. */}
+          <NoteAttachments files={savedFiles} onDelete={(id) => void deleteSavedFile(id)} />
+          {pendingFiles.length > 0 && (
+            <div className="mt-2 space-y-2 first:mt-0" data-testid="task-pending-files">
+              {pendingFiles.map((f, i) => (
+                <div
+                  key={i}
+                  className="flex h-14 items-center gap-3 rounded-xl border border-lh-border bg-lh-surface px-3.5"
+                >
+                  <span className="flex size-9 shrink-0 items-center justify-center rounded-lh-sm bg-lh-surface-2 text-lh-text-secondary">
+                    <GFaPaperclip size={ICON.action} />
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-sm">{f.name}</span>
+                    <span className="block text-xs text-lh-text-secondary">
+                      {formatFileSize(f.size)} · {t('добавится при сохранении')}
+                    </span>
+                  </span>
+                  <button
+                    type="button"
+                    aria-label={t('Убрать файл')}
+                    onClick={() => setPendingFiles((prev) => prev.filter((_, j) => j !== i))}
+                    className={`-mr-1.5 flex size-8 shrink-0 items-center justify-center rounded-full text-lh-text-secondary active:bg-lh-surface-2 ${HIT_SLOP_44}`}
+                  >
+                    <GFaXmark size={ICON.inline} />
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+          {/* Нажатие не забирает фокус: пустое поле тега над кнопками иначе
+              сворачивалось, ряд тегов терял строку, кнопка уезжала из-под
+              пальца — и первое нажатие пропадало. */}
+          <div className="mt-3 grid grid-cols-2 gap-2.5 first:mt-0" onMouseDown={(e) => e.preventDefault()}>
+            <button type="button" aria-label={t('Добавить фото')} onClick={() => photoInputRef.current?.click()} className={ATTACH}>
+              <GFaImage size={ICON.base} />
+              {t('Фото')}
+            </button>
+            <button type="button" aria-label={t('Прикрепить файл')} onClick={() => fileInputRef.current?.click()} className={ATTACH}>
+              <GFaPaperclip size={ICON.base} />
+              {t('Файл')}
+            </button>
+          </div>
+          <input
+            ref={photoInputRef}
+            type="file"
+            accept="image/*"
+            multiple
+            className="hidden"
+            onChange={(e) => {
+              void addPhotos(e.target.files);
+              e.target.value = ''; // позволяет выбрать те же файлы повторно
+            }}
+          />
+          <input
+            ref={fileInputRef}
+            type="file"
+            multiple
+            className="hidden"
+            onChange={(e) => {
+              void addFiles(e.target.files);
+              e.target.value = '';
+            }}
+          />
         </div>
 
         <section>
@@ -1334,10 +1424,10 @@ function TaskEditForm({ onClose, onCreated, task, defaults }: TaskEditProps) {
               <span className="min-w-0 flex-1">
                 <span className="block text-sm">{t('Ещё')}</span>
                 <span className="block text-xs text-lh-text-secondary">
-                  {t('Фото, файлы, временная задача, копирование')}
+                  {t('Временная задача, копирование')}
                 </span>
               </span>
-              {moreCount && <span className="shrink-0 text-xs tabular-nums text-lh-text-secondary">{moreCount}</span>}
+              {temporary && <span className="shrink-0 text-xs text-lh-text-secondary">{t('временная')}</span>}
               <GFaChevronDown
                 size={ICON.inline}
                 className={`shrink-0 text-lh-text-secondary transition-transform ${more ? 'rotate-180' : ''}`}
@@ -1345,104 +1435,6 @@ function TaskEditForm({ onClose, onCreated, task, defaults }: TaskEditProps) {
             </button>
             {more && (
               <div className="flex flex-col gap-4 px-3.5 pt-1 pb-3.5">
-                <div>
-                  <span className="mb-2 block text-xs text-lh-text-secondary">{t('Фото')}</span>
-                  {/* gap-4: крестик сидит на углу миниатюры и выходит за неё на 6px,
-                      зона касания 44 — ещё на 10px дальше. При зазоре 8px она
-                      ложилась на соседнюю миниатюру, 16px убирают перекрытие. */}
-                  <div className="flex flex-wrap gap-4">
-                    {photos.map((src, i) => (
-                      <div key={i} className="relative">
-                        <button type="button" onClick={() => setViewPhoto(src)} aria-label={t('Открыть фото')}>
-                          <img src={src} alt="" className="size-20 rounded-xl border border-lh-border object-cover" />
-                        </button>
-                        <button
-                          type="button"
-                          aria-label={t('Удалить фото')}
-                          onClick={() => setPhotos((prev) => prev.filter((_, j) => j !== i))}
-                          className={`absolute -right-1.5 -top-1.5 flex size-6 items-center justify-center rounded-full border border-lh-border-strong bg-lh-surface text-lh-text-secondary active:opacity-60 ${HIT_SLOP_44_POSITIONED}`}
-                        >
-                          <GFaXmark size={ICON.inline} />
-                        </button>
-                      </div>
-                    ))}
-                    <button
-                      type="button"
-                      aria-label={t('Добавить фото')}
-                      onClick={() => photoInputRef.current?.click()}
-                      className="flex size-20 items-center justify-center rounded-xl border border-dashed border-lh-border-strong text-lh-text-secondary active:opacity-60"
-                    >
-                      <GFaImage size={ICON.header} />
-                    </button>
-                  </div>
-                  <input
-                    ref={photoInputRef}
-                    type="file"
-                    accept="image/*"
-                    multiple
-                    className="hidden"
-                    onChange={(e) => {
-                      void addPhotos(e.target.files);
-                      e.target.value = ''; // позволяет выбрать те же файлы повторно
-                    }}
-                  />
-                </div>
-
-                <div>
-                  <span className="mb-2 block text-xs text-lh-text-secondary">{t('Файлы')}</span>
-                  {/* Записанные — общей карточкой с заметками: тап скачивает, крестик
-                      удаляет. Только что прикреплённые — отдельным списком, они ещё не
-                      в базе и уйдут туда при сохранении; плашка та же, что у
-                      записанных (макет 05), чтобы два вида файла не спорили. */}
-                  <NoteAttachments files={savedFiles} onDelete={(id) => void deleteSavedFile(id)} />
-                  {pendingFiles.length > 0 && (
-                    <div className="mt-2 space-y-2" data-testid="task-pending-files">
-                      {pendingFiles.map((f, i) => (
-                        <div
-                          key={i}
-                          className="flex h-14 items-center gap-3 rounded-xl border border-lh-border bg-lh-surface px-3.5"
-                        >
-                          <span className="flex size-9 shrink-0 items-center justify-center rounded-lh-sm bg-lh-surface-2 text-lh-text-secondary">
-                            <GFaPaperclip size={ICON.action} />
-                          </span>
-                          <span className="min-w-0 flex-1">
-                            <span className="block truncate text-sm">{f.name}</span>
-                            <span className="block text-xs text-lh-text-secondary">
-                              {formatFileSize(f.size)} · {t('добавится при сохранении')}
-                            </span>
-                          </span>
-                          <button
-                            type="button"
-                            aria-label={t('Убрать файл')}
-                            onClick={() => setPendingFiles((prev) => prev.filter((_, j) => j !== i))}
-                            className={`-mr-1.5 flex size-8 shrink-0 items-center justify-center rounded-full text-lh-text-secondary active:bg-lh-surface-2 ${HIT_SLOP_44}`}
-                          >
-                            <GFaXmark size={ICON.inline} />
-                          </button>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                  <button
-                    type="button"
-                    onClick={() => fileInputRef.current?.click()}
-                    className="mt-2 flex w-full items-center justify-center gap-2 rounded-lh-btn border border-dashed border-lh-border-strong py-3 text-sm font-medium text-lh-text-secondary active:opacity-60"
-                  >
-                    <GFaPaperclip size={ICON.inline} />
-                    {t('Прикрепить файл')}
-                  </button>
-                  <input
-                    ref={fileInputRef}
-                    type="file"
-                    multiple
-                    className="hidden"
-                    onChange={(e) => {
-                      void addFiles(e.target.files);
-                      e.target.value = '';
-                    }}
-                  />
-                </div>
-
                 {/* Разовое поручение. Пометка ставится руками, а не угадывается по
                     сроку: дедлайн у постоянной задачи бывает не реже, чем у разовой,
                     и догадка врала бы ровно на них. */}
