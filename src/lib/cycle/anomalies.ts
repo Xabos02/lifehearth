@@ -125,11 +125,10 @@ export function detectAnomalies(input: AnomalyInput): Anomaly[] {
     .filter((d) => d.date >= from && d.date <= input.today)
     .sort((a, b) => (a.date < b.date ? -1 : 1));
 
+  // Вместе с исключёнными вручную: «не считать этот цикл» убирает из расчёта
+  // длину, а менструация была — и карточки о кровотечении остаются в силе.
   const inWindow = input.cycles.filter(
-    (c) =>
-      c.startDate >= from &&
-      c.excluded === 0 &&
-      !overlapsEpisode(c.startDate, c.endDate, episodes),
+    (c) => c.startDate >= from && !overlapsEpisode(c.startDate, c.endDate, episodes),
   );
 
   // --- Нерегулярные циклы ---

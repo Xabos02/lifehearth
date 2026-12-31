@@ -21,6 +21,7 @@ import { fromKey, toKey } from '../dates';
 import { getLang, t } from '../i18n';
 import type { Anomaly } from './anomalies';
 import { cycleStats, type CycleStats } from './stats';
+import { symptomLabel } from './symptoms';
 
 export type DoctorReportWindow = 'last2cycles' | '6months' | '12months';
 
@@ -28,7 +29,7 @@ export type DoctorReportWindow = 'last2cycles' | '6months' | '12months';
  *
  *  Список причин закрытый (CycleExcludeReason) — Record без индекс-сигнатуры
  *  заставит TypeScript напомнить дописать перевод, если причина появится. */
-const EXCLUDE_REASON_LABELS: Record<CycleExcludeReason, string> = {
+export const EXCLUDE_REASON_LABELS: Record<CycleExcludeReason, string> = {
   user: 'исключён вручную',
   pregnancy: 'беременность',
   loss: 'потеря беременности',
@@ -173,11 +174,12 @@ export function buildDoctorReport(input: DoctorReportInput): DoctorReport {
       symptomCounts.set(key, (symptomCounts.get(key) ?? 0) + 1);
     }
   }
-  // t(): встроенные лейблы — ключи словаря, кастомные честно остаются как есть.
-  const symptomLabel = (key: string): string =>
-    t(symptoms.find((s) => s.key === key)?.label ?? key);
+  const labelOf = (key: string): string => {
+    const def = symptoms.find((s) => s.key === key);
+    return def ? symptomLabel(def) : key;
+  };
   const symptomFrequency: DoctorReportSymptomRow[] = [...symptomCounts.entries()]
-    .map(([key, count]) => ({ key, label: symptomLabel(key), days: count }))
+    .map(([key, count]) => ({ key, label: labelOf(key), days: count }))
     .sort((a, b) => b.days - a.days || a.label.localeCompare(b.label, getLang() === 'ru' ? 'ru' : 'en'));
 
   const bleedingDays: DoctorReportBleedingRow[] = BLEEDING_LEVELS_FOR_REPORT.map((level) => ({
