@@ -677,6 +677,38 @@ test('шторки спорта, семейная задача, экран пр�
   expect(bad, `мелких зон и перекрытий: ${bad.length}`).toEqual([]);
 });
 
+// Форма задачи с вложениями (канва design/task-attach, Б): крестики миниатюр
+// стоят под рядом тегов, под ними — плашка файла и кнопки «Фото», «Файл».
+// Тегов — на два ряда: нижний ближе всего к крестикам.
+test('форма задачи с фото и файлом: зоны не меньше 44 и не налезают', async ({ page }) => {
+  await openApp(page, '/tasks', { seenHints: ['tasks-quick-add', 'tasks-gestures', 'task-notes-tricks'] });
+  await page.evaluate(async () => {
+    const { db } = await import('/src/db/db.ts');
+    const now = new Date().toISOString();
+    const base = (id: string) => ({ id, createdAt: now, updatedAt: now, deletedAt: null });
+    const png =
+      'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+    await db.tasks.put({
+      ...base('t1'), title: 'Купить смеситель', notes: '', projectId: null, goalId: null, priority: 0,
+      dueDate: null, dueTime: null, duration: null, remindBefore: null, completedAt: null, checklist: [],
+      recurrence: null, tags: ['магазин', 'ремонт', 'кухня', 'срочно'], sortOrder: 1000, photos: [png, png, png, png, png],
+    } as never);
+    await db.taskFiles.put({
+      ...base('f1_0'), taskId: 't1', fileId: 'f1', name: 'Замеры.pdf', mime: 'application/pdf', size: 9, idx: 0, total: 1,
+      data: 'data:application/pdf;base64,JVBERi0=',
+    } as never);
+  });
+  await page.locator('[data-task-id="t1"]').getByText('Купить смеситель').click();
+  const sheet = page.getByRole('dialog');
+  await expect(sheet.getByTestId('note-attachments')).toContainText('Замеры.pdf');
+  await expect(sheet.getByRole('button', { name: 'Удалить фото' })).toHaveCount(5);
+  await sheet.locator('input[type="file"]:not([accept])').setInputFiles({
+    name: 'смета.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4'),
+  });
+  await expect(sheet.getByTestId('task-pending-files')).toContainText('смета.pdf');
+  expect([...(await small(page, SHEET)), ...(await overlapsOn(page, SHEET))]).toEqual([]);
+});
+
 // Шаблоны тренировок (15.11.2026, канва design/sport-templates): чипы и ссылка
 // в карточке дня, список с карандашом, редактор со свёрнутыми видами,
 // раскрытое упражнение (числа, чипы единиц, стрелки порядка) и барабан
