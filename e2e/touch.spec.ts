@@ -455,10 +455,12 @@ test('шиты и экраны с содержимым: зоны не меньш
   await expect(page.getByText('Заморожено')).toBeVisible();
   await check('задачи с заморозкой');
   await page.getByText('Позвонить поставщику', { exact: true }).click();
-  // Фото — под рядом «Ещё», новый проект — пунктом списка проектов (макет
-  // Abacus 03). Раскрыт и составной ряд повторения: сегменты и дни недели.
-  await page.getByRole('button', { name: /^Ещё/ }).last().click();
+  // «Временная» и копирование — под рядом «Ещё», новый проект — пунктом списка
+  // проектов (макет Abacus 03). Раскрыт и составной ряд повторения: сегменты и
+  // дни недели.
   await expect(page.getByRole('button', { name: 'Удалить фото' }).first()).toBeVisible();
+  await page.getByRole('button', { name: /^Ещё/ }).last().click();
+  await expect(page.getByRole('switch', { name: 'Временная' })).toBeVisible();
   await page.getByLabel('Проект', { exact: true }).selectOption({ label: '+ Новый проект' });
   await expect(page.getByRole('radiogroup', { name: 'Цвет' }).getByRole('radio').first()).toBeVisible();
   await page.getByRole('button', { name: /^Повторение/ }).click();

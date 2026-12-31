@@ -961,7 +961,10 @@ function TaskEditForm({ onClose, onCreated, task, defaults }: TaskEditProps) {
               ))}
             </div>
           )}
-          <div className="mt-3 grid grid-cols-2 gap-2.5 first:mt-0">
+          {/* Нажатие не забирает фокус: пустое поле тега над кнопками иначе
+              сворачивалось, ряд тегов терял строку, кнопка уезжала из-под
+              пальца — и первое нажатие пропадало. */}
+          <div className="mt-3 grid grid-cols-2 gap-2.5 first:mt-0" onMouseDown={(e) => e.preventDefault()}>
             <button type="button" aria-label={t('Добавить фото')} onClick={() => photoInputRef.current?.click()} className={ATTACH}>
               <GFaImage size={ICON.base} />
               {t('Фото')}

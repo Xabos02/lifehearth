@@ -67,11 +67,14 @@ for (const viewport of [{ width: 393, height: 660 }, { width: 320, height: 568 }
       const base = (id: string) => ({ id, createdAt: now, updatedAt: now, deletedAt: null });
       const png =
         'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
-      await db.tasks.put({
-        ...base('t1'), title: 'Купить смеситель', notes: 'Как на фото', projectId: null, goalId: null, priority: 0,
-        dueDate: null, dueTime: null, duration: null, remindBefore: null, completedAt: null, checklist: [],
-        recurrence: null, tags: ['магазин'], sortOrder: 1000, photos: [png],
-      } as never);
+      const task = (id: string, o: object) => ({
+        ...base(id), notes: '', projectId: null, goalId: null, priority: 0, dueDate: null, dueTime: null, duration: null,
+        remindBefore: null, completedAt: null, checklist: [], recurrence: null, tags: [], sortOrder: 1000, ...o,
+      });
+      await db.tasks.bulkPut([
+        task('t1', { title: 'Купить смеситель', notes: 'Как на фото', tags: ['магазин'], photos: [png] }),
+        task('t2', { title: 'Заменить фильтр', tags: ['магазин', 'ремонт'] }),
+      ] as never[]);
       await db.taskFiles.put({
         ...base('f1_0'), taskId: 't1', fileId: 'f1', name: 'Замеры.pdf', mime: 'application/pdf', size: 9, idx: 0, total: 1,
         data: 'data:application/pdf;base64,JVBERi0=',
@@ -87,18 +90,34 @@ for (const viewport of [{ width: 393, height: 660 }, { width: 320, height: 568 }
       });
     };
 
+    const buttonsWork = async () => {
+      for (const [name, accept] of [['Добавить фото', 'image/*'], ['Прикрепить файл', null]] as const) {
+        expect(await underFinger(name), name).toBe(true);
+        const [chooser] = await Promise.all([
+          page.waitForEvent('filechooser'),
+          sheet.getByRole('button', { name, exact: true }).click(),
+        ]);
+        expect(await chooser.element().getAttribute('accept'), name).toBe(accept);
+      }
+    };
+    const close = async () => {
+      await sheet.getByRole('button', { name: 'Закрыть', exact: true }).click();
+      await expect(sheet).toHaveCount(0);
+    };
+
     await page.getByRole('button', { name: 'Добавить', exact: true }).click();
     await page.getByRole('button', { name: 'Новая задача', exact: true }).click();
-    for (const [name, accept] of [['Добавить фото', 'image/*'], ['Прикрепить файл', null]] as const) {
-      expect(await underFinger(name), name).toBe(true);
-      const [chooser] = await Promise.all([
-        page.waitForEvent('filechooser'),
-        sheet.getByRole('button', { name, exact: true }).click(),
-      ]);
-      expect(await chooser.element().getAttribute('accept'), name).toBe(accept);
-    }
-    await sheet.getByRole('button', { name: 'Закрыть', exact: true }).click();
-    await expect(sheet).toHaveCount(0);
+    await buttonsWork();
+    await close();
+
+    await page.locator('[data-task-id="t2"]').getByText('Заменить фильтр').click();
+    await buttonsWork();
+    // Открытое пустое поле тега не съедает нажатие: раньше оно сворачивалось
+    // под пальцем, и кнопка уезжала на строку вверх.
+    await sheet.getByRole('button', { name: '+ тег' }).click();
+    await expect(sheet.getByRole('textbox', { name: 'Новый тег' })).toBeFocused();
+    await buttonsWork();
+    await close();
 
     // У задачи с вложениями они сами видны сразу, как только её открыли.
     await page.locator('[data-task-id="t1"]').getByText('Купить смеситель').click();
