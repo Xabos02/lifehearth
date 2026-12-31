@@ -180,6 +180,8 @@ describe('прошлые дни привычки', () => {
     expect(band.has('2027-01-08')).toBe(false);
     expect(range('2027-01-09', '2027-01-25').every((d) => band.has(d))).toBe(true);
     expect(band.has('2027-01-26')).toBe(false);
+    // Пропуск между отметками рвёт ленту, а не достраивается, как выходной.
+    expect([...streakDays(h, new Set(['2027-01-21', '2027-01-22', '2027-01-25']), since, TODAY)]).toEqual(['2027-01-21', '2027-01-22']);
     // Одинокий день — не серия, а выходной после последней отметки ленту не тянет.
     expect(streakDays(h, new Set(['2027-01-23']), since, TODAY).size).toBe(0);
     expect(streakDays(h, new Set(['2027-01-22', '2027-01-23']), since, '2027-01-24').has('2027-01-24')).toBe(false);

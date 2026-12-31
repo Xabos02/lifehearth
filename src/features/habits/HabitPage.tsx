@@ -141,7 +141,7 @@ function Month({ habit, marks, done, today, onMark }: Omit<Props, 'onEdit'>) {
             <button key={key} type="button" aria-label={label} onClick={() => onMark(key)} className={`${cell} active:opacity-60`}>
               {face}
               {/* fit: на 320 ячейка уже 44 — выступ отметил бы соседний день. */}
-              <Haptic fit />
+              {!counted && <Haptic fit />}
             </button>
           ) : (
             <span key={key} role="img" aria-label={label} className={cell}>

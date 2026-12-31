@@ -77,7 +77,8 @@ export function HabitWeek({ habit, marks, done, today, onMark }: { habit: Habit;
             {can ? (
               <button type="button" aria-label={label} onClick={() => onMark(key)} className={`${className} ${size} active:scale-90 ${HIT_SLOP_44}`} style={style}>
                 {face}
-                <Haptic />
+                {/* Счётчик открывает окно — молчит (PROTOCOL §6.4). */}
+                {habit.target == null && <Haptic />}
               </button>
             ) : (
               <span role="img" aria-label={label} className={`relative ${className} ${size}`} style={style}>

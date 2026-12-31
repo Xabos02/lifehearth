@@ -29,7 +29,8 @@ async function clearLog(habitId: string, date: string): Promise<void> {
 
 /** Простая привычка-галочка: отметить/снять день. */
 export async function toggleHabitDone(habitId: string, date: string, done: boolean): Promise<void> {
-  if (done) await upsertLog(habitId, date, null);
+  // Число бывшего счётчика возвращается с отметкой: снял и поставил назад — цело.
+  if (done) await upsertLog(habitId, date, (await findLog(habitId, date))?.value ?? null);
   else await clearLog(habitId, date);
 }
 

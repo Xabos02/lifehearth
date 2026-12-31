@@ -61,6 +61,43 @@ test('вчерашний кружок в списке ставит и снима
   expect(await marksFrom(page, 'h1', '2027-01-26')).toEqual([]);
 });
 
+test('снял и вернул прошлый день — число, записанное счётчиком, цело', async ({ page }) => {
+  // Привычку вели счётчиком (8 за 25 января), потом сделали галочкой.
+  await open(page, [{ id: 'h1', name: 'Вода', marks: { from: '2027-01-25', to: '2027-01-25', value: 8 } }]);
+  await row(page, 'Вода').getByRole('button', { name: 'Вода, 25 января, Снять отметку' }).click();
+  await expect.poll(() => marksFrom(page, 'h1', '2027-01-25')).toEqual([]);
+  await row(page, 'Вода').getByRole('button', { name: 'Вода, 25 января, Выполнить' }).click();
+  await expect.poll(() => marksFrom(page, 'h1', '2027-01-25')).toEqual([['2027-01-25', 8]]);
+});
+
+test('в списке не нажимаются заморозка и день не по плану, «меньше цели» в серию не идёт', async ({ page }) => {
+  await open(page, [
+    {
+      id: 'h1', name: 'Вода', target: 8, unit: 'стаканов', schedule: { type: 'weekdays', weekdays: [1, 2, 3, 4, 5, 6] },
+      frozenRanges: [{ from: '2027-01-22', to: '2027-01-22', origin: 'manual' }],
+      marks: { from: '2027-01-25', to: '2027-01-26', value: 6 },
+    },
+  ]);
+  const habit = row(page, 'Вода');
+  await expect(habit.getByRole('img', { name: 'Вода, 22 января, Заморозка' })).toBeVisible();
+  await expect(habit.getByRole('img', { name: 'Вода, 24 января, Не по плану' })).toBeVisible();
+  await expect(habit.getByRole('button')).toHaveCount(5);
+  await expect(habit).not.toContainText('рекорд');
+  await expect(habit.locator('.lucide-fa-fire')).toHaveCount(0);
+});
+
+test('системное «Назад» закрывает окно вместе с экраном привычки', async ({ page }) => {
+  await open(page, [{ id: 'h1', name: 'Вода', target: 8, unit: 'стаканов' }]);
+  for (const name of ['Изменить', 'Понедельник, 25 января, Ввести значение']) {
+    await row(page, 'Вода').getByRole('link').click();
+    await page.getByRole('button', { name, exact: true }).click();
+    await expect(page.getByRole('dialog')).toBeVisible();
+    await page.goBack();
+    await expect(page).toHaveURL(/\/more\/habits$/);
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+  }
+});
+
 test('у счётчика кружок прошедшего дня спрашивает число за тот день', async ({ page }) => {
   await open(page, [{ id: 'h1', name: 'Вода', target: 8, unit: 'стаканов', marks: { from: '2027-01-20', to: '2027-01-24', value: 6 } }]);
   await row(page, 'Вода').getByRole('button', { name: 'Вода, 24 января, 6 из 8 стаканов, Ввести значение' }).click();

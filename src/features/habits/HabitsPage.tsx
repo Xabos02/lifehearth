@@ -86,6 +86,13 @@ export function HabitsPage() {
   const [params] = useSearchParams();
   const id = params.get('id');
   const opened = habits.find((h) => h.id === id);
+  // Системное «Назад» меняет экран под окном: окно уходит вместе с ним.
+  const [shown, setShown] = useState(id);
+  if (shown !== id) {
+    setShown(id);
+    setSheetOpen(false);
+    setLog(null);
+  }
   // ScrollReset следит только за путём, а здесь меняется ?id=.
   useLayoutEffect(() => {
     document.getElementById('app-scroll')?.scrollTo({ top: 0 });
