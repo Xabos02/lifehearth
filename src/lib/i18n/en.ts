@@ -598,11 +598,31 @@ export const EN: Record<string, string> = {
   'Остальные дни': 'Other days',
   'Доля выполненных привычек за {n}. Это ваши отметки, а не вывод о работоспособности.':
     'Share of habits completed over {n}. These are your check-ins, not a verdict on what works.',
+  'Силы по циклу': 'Energy across the cycle',
+  'Средняя отметка сил от 1 до 5 за {n}. Это ваши отметки, а не вывод о работоспособности.':
+    'Average energy from 1 to 5 over {n}. These are your check-ins, not a verdict on how well you can work.',
   'Год': 'Year',
   'Циклы за период': 'Cycles in this range',
   ', менструация {n}': ', period {n}',
   'не учитывается': 'not counted',
   'не учитывается — в расчёт идут последние 12 циклов': 'not counted — only the last 12 cycles are used',
+  'не учитывается — {reason}': 'not counted — {reason}',
+  'Сбившийся цикл можно не считать — нажмите на него': 'An unusual cycle can be left out — tap it',
+  'Цикл с {date}': 'Cycle from {date}',
+  'Не считать этот цикл': 'Don’t count this cycle',
+  'Снова считать': 'Count it again',
+  'Причина — по желанию, попадёт в «Отчёт для врача»': 'Reason (optional), shown in the “Doctor’s report”',
+  'Болезнь': 'Illness',
+  'Пропущены отметки': 'Missed entries',
+  'Экстренная контрацепция': 'Emergency contraception',
+  'Прогноз, «Статистика» и средние числа в «Отчёте для врача» посчитаются без этого цикла. Отметки останутся на месте.':
+    'The forecast, “Statistics” and the averages in the “Doctor’s report” will be calculated without this cycle. Your entries stay in place.',
+  'Прогноз и «Статистика» его и так не берут: длина сильно выбивается, часто — из-за пропущенных отметок. Можно убрать его и из средних чисел «Отчёта для врача».':
+    'The forecast and “Statistics” already skip it: its length stands out, often because of missed entries. You can also leave it out of the averages in the “Doctor’s report”.',
+  'Прогноз и «Статистика» его и так не берут: в расчёт идут последние 12 циклов. Можно убрать его и из средних чисел «Отчёта для врача».':
+    'The forecast and “Statistics” already skip it: only the last 12 cycles are used. You can also leave it out of the averages in the “Doctor’s report”.',
+  'Цикл не учитывается: {reason}. Отметки остались на месте.':
+    'This cycle is not counted: {reason}. Your entries are still in place.',
 
   // === Цикл: настройки, страница, лог дня ===
   'Отметить': 'Log',
@@ -696,6 +716,9 @@ export const EN: Record<string, string> = {
   'Отметки в календаре': 'Calendar marks',
   'Дни менструации и диапазон прогноза в общем календаре приложения.':
     "Period days and the forecast range in the app's shared calendar.",
+  'Силы по дням цикла': 'Energy by cycle day',
+  'Средняя отметка сил в дни менструации, перед ней и в остальные дни. Только ваши числа, без выводов и советов.':
+    'Average energy on period days, just before them, and on other days. Just your numbers, no conclusions or advice.',
   'Привычки по дням цикла': 'Habits by cycle day',
   'Доля выполненных привычек в дни менструации, перед ней и в остальные дни. Только ваши числа, без выводов и советов.':
     'Share of habits completed on period days, just before them, and on other days. Just your numbers, no conclusions or advice.',
@@ -725,6 +748,19 @@ export const EN: Record<string, string> = {
   'Заметка': 'Note',
   'Что стоит запомнить об этом дне': 'Something worth remembering about this day',
   'Очистить день': 'Clear the day',
+  '+ Свой симптом': '+ Custom symptom',
+  'Название симптома': 'Symptom name',
+  'Например, озноб': 'For example, chills',
+  'Свои симптомы': 'Custom symptoms',
+  'Изменить симптом': 'Edit symptom',
+  'Такой симптом уже есть': 'This symptom already exists',
+  'Такой симптом уже есть в списке выше': 'This symptom is already in the list above',
+  'Такой симптом убран раньше. Вернуть — в отметках дня, «+ Свой симптом»':
+    'This symptom was removed earlier. Bring it back in the day log with “+ Custom symptom”',
+  'Убрать симптом': 'Remove symptom',
+  'Убрать «{name}» из отметок дня?': 'Remove “{name}” from daily entries?',
+  'Прошлые отметки останутся — и в днях, и в «Отчёте для врача». Чтобы вернуть, добавьте симптом с тем же названием':
+    'Past entries stay, both in the days and in the “Doctor’s report”. To bring it back, add a symptom with the same name',
   'Удалить все отметки за {date}?': 'Delete all entries for {date}?',
 
   // === Цикл: отклонения ===
@@ -1784,6 +1820,8 @@ export const EN: Record<string, string> = {
   // Цикл
   'Пока мало данных. Сравнение появится, когда наберутся два завершённых цикла и регулярные отметки привычек.':
     'Not enough data yet. The comparison will appear once you have two completed cycles and regular habit check-ins.',
+  'Пока мало данных. Сравнение появится, когда наберутся два завершённых цикла и регулярные отметки в «Энергии».':
+    'Not enough data yet. The comparison will appear once you have two completed cycles and regular entries in “Energy”.',
   'За эти 12 месяцев ещё нет ни одного завершённого цикла.':
     'No completed cycles in these 12 months yet.',
   'Открыть': 'Open',
@@ -1793,6 +1831,13 @@ export const EN: Record<string, string> = {
   'Когда ничего не хочется — выберите способ под свои силы.':
     "When you don't feel like doing anything, pick an option that matches your energy.",
   '({n} дн.)': '({n} d)',
+  'Средняя отметка за 90\u00A0дней': 'Average rating over 90\u00A0days',
+  'После сна от 7\u00A0часов': 'After 7+\u00A0hours of sleep',
+  'После сна меньше 7\u00A0часов': 'After less than 7\u00A0hours of sleep',
+  'На следующий день после тренировки': 'The day after a workout',
+  'Без тренировки накануне': 'No workout the day before',
+  'Самочувствие до тренировки': 'Feeling before a workout',
+  'Самочувствие после тренировки': 'Feeling after a workout',
   'в среднем за 7 дней · отмечено {n} из 7': '7-day average · {n} of 7 logged',
   '4 недели · отмечено {n} дн.': '4 weeks · {n} days logged',
   // Накопления
@@ -2086,6 +2131,31 @@ export const EN: Record<string, string> = {
   'Минуты исправлены по файлу: {n}': 'Minutes corrected from the file: {n}',
   'За 30 дней по видам': 'Last 30 days by type',
   'Замеров пока нет': 'No entries yet',
+  'За это время замеров нет': 'No entries in this period',
+  'Полгода': '6 months',
+  'Все замеры': 'All entries',
+  'Исправить: {day}, {v}': 'Edit: {day}, {v}',
+  'среднее {v}': 'average {v}',
+  '{d} за это время': '{d} over this period',
+  'замеров: {n}': 'entries: {n}',
+  'Поставить': 'Set',
+  'Не меньше': 'At least',
+  'Не больше': 'At most',
+  'Убрать цель': 'Remove goal',
+  'цель достигнута': 'goal reached',
+  'до цели осталось {v}': '{v} to goal',
+  'Свои показатели': 'Your own metrics',
+  'Добавить показатель': 'Add a metric',
+  'Талия, сахар, шаги — что угодно, в своих единицах': 'Waist, blood sugar, steps: anything, in your own units',
+  'Новый показатель': 'New metric',
+  'Изменить показатель': 'Edit metric',
+  'Название и единица': 'Name and unit',
+  'Единица, если есть': 'Unit, if any',
+  'Талия': 'Waist',
+  'см': 'cm',
+  'Удалить показатель': 'Delete metric',
+  'Удалить показатель «{name}»?': 'Delete “{name}”?',
+  'Его замеры и график пропадут со всех ваших устройств. Вернуть их будет нельзя': 'Its entries and chart will disappear from all your devices. This can’t be undone',
   'Замеры вводятся руками: Apple Health веб-приложению закрыт. Второй замер за день заменяет первый.': 'Entries are typed in by hand: Apple Health is closed to web apps. A second entry on the same day replaces the first.',
   'Из других приложений': 'From other apps',
   'Импорт из CSV': 'Import from CSV',

@@ -259,7 +259,7 @@ export function StatsPage() {
     // Замеры здоровья и деньги — личное: что внутри, говорим до отправки. Файл
     // уже собран: iPhone открывает «Поделиться» только сразу после касания.
     const personal = [
-      measures.length > 0 && t('замеры здоровья — {list}', { list: measures.join(', ').toLowerCase() }),
+      measures.length > 0 && t('замеры здоровья — {list}', { list: measures.join(', ') }),
       money.length > 0 && t('деньги — {list}', { list: money.join(', ').toLowerCase() }),
     ].filter(Boolean);
     if (

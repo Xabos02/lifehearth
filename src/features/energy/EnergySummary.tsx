@@ -4,6 +4,7 @@ import type { EnergyLevel } from '../../db/types';
 import { addDaysKey, todayKey } from '../../lib/dates';
 import { formatAvg, hasEnoughMarks, weekTrend, windowDates, type Average } from '../../lib/energy';
 import { t } from '../../lib/i18n';
+import { EnergyPairs } from './EnergyPairs';
 import { useEnergySplits } from './useEnergySplits';
 
 const WINDOW_DAYS = 28;
@@ -48,7 +49,8 @@ function Compare({
   );
 }
 
-/** Сводка сил: средняя за неделю, тренд, четыре недели и связка с делами. */
+/** Сводка сил: средняя за неделю, тренд, четыре недели, связка с делами, сном и
+ *  тренировками. */
 export function EnergySummary({ byDate }: { byDate: Map<string, EnergyLevel> }) {
   const today = todayKey();
   const { habitSplit, taskSplit } = useEnergySplits(byDate, today, WINDOW_DAYS);
@@ -122,6 +124,7 @@ export function EnergySummary({ byDate }: { byDate: Map<string, EnergyLevel> }) 
           </div>
         </div>
       )}
+      <EnergyPairs byDate={byDate} />
     </section>
   );
 }

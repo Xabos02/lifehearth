@@ -78,6 +78,20 @@ export function overlapsEpisode(
   });
 }
 
+/** Правка цикла по дате его начала.
+ *
+ *  Не только точное совпадение: дописали забытый день или убрали лишний —
+ *  начало сдвинулось, и «не считать этот цикл» молча отваливалось. Начала
+ *  разных циклов стоят не ближе MIN_CYCLE_LENGTH, поэтому в пределах недели
+ *  правка подходит только одному. */
+export function overrideFor(
+  start: LocalDate,
+  overrides: CycleOverride[],
+): CycleOverride | undefined {
+  const away = (o: CycleOverride) => Math.abs(daysBetween(o.startDate, start));
+  return overrides.filter((o) => away(o) <= 7).sort((a, b) => away(a) - away(b))[0];
+}
+
 interface PeriodRun {
   start: LocalDate;
   end: LocalDate;
@@ -161,7 +175,7 @@ export interface DeriveInput {
 export function deriveCycles(input: DeriveInput): Cycle[] {
   const { today, now } = input;
   const episodes = input.episodes ?? [];
-  const overrides = new Map((input.overrides ?? []).map((o) => [o.startDate, o]));
+  const overrides = input.overrides ?? [];
   // «30 февраля» из файла осталось в базе у тех, кто переносил историю до
   // 1.111.0. Запись не трогаем, но считать по ней нечего: на таком дне пересчёт
   // падал, и каждая новая отметка ложилась мимо циклов.
@@ -207,7 +221,7 @@ export function deriveCycles(input: DeriveInput): Cycle[] {
     // целиком внутри цикла, не задев ни начала, ни конца.
     const episode = overlapsEpisode(run.start, endDate, episodes);
 
-    const o = overrides.get(run.start);
+    const o = overrideFor(run.start, overrides);
     const excluded: 0 | 1 = o?.excluded ?? (episode ? 1 : 0);
     const excludeReason =
       o?.excludeReason ??

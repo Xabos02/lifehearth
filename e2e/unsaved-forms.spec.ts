@@ -48,7 +48,15 @@ const FORMS: Form[] = [
     await click('Замеры')(page);
     await page.getByTestId('measure-weight').getByRole('button', { name: '+ замер' }).click();
   } },
+  { name: 'свой показатель', path: '/more/health', open: async (page) => {
+    await click('Замеры')(page);
+    await page.getByRole('button', { name: 'Добавить показатель' }).click();
+  } },
   { name: 'день цикла', path: '/more/cycle', open: click('Отметить сегодня') },
+  { name: 'свой симптом в дне цикла', path: '/more/cycle', open: async (page) => {
+    await click('Отметить сегодня')(page);
+    await click('+ Свой симптом')(page);
+  } },
   { name: 'напоминание', path: '/', seed: seedRows, open: click('Добавить напоминание') },
   { name: 'проект', path: '/tasks', open: async (page) => {
     await plus()(page);

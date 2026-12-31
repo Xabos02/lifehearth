@@ -6,7 +6,7 @@
 // allowlist «чтобы синхронизировалось как всё остальное». Падающий тест в этот
 // момент — единственное, что об этом скажет.
 
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -56,6 +56,20 @@ describe('данные цикла не покидают устройство', (
     const body = code('lib/ai/tools.ts');
     for (const t of CYCLE_TABLES) {
       expect(body, `lib/ai/tools.ts обращается к ${t}`).not.toContain(`db.${t}`);
+    }
+  });
+
+  it('«Энергия», «Статистика» и отчёт не читают таблицы раздела', () => {
+    // Силы по дням цикла живут только внутри раздела, за его переключателем и
+    // кодом. «Статистику» показывают с экрана, а отчётом из неё делятся.
+    const energy = readdirSync(resolve(here, '../../features/energy')).map((f) => `features/energy/${f}`);
+    for (const file of [...energy, 'features/stats/StatsPage.tsx', 'lib/energy.ts', 'lib/report.ts']) {
+      const body = code(file);
+      for (const t of CYCLE_TABLES) {
+        expect(body, `${file} обращается к ${t}`).not.toContain(`db.${t}`);
+      }
+      // И не через готовый расчёт раздела: useCycleData, lib/cycle, cycleTypes.
+      expect(body, `${file} берёт код раздела`).not.toMatch(/from '[^']*cycle/i);
     }
   });
 
