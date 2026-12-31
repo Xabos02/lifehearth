@@ -87,21 +87,33 @@ function TaskList({
   projectById: Map<string, Project>;
   onEdit: (t: Task) => void;
 }) {
+  const toast = useToast();
+  const movable = overdue.filter((task) => !repeatsByRule(task)).length;
   // Больше трёх просроченных — одной строкой (канва design/today-overdue, А):
   // шестнадцать старых дел уводили сегодняшние под экран. Свернулись — строка
   // держится, пока экран открыт: иначе третья отметка подряд распускала бы
   // список под пальцем.
   const [fold, setFold] = useState<'none' | 'closed' | 'open'>('none');
   if (fold === 'none' && overdue.length > 3) setFold('closed');
-  // При переносе список сворачивается, и под пальцем вместо кнопки — чужое
-  // дело: второй тап двойного касания отмечал его или открывал. Полсекунды
-  // карточка нажатий не берёт.
+  // Пока переносим и ещё 0,6 с карточка нажатий не берёт: под пальцем вместо
+  // кнопки встаёт чужое дело, и второй тап двойного касания его отмечал.
   const [still, setStill] = useState(false);
-  const onMove = () => {
-    setFold('closed'); // видно, куда дела встали
+  // Перенесли — сворачиваем, чтобы было видно, куда дела встали. В той же
+  // отрисовке, где они уехали: раньше — карточка на кадр схлопывалась.
+  if (still && fold === 'open' && movable === 0) setFold('closed');
+
+  async function moveAll() {
     setStill(true);
-    setTimeout(() => setStill(false), 600);
-  };
+    try {
+      const undo = await moveToToday(overdue);
+      toast(t('Перенесено на сегодня: {n}', { n: movable }), {
+        action: { label: t('Вернуть'), onClick: () => void undo() },
+      });
+    } finally {
+      setTimeout(() => setStill(false), 600);
+    }
+  }
+
   // Макет: все задачи дня — в ОДНОЙ карточке через разделители; просроченные
   // сверху (их выделяет красная полоса и подпись срока в самой строке),
   // выполненные — внизу, зачёркнутые.
@@ -109,10 +121,11 @@ function TaskList({
     <div className={`card divide-y divide-lh-border px-4 ${still ? 'pointer-events-none' : ''}`}>
       {fold !== 'none' && overdue.length > 0 && (
         <OverdueHead
-          tasks={overdue}
+          total={overdue.length}
+          movable={movable}
           open={fold === 'open'}
           onToggle={() => setFold(fold === 'open' ? 'closed' : 'open')}
-          onMove={onMove}
+          onMove={() => void moveAll()}
         />
       )}
       {[...(fold === 'closed' ? [] : overdue), ...tasks].map((t) => (
@@ -130,27 +143,19 @@ function TaskList({
 
 /** «Просрочено · N», а в раскрытом — «Перенести всё на сегодня» над списком. */
 function OverdueHead({
-  tasks,
+  total,
+  movable,
   open,
   onToggle,
   onMove,
 }: {
-  tasks: Task[];
+  total: number;
+  /** Сколько из них уедет: все, кроме повторяющихся по расписанию. */
+  movable: number;
   open: boolean;
   onToggle: () => void;
   onMove: () => void;
 }) {
-  const toast = useToast();
-  const movable = tasks.filter((task) => !repeatsByRule(task)).length;
-
-  async function moveAll() {
-    onMove(); // до записи: база перерисовывает список раньше, чем вернётся await
-    const undo = await moveToToday(tasks);
-    toast(t('Перенесено на сегодня: {n}', { n: movable }), {
-      action: { label: t('Вернуть'), onClick: () => void undo() },
-    });
-  }
-
   return (
     <>
       <div className="-mx-4">
@@ -164,7 +169,7 @@ function OverdueHead({
             <GFaChevronRight size={ICON.inline} className={`transition-transform ${open ? 'rotate-90' : ''}`} />
           </span>
           <span className="flex-1 whitespace-nowrap tabular-nums text-warning">
-            {t('Просрочено')} · {tasks.length}
+            {t('Просрочено')} · {total}
           </span>
           {/* На 320 рядом со счётом не помещается. */}
           {movable === 0 && (
@@ -177,7 +182,7 @@ function OverdueHead({
           {movable > 0 ? (
             <button
               type="button"
-              onClick={() => void moveAll()}
+              onClick={onMove}
               className="flex w-full items-start gap-3 py-3 pr-3 pl-4 text-left leading-snug active:opacity-70"
             >
               <span className="mt-0.5 flex w-[22px] shrink-0 justify-center text-lh-accent">
@@ -185,7 +190,7 @@ function OverdueHead({
               </span>
               <span>
                 <span className="block font-medium text-lh-accent">{t('Перенести всё на сегодня')}</span>
-                {movable < tasks.length && (
+                {movable < total && (
                   <span className="mt-0.5 block text-xs text-lh-text-secondary">{t('Кроме повторяющихся')}</span>
                 )}
               </span>

@@ -54,11 +54,20 @@ test('16 просроченных — одна строка; перенос дв
 
   await line(page, 16).click();
   await expect(page.locator('[data-task-id]')).toHaveCount(17);
+  // Сколько строк было на экране после каждой перерисовки карточки.
+  const rows = await page.evaluateHandle(() => {
+    const seen: number[] = [];
+    new MutationObserver(() => seen.push(document.querySelectorAll('[data-task-id]').length))
+      .observe(document.querySelector('.card:has([data-task-id])')!, { childList: true, subtree: true });
+    return seen;
+  });
   await move(page).click();
 
   // Повторяющиеся остались в строке, список свернулся.
   await expect(line(page, 3)).toHaveAttribute('aria-expanded', 'false');
   await expect(page.locator('[data-task-id]')).toHaveCount(14);
+  // Одним шагом: карточка на кадр не схлопывается, экран не прыгает.
+  expect([...new Set(await rows.jsonValue())]).toEqual([14]);
   await expect(page.getByRole('status')).toContainText('Перенесено на сегодня: 13');
   const moved = await stored(page);
   for (const title of ONCE) expect(moved[title]).toContain(TODAY);
