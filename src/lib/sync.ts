@@ -10,7 +10,8 @@
 
 import type { IndexableType, Table } from 'dexie';
 import { db } from '../db/db';
-import type { SyncConfig } from '../db/types';
+import { isHollow, isPurged, later, partKind, PARTS, writtenAt } from '../db/purge';
+import type { BaseEntity, SyncConfig } from '../db/types';
 import {
   encryptJSON,
   decryptJSON,
@@ -58,6 +59,12 @@ const PUSH_MAX_BYTES = 3 * 1024 * 1024;
 // таблицу чанками, такую запись просто не отправляем: она остаётся на
 // устройстве, а обмен продолжает работать. Про пропуск честно сообщаем.
 const RECORD_MAX_BYTES = 1_600_000;
+/** Примет ли сервер запись: длина её шифротекста (crypto.ts, encryptJSON) — это
+ *  base64 от JSON и 28 байт вектора с меткой. */
+export function fitsServer(row: object): boolean {
+  const bytes = new TextEncoder().encode(JSON.stringify(row)).length;
+  return Math.ceil(((bytes + 28) * 4) / 3) <= RECORD_MAX_BYTES;
+}
 // Потолок тела для fetch с keepalive: браузер даёт 64 КиБ на все такие
 // запросы разом, больше — отказ ещё до отправки.
 const KEEPALIVE_MAX_BYTES = 60_000;
@@ -133,7 +140,7 @@ interface RemoteRecord {
   seq?: number;
 }
 
-type Row = Record<string, unknown> & { id: string; updatedAt: string; deletedAt: string | null };
+type Row = Record<string, unknown> & Pick<BaseEntity, 'id' | 'updatedAt' | 'deletedAt' | 'purgedAt' | 'prior'>;
 
 // Полезная нагрузка записи familyShare: семейное подключение, реплицируемое
 // между устройствами ОДНОГО аккаунта. Ключ семьи — в сыром base64url виде,
@@ -401,6 +408,52 @@ async function applyFamilyShare(c: SyncConfig, ciphertext: string, seen: boolean
   }
 }
 
+/** Сейчас, но позже данной версии: часы устройства могли отстать. */
+function nowAfter(at: string): string {
+  const now = new Date().toISOString();
+  return now > at ? now : later(at);
+}
+
+/** Пришло «удалено навсегда», а здесь есть чего терять: правка или файл,
+ *  которых удаливший не видел. Что он видел, говорит сама пустая строка (prior).
+ *  По отправленному не понять: старую правку сервер отвергает молча, а принятое
+ *  с него после перезапуска выглядит своим неотправленным.
+ *
+ *  Лежит в корзине и здесь — правку удалили вместе с записью, а приложенный без
+ *  связи файл — нет: корзина новее только по времени.
+ *
+ *  Не ответит и она — в корзину клала прежняя версия (какую правку, неизвестно),
+ *  здешняя правка старше удалённой, речь об отметке, — бережём то, чего не видел
+ *  сервер. Сколько своего отправлено, у только что подключённого устройства не
+ *  узнать — тогда верим удалению, иначе старый телефон воскресил бы всё стёртое. */
+async function hasUnseen(c: SyncConfig, name: string, local: Row | undefined, purged: Row): Promise<boolean> {
+  const sent = c.lastPushAt || c.sentTo;
+  const unsent = (table: string, r: Row) =>
+    (Boolean(sent) && r.updatedAt >= sent! && remoteApplied.get(`${c.accountId}:${table}:${r.id}`) !== r.updatedAt) ||
+    Boolean(c.oversized?.some((m) => m.id === r.id && m.at === r.updatedAt));
+  const seen = purged.prior?.at === purged.deletedAt ? purged.prior : undefined;
+  const files = purged.prior?.files ?? [];
+  if (local && !local.deletedAt) {
+    const at = writtenAt(local);
+    if (seen && at >= seen.was ? at > seen.was : unsent(name, local)) return true;
+  }
+  for (const p of PARTS) {
+    if (p.of !== name) continue;
+    const held = await db
+      .table<Row>(p.table)
+      .where(p.key)
+      .equals(purged.id)
+      .filter((r) => {
+        const kind = partKind(r);
+        if (r.deletedAt || kind === 'photo' || (kind === 'mark' && local?.deletedAt)) return false;
+        return r.updatedAt > purged.updatedAt || (kind === 'file' ? !files.includes(r.id) : unsent(p.table, r));
+      })
+      .first();
+    if (held) return true;
+  }
+  return false;
+}
+
 async function pullPage(
   c: SyncConfig,
   after: number,
@@ -472,28 +525,130 @@ async function pullPage(
   const taskChanges: { before: Row | undefined; after: Row }[] = [];
   let weightIn = false;
   if (decoded.length) {
-    const tables = [...new Set(decoded.map((d) => d.name))].map((name) => db.table(name));
+    const names = new Set<string>(decoded.map((d) => d.name));
+    for (const p of PARTS) if (names.has(p.of) || names.has(p.table)) names.add(p.of).add(p.table);
+    names.add('sync');
     // Сбой ХРАНИЛИЩА пропускать нельзя: там не применится ничего, и сдвинутый
     // курсор увёл бы за собой записи, которые не записаны. Поэтому ошибка
     // транзакции летит наружу, как и раньше.
-    await db.transaction('rw', tables, async () => {
+    await db.transaction('rw', [...names], async () => {
+      // Записи этой страницы, которые здесь удалены навсегда: их файлы и
+      // отметки сервер отдаёт по-прежнему, а возвращать их нельзя.
+      const gone = new Map<string, Row>();
+      let reread = false;
+      const resend: NonNullable<SyncConfig['resend']> = [];
+      /** Записать со своим временем и отправить поимённо: оно раньше окна отправки. */
+      const keep = async (name: string, row: Row, at: string) => {
+        await db.table<Row>(name).put({ ...row, updatedAt: at, prior: { at, was: writtenAt(row) } });
+        resend.push({ table: name, id: row.id, at });
+      };
+      /** Это удаление отсюда ещё не ушло — на сервере запись цела. */
+      const unsentPurge = async (purged: Row) =>
+        Boolean((await getSyncConfig())?.resend?.some((m) => m.id === purged.id && m.at === purged.updatedAt));
+      // Файл приложили уже после удаления — на устройстве, которое о нём не
+      // знало. Стирать его нельзя, а без записи его не увидеть: пустая строка
+      // снова живая. Время — сразу за удалением, а не «сейчас»: запись с
+      // содержимым, если она у кого-то цела, должна оказаться новее. Пометка
+      // остаётся: по ней там и узнают, что эта — пустая (isHollow).
+      const revive = async (name: string, purged: Row) => {
+        gone.delete(`${name}:${purged.id}`);
+        // Пустую убираем, чтобы она не легла поверх целой, и читаем целую.
+        if (await unsentPurge(purged)) {
+          await db.table(name).delete(purged.id);
+          reread = true;
+          return;
+        }
+        await keep(name, { ...purged, deletedAt: null }, later(purged.updatedAt));
+      };
+      for (const p of PARTS) {
+        const ids = new Set(decoded.map((d) => (d.name === p.table ? d.obj[p.key] : undefined)));
+        for (const id of ids) {
+          const of = typeof id === 'string' && (await db.table<Row>(p.of).get(id));
+          if (of && isPurged(of)) gone.set(`${p.of}:${of.id}`, of);
+        }
+      }
       for (const { name, obj } of decoded) {
         const table = db.table<Row>(name);
+        const part = PARTS.find((p) => p.table === name);
+        const owner = part && gone.get(`${part.of}:${String(obj[part.key])}`);
+        if (owner) {
+          const kind = partKind(obj);
+          if (obj.deletedAt || obj.updatedAt <= owner.updatedAt || kind === 'photo') continue;
+          // Запоздалая отметка — не файл: пустую запись ради неё не заводим. Цела
+          // запись там, где отметили, — придёт она, и отметки дочитаются.
+          if (kind === 'mark' && !(await unsentPurge(owner))) continue;
+          await revive(part.of, owner);
+          reread = true;
+        }
         // По id из ШИФРОТЕКСТА, а не с провода: у непрозрачных таблиц на
         // проводе HMAC, и поиск по нему не нашёл бы локальную строку — тогда
         // «новейший побеждает» не сработал бы, и входящая затёрла бы свежую.
         const local = await table.get(obj.id);
-        if (!shouldApply(local?.updatedAt, obj.updatedAt)) continue;
+        // Здесь запись цела, а пришла возвращённая после удаления: пустая или с
+        // правкой старше здешней. Вернётся всем она, а не пришедшая. Вместо пустой —
+        // и та, что лежит здесь в корзине: содержимое больше нигде могло не уцелеть.
+        const older = local && writtenAt(obj) < writtenAt(local);
+        if (local && !local.purgedAt && !obj.deletedAt && obj.updatedAt >= local.updatedAt && ((older && !local.deletedAt) || isHollow(obj))) {
+          const kept = { ...local, deletedAt: null };
+          await keep(name, kept, later(obj.updatedAt));
+          if (name === 'tasks') taskChanges.push({ before: undefined, after: kept });
+          continue;
+        }
+        // Время равно, а правки разные — вернули оба, и сервер взял более позднюю.
+        const tie = local?.updatedAt === obj.updatedAt && writtenAt(obj) > writtenAt(local);
+        if (!tie && !shouldApply(local?.updatedAt, obj.updatedAt)) continue;
         if (!(await resolveUniqueConflicts(table, obj))) continue;
+        // Пустой кусок файла: так удаление дойдёт и до сервера в следующем
+        // выпуске. Запись здесь цела — цел и файл, с новым временем он вернётся всем.
+        if (part && isPurged(obj) && local && !local.deletedAt && (await db.table(part.of).get(String(obj[part.key])))) {
+          await table.put({ ...local, updatedAt: nowAfter(obj.updatedAt) });
+          continue;
+        }
+        const parts = PARTS.filter((p) => p.of === name);
+        if (isPurged(obj)) {
+          if (await hasUnseen(c, name, local, obj)) {
+            // Время — за удалением, и запись вернётся всем. Не «сейчас»: иначе она
+            // затёрла бы правку, которую после удаления сделали на третьем
+            // устройстве. Двойка — чтобы быть новее пустой ожившей (revive). Живой —
+            // и та, что лежит здесь в корзине: иначе ту же правку затёрла бы корзина.
+            if (local && !isPurged(local)) {
+              const kept = { ...local, deletedAt: null };
+              await keep(name, kept, later(later(obj.updatedAt)));
+              if (name === 'tasks') taskChanges.push({ before: undefined, after: kept });
+              // Файл мог и не уйти: часы переводили. Не дойдёт он — удалить запись смогут только здесь.
+              const missed = (r: Row) => partKind(r) === 'file' && !obj.prior?.files?.includes(r.id);
+              for (const p of parts) {
+                const rows = db.table<Row>(p.table).where(p.key).equals(obj.id).and(missed);
+                await rows.each((r) => void resend.push({ table: p.table, id: r.id, at: r.updatedAt }));
+              }
+            } else {
+              await revive(name, obj);
+              reread = true; // остальные её файлы здесь уже стёрты
+            }
+            continue;
+          }
+          gone.set(`${name}:${obj.id}`, obj);
+          for (const p of parts) await db.table(p.table).where(p.key).equals(obj.id).delete();
+        } else {
+          // Ожила: её файлы здесь стёрты, а сервер второй раз их не отдаст. Пометка
+          // есть и у той, в которую здесь уже записали, но ещё не отправили.
+          if (local?.purgedAt && !isHollow(local) && parts.length) reread = true;
+          gone.delete(`${name}:${obj.id}`);
+          if (!isHollow(obj)) delete obj.purgedAt;
+        }
         // Пишем НАПРЯМУЮ (минуя repo) — сохраняем серверный updatedAt, иначе
         // синк зациклится (repo проставил бы новый updatedAt).
         await table.put(obj);
         // Эхо — по ЛОКАЛЬНЫМ имени и id: push проверяет по ним же.
         remoteApplied.set(`${c.accountId}:${name}:${obj.id}`, obj.updatedAt);
         applied++;
-        if (name === 'tasks') taskChanges.push({ before: local, after: obj });
+        // У возвращённой (prior — от keep) напоминание снял удаливший, хотя здесь она
+        // выглядит прежней: before пуст, чтобы его поставили заново.
+        if (name === 'tasks') taskChanges.push({ before: obj.prior?.at === obj.updatedAt && !obj.deletedAt ? undefined : local, after: obj });
         if (name === 'metricLogs' && obj.metricId === 'health:weight') weightIn = true;
       }
+      if (reread) await patchSyncConfig({ reread }, c.accountId);
+      if (resend.length) await patchSyncConfig({ resend: [...((await getSyncConfig())?.resend ?? []), ...resend] }, c.accountId);
     });
   }
   for (const { before, after } of taskChanges) {
@@ -680,6 +835,33 @@ async function push(c: SyncConfig): Promise<{ pushed: number; oversized: number 
       fresh.push({ name, row });
     }
   }
+  for (const { name, row } of fresh) {
+    // Ожила своей правкой: дописали открытую заметку, сохранили открытую форму.
+    if (!row.purgedAt || isPurged(row) || isHollow(row)) continue;
+    // Часы отстают — правка оказалась «раньше» удаления, и сервер её отверг бы.
+    const at = row.updatedAt;
+    if (at < row.purgedAt) row.updatedAt = later(later(row.purgedAt));
+    delete row.purgedAt;
+    await db.transaction('rw', name, 'sync', async () => {
+      await db.table<Row>(name).where('id').equals(row.id).modify((r) => {
+        if (isPurged(r)) return;
+        delete r.purgedAt;
+        if (r.updatedAt === at) r.updatedAt = row.updatedAt;
+      });
+      if (PARTS.some((p) => p.of === name)) await patchSyncConfig({ reread: true }, c.accountId);
+    });
+  }
+  // Пустые строки удалённого навсегда — поимённо: их время раньше окна. Строку
+  // за это время изменили — едет обычным путём, по своему новому времени.
+  for (const m of c.resend ?? []) {
+    if (m.at >= from && m.at < cutoff) continue; // уже в окне
+    const row = isSynced(m.table) && (await db.table<Row>(m.table).get(m.id));
+    if (row && row.updatedAt === m.at) fresh.push({ name: m.table, row });
+  }
+  // Живые куски — раньше записи, которая на них ссылается: оборвись отправка
+  // между ними, на другом устройстве заметка стояла бы без своих фото.
+  const isChunk = (f: { name: string; row: Row }) => !f.row.deletedAt && CHUNK_TABLES.some((n) => n === f.name);
+  fresh.sort((x, y) => Number(isChunk(y)) - Number(isChunk(x)));
   // Шифруем параллельно (Promise.all), а не последовательно await в цикле —
   // не блокирует main-thread при правке задачи с большим набором изменений.
   const out: RemoteRecord[] = await Promise.all(
@@ -756,7 +938,15 @@ async function push(c: SyncConfig): Promise<{ pushed: number; oversized: number 
     });
     if (!res.ok) throw new Error(`push ${res.status}`);
   }
-  await patchSyncConfig({ lastPushAt: cutoff, oversized: heavy, ...(resend ? { healthResent: true } : {}) }, c.accountId);
+  await db.transaction('rw', db.sync, async () => {
+    // Вычёркиваем только то, что видели в начале: удалённое навсегда, пока шла
+    // отправка, ждёт следующей.
+    const left = (await getSyncConfig())?.resend?.filter((m) => !c.resend?.some((s) => s.id === m.id && s.at === m.at));
+    await patchSyncConfig(
+      { lastPushAt: cutoff, oversized: heavy, resend: left, ...(resend ? { healthResent: true } : {}) },
+      c.accountId,
+    );
+  });
   // Принятое до этой отсечки в окно отправки больше не попадёт — забываем.
   for (const [key, at] of remoteApplied) if (at < cutoff) remoteApplied.delete(key);
   return { pushed: sendable.length, oversized };
@@ -765,22 +955,31 @@ async function push(c: SyncConfig): Promise<{ pushed: number; oversized: number 
 /** Куски снимков и файлов — часть задачи или заметки, а не отдельные записи. */
 const CHUNK_TABLES: readonly SyncedTable[] = ['noteFiles', 'taskPhotos', 'taskFiles'];
 
-/** Сколько записей ждёт отправки: окно то же, что у push, и принятое с сервера
+/** Запись, которой нет на сервере, и версия, о которой речь. */
+export type Unsent = NonNullable<SyncConfig['oversized']>[number];
+
+/** Какие записи ждут отправки: окно то же, что у push, и принятое с сервера
  *  так же не в счёт. По ключам индекса — сами строки (снимки в них) не читаем. */
-export async function unsentCount(): Promise<number> {
+export async function unsentRecords(): Promise<Unsent[]> {
   const c = await getSyncConfig();
-  let n = 0;
-  for (const name of SYNCED_TABLES) {
-    if (!c || CHUNK_TABLES.includes(name)) continue;
+  if (!c) return [];
+  const out: Unsent[] = [];
+  for (const table of SYNCED_TABLES) {
+    if (CHUNK_TABLES.includes(table)) continue;
     await db
-      .table<Row>(name)
+      .table<Row>(table)
       .where('updatedAt')
       .aboveOrEqual(c.lastPushAt)
-      .eachKey((at, cursor) => {
-        if (remoteApplied.get(`${c.accountId}:${name}:${String(cursor.primaryKey)}`) !== at) n++;
+      .eachKey((key, cursor) => {
+        const at = String(key);
+        const id = String(cursor.primaryKey);
+        if (remoteApplied.get(`${c.accountId}:${table}:${id}`) !== at) out.push({ table, id, at });
       });
   }
-  return n;
+  for (const m of c.resend ?? []) {
+    if (m.at < c.lastPushAt && !CHUNK_TABLES.some((n) => n === m.table) && !out.some((r) => r.id === m.id)) out.push(m);
+  }
+  return out;
 }
 
 /** Перенести на сервере открытые id прежних версий под непрозрачные (задача 35).
@@ -830,13 +1029,23 @@ const MAX_ROUNDS = 3;
 // круга (см. requestFullResync).
 let resetPending = false;
 
-/** Курсоры сброшены, имя устройства новое — сервер отдаст всё как чужое. */
-const FULL_RESET = (): Partial<SyncConfig> => ({
+/** Прочитать историю с начала: имя устройства новое — сервер отдаст всё как
+ *  чужое. opaquePullSeq не трогаем: по нему видно, что устройство уже получало
+ *  (applyFamilyShare). */
+const REREAD = (): Partial<SyncConfig> => ({
   lastPullSeq: 0,
-  opaquePullSeq: 0,
   lastPullAt: '',
-  lastPushAt: '',
   deviceId: randomToken(12),
+  reread: undefined,
+});
+
+/** То же и на отправку. Поимённый список остаётся, хотя уедет вся база: по нему
+ *  видно, какие удаления навсегда сервер ещё не получил (revive в pullPage). */
+const FULL_RESET = (c: SyncConfig | undefined): Partial<SyncConfig> => ({
+  ...REREAD(),
+  opaquePullSeq: 0,
+  sentTo: c?.lastPushAt || c?.sentTo,
+  lastPushAt: '',
 });
 
 /** Перечитать и переотправить всё с начала: восстановление из копии, кнопка
@@ -860,7 +1069,7 @@ export async function requestFullResync(): Promise<void> {
     rerunRequested = true;
     return;
   }
-  await patchSyncConfig(FULL_RESET());
+  await patchSyncConfig(FULL_RESET(await getSyncConfig()));
   knownDeviceId = (await getSyncConfig())?.deviceId ?? '';
 }
 
@@ -906,9 +1115,10 @@ export async function runSync(opts: RunSyncOptions = {}): Promise<{
     const total = { pulled: 0, pushed: 0, skipped: 0, oversized: 0 };
     let c: SyncConfig | undefined = await ensureDeviceId(first);
     for (let round = 0; round < MAX_ROUNDS && c; round++) {
-      if (resetPending) {
+      if (resetPending || c.reread) {
+        const reset = resetPending ? FULL_RESET(c) : REREAD();
         resetPending = false;
-        await patchSyncConfig(FULL_RESET());
+        await patchSyncConfig(reset);
         c = await getSyncConfig();
         if (!c?.enabled) break;
         knownDeviceId = c.deviceId ?? '';
@@ -936,9 +1146,9 @@ export async function runSync(opts: RunSyncOptions = {}): Promise<{
       // Перенос — ПОСЛЕ приёма и отправки: всё открытое, что сервер отдал,
       // уже применено здесь, а своя история ушла под непрозрачными id.
       if (plainIds) await renamePlain(c).catch(() => {});
-      if (!rerunRequested) break;
-      rerunRequested = false;
       c = await getSyncConfig();
+      if (!rerunRequested && !c?.reread) break;
+      rerunRequested = false;
       if (!c?.enabled) break;
     }
     await patchSyncConfig({ lastSyncedAt: new Date().toISOString() });

@@ -244,8 +244,15 @@ export const EN: Record<string, string> = {
   'изменено': 'edited',
   'Загружаю прошлые сообщения…': 'Loading earlier messages…',
   'Непрочитанные': 'Unread',
-  'Не уезжает записей: {n} — слишком тяжёлые. Обычно это задача с фотографиями: часть снимков лучше положить в заметку.':
-    'Records not syncing: {n} — too heavy. Usually a task with photos: better to move some shots to a note.',
+  'Не уезжает записей: {n} — слишком тяжёлые. Они есть только на этом устройстве.':
+    'Records not syncing: {n} — too heavy. They exist only on this device.',
+  'В заметке слишком много фото: перенесите часть в другую заметку.': 'Too many photos in the note: move some to another note.',
+  'Заметка станет слишком тяжёлой': 'The note will be too heavy',
+  'С этим фото она не поместится на сервере и останется только на этом устройстве — вместе со всем, что допишете потом. Лучше вставьте фото в другую заметку.':
+    'With this photo it will not fit on the server and will stay only on this device, along with everything you add later. Better to put the photo in another note.',
+  'Не вставлять': "Don't insert",
+  'Всё равно вставить': 'Insert anyway',
+  'В задаче слишком много фото: переложите часть в заметку.': 'Too many photos in the task: move some to a note.',
   'Не добавлено фото: {n}. Задача не влезет в синхронизацию — часть снимков лучше положить в заметку':
     'Photos not added: {n}. This task would not fit sync — better to put some shots in a note',
   'Не удалось открыть данные': 'Could not open your data',
@@ -822,6 +829,9 @@ export const EN: Record<string, string> = {
   'Возвращайтесь к фокусу': 'Back to focus',
   'Восстановлено': 'Restored',
   'Удалить навсегда?': 'Delete forever?',
+  'Удалить навсегда {n}\u00A0{records}?': 'Delete {n}\u00A0{records} forever?',
+  'Очистить корзину': 'Empty trash',
+  'Содержимое исчезнет на всех ваших устройствах': 'The content will disappear from all your devices',
   'Удалено навсегда': 'Deleted forever',
   'Корзина пуста': 'Trash is empty',
   'Удалённые записи появляются здесь и хранятся до окончательного удаления.':
@@ -888,9 +898,12 @@ export const EN: Record<string, string> = {
   'Не синхронизируется с\u00A0{when}': 'Not syncing since {when}',
   'Ждёт отправки:\u00A0{n}': 'Waiting to be sent:\u00A0{n}',
   'Не уезжает записей:\u00A0{n}': 'Records not syncing:\u00A0{n}',
+  'Не отправлено': 'Not sent',
+  'Отправить сейчас': 'Send now',
   'Не синхронизируется': 'Not synced',
   'Копия: {date}': 'Backup: {date}',
   'Резервную копию ещё не делали': 'No backup made yet',
+  'Автокопия не делается': 'Automatic backup has stopped',
   'Разделы': 'Sections',
   '{n} в процессе': '{n} in progress',
   'Пора сделать резервную копию': 'Time to make a backup',
