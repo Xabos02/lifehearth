@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { captureMany, captureOne, captureRows, follow, looksLikeList } from './captureSplit';
+import { captureMany, captureOne, captureRows, follow, looksLikeList, type Mark } from './captureSplit';
 
 // Вторник, 12 января 2027. Только Date: таймеры fake-indexeddb не трогаем.
 beforeEach(() => {
@@ -59,6 +59,14 @@ describe('одно дело из текста', () => {
 
   it('из одних черточек дело тоже получается: текст не пропадает', () => {
     expect(captureOne('---').title).toBe('---');
+    expect(captureOne('\n---').title).toBe('---');
+  });
+
+  it('знак в конце сроку не мешает и в первой строке, важность отдельным словом цела', () => {
+    expect(captureOne('Собрание завтра.\nОтчёт сдать в пятницу.')).toMatchObject({ title: 'Собрание', dueDate: '2027-01-13' });
+    expect(captureOne('Завтра:\n- врач в 10')).toMatchObject({ title: 'Завтра', dueDate: '2027-01-13' });
+    expect(captureOne('завтра врач !!')).toMatchObject({ title: 'врач', dueDate: '2027-01-13', priority: 2 });
+    expect(captureOne('Купить молоко!').title).toBe('Купить молоко!');
   });
 });
 
@@ -78,6 +86,7 @@ describe('список строк', () => {
     ['[ ] Молоко'], ['- [ ] Молоко'], ['- [x] Молоко'], ['1. Молоко'], ['1.Молоко'], ['12) Молоко'], ['1️⃣ Молоко'], ['  - Молоко'],
     // «Заметки» iPhone, WhatsApp (невидимый U+2060), знак с текстовым начертанием U+FE0E.
     ['⁃\tМолоко'], ['‣ Молоко'], ['•\u2060  \u2060Молоко'], ['⬜ Молоко'], ['▪\uFE0E Молоко'], ['а) Молоко'],
+    ['1.\u2060 \u2060Молоко'], ['-Молоко'],
   ])('значок срезан: %s', (row) => {
     expect(captureMany(row).map((x) => x.title)).toEqual(['Молоко']);
   });
@@ -91,12 +100,6 @@ describe('список строк', () => {
   it('пустые строки и черта-разделитель делами не становятся', () => {
     expect(captureRows('молоко\n\n---\nхлеб\r\n***\n')).toEqual(['молоко', 'хлеб']);
     expect(captureRows('- [ ] молоко\n- [ ]\n\u200B\n…\n☑️')).toEqual(['- [ ] молоко']);
-  });
-
-  it('одинаковые строки различимы, ключ не зависит от соседей', () => {
-    const [a, b, c] = captureMany('молоко\nмолоко\nхлеб').map((x) => x.key);
-    expect(new Set([a, b, c]).size).toBe(3);
-    expect(captureMany('сыр\nмолоко\nхлеб').map((x) => x.key).slice(1)).toEqual([a, c]);
   });
 
   it('заголовок списка — не дело: «Купить:» и строка без значка над пронумерованными', () => {
@@ -118,24 +121,69 @@ describe('список строк', () => {
       ['врач', '2027-01-13', '10:00'],
       ['почта', '2027-01-12', '11:00'],
     ]);
+    expect(due('Среда, 20 января\nврач в 10\nбанк')).toEqual([
+      ['врач', '2027-01-20', '10:00'],
+      ['банк', '2027-01-20', null],
+    ]);
+    // Час есть и в заголовке, и в строке — у строки свой.
+    expect(due('Сбор завтра в 9:00:\n- доклад в 10:30\n- итоги')).toEqual([
+      ['доклад', '2027-01-13', '10:30'],
+      ['итоги', '2027-01-13', '09:00'],
+    ]);
+    expect(captureMany('Пятница:\n- йога каждый понедельник в 19\n- зал')[1].recurrence).toMatchObject({ weekdays: [1] });
+  });
+
+  it('план на несколько дней: у каждого дня свой заголовок', () => {
+    const plan = captureMany('Сегодня:\nзал\nЗавтра:\nбассейн\nврач в 9\nПокупки:\nхлеб');
+    expect(plan.filter((x) => !x.heading).map((x) => [x.title, x.dueDate, x.dueTime])).toEqual([
+      ['зал', '2027-01-12', null],
+      ['бассейн', '2027-01-13', null],
+      ['врач', '2027-01-13', '09:00'],
+      ['хлеб', null, null],
+    ]);
+    expect(looksLikeList('Сегодня:\nзал\nЗавтра:\nбассейн')).toBe(true);
   });
 });
 
 describe('правки переезжают за своей строкой', () => {
-  const key = (row: string) => captureMany(row)[0].key;
-  it('исправили букву — правка у исправленной; соседние строки ни при чём', () => {
-    expect(follow('молако\nхлеб', 'молоко\nхлеб')).toEqual({ [key('молако')]: key('молоко') });
-    expect(follow('молоко\nхлеб', 'сыр\nмолоко\nхлеб')).toEqual({});
-    expect(follow('молоко\nхлеб', 'молоко')).toEqual({});
+  const mark = (row: string): Mark => ({ row, said: '', on: false });
+  const [milk, bread] = [mark('- молоко'), mark('- хлеб')];
+  const go = (was: string, now: string, ...marks: (Mark | null)[]) => follow(was, now, marks);
+
+  it('соседние строки ни при чём: вставили, удалили, исправили', () => {
+    expect(go('- молоко\n- хлеб', '- сыр\n- молоко\n- хлеб', milk, bread)).toEqual([null, milk, bread]);
+    expect(go('- молоко\n- хлеб', '- хлеб', milk, bread)).toEqual([bread]);
+    expect(go('- малоко\n- хлеб', '- молоко\n- хлеб', milk, bread)).toEqual([milk, bread]);
+    expect(go('- молоко\n- хлеб', '- хлеб\n- молоко', milk, null)).toEqual([null, milk]);
+  });
+  it('одинаковые строки не путаются', () => {
+    expect(go('врач\nврач', 'вач\nврач', null, mark('врач'))).toEqual([null, mark('врач')]);
+    expect(go('врач\nврач', 'врач', null, mark('врач'))).toHaveLength(1);
+  });
+  it('строку стёрли и на той же букве начали другую — правка не про неё', () => {
+    let marks: (Mark | null)[] | null = [null, mark('Позвонить в сервис')];
+    let was = 'хлеб\nПозвонить в сервис';
+    const type = (now: string) => {
+      marks = follow(was, now, marks!);
+      was = now;
+    };
+    for (let n = 17; n > 0; n--) type(`хлеб\n${'Позвонить в сервис'.slice(0, n)}`);
+    for (let n = 2; n <= 18; n++) type(`хлеб\n${'Проверить счётчики'.slice(0, n)}`);
+    expect(marks).toEqual([null, null]);
+  });
+  it('общий только значок — это другая строка', () => {
+    expect(go('- [ ] хлеб\n- [ ] соль', '- [ ] врач\n- [ ] банк', mark('- [ ] хлеб'), null)).toBeNull();
   });
   it('другой текст — правок нет', () => {
-    expect(follow('Позвонить в сервис', 'Купить подарок')).toBeNull();
-    expect(follow('молоко\nхлеб', '')).toBeNull();
+    expect(go('Позвонить в сервис', 'Купить подарок', mark('Позвонить в сервис'))).toBeNull();
+    expect(go('молоко\nхлеб', '')).toBeNull();
   });
-  it('слова срока — отдельно от названия и меток: по ним видно, что в тексте написали другой день', () => {
+  it('слова срока — отдельно от названия и меток, где бы они ни стояли', () => {
     const said = (s: string) => captureMany(s)[0].said;
     expect(said('Завтра в 10 позвонить в сервис')).toBe('Завтра в 10');
     expect(said('позвонить в сервис про кран завтра в 10 #дом !!')).toBe('завтра в 10');
+    expect(said('завтра позвонить в сервис в 10')).toBe('завтра в 10');
+    expect(said('завтра позвонить в сервис про кран в 10')).toBe('завтра в 10');
     expect(said('позвонить в сервис #дом')).toBe('');
   });
 });

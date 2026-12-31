@@ -11,7 +11,7 @@ import { db } from '../../db/db';
 import { create } from '../../db/repo';
 import { scheduleReminder } from '../../lib/push';
 import type { Task } from '../../db/types';
-import { isSleeping, launchTasks, newSortOrder, newTaskSortOrder, skipTask, toggleTask } from './taskActions';
+import { isSleeping, launchTasks, newSortOrder, newTaskSortOrder, skipTask, tasksOf, toggleTask } from './taskActions';
 import { todayKey } from '../../lib/dates';
 
 const { reminderFireAt } = await vi.importActual<typeof import('../../lib/push')>('../../lib/push');
@@ -323,6 +323,17 @@ describe('newTaskSortOrder: список как на экране', () => {
     const order = await newTaskSortOrder(null, 0, false);
     expect(order).toBeGreaterThan(1000);
     expect(order).toBeLessThan(2000);
+  });
+
+  it('несколько подряд по одному списку: зазора под важной нет — перенумеровали, и порядок верный', async () => {
+    await db.tasks.bulkPut([row('h', 3, 1), row('n', 0, 1 + Number.EPSILON)] as never[]);
+    const list = await tasksOf(null);
+    for (const id of ['c', 'b', 'a']) {
+      const task = row(id, 0, await newTaskSortOrder(null, 0, false, list)) as unknown as Task;
+      await db.tasks.put(task);
+      list.push(task);
+    }
+    expect((await db.tasks.toCollection().sortBy('sortOrder')).map((x) => x.id)).toEqual(['h', 'a', 'b', 'c', 'n']);
   });
 
   it('задача удалённого проекта стоит в «Без проекта» — и учитывается', async () => {
