@@ -122,9 +122,10 @@ test('привычка возвращается из корзины с отме�
     );
     await db.workoutTemplates.put({ ...base, id: 'w1', name: 'Тренировка А', items: [], deletedAt: ts } as never);
   });
-  const card = (name: string) => page.locator('.card').filter({ hasText: name });
+  const card = (name: string) => page.getByTestId('habit-row').filter({ hasText: name });
   for (const name of ['Отжимания', 'Чтение']) {
-    await card(name).click();
+    await card(name).getByRole('link').click();
+    await page.getByRole('button', { name: 'Изменить', exact: true }).click();
     await page.getByRole('button', { name: 'Удалить', exact: true }).click();
     await expect(page.getByRole('dialog')).toHaveCount(0);
   }

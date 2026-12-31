@@ -26,9 +26,10 @@ test('дробная цель набирается с запятой и пока
   await sheet.getByRole('button', { name: 'Сохранить', exact: true }).click();
   await expect(sheet).toHaveCount(0);
 
-  const card = page.locator('.card').filter({ hasText: 'Вода' });
-  await expect(card).toContainText('2,5 л');
-  await card.click();
+  const row = page.getByTestId('habit-row').filter({ hasText: 'Вода' });
+  await expect(row).toContainText('2,5 л');
+  await row.getByRole('link').click();
+  await page.getByRole('button', { name: 'Изменить', exact: true }).click();
   await expect(page.getByPlaceholder('Например, 30')).toHaveValue('2,5');
   expect(
     await page.evaluate(async () => {
@@ -73,10 +74,10 @@ test('огонёк серии не отрывается от числа', async 
       await db.habitLogs.put({ ...base, id: `l${i}`, habitId: `h${i}`, date: todayKey(), value: 1 } as never);
     }
   });
-  const fires = page.locator('.card p svg');
+  const fires = page.getByTestId('habit-row').locator('p svg');
   await expect(fires).toHaveCount(16);
   const torn = await page.evaluate(() =>
-    [...document.querySelectorAll('.card p svg')].flatMap((svg) => {
+    [...document.querySelectorAll('[data-testid="habit-row"] p svg')].flatMap((svg) => {
       const next = svg.nextSibling;
       if (!next) return [];
       const range = document.createRange();
@@ -84,7 +85,7 @@ test('огонёк серии не отрывается от числа', async 
       range.selectNodeContents(text);
       const rect = [...range.getClientRects()].at(-1)!;
       const fire = svg.getBoundingClientRect();
-      return Math.abs(rect.top + rect.height / 2 - (fire.top + fire.height / 2)) > 8 ? [svg.closest('.card')!.textContent] : [];
+      return Math.abs(rect.top + rect.height / 2 - (fire.top + fire.height / 2)) > 8 ? [svg.closest('[data-testid="habit-row"]')!.textContent] : [];
     }),
   );
   expect(torn).toEqual([]);

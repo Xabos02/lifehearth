@@ -1,0 +1,245 @@
+import type { Page } from '@playwright/test';
+import { test, expect, openApp } from './fixtures';
+
+// Отметка за прошедший день и месяц привычки. Счёт дней и ленту серии держат
+// юниты (src/lib/habits.test.ts), здесь — то, что видно и нажимается.
+// Сегодня — среда, 27 января 2027. Часы ставятся до первого захода.
+
+interface Seed {
+  id: string;
+  name: string;
+  /** Первый и последний отмеченный день; skip — без отметки. */
+  marks?: { from: string; to: string; skip?: string[]; value?: number };
+  [key: string]: unknown;
+}
+
+async function open(page: Page, habits: Seed[], path = '/more/habits', settings = {}) {
+  await page.clock.setFixedTime(new Date('2027-01-27T09:12:00'));
+  await openApp(page, '/more/habits', settings);
+  await page.evaluate(async (habits) => {
+    const { db } = await import('/src/db/db.ts');
+    const { addDaysKey } = await import('/src/lib/dates.ts');
+    const base = { createdAt: '2026-12-01T09:00:00.000Z', updatedAt: '2026-12-01T09:00:00.000Z', deletedAt: null };
+    for (const [i, { marks, ...h }] of habits.entries()) {
+      await db.habits.put({
+        ...base, emoji: '💪', color: '#5b7cfa', schedule: { type: 'daily' }, target: null, unit: '', goalId: null, archivedAt: null, sortOrder: i, ...h,
+      } as never);
+      for (let d = marks?.from ?? '9'; marks && d <= marks.to; d = addDaysKey(d, 1)) {
+        if (!marks.skip?.includes(d)) await db.habitLogs.put({ ...base, id: h.id + d, habitId: h.id, date: d, value: marks.value ?? null } as never);
+      }
+    }
+  }, habits);
+  await page.goto(path);
+}
+
+const row = (page: Page, name: string) => page.getByTestId('habit-row').filter({ hasText: name });
+const month = (page: Page) => page.getByTestId('habit-month');
+
+/** Живые отметки привычки с этой даты: [дата, значение]. */
+const marksFrom = (page: Page, habitId: string, from: string) =>
+  page.evaluate(
+    async ({ habitId, from }) => {
+      const { db } = await import('/src/db/db.ts');
+      const logs = await db.habitLogs.where('habitId').equals(habitId).toArray();
+      return logs.filter((l) => !l.deletedAt && l.date >= from).map((l) => [l.date, l.value]).sort();
+    },
+    { habitId, from },
+  );
+
+test('вчерашний кружок в списке ставит и снимает отметку, серия пересчитывается', async ({ page }) => {
+  await open(page, [{ id: 'h1', name: 'Отжимания', marks: { from: '2027-01-10', to: '2027-01-25' } }]);
+  const habit = row(page, 'Отжимания');
+  await expect(habit).toContainText('рекорд 16');
+  await expect(habit.locator('.lucide-fa-fire')).toHaveCount(0);
+
+  await habit.getByRole('button', { name: 'Отжимания, Вчера, Выполнить' }).click();
+  await expect(habit).toContainText('17 · рекорд 17');
+  expect(await marksFrom(page, 'h1', '2027-01-26')).toEqual([['2027-01-26', null]]);
+
+  await habit.getByRole('button', { name: 'Отжимания, Вчера, Снять отметку' }).click();
+  await expect(habit).not.toContainText('рекорд 17');
+  expect(await marksFrom(page, 'h1', '2027-01-26')).toEqual([]);
+});
+
+test('у счётчика кружок прошедшего дня спрашивает число за тот день', async ({ page }) => {
+  await open(page, [{ id: 'h1', name: 'Вода', target: 8, unit: 'стаканов', marks: { from: '2027-01-20', to: '2027-01-24', value: 6 } }]);
+  await row(page, 'Вода').getByRole('button', { name: 'Вода, 24 января, 6 из 8 стаканов, Ввести значение' }).click();
+  const sheet = page.getByRole('dialog');
+  await expect(sheet).toContainText('Воскресенье, 24 января');
+  await sheet.getByLabel('Сколько было (стаканов)').fill('8');
+  await sheet.getByRole('button', { name: 'Сохранить', exact: true }).click();
+  await expect(sheet).toHaveCount(0);
+  await expect(row(page, 'Вода').getByRole('button', { name: /24 января, 8 из 8 стаканов/ })).toHaveText('8');
+  expect(await marksFrom(page, 'h1', '2027-01-24')).toEqual([['2027-01-24', 8]]);
+});
+
+test('месяц: счёт дней, отметка старого дня; заморозка, не по плану и до начала — не нажимаются', async ({ page }) => {
+  await open(page, [
+    {
+      id: 'h1', name: 'Зарядка', schedule: { type: 'weekdays', weekdays: [1, 2, 3, 4, 5, 6] },
+      createdAt: '2026-12-28T09:00:00.000Z',
+      frozenRanges: [{ from: '2027-01-13', to: '2027-01-16', origin: 'manual' }],
+      marks: { from: '2026-12-28', to: '2027-01-26', skip: ['2027-01-03', '2027-01-08', '2027-01-10', '2027-01-13', '2027-01-14', '2027-01-15', '2027-01-16', '2027-01-17', '2027-01-24'] },
+    },
+  ]);
+  await row(page, 'Зарядка').getByRole('link').click();
+  await expect(page.getByRole('heading', { name: 'Зарядка' })).toBeVisible();
+  await expect(page.locator('#root')).toContainText('в серии заморозка 4 дня');
+
+  // Январь без воскресений, заморозки и ещё не прошедшего сегодня.
+  await expect(month(page)).toContainText('17 из 18 дней');
+  await month(page).getByRole('button', { name: 'Пятница, 8 января, Выполнить' }).click();
+  await expect(month(page)).toContainText('18 из 18 дней');
+  expect(await marksFrom(page, 'h1', '2027-01-08')).toContainEqual(['2027-01-08', null]);
+
+  const still = (name: string) => month(page).getByRole('img', { name, exact: true });
+  await expect(still('Воскресенье, 24 января, Не по плану')).toBeVisible();
+  await expect(still('Четверг, 14 января, Заморозка')).toBeVisible();
+  await expect(still('Четверг, 28 января')).toBeVisible();
+
+  await expect(month(page).getByRole('button', { name: 'Следующий месяц' })).toBeHidden();
+  await month(page).getByRole('button', { name: 'Предыдущий месяц' }).click();
+  await expect(month(page)).toContainText('Декабрь 2026');
+  await expect(month(page)).toContainText('4 из 4 дней');
+  await expect(still('Суббота, 26 декабря, Привычки ещё не было')).toBeVisible();
+  await expect(month(page).getByRole('button', { name: 'Предыдущий месяц' })).toBeHidden();
+});
+
+test('неизвестный адрес, архив и удаление: архивную только смотрят, после удаления — список', async ({ page }) => {
+  await open(page, [{ id: 'h1', name: 'Отжимания', marks: { from: '2027-01-20', to: '2027-01-25' } }, { id: 'h2', name: 'Чтение' }], '/more/habits?id=net');
+  await expect(page).toHaveURL(/\/more\/habits$/);
+
+  await row(page, 'Отжимания').getByRole('link').click();
+  await page.getByRole('button', { name: 'Изменить', exact: true }).click();
+  await page.getByRole('dialog').getByRole('button', { name: /архив/i }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(month(page).getByRole('img', { name: 'Понедельник, 25 января, Сделано' })).toBeVisible();
+  await expect(month(page).getByRole('button', { name: /января/ })).toHaveCount(0);
+  // Месяцы архивной кончаются днём архива: дни после него — не пропуски.
+  await page.clock.setFixedTime(new Date('2027-03-20T09:12:00'));
+  await page.reload();
+  await expect(month(page)).toContainText('Январь 2027');
+  await expect(month(page)).toContainText('6 из 26 дней');
+  await expect(month(page).getByRole('img', { name: /Сегодня/ })).toHaveCount(0);
+
+  await page.getByRole('button', { name: 'Изменить', exact: true }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Удалить', exact: true }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(page).toHaveURL(/\/more\/habits$/);
+  await expect(row(page, 'Чтение')).toBeVisible();
+  await expect(row(page, 'Отжимания')).toHaveCount(0);
+});
+
+const MANY = Array.from({ length: 9 }, (_, i): Seed => ({ id: `h${i}`, name: `Привычка ${i}`, marks: { from: '2027-01-21', to: '2027-01-24' } }));
+
+// Раздел в нижнем меню — корень: шапка без «Назад» и ниже ростом.
+for (const [width, where, settings] of [
+  [320, 'из «Ещё»', {}],
+  [375, 'из «Ещё»', {}],
+  [375, 'в нижнем меню', { navConfig: { bottom: ['habits', 'tasks', 'notes', 'family'] } }],
+] as const) {
+  test(`дни недели держатся под шапкой, экран не шире телефона — ${width}, раздел ${where}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 640 });
+    await open(page, MANY, '/more/habits', settings);
+    await expect(row(page, 'Привычка 8')).toBeVisible();
+    await page.locator('#app-scroll').evaluate((el) => el.scrollTo(0, 400));
+    const at = await page.evaluate(() => ({
+      days: document.querySelector('[data-testid="habit-days"]')!.getBoundingClientRect().top,
+      header: document.querySelector('#app-scroll header')!.getBoundingClientRect().bottom,
+      wide: document.documentElement.scrollWidth,
+    }));
+    // Внахлёст до двух пикселей: щель показала бы проезжающие строки.
+    expect(at.days).toBeLessThanOrEqual(at.header);
+    expect(at.days).toBeGreaterThan(at.header - 2);
+    expect(at.wide).toBeLessThanOrEqual(width);
+
+    // Экран привычки открывается сверху, а не с места, где стоял список.
+    await row(page, 'Привычка 5').getByRole('link').click();
+    await expect(month(page)).toBeVisible();
+    expect(await page.locator('#app-scroll').evaluate((el) => el.scrollTop)).toBe(0);
+  });
+}
+
+test('кружки в списке и дни месяца нажимаются на 44 точки', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 800 });
+  await open(page, MANY.slice(0, 3));
+  // poll: экран въезжает сбоку, и во время въезда крайние кнопки за краем.
+  const missed = (selector: string, reach = 21) =>
+    page.evaluate(({ selector, reach }) => {
+      const buttons = [...document.querySelectorAll<HTMLElement>(selector)];
+      return {
+        count: buttons.length,
+        missed: buttons
+          .filter((b) => {
+            const r = b.getBoundingClientRect();
+            const [x, y] = [r.x + r.width / 2, r.y + r.height / 2];
+            // 21, а не 22: дробный край зоны браузер округляет до точки.
+            return [[-reach, 0], [reach, 0], [0, -reach], [0, reach]].some(([dx, dy]) => document.elementFromPoint(x + dx, y + dy)?.closest('button') !== b);
+          })
+          .map((b) => b.getAttribute('aria-label')),
+      };
+    }, { selector, reach });
+  await expect(row(page, 'Привычка 2')).toBeVisible();
+  await expect.poll(() => missed('[data-testid="habit-row"] button')).toEqual({ count: 21, missed: [] });
+  await row(page, 'Привычка 0').getByRole('link').click();
+  await expect(month(page)).toBeVisible();
+  await expect.poll(() => missed('[data-testid="habit-month"] .grid button')).toEqual({ count: 27, missed: [] });
+
+  // На 320 ячейка уже 44, но сам кружок (36) целиком свой, а не соседний.
+  await page.setViewportSize({ width: 320, height: 800 });
+  await expect.poll(() => missed('[data-testid="habit-month"] .grid button', 17)).toEqual({ count: 27, missed: [] });
+});
+
+// Лента серии — цвет привычки поверх карточки: числа на ней ≥4.5, снежинка и
+// кольца ≥3. Чёрный и белый — края палитры.
+for (const color of ['#000000', '#ffffff', '#fbbf24']) {
+  test(`месяц читается у привычки цвета ${color}`, async ({ page }) => {
+    await open(
+      page,
+      [
+        {
+          id: 'h1', name: 'Зарядка', color, schedule: { type: 'weekdays', weekdays: [1, 2, 3, 4, 5, 6] },
+          frozenRanges: [{ from: '2027-01-13', to: '2027-01-13', origin: 'manual' }],
+          marks: { from: '2027-01-11', to: '2027-01-26', skip: ['2027-01-13', '2027-01-17', '2027-01-24', '2027-01-25'] },
+        },
+      ],
+      '/more/habits?id=h1',
+    );
+    await expect(month(page)).toBeVisible();
+    const weak = await page.evaluate(() => {
+      const canvas = document.createElement('canvas').getContext('2d', { willReadFrequently: true })!;
+      const lum = (layers: Array<[string, number]>) => {
+        canvas.clearRect(0, 0, 1, 1);
+        for (const [css, alpha] of layers) {
+          canvas.globalAlpha = alpha;
+          canvas.fillStyle = css;
+          canvas.fillRect(0, 0, 1, 1);
+        }
+        const [r, g, b] = [...canvas.getImageData(0, 0, 1, 1).data].map((v) => (v / 255 <= 0.04045 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4));
+        return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+      };
+      const ratio = (a: number, b: number) => (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+      const bad: string[] = [];
+      for (const theme of ['dark', 'light']) {
+        document.documentElement.classList.toggle('light', theme === 'light');
+        const card: [string, number] = [getComputedStyle(document.querySelector('[data-testid="habit-month"]')!).backgroundColor, 1];
+        const day = (name: string) => document.querySelector<HTMLElement>(`[aria-label*="${name}"]`)!;
+        const band = getComputedStyle(day('17 января').querySelector('span.absolute')!);
+        const under: Array<[string, number]> = [card, [band.backgroundColor, Number(band.opacity)]];
+        const need = (what: string, css: string, back: Array<[string, number]>, min: number) => {
+          const r = ratio(lum([...back, [css, 1]]), lum(back));
+          if (r < min) bad.push(`${theme}: ${what} — ${r.toFixed(2)}`);
+        };
+        const face = (name: string) => day(name).querySelector<HTMLElement>('.rounded-full')!;
+        need('число на ленте', getComputedStyle(face('17 января')).color, under, 4.5);
+        need('число в кружке', getComputedStyle(face('12 января')).color, [card, [getComputedStyle(face('12 января')).backgroundColor, 1]], 4.5);
+        need('снежинка', getComputedStyle(day('13 января').querySelector('svg')!).color, under, 3);
+        need('кольцо пропуска', getComputedStyle(face('25 января')).borderTopColor, [card], 3);
+        need('сделано против пустого', getComputedStyle(face('12 января')).backgroundColor, [card], 3);
+        need('кольцо сегодня', getComputedStyle(face('27 января')).borderTopColor, [card], 3);
+      }
+      return bad;
+    });
+    expect(weak).toEqual([]);
+  });
+}

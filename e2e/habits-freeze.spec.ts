@@ -70,13 +70,14 @@ function toggleFor(page: Page, label: string) {
   return page.getByRole('button', { name: new RegExp(`(Выключить|Включить) раздел ${label}$`) });
 }
 
-/** Карточка привычки в списке /more/habits, найденная по названию. */
+/** Строка привычки в списке /more/habits, найденная по названию. */
 function habitCard(page: Page, name: string) {
-  return page.locator('.card').filter({ hasText: name });
+  return page.getByTestId('habit-row').filter({ hasText: name });
 }
 
 async function openHabitSheet(page: Page, name: string) {
-  await habitCard(page, name).click();
+  await habitCard(page, name).getByRole('link').click();
+  await page.getByRole('button', { name: 'Изменить', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Привычка' })).toBeVisible();
 }
 
@@ -132,19 +133,20 @@ test('серия переживает заморозку и разморозку
   const card = habitCard(page, 'Отжимания');
   // Серия — значок огня (Font Awesome, как в макете Abacus) и число.
   await expect(card.locator('.lucide-fa-fire')).toBeVisible();
-  await expect(card).toContainText('· 2');
+  await expect(card).toContainText('2 · рекорд 2');
 
   // Заморозить...
   await openHabitSheet(page, 'Отжимания');
   await page.getByRole('button', { name: 'Заморозить' }).click();
-  await expect(habitCard(page, 'Отжимания').getByText(/Заморожена с/)).toBeVisible();
+  await expect(page.getByText(/Заморожена с/)).toBeVisible();
 
   // ...и тут же разморозить — интервал схлопывается (замёрз и оттаял в один
   // день), следа не остаётся, серия по-прежнему видна, а не сгорела до 0.
-  await openHabitSheet(page, 'Отжимания');
+  await page.getByRole('button', { name: 'Изменить', exact: true }).click();
   await page.getByRole('button', { name: 'Разморозить' }).click();
+  await page.getByRole('link', { name: /Привычки/ }).click();
   await expect(habitCard(page, 'Отжимания').locator('.lucide-fa-fire')).toBeVisible();
-  await expect(habitCard(page, 'Отжимания')).toContainText('· 2');
+  await expect(habitCard(page, 'Отжимания')).toContainText('2 · рекорд 2');
 });
 
 test('выключение раздела «Привычки» замораживает все разом, включение снимает только эти', async ({
