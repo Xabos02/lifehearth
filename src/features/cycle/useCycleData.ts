@@ -10,12 +10,10 @@ import { DEFAULT_CYCLE_SETTINGS } from '../../lib/cycle/cycleRepo';
 import { cycleDayFor } from '../../lib/cycle/derive';
 import { detectAnomalies, type Anomaly } from '../../lib/cycle/anomalies';
 import {
-  estimateOvulation,
-  fertilityMap,
+  fertileDays,
   predictNextPeriod,
   type CyclePredictionResult,
-  type FertileDay,
-  type OvulationEstimate,
+  type FertileLevel,
 } from '../../lib/cycle/predict';
 import { forecastStats, predictionAccuracy, type Accuracy, type CycleStats } from '../../lib/cycle/stats';
 
@@ -29,8 +27,9 @@ export interface CycleData {
   today: string;
   currentDay?: number;
   prediction: CyclePredictionResult;
-  ovulation: OvulationEstimate;
-  fertile: Map<string, number>;
+  /** Включены и прогноз, и «Фертильные дни»: без прогноза показывать нечего. */
+  showFertile: boolean;
+  fertile: Map<string, FertileLevel>;
   /** По той же выборке, что и прогноз (forecastStats). */
   stats: CycleStats;
   /** Начала циклов, по которым посчитаны stats и прогноз (последние 12 годных). */
@@ -73,17 +72,7 @@ export function useCycleData(): CycleData {
 
     const prediction = predictNextPeriod({ cycles: cycleList, episodes: episodeList, today });
     const { stats, counted, eligible } = forecastStats(cycleList, episodeList);
-    // Овуляция и фертильность считаются всегда, но показываются только там, где
-    // их включили: скрывать данные на уровне отрисовки надёжнее, чем не считать,
-    // — иначе включение настройки потребовало бы пересчёта в другом месте.
-    const ovulation = estimateOvulation(prediction);
-    const fertile = new Map<string, number>();
-    if (settings.fertilityDisplay !== 'off') {
-      const from = prediction.fromCycleStart ?? today;
-      for (const d of fertilityMap(ovulation, from, 60) as FertileDay[]) {
-        if (d.probability > 0.01) fertile.set(d.date, d.probability);
-      }
-    }
+    const showFertile = settings.predictionsEnabled && settings.fertilityDisplay !== 'off';
 
     return {
       loading,
@@ -94,8 +83,10 @@ export function useCycleData(): CycleData {
       today,
       currentDay: cycleDayFor(today, cycleList, episodeList),
       prediction,
-      ovulation,
-      fertile,
+      showFertile,
+      fertile: showFertile
+        ? fertileDays(prediction, new Set(dayList.filter((d) => d.isBleedingDay).map((d) => d.date)))
+        : new Map(),
       stats,
       counted,
       eligible,

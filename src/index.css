@@ -72,6 +72,9 @@
   --color-success: var(--app-success);
   --color-warning: var(--app-warning);
   --color-frost: var(--app-frost);
+  --color-cycle-period: var(--cycle-period);
+  --color-cycle-period-dim: var(--cycle-period-dim);
+  --color-cycle-fertile: var(--cycle-fertile);
   /* Заливки — отдельно от текстовых токенов. См. комментарий у палитры. */
   --color-accent-fill: var(--app-accent-fill);
   --color-accent-2-fill: var(--app-accent-2-fill);
@@ -211,6 +214,14 @@
   --cc-accent: oklch(0.672 0.131 38.8);
   --cc-accent-2: oklch(0.770 0.101 43.6);
   --cc-code-bg: oklch(0.159 0 0);
+  /* «Женские дни» — свои цвета (PROTOCOL §1.4). Менструация — терракота, а не
+     danger: его подложка в светлой теме выходила бледно-розовой (#f5d9df), и
+     «идёт менструация» не тревога. Фертильные дни — зелёный, выбор владельца
+     01.01.2027 (канва design/cycle-fertile, вариант А). Зелёное легко прочитать
+     как «можно», поэтому строка «для предохранения не подходит» обязательна. */
+  --cycle-period: oklch(0.72 0.14 42);
+  --cycle-period-dim: oklch(0.72 0.14 42 / 0.16);
+  --cycle-fertile: var(--app-success);
   /* Смысловые — значения DESIGN.md «Ember Gold». */
   --app-danger: #ef6b73;
   --app-success: #4cd49b;
@@ -288,6 +299,10 @@
   --app-accent-2: oklch(0.56 0.18 292);
   /* Тёплый акцент «Фокуса» — тоже текст на трёх поверхностях. */
   --focus-accent: oklch(0.553 0.225 27);
+  /* Подложка — отдельным песочным цветом: терракота с прозрачностью на белом
+     снова уходит в розовый. */
+  --cycle-period: oklch(0.47 0.13 42);
+  --cycle-period-dim: oklch(0.915 0.04 62);
   --focus-accent-2: oklch(0.72 0.17 52);
   /* Светлая тема: этими цветами набран ТЕКСТ, и лежит он на трёх разных
      поверхностях — bg, surface, surface-2. Мерить по одной белой оказалось
