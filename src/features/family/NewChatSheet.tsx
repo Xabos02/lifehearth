@@ -228,7 +228,7 @@ export function NewChatSheet({
           </Button>
         }
       >
-        <p className="mb-2 text-sm leading-normal text-lh-text-secondary">
+        <p className="mb-2 text-sm leading-normal text-lh-text-secondary wrap-anywhere">
           {namesake
             ? t('Если это тот же человек — откройте его чат. Если другой — начните новый.')
             : t('Человек мог назваться здесь иначе, чем «{name}». Если это он — откройте его чат.', { name: ask?.name ?? '' })}

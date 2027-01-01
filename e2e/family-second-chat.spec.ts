@@ -141,9 +141,21 @@ test.describe('второй личный чат с тем же человеко�
     await openNew(page);
     const was = await chatCount(page);
     await page.getByRole('button', { name: /Папа.*Начать чат/ }).click();
-    await ask(page).getByRole('button', { name: 'Начать новый чат' }).click();
+    await ask(page).getByRole('button', { name: 'Начать новый чат' }).dblclick(); // второе касание второй чат не заводит
     await expect(page.getByRole('heading', { name: 'Пригласить в личный чат' })).toBeVisible();
     expect(await chatCount(page)).toBe(was + 1);
+  });
+
+  test('длинное имя без пробелов не распирает вопрос вбок', async ({ page }) => {
+    await page.evaluate(async () => {
+      const { db } = await import('/src/db/db.ts');
+      await db.familyMembers.update('dad', { displayName: 'ОченьДлинноеИмяБезПробеловКотороеНеРвётся' });
+    });
+    await page.setViewportSize({ width: 320, height: 568 });
+    await openNew(page);
+    await page.getByRole('button', { name: /ОченьДлинное.*Начать чат/ }).click();
+    await expect(ask(page)).toBeVisible();
+    expect(await ask(page).evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
   });
 
   test('«Пригласить по QR» с именем, с которым чат уже есть, — тоже вопрос; закрыли — ничего не создано, имя на месте', async ({ page }) => {

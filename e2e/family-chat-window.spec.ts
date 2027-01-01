@@ -116,54 +116,109 @@ test('подъём уходит глубже предела чтения из б
     .toBe(true);
 });
 
-// Окно ленты — 60 последних: пришло новое — ушло самое старое, и длина списка
-// не меняется. Докрутка к низу следила за длиной и в такой переписке молчала:
-// низ высокого сообщения оставался под полем ввода.
+// Докрутка к новому: человек стоял у низа — видит пришедшее, не трогая ленту.
+// Переписка 300 длиннее окна ленты (60): пришло новое — ушло самое старое, и
+// число сообщений на экране не меняется. 20 — короче окна.
+const feed = (page: Page) => page.locator('[class*="overscroll-contain"]').first();
+const below = (page: Page) => feed(page).evaluate((el) => Math.round(el.scrollHeight - el.scrollTop - el.clientHeight));
+const atBottom = (page: Page) => expect.poll(() => below(page)).toBeLessThanOrEqual(1);
+
+async function openChat(page: Page, count: number) {
+  await openApp(page, '/more/family', { seenHints: ['chat-gestures'] });
+  await seedChat(page, count);
+  await expect(page.getByText(`Сообщение ${count - 1}`, { exact: true })).toBeVisible();
+  await atBottom(page);
+}
+
+/** Записать сообщения одной пачкой; seq null — моё ещё отправляется. */
+const put = (page: Page, rows: { id: string; seq: number | null; from: 'me' | 'p1'; text?: string; image?: string }[]) =>
+  page.evaluate(async (rows) => {
+    const { db } = await import('/src/db/db.ts');
+    await db.familyMessages.bulkPut(
+      rows.map((m) => ({
+        clientMsgId: m.id, familyId: 'f1', seq: m.seq, senderMemberId: m.from, text: m.text ?? '', image: m.image,
+        createdAt: new Date().toISOString(), deliveryState: m.seq === null ? 'pending' : 'sent',
+      })) as never[],
+    );
+  }, rows);
+
+const tall = Array.from({ length: 9 }, (_, i) => `строка ${i + 1}`).join('\n');
+
 for (const count of [20, 300]) {
   for (const own of [true, false]) {
     test(`высокое новое сообщение видно до конца: в переписке ${count}, ${own ? 'своё' : 'чужое'}`, async ({ page }) => {
-      await openApp(page, '/more/family', { seenHints: ['chat-gestures'] });
-      await seedChat(page, count);
-      await expect(page.getByText(`Сообщение ${count - 1}`)).toBeVisible();
-      const lane = page.locator('[class*="overscroll-contain"]').first();
-      const below = () => lane.evaluate((el) => Math.round(el.scrollHeight - el.scrollTop - el.clientHeight));
-      await expect.poll(below).toBeLessThanOrEqual(1);
-      await page.evaluate(
-        async ({ count, own }) => {
-          const { db } = await import('/src/db/db.ts');
-          await db.familyMessages.put({
-            clientMsgId: 'tall', familyId: 'f1', seq: count + 1, senderMemberId: own ? 'me' : 'p1',
-            text: Array.from({ length: 9 }, (_, i) => `строка ${i + 1}`).join('\n'),
-            createdAt: new Date().toISOString(), deliveryState: 'sent',
-          } as never);
-        },
-        { count, own },
-      );
+      await openChat(page, count);
+      await put(page, [{ id: 'tall', seq: count + 1, from: own ? 'me' : 'p1', text: tall }]);
       await expect(page.getByText(/строка 9/)).toBeVisible();
-      await expect.poll(below).toBeLessThanOrEqual(1);
+      await atBottom(page);
     });
   }
+
+  test(`моё ещё отправляется, а чужие приходят перед ним — лента идёт за ними: в переписке ${count}`, async ({ page }) => {
+    await openChat(page, count);
+    await put(page, [{ id: 'mine', seq: null, from: 'me', text: 'моё, отправляется' }]);
+    await expect(page.getByText('моё, отправляется')).toBeVisible();
+    await atBottom(page);
+    for (const k of [1, 2, 3]) {
+      await put(page, [{ id: `his${k}`, seq: count + k, from: 'p1', text: `ответ ${k}\n${tall}` }]);
+      await expect(page.getByText(new RegExp(`ответ ${k}`))).toBeVisible();
+      await atBottom(page);
+    }
+  });
 }
 
+test('новое фото видно целиком: низ уезжает, когда оно раскрылось', async ({ page }) => {
+  await openChat(page, 300);
+  for (const k of [1, 2, 3]) {
+    const image = await page.evaluate(() => {
+      const c = document.createElement('canvas');
+      [c.width, c.height] = [900, 1200];
+      c.getContext('2d')!.fillRect(0, 0, 900, 1200);
+      return c.toDataURL('image/jpeg');
+    });
+    await put(page, [{ id: `ph${k}`, seq: 300 + k, from: k % 2 ? 'me' : 'p1', image }]);
+    const photo = page.locator(`[data-msg-id="ph${k}"] img`);
+    await expect.poll(async () => (await photo.boundingBox())?.height ?? 0).toBeGreaterThan(200);
+    await atBottom(page);
+  }
+});
+
+test('пришло больше экрана разом — лента встаёт на первое новое, а не мимо него', async ({ page }) => {
+  await openChat(page, 300);
+  await put(page, Array.from({ length: 15 }, (_, i) => ({ id: `n${i}`, seq: 301 + i, from: 'p1' as const, text: `Новое ${i}\nвторая строка` })));
+  const first = page.locator('[data-msg-id="n0"]');
+  await expect.poll(async () => {
+    const [m, box] = [await first.boundingBox(), (await feed(page).boundingBox())!];
+    return m ? Math.abs(m.y - box.y - 56) : Infinity; // 56 — место под метку «Непрочитанные»
+  }).toBeLessThanOrEqual(1);
+  expect(await below(page)).toBeGreaterThan(300);
+});
+
+test('клавиатура закрылась, и человек снова у низа — новое сообщение видно', async ({ page }) => {
+  await openChat(page, 20);
+  const { width, height } = page.viewportSize()!;
+  await page.setViewportSize({ width, height: height - 300 });
+  await atBottom(page);
+  await feed(page).evaluate((el) => { el.scrollTop -= 330; });
+  await expect.poll(() => below(page)).toBeGreaterThan(300);
+  await page.waitForTimeout(300); // кадр на событие прокрутки: лента узнала, что низ ушёл
+  await page.setViewportSize({ width, height });
+  await expect.poll(() => below(page)).toBeLessThan(120);
+  await put(page, [{ id: 'new', seq: 21, from: 'p1', text: tall }]);
+  await expect(page.getByText(/строка 9/)).toBeVisible();
+  await atBottom(page);
+});
+
 test('листаешь старое — новое сообщение ленту не двигает', async ({ page }) => {
-  await openApp(page, '/more/family', { seenHints: ['chat-gestures'] });
-  await seedChat(page, 300);
-  await expect(page.getByText('Сообщение 299')).toBeVisible();
-  const lane = page.locator('[class*="overscroll-contain"]').first();
-  await lane.evaluate((el) => {
+  await openChat(page, 300);
+  await feed(page).evaluate((el) => {
     el.scrollTop = el.scrollHeight - el.clientHeight - 900;
   });
   const seen = page.getByText('Сообщение 280', { exact: true });
   const y = async () => Math.round((await seen.boundingBox())!.y);
   await page.waitForTimeout(300); // кадр на событие прокрутки: лента должна узнать, что низ ушёл
   const was = await y();
-  await page.evaluate(async () => {
-    const { db } = await import('/src/db/db.ts');
-    await db.familyMessages.put({
-      clientMsgId: 'tall', familyId: 'f1', seq: 301, senderMemberId: 'p1', text: 'новое\n'.repeat(9),
-      createdAt: new Date().toISOString(), deliveryState: 'sent',
-    } as never);
-  });
+  await put(page, [{ id: 'tall', seq: 301, from: 'p1', text: 'новое\n'.repeat(9) }]);
   await expect(page.getByText(/^новое/)).toHaveCount(1);
   await page.waitForTimeout(300);
   expect(Math.abs((await y()) - was)).toBeLessThanOrEqual(1);
