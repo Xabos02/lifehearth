@@ -85,12 +85,14 @@ export async function sessionMates(w: Workout): Promise<Workout[]> {
 export async function addWorkoutSession(items: WorkoutDraft[]): Promise<Workout[]> {
   const groupId = items.length > 1 ? uid() : null;
   // Порядок ввода — в createdAt, по миллисекунде на вид: с одной меткой на
-  // всех список дня ставил виды занятия по случайному id.
+  // всех список дня ставил виды занятия по случайному id. updatedAt — одна:
+  // у второго вида она была на миллисекунду впереди часов, и «Отменить» у
+  // ассистента принимала его за правку человека (editedSince).
   const t0 = Date.now();
-  const rows: Workout[] = items.map((draft, i) => {
-    const ts = new Date(t0 + i).toISOString();
-    return { ...draft, groupId, id: uid(), createdAt: ts, updatedAt: ts, deletedAt: null };
-  });
+  const updatedAt = new Date(t0).toISOString();
+  const rows: Workout[] = items.map((draft, i) => (
+    { ...draft, groupId, id: uid(), createdAt: new Date(t0 + i).toISOString(), updatedAt, deletedAt: null }
+  ));
   await db.transaction('rw', db.workouts, async () => {
     await db.workouts.bulkAdd(rows);
   });
