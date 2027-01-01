@@ -13,7 +13,7 @@ import { Button } from '../../components/ui/Button';
 import { SegmentedControl } from '../../components/ui/SegmentedControl';
 import { toneFill } from '../../lib/colors';
 import { formatDueDate, todayKey } from '../../lib/dates';
-import { toggleFamilyTask, reorderFamilyTasks } from '../../lib/family/familyRepo';
+import { openFamilyTasks, toggleFamilyTask, reorderFamilyTasks } from '../../lib/family/familyRepo';
 import { FamilyTaskSheet } from './FamilyTaskSheet';
 import { MemberAvatar, GroupAvatar } from './MemberAvatar';
 import { getFamilyConfig } from '../../lib/family/familyState';
@@ -49,10 +49,7 @@ export function FamilyTasksTab({ familyId }: { familyId: string }) {
   const [filter, setFilter] = useState<'all' | 'mine' | 'byMe'>('all');
 
   const tasks = useMemo(() => (tasksRaw ?? []).filter((task) => !task.deletedAt), [tasksRaw]);
-  const activeSorted = useMemo(
-    () => tasks.filter((task) => !task.completedAt).sort((a, b) => b.sortOrder - a.sortOrder),
-    [tasks],
-  );
+  const activeSorted = useMemo(() => openFamilyTasks(tasks), [tasks]);
   const completed = useMemo(
     () => tasks.filter((task) => task.completedAt).sort((a, b) => (b.completedAt ?? '').localeCompare(a.completedAt ?? '')),
     [tasks],

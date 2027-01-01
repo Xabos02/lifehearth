@@ -84,6 +84,7 @@ const EN_PLURALS: Record<string, [string, string]> = {
   отметок: ['entry', 'entries'],
   участников: ['member', 'members'],
   активных: ['active', 'active'],
+  'активных задач': ['active task', 'active tasks'],
   непрочитанных: ['unread', 'unread'],
   фото: ['photo', 'photos'],
   пунктов: ['item', 'items'],

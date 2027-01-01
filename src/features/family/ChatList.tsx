@@ -171,6 +171,7 @@ export function ChatList({ configs }: { configs: FamilyConfig[] }) {
               preview={preview(c, true)}
               when={when(c)}
               unread={sums[c.familyId]?.unread ?? 0}
+              tasks={c.groupDeletedAt || c.removedAt ? 0 : sums[c.familyId]?.tasks}
               onOpen={() => navigate(chatPath(c.familyId))}
             />
           );
@@ -225,6 +226,7 @@ function ChatRow({
   preview,
   when,
   unread,
+  tasks = 0,
   divider = false,
   onOpen,
 }: {
@@ -234,6 +236,8 @@ function ChatRow({
   preview: ReactNode;
   when?: string;
   unread: number;
+  /** Открытые задачи личного чата: у группы их показывает строка «Общие задачи». */
+  tasks?: number;
   /** Разделитель от начала текста, а не от края — как в мессенджерах. */
   divider?: boolean;
   onOpen: () => void;
@@ -257,6 +261,15 @@ function ChatRow({
           <span className="flex min-w-0 flex-1 items-center gap-1.5 text-sm text-lh-text-secondary">
             {typeof preview === 'string' ? <span className="truncate">{preview}</span> : preview}
           </span>
+          {tasks > 0 && (
+            <span
+              aria-label={tPlur(tasks, ['активная задача', 'активные задачи', 'активных задач'])}
+              className="flex shrink-0 items-center gap-1 rounded-full bg-lh-accent-dim px-2 py-0.5 text-xs font-semibold text-lh-accent tabular-nums"
+            >
+              <TasksIcon size={ICON.inline} />
+              {tasks}
+            </span>
+          )}
           {unread > 0 && (
             <span
               aria-label={tPlur(unread, ['непрочитанное', 'непрочитанных', 'непрочитанных'])}
