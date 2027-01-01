@@ -474,7 +474,6 @@ export const EN: Record<string, string> = {
   'в серии заморозка': 'includes a freeze of',
   'рекорд': 'best',
   '{days} подряд': '{days} in a row',
-  'Сделано': 'Done',
   'Меньше цели': 'Below target',
   'Нет отметки': 'No entry',
   'Заморозка': 'Frozen',

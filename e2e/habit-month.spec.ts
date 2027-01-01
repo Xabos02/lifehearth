@@ -199,7 +199,8 @@ for (const [width, where, settings] of [
 
 test('кружки в списке и дни месяца нажимаются на 44 точки', async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 800 });
-  await open(page, MANY.slice(0, 3));
+  // Последняя — счётчик: у него нет накладки со щелчком, зону держит сам кружок.
+  await open(page, [...MANY.slice(0, 2), { ...MANY[2], target: 8 }]);
   // poll: экран въезжает сбоку, и во время въезда крайние кнопки за краем.
   const missed = (selector: string, reach = 21) =>
     page.evaluate(({ selector, reach }) => {
