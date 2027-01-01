@@ -141,6 +141,8 @@ test.describe('второй личный чат с тем же человеко�
     await openNew(page);
     const was = await chatCount(page);
     await page.getByRole('button', { name: /Папа.*Начать чат/ }).click();
+    await expect(ask(page)).toBeVisible();
+    await page.waitForTimeout(600); // сразу после вопроса кнопка касаний не принимает
     await ask(page).getByRole('button', { name: 'Начать новый чат' }).dblclick(); // второе касание второй чат не заводит
     await expect(page.getByRole('heading', { name: 'Пригласить в личный чат' })).toBeVisible();
     expect(await chatCount(page)).toBe(was + 1);
@@ -179,6 +181,25 @@ test.describe('второй личный чат с тем же человеко�
     await expect(page.getByPlaceholder('Сообщение…')).toBeVisible();
     await expect(page.getByRole('heading', { name: 'Пригласить в личный чат' })).toHaveCount(0);
     expect(await chatCount(page)).toBe(was);
+  });
+
+  test('второе касание «Показать QR» на вопрос не отвечает: «Начать новый чат» встаёт на то же место', async ({ page }) => {
+    await openNew(page);
+    const was = await chatCount(page);
+    await page.getByRole('button', { name: /Пригласить по QR/ }).click();
+    await page.getByPlaceholder('Например, Мама').fill('Мама');
+    // Часы стоят: как ни медленна машина, второе касание приходит «сразу».
+    await page.evaluate(() => { const at = Date.now(); Date.now = () => at; });
+    await page.getByRole('button', { name: 'Показать QR' }).click();
+    await ask(page).getByRole('button', { name: 'Начать новый чат' }).click();
+    await page.waitForTimeout(300); // чат создаётся не сразу
+    expect(await chatCount(page)).toBe(was);
+    await expect(ask(page)).toBeVisible();
+
+    await page.evaluate(() => { const at = Date.now() + 600; Date.now = () => at; });
+    await ask(page).getByRole('button', { name: 'Начать новый чат' }).click();
+    await expect(page.getByRole('heading', { name: 'Пригласить в личный чат' })).toBeVisible();
+    expect(await chatCount(page)).toBe(was + 1);
   });
 
   test('ждущий приглашения чат открывается с QR', async ({ page }) => {

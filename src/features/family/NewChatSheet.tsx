@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { FamilyConfig, FamilyMember } from '../../db/types';
 import { Sheet } from '../../components/ui/Sheet';
 import { Button } from '../../components/ui/Button';
@@ -50,6 +50,10 @@ export function NewChatSheet({
   const [mode, setMode] = useState<null | 'create' | 'pair' | 'join'>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [ask, setAsk] = useState<{ name: string; create: () => void } | null>(null);
+  const askedAt = useRef(0);
+  useEffect(() => {
+    askedAt.current = Date.now();
+  }, [ask]);
 
   // Люди из общих групп, кроме меня. Один человек в разных группах — разные
   // memberId: общей личности между группами нет (memberId рождается при
@@ -220,8 +224,11 @@ export function NewChatSheet({
             variant={namesake ? 'secondary' : 'primary'}
             className="w-full"
             onClick={() => {
+              // Кнопка встаёт на место «Показать QR»: второе касание по той —
+              // не ответ на вопрос, который ещё не успели прочитать.
+              if (!ask || Date.now() - askedAt.current < 500) return;
               setAsk(null);
-              ask?.create();
+              ask.create();
             }}
           >
             {t('Начать новый чат')}

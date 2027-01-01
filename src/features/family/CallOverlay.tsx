@@ -371,8 +371,9 @@ export function MinimizedCallBar({ snap, onExpand }: { snap: CallSnapshot; onExp
       >
         <Phone size={ICON.inline} className="shrink-0 animate-pulse" />
         <span className="max-w-[7rem] truncate text-xs font-semibold">{snap.peerName || t('Участник')}</span>
-        {/* Имя уступает место: «Восстанавливаю связь…» на экране 320 с ним целиком не встаёт. */}
-        <span className="shrink-0 text-xs tabular-nums opacity-90">{statusLine(snap, now)}</span>
+        {/* Имя уступает место: «Восстанавливаю связь…» на экране 320 с ним целиком
+            не встаёт. Причина обрыва длиннее самой плашки — она обрезается сама. */}
+        <span className={`${snap.status === 'ended' ? 'min-w-0 truncate' : 'shrink-0'} text-xs tabular-nums opacity-90`}>{statusLine(snap, now)}</span>
       </button>
     </div>
   );

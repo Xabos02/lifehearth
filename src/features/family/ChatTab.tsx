@@ -1031,7 +1031,16 @@ export function ChatTab({ familyId, onNewTask }: { familyId: string; onNewTask: 
   const lastId = list.at(-1)?.clientMsgId;
   const lastSeq = list.reduce((mx, m) => Math.max(mx, m.seq ?? 0), 0);
   const shownSeq = useRef(0);
+  const shownId = useRef<string | undefined>(undefined);
   const feedGoal = useRef<string | null | undefined>(null); // куда крутили в последний раз
+  // Где лента стояла. Низ уезжает и сам — раскрылось фото, пришла реакция, — и
+  // событие прокрутки застаёт его уехавшим. Ушёл человек или нет, видно по
+  // другому: вверх ленту двигает только он.
+  const lastTop = useRef(0);
+  const scrollFeed = (el: HTMLElement, top: number) => {
+    el.scrollTop = top;
+    lastTop.current = el.scrollTop;
+  };
   // Слой, а не эффект после кадра: сообщения приходят подряд, и событие
   // прокрутки от прошлого успевало встать между новым и докруткой — низ уже
   // уехал, и лента решала, что человек ушёл вверх.
@@ -1039,13 +1048,15 @@ export function ChatTab({ familyId, onNewTask }: { familyId: string; onNewTask: 
     const el = scrollRef.current;
     if (!el || !lastId) return;
     const before = shownSeq.current;
+    const lastIsNew = shownId.current !== lastId;
     shownSeq.current = lastSeq;
+    shownId.current = lastId;
     // Первый показ ленты. Если есть непрочитанное — встаём на границу, чтобы
     // читать с того места, где остановились, а не отлистывать назад вручную.
     if (!didInitialScroll.current) {
       didInitialScroll.current = true;
       feedGoal.current = firstUnreadId;
-      el.scrollTop = feedTop(el, firstUnreadId);
+      scrollFeed(el, feedTop(el, firstUnreadId));
       // Граница на самом верху — прокрутки нет, и события о ней тоже.
       wasAtBottom.current = nearBottom(el);
       return;
@@ -1054,9 +1065,11 @@ export function ChatTab({ familyId, onNewTask }: { familyId: string; onNewTask: 
     // низа ДО него: мерить сейчас поздно, высокое сообщение само отодвинуло низ.
     // Пришло больше экрана (вернулись в приложение) — встаём на первое чужое из
     // новых, а не мимо него.
-    if (wasAtBottom.current) {
-      feedGoal.current = list.find((m) => m.seq != null && m.seq > before && m.senderMemberId !== selfId)?.clientMsgId;
-      el.scrollTop = feedTop(el, feedGoal.current);
+    // Сервер лишь подтвердил моё — нового нет, и лента стоит.
+    const firstNew = list.find((m) => m.seq != null && m.seq > before && m.senderMemberId !== selfId)?.clientMsgId;
+    if (wasAtBottom.current && (lastIsNew || firstNew)) {
+      feedGoal.current = firstNew;
+      scrollFeed(el, feedTop(el, firstNew));
       wasAtBottom.current = nearBottom(el);
       feedBox.current = readFeedBox(el);
     }
@@ -1079,8 +1092,8 @@ export function ChatTab({ familyId, onNewTask }: { familyId: string; onNewTask: 
       const now = (feedBox.current = readFeedBox(el));
       const shrunk = Math.max(0, was.height - now.height);
       const below = el.scrollHeight - el.scrollTop - el.clientHeight;
-      el.scrollTop += below - shrunk <= 1 ? shrunk : now.top - was.top;
-      wasAtBottom.current = nearBottom(el); // высота сменилась без события прокрутки
+      scrollFeed(el, el.scrollTop + (below - shrunk <= 1 ? shrunk : now.top - was.top));
+      if (nearBottom(el)) wasAtBottom.current = true; // высота сменилась без события прокрутки
     });
     ro.observe(el);
     return () => ro.disconnect();
@@ -1439,14 +1452,16 @@ export function ChatTab({ familyId, onNewTask }: { familyId: string; onNewTask: 
           // поэтому ловим на пути вниз.
           onLoadCapture={(e) => {
             const el = e.currentTarget;
-            if (wasAtBottom.current) el.scrollTop = Math.max(el.scrollTop, feedTop(el, feedGoal.current));
+            if (wasAtBottom.current) scrollFeed(el, Math.max(el.scrollTop, feedTop(el, feedGoal.current)));
           }}
           onScroll={(e) => {
             const el = e.currentTarget;
             const below = el.scrollHeight - el.scrollTop - el.clientHeight;
             setShowJump(below > 320);
-            wasAtBottom.current = below < NEAR_BOTTOM;
-            setAtBottom(wasAtBottom.current);
+            if (below < NEAR_BOTTOM) wasAtBottom.current = true;
+            else if (el.scrollTop < lastTop.current) wasAtBottom.current = false;
+            lastTop.current = el.scrollTop;
+            setAtBottom(below < NEAR_BOTTOM);
             // Дошли до верха окна — доливаем предыдущую страницу переписки.
             // Высоту запоминаем ДО дорисовки: восстановлением позиции займётся
             // слой ниже, уже после того как новые сообщения окажутся в разметке.
@@ -1509,7 +1524,7 @@ export function ChatTab({ familyId, onNewTask }: { familyId: string; onNewTask: 
                   ) : null;
                 if (m.system) {
                   return (
-                    <div key={m.clientMsgId} className="mt-2">
+                    <div key={m.clientMsgId} data-msg-id={m.clientMsgId} className="mt-2">
                       {divider}
                       {unreadMark}
                       {/* Полупрозрачная плашка: служебные события не должны
@@ -1591,6 +1606,7 @@ export function ChatTab({ familyId, onNewTask }: { familyId: string; onNewTask: 
             aria-label={t('К последним сообщениям')}
             onClick={() => {
               const el = scrollRef.current;
+              feedGoal.current = null; // дотягиваться теперь до низа, а не до первого нового
               if (el) el.scrollTop = el.scrollHeight;
             }}
             className={`absolute bottom-3 right-2 flex size-10 items-center justify-center rounded-full border border-lh-border-strong bg-lh-surface-2/95 text-lh-text-secondary shadow-lg shadow-black/20 active:scale-95 ${HIT_SLOP_44_POSITIONED}`}

@@ -1168,6 +1168,14 @@ describe('название группы, введённое без связи', 
     expect(names()).toEqual([]);
   });
 
+  it('личный чат без пометки переименовал собеседник — он остаётся личным', async () => {
+    await db.family.update(F, { familyName: 'Личный чат', pair: undefined });
+    await online();
+    await bob.rename('Отпуск');
+    await until(async () => (await cfg()).familyName === 'Отпуск', 'имя пришло');
+    expect((await cfg()).pair).toBe(true);
+  });
+
   it('о новом названии говорит строка в ленте — и без связи; то же название строки не добавляет', async () => {
     await online();
     offline();

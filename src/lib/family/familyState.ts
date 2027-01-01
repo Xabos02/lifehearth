@@ -11,7 +11,7 @@ import type { FamilyConfig } from '../../db/types';
 // названию, которое им давало приложение (на обоих языках), и помечаем при
 // чтении — одинаково для списка, экрана чата и нового приглашения.
 const OLD_PAIR_NAMES = ['Личный чат', 'Personal chat'];
-const markPair = (c: FamilyConfig): FamilyConfig =>
+export const markPair = (c: FamilyConfig): FamilyConfig =>
   !c.pair && OLD_PAIR_NAMES.includes(c.familyName) ? { ...c, pair: true } : c;
 
 export async function getFamilyConfig(familyId: string): Promise<FamilyConfig | undefined> {
