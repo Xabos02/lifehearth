@@ -150,7 +150,7 @@ export function FolderSheet({
         {folder && (
           <button
             onClick={() => void del()}
-            className="min-h-11 w-full py-2 text-sm text-danger active:opacity-60"
+            className="min-h-11 w-full py-2 text-sm text-danger active:opacity-60 light:active:opacity-80"
           >
             {t('Удалить папку')}
           </button>

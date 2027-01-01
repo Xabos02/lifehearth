@@ -6,6 +6,9 @@
 // молчит, держал цикл — и все напоминания после него не уходили, а строка
 // оставалась и останавливала следующий запуск тоже. Поставить такой адрес мог
 // кто угодно: /schedule принимал любой endpoint без авторизации.
+//
+// Ниже — и обратная беда: строка снималась после любой ошибки, и напоминание,
+// на котором push-служба ответила 500, не приходило никогда.
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { bytesToB64url } from './src/webpush.js';
@@ -46,30 +49,23 @@ async function vapidEnv() {
   };
 }
 
-/** Мок D1: отдаёт заданные строки на SELECT по reminders / push_subs,
- *  записывает все выражения с параметрами. */
-function makeDb(tables: { reminders?: object[]; push_subs?: object[] } = {}) {
-  const calls: { sql: string; args: unknown[] }[] = [];
-  const result = (sql: string, args: unknown[]) => ({
+/** Мок D1: отдаёт заданные строки на SELECT по push_subs. */
+function makeDb(tables: { push_subs?: object[] } = {}) {
+  const result = (sql: string) => ({
     async run() {
-      calls.push({ sql, args });
       return { meta: { changes: 1 } };
     },
     async all() {
-      calls.push({ sql, args });
-      if (sql.includes('FROM reminders')) return { results: tables.reminders ?? [] };
       if (sql.includes('FROM push_subs')) return { results: tables.push_subs ?? [] };
       return { results: [] };
     },
     async first() {
-      calls.push({ sql, args });
       return null;
     },
   });
   return {
-    calls,
     prepare(sql: string) {
-      return { ...result(sql, []), bind: (...args: unknown[]) => result(sql, args) };
+      return { ...result(sql), bind: () => result(sql) };
     },
   };
 }
@@ -111,22 +107,16 @@ afterEach(() => {
 });
 
 describe('крон напоминаний: зависший адрес не держит очередь (NEW-S-1)', () => {
-  it('молчащий push-адрес обрывается по сроку, следующее напоминание уходит, обе строки сняты', async () => {
+  it('молчащий push-адрес обрывается по сроку и ждёт повтора, следующее напоминание уходит и снято', async () => {
     const { hits, asked } = stubNetwork();
-    const db = makeDb({
-      reminders: [
-        { task_id: 'TARPIT', fire_at: 0, title: '', body: '', subscription: JSON.stringify(await subscription('https://fcm.googleapis.com/fcm/send/tarpit')) },
-        { task_id: 'REAL', fire_at: 1, title: '', body: '', subscription: JSON.stringify(await subscription('https://web.push.apple.com/real')) },
-      ],
-    });
-    const waits: Promise<unknown>[] = [];
-    await worker.scheduled({}, { DB: db, ...(await vapidEnv()) }, { waitUntil: (p) => void waits.push(p) });
-    await settle(waits);
+    const { db, env } = await sqliteEnv();
+    await addReminder(db, 'TARPIT', 1, 'https://fcm.googleapis.com/fcm/send/tarpit');
+    await addReminder(db, 'REAL', 2, 'https://web.push.apple.com/real');
+    await tick(env);
 
     expect(hits).toContain('https://web.push.apple.com/real');
     expect(asked).toContain(10_000);
-    const deleted = db.calls.filter((c) => c.sql.startsWith('DELETE FROM reminders')).map((c) => c.args[0]);
-    expect(deleted).toEqual(['TARPIT', 'REAL']);
+    expect(left(db)).toEqual([{ task_id: 'TARPIT', attempts: 1 }]);
   });
 });
 
@@ -170,6 +160,23 @@ async function sqliteEnv() {
   const db = sqliteDb();
   return { db, env: { ALLOW_ORIGIN: ORIGIN, DB: d1(db), ...(await vapidEnv()) } };
 }
+
+type Db = ReturnType<typeof sqliteDb>;
+
+async function addReminder(db: Db, id: string, fireAt: number, endpoint = `https://web.push.apple.com/${id}`) {
+  db.prepare('INSERT INTO reminders (task_id, fire_at, title, body, subscription) VALUES (?, ?, ?, ?, ?)').run(
+    id, fireAt, '', '', JSON.stringify(await subscription(endpoint)),
+  );
+}
+
+/** Один запуск крона, до конца. */
+async function tick(env: unknown, on = worker) {
+  const waits: Promise<unknown>[] = [];
+  await on.scheduled({}, env, { waitUntil: (p) => void waits.push(p) });
+  await settle(waits);
+}
+
+const left = (db: Db) => db.prepare('SELECT task_id, attempts FROM reminders ORDER BY fire_at').all();
 
 async function post(env: unknown, path: string, body: unknown, contentType = 'application/json') {
   const res = await worker.fetch(
@@ -236,6 +243,13 @@ describe('/schedule: адрес только настоящей push-служб�
     expect(await post(env, '/schedule', { taskId: 'b', fireAt: Date.now() - 11 * 60_000, subscription: subscriptionOk })).toBe(400);
     expect(await post(env, '/schedule', { taskId: 'c', fireAt: Date.now() - 5 * 60_000, subscription: subscriptionOk })).toBe(200);
   });
+
+  it('taskId не строкой — 400, строка не пишется', async () => {
+    const { db, env } = await sqliteEnv();
+    const rest = { fireAt: Date.now(), subscription: await subscription(REAL_ENDPOINTS[0]) };
+    for (const taskId of [5, true, {}, ['a'], '', null]) expect(await post(env, '/schedule', { taskId, ...rest }), String(taskId)).toBe(400);
+    expect(db.prepare('SELECT COUNT(*) AS n FROM reminders').get()).toEqual({ n: 0 });
+  });
 });
 
 describe('/push-register: тот же список служб (S5)', () => {
@@ -247,6 +261,207 @@ describe('/push-register: тот же список служб (S5)', () => {
     expect(db.prepare('SELECT COUNT(*) n FROM push_subs').get()).toEqual({ n: 0 });
     expect(await post(env, '/push-register', { subscription: await subscription(REAL_ENDPOINTS[1]) })).toBe(200);
     expect(db.prepare('SELECT endpoint FROM push_subs').all()).toEqual([{ endpoint: REAL_ENDPOINTS[1] }]);
+  });
+});
+
+/** Push-служба с заданными ответами по очереди (последний повторяется; 0 —
+ *  обрыв связи) и заголовками, с которыми к ней пришли. */
+function pushService(...answers: number[]) {
+  const sent: { url: string; ttl: string }[] = [];
+  vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input);
+    if (url.startsWith(ORIGIN)) return new Response(null, { status: 404 });
+    const status = answers[Math.min(sent.length, answers.length - 1)];
+    sent.push({ url, ttl: (init?.headers as Record<string, string>).TTL });
+    if (!status) throw new TypeError('network');
+    return new Response(null, { status });
+  });
+  return sent;
+}
+
+describe('крон: напоминание не пропадает при ошибке push-службы', () => {
+  it('ответ 500, потом 201: ушло со второй минуты, строка снята; живёт у службы сутки', async () => {
+    const sent = pushService(500, 201);
+    const { db, env } = await sqliteEnv();
+    await addReminder(db, 'task', 1);
+    await tick(env);
+    expect(left(db)).toEqual([{ task_id: 'task', attempts: 1 }]);
+    await tick(env);
+    expect(sent.map((s) => s.ttl)).toEqual(['86400', '86400']);
+    expect(left(db)).toEqual([]);
+    await tick(env);
+    expect(sent, 'доставленное второй раз не шлём').toHaveLength(2);
+  });
+
+  it.each([
+    ['пустым', () => 'NULL'],
+    ['нечитаемым', (i: number) => `CAST(x'ff${(65 + i).toString(16)}' AS TEXT)`],
+  ])('строки с %s id (прежняя версия такие принимала) уходят из очереди, как любые другие', async (_, badId) => {
+    const { db, env } = await sqliteEnv();
+    for (const status of [201, 500]) {
+      const sent = pushService(status);
+      // Ровно столько, сколько крон берёт за раз: настоящая — уже вторая очередь.
+      for (let i = 0; i < 20; i++) {
+        await addReminder(db, 'broken', i);
+        db.exec(`UPDATE reminders SET task_id = ${badId(i)} WHERE task_id = 'broken'`);
+      }
+      await addReminder(db, 'task', 100);
+      await tick(env);
+      await tick(env);
+      expect(sent.map((s) => s.url), String(status)).toContain('https://web.push.apple.com/task');
+      for (let i = 0; i < 31; i++) await tick(env);
+      expect(left(db), String(status)).toEqual([]);
+    }
+  });
+
+  it('обрыв связи и 429 — тоже повтор; «адрес мёртв» (404, 410) — снято сразу', async () => {
+    const { db, env } = await sqliteEnv();
+    for (const [status, rows] of [[0, 1], [429, 1], [404, 0], [410, 0]]) {
+      db.exec('DELETE FROM reminders');
+      pushService(status);
+      await addReminder(db, 'task', 1);
+      await tick(env);
+      expect(left(db), String(status)).toHaveLength(rows);
+    }
+  });
+
+  it('предел — тридцать попыток: дальше строка снимается, а не висит вечно', async () => {
+    const sent = pushService(500);
+    const { db, env } = await sqliteEnv();
+    await addReminder(db, 'task', 1);
+    for (let i = 0; i < 29; i++) await tick(env);
+    expect(left(db)).toEqual([{ task_id: 'task', attempts: 29 }]);
+    await tick(env);
+    expect(left(db)).toEqual([]);
+    await tick(env);
+    expect(sent).toHaveLength(30);
+  });
+
+  const due = Date.now();
+  const later = due + 3_600_000;
+  it.each([
+    ['отложили', [['/schedule', 'task', later]], { task_id: 'task', fire_at: later }],
+    ['отменили и поставили заново', [['/cancel', 'task'], ['/schedule', 'task', later]], { task_id: 'task', fire_at: later }],
+    ['отменили, а на то же время встала другая задача', [['/cancel', 'task'], ['/schedule', 'other', due]], { task_id: 'other', fire_at: due }],
+  ] as const)('пока шёл ответ, напоминание %s — новое цело и при успехе, и при ошибке', async (_, steps, row) => {
+    const { db, env } = await sqliteEnv();
+    for (const status of [201, 500]) {
+      db.exec('DELETE FROM reminders');
+      await addReminder(db, 'task', due);
+      const sub = await subscription('https://web.push.apple.com/task');
+      vi.stubGlobal('fetch', async (input: RequestInfo | URL) => {
+        if (String(input).startsWith(ORIGIN)) return new Response(null, { status: 404 });
+        // Уведомление уже на телефоне, ответ службы ещё в пути.
+        for (const [path, taskId, fireAt] of steps) expect(await post(env, path, { taskId, fireAt, subscription: sub })).toBe(200);
+        return new Response(null, { status });
+      });
+      await tick(env);
+      expect(db.prepare('SELECT task_id, fire_at, attempts FROM reminders').all(), String(status)).toEqual([{ ...row, attempts: 0 }]);
+    }
+  });
+
+  it('повторы не держат новых: сначала те, кого ещё не пробовали', async () => {
+    const { db, env } = await sqliteEnv();
+    for (let i = 0; i < 20; i++) await addReminder(db, `old${i}`, i + 1);
+    db.exec('UPDATE reminders SET attempts = 3');
+    await addReminder(db, 'fresh', 1000);
+    const sent = pushService(500);
+    await tick(env);
+    expect(sent).toHaveLength(20);
+    expect(sent[0].url).toContain('/fresh');
+  });
+
+  it('служба молчит по десять секунд — запуск кончается раньше следующего, остаток не тронут', async () => {
+    const { db, env } = await sqliteEnv();
+    for (let i = 0; i < 8; i++) await addReminder(db, `t${i}`, i + 1);
+    let clock = Date.now();
+    vi.spyOn(Date, 'now').mockImplementation(() => clock);
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL) => {
+      if (String(input).startsWith(ORIGIN)) return new Response(null, { status: 404 });
+      clock += 10_000;
+      throw new DOMException('timeout', 'TimeoutError');
+    });
+    await tick(env);
+    expect((left(db) as { attempts: number }[]).map((r) => r.attempts)).toEqual([1, 1, 1, 1, 1, 0, 0, 0]);
+  });
+
+  it('таймер «Фокуса» — как раньше: час у службы и одна попытка, опоздавшее «Ещё 5 минут» ни к чему', async () => {
+    const sent = pushService(500);
+    const { db, env } = await sqliteEnv();
+    await addReminder(db, 'pomodoro-end:abc:pre', 1, 'https://web.push.apple.com/focus');
+    await tick(env);
+    expect(sent).toEqual([{ url: 'https://web.push.apple.com/focus', ttl: '3600' }]);
+    expect(left(db)).toEqual([]);
+  });
+});
+
+// Сервер выкладывается раньше сайта, а миграции сами не применяются: он встречает
+// и прежнюю базу, и телефоны, которые ещё не обновились.
+describe('выкладка: прежняя база и прежнее приложение', () => {
+  /** База до 0008 — и воркер, который её ещё не видел (проверка колонки — раз на изолят). */
+  async function before0008() {
+    const db = sqliteDb();
+    db.exec('ALTER TABLE reminders DROP COLUMN attempts');
+    vi.resetModules();
+    const fresh = (await import('./src/index.js')).default as typeof worker;
+    return { db, env: { ALLOW_ORIGIN: ORIGIN, DB: d1(db), ...(await vapidEnv()) }, fresh };
+  }
+
+  it('без колонки: воркер добавляет её сам, поставленное раньше уходит и повторяется', async () => {
+    const { db, env, fresh } = await before0008();
+    db.exec('CREATE TABLE d1_migrations (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT UNIQUE, applied_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP)');
+    await addReminder(db, 'task', 1);
+    const sent = pushService(500, 201);
+    await tick(env, fresh);
+    expect(left(db)).toEqual([{ task_id: 'task', attempts: 1 }]);
+    expect(db.prepare('SELECT name FROM d1_migrations').all()).toEqual([{ name: '0008_reminders_attempts.sql' }]);
+    await tick(env, fresh);
+    expect(sent).toHaveLength(2);
+    expect(left(db)).toEqual([]);
+  });
+
+  it('/schedule и /cancel работают и до первого запуска крона', async () => {
+    const { db, env } = await before0008();
+    const body = { taskId: 'task', fireAt: Date.now() + 60_000, subscription: await subscription(REAL_ENDPOINTS[1]) };
+    expect(await post(env, '/schedule', body)).toBe(200);
+    expect(await post(env, '/schedule', { ...body, taskId: 'other' })).toBe(200);
+    expect(db.prepare('SELECT task_id FROM reminders ORDER BY task_id').all()).toEqual([{ task_id: 'other' }, { task_id: 'task' }]);
+    expect(await post(env, '/cancel', { taskId: 'task' })).toBe(200);
+    expect(db.prepare('SELECT task_id FROM reminders').all()).toEqual([{ task_id: 'other' }]);
+  });
+
+  it('колонка не появилась (база недоступна) — строки целы, следующая минута пробует снова', async () => {
+    const { db, env, fresh } = await before0008();
+    await addReminder(db, 'task', 1);
+    const sent = pushService(201);
+    const real = env.DB;
+    let down = true;
+    env.DB = {
+      ...real,
+      prepare: (sql: string) => {
+        if (down && sql.startsWith('ALTER')) throw new Error('D1 down');
+        return real.prepare(sql);
+      },
+    };
+    await tick(env, fresh);
+    expect(sent).toHaveLength(0);
+    expect(db.prepare('SELECT task_id FROM reminders').all()).toEqual([{ task_id: 'task' }]);
+    down = false;
+    await tick(env, fresh);
+    expect(sent).toHaveLength(1);
+    expect(left(db)).toEqual([]);
+  });
+
+  it('прежнее приложение, новый сервер: тот же запрос — и сутки жизни, и повтор', async () => {
+    const { db, env } = await sqliteEnv();
+    // Тело запроса дословно как у 1.112.0 (postSchedule).
+    const body = { taskId: 'task', fireAt: Date.now(), title: '', body: 'e2e1:abc', subscription: await subscription(REAL_ENDPOINTS[1]) };
+    expect(await post(env, '/schedule', body)).toBe(200);
+    const sent = pushService(500, 201);
+    await tick(env);
+    await tick(env);
+    expect(sent.map((s) => s.ttl)).toEqual(['86400', '86400']);
+    expect(left(db)).toEqual([]);
   });
 });
 

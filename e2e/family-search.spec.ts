@@ -66,6 +66,23 @@ test('находит сообщение из глубины истории и п
   await expect(page.getByText('Адрес: Тверская 12, второй подъезд')).toBeInViewport();
 });
 
+test('находка встаёт у верха ленты — и из короткого списка находок, и из длинного', async ({ page }) => {
+  await openApp(page, '/more/family');
+  await seedChat(page, 40);
+  for (const [query, id] of [['сообщение 20', 's20'], ['сообщение', 's20']]) {
+    await openSearch(page);
+    await field(page).fill(query);
+    await page.getByRole('button', { name: /Обычное сообщение 20/ }).click();
+    await expect(field(page)).toHaveCount(0);
+    // Верх сообщения от верха ленты: панель поиска закрылась и места не заняла.
+    await expect
+      .poll(() =>
+        page.locator(`[data-msg-id="${id}"]`).evaluate((el) =>
+          Math.round(el.getBoundingClientRect().top - el.closest('[class*="overscroll-contain"]')!.getBoundingClientRect().top)))
+      .toBe(72);
+  }
+});
+
 test('поиск не различает регистр и «ё»', async ({ page }) => {
   await openApp(page, '/more/family');
   await seedChat(page, 30);

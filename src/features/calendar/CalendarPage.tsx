@@ -257,7 +257,7 @@ export function CalendarPage() {
                   <span
                     aria-hidden
                     className={`absolute inset-x-2 top-1 h-0.5 rounded-full ${
-                      isSelected ? 'bg-lh-bg' : 'bg-danger'
+                      isSelected ? 'bg-lh-bg' : 'bg-cycle-period'
                     }`}
                   />
                 )}
