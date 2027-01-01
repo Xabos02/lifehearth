@@ -286,6 +286,32 @@ async function ensureRecordsSchema(env) {
   recordsSchemaReady = true;
 }
 
+// Колонка attempts (migrations/0008) — лениво и по той же причине, что выше.
+let reminderAttemptsReady = false;
+async function ensureReminderAttempts(env) {
+  if (reminderAttemptsReady) return;
+  const probe = () =>
+    env.DB.prepare('SELECT attempts FROM reminders LIMIT 0')
+      .all()
+      .then(() => true)
+      .catch(() => false);
+  if (!(await probe())) {
+    try {
+      await env.DB.prepare('ALTER TABLE reminders ADD COLUMN attempts INTEGER NOT NULL DEFAULT 0').run();
+    } catch {
+      /* колонку уже добавил соседний изолят */
+    }
+    try {
+      await env.DB.prepare('INSERT OR IGNORE INTO d1_migrations (name) VALUES (?)').bind('0008_reminders_attempts.sql').run();
+    } catch {
+      /* таблицы учёта миграций нет */
+    }
+    // Не вышло — запуск падает, строки целы, следующая минута пробует заново.
+    if (!(await probe())) throw new Error('reminders schema not ready');
+  }
+  reminderAttemptsReady = true;
+}
+
 /** Записи с seq = 0 — вставленные старым кодом воркера после появления
  *  колонки (несколько секунд выкатки, пока живы оба изолята). Курсор по seq
  *  их не увидел бы никогда. Нумеруем их выше максимума аккаунта, в порядке
@@ -431,12 +457,24 @@ const FIRE_AT_SLACK_MS = 10 * 60_000;
 
 /** Сколько напоминаний крон шлёт за один запуск. На Free у запуска 50
  *  подзапросов на всё (fetch и D1 вместе), напоминание тратит два (fetch и
- *  DELETE), ещё четыре-пять уходят на SCRUB, SELECT и сторожа версии. Без
+ *  DELETE или UPDATE), ещё четыре-пять уходят на SCRUB, SELECT и сторожа версии,
+ *  а у первого запуска после выкладки до девяти: он добавляет колонку. Без
  *  потолка цикл упирался в «Too many subrequests» посреди строки — и fetch
  *  мог уйти, а DELETE нет (дубль следующей минутой). Остаток — следующей
- *  минутой, раньше те, чей срок раньше.
+ *  минутой: раньше те, кого ещё не пробовали, среди них — чей срок раньше.
  *  ponytail: 20 в минуту; больше — Workers Paid (1000 подзапросов). */
 const SEND_LIMIT = 20;
+
+/** Сколько минут подряд пробуем отправить напоминание, пока push-служба
+ *  отвечает ошибкой или молчит. Дальше снимаем: вечная строка занимала бы место
+ *  в SEND_LIMIT. */
+const SEND_ATTEMPTS = 30;
+
+/** Сколько секунд push-служба хранит напоминание, если телефон без сети. */
+const REMINDER_TTL_S = 24 * 3600;
+/** То же для своих таймеров приложения: их id — с двоеточием («pomodoro-end:…»),
+ *  у задач это uuid. Повтора у них нет: «Ещё 5 минут» с опозданием — неправда. */
+const TIMER_TTL_S = 3600;
 
 /** Встреча двух устройств живёт пятнадцать минут: хватает, чтобы дойти до
  *  второго телефона и открыть нужный экран, и мало, чтобы подсмотренный QR
@@ -457,7 +495,7 @@ export default {
         if (!isJsonBody(request)) return json({ error: 'unsupported media type' }, 415, origin);
         const { taskId, fireAt, title, body, subscription } = await readJsonCapped(request, SCHEDULE_MAX_BYTES, origin);
         const sub = pushSubscriptionOf(subscription);
-        if (!taskId || typeof fireAt !== 'number' || fireAt < Date.now() - FIRE_AT_SLACK_MS || !sub) {
+        if (typeof taskId !== 'string' || !taskId || typeof fireAt !== 'number' || fireAt < Date.now() - FIRE_AT_SLACK_MS || !sub) {
           return json({ error: 'bad request' }, 400, origin);
         }
         const quota = await hourlyQuota(env, request, 'sched', SCHEDULES_PER_HOUR);
@@ -1284,32 +1322,49 @@ async function sendDue(env) {
   };
   // Открытый текст, оставшийся с прежних версий, — стереть (reminderText.js).
   await env.DB.prepare(SCRUB_PLAIN_REMINDERS_SQL).run();
+  await ensureReminderAttempts(env);
   // Запас 30с (cron раз в минуту). Один SELECT по индексу fire_at вместо
   // KV list — D1-чтения практически безлимитны на free-тарифе.
+  // Сначала те, кого ещё не пробовали: пока одна push-служба лежит, повторы к ней
+  // не должны занимать всю минуту и держать остальных.
   const due = await env.DB.prepare(
-    'SELECT task_id, fire_at, title, body, subscription FROM reminders WHERE fire_at <= ? ORDER BY fire_at LIMIT ?',
+    'SELECT hex(task_id) AS task_key, task_id, fire_at, title, body, subscription, attempts FROM reminders WHERE fire_at <= ? ORDER BY attempts, fire_at LIMIT ?',
   )
     .bind(Date.now() + 30_000, SEND_LIMIT)
     .all();
+  const started = Date.now();
   for (const r of due.results || []) {
+    // Молчащая служба держит каждую строку до PUSH_TIMEOUT_MS. Не успели за
+    // минуту — остаток следующему запуску: иначе оба отправили бы одно и то же.
+    if (Date.now() - started >= 60_000 - PUSH_TIMEOUT_MS) break;
+    const timer = String(r.task_id).includes(':'); // id мог остаться и пустым — от прежней версии
+    let settled = false;
     try {
       const { endpoint, headers, body } = await buildPushRequest({
         subscription: JSON.parse(r.subscription),
         payload: JSON.stringify({ title: r.title || 'Напоминание', body: r.body || '', taskId: r.task_id }),
         vapid,
-        ttl: 3600,
+        ttl: timer ? TIMER_TTL_S : REMINDER_TTL_S,
         urgency: 'high',
       });
       const res = await fetch(endpoint, { method: 'POST', headers, body, signal: AbortSignal.timeout(PUSH_TIMEOUT_MS) });
+      settled = res.ok || res.status === 404 || res.status === 410; // принято или подписка мертва
       console.log(`push ${r.task_id}: ${res.status}`);
     } catch (e) {
       console.log(`push ${r.task_id} error: ${String(e)}`);
-    } finally {
-      // снимаем в любом случае — напоминание одноразовое (404/410 = подписка
-      // мертва, обрыв по сроку = адрес не отвечает). Удалять ДО отправки
-      // нельзя: при обрыве самого запуска крона напоминание пропало бы, а так
-      // оно уйдёт в следующую минуту.
-      await env.DB.prepare('DELETE FROM reminders WHERE task_id = ?').bind(r.task_id).run();
     }
+    // Снимаем ПОСЛЕ отправки: при обрыве самого запуска крона напоминание уйдёт в
+    // следующую минуту. fire_at в условии — пока шёл ответ, напоминание могли
+    // отложить, и новую строку той же задачи трогать нельзя. hex, а не сам
+    // task_id: снять нужно любую строку, с каким бы id её ни приняла прежняя версия.
+    // Поиск идёт по индексу fire_at.
+    const last = settled || timer || r.attempts + 1 >= SEND_ATTEMPTS;
+    await env.DB.prepare(
+      last
+        ? 'DELETE FROM reminders WHERE hex(task_id) = ? AND fire_at = ?'
+        : 'UPDATE reminders SET attempts = attempts + 1 WHERE hex(task_id) = ? AND fire_at = ?',
+    )
+      .bind(r.task_key, r.fire_at)
+      .run();
   }
 }

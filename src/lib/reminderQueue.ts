@@ -10,6 +10,9 @@
 // уведомления своя у каждого устройства, и переносить эти записи на второе
 // незачем.
 
+import type { Task } from '../db/types';
+import { toKey } from './dates';
+
 const KEY = 'life-hub-reminder-retry';
 
 function read(): string[] {
@@ -48,4 +51,64 @@ export function clearReminderRetry(taskId: string): void {
 
 export function pendingReminderRetries(): string[] {
   return read();
+}
+
+// Отложенные с карточки напоминания: задача → когда напомнить. Сама задача не
+// меняется: перенос её часа увёл бы за собой и все следующие повторы («каждый
+// день в 9» после «Через час» стало бы «каждый день в 10»). Здесь же, рядом с
+// очередью, по той же причине — напоминание ставит это устройство.
+//
+// Помнить нужно, чтобы повтор без сети и правка названия поставили отложенное
+// время, а не сняли напоминание как прошедшее. for — срок, при котором
+// откладывали: его сменили — отложенное больше не в счёт (кроме stale ниже),
+// пока не вернут.
+
+const SNOOZE_KEY = 'life-hub-reminder-snooze';
+type Snoozes = Record<string, { at: number; for: string; off?: boolean }>;
+type Dated = Pick<Task, 'id' | 'dueDate' | 'dueTime' | 'remindBefore'>;
+
+const termOf = (t: Dated) => `${t.dueDate} ${t.dueTime ?? ''} ${t.remindBefore}`;
+
+function readSnoozes(): Snoozes {
+  try {
+    const all = JSON.parse(localStorage.getItem(SNOOZE_KEY) ?? '{}') as Snoozes;
+    return Object.fromEntries(Object.entries(all).filter(([, s]) => s.at > Date.now()));
+  } catch {
+    return {};
+  }
+}
+
+function writeSnoozes(all: Snoozes) {
+  try {
+    localStorage.setItem(SNOOZE_KEY, JSON.stringify(all));
+  } catch {
+    /* приватный режим */
+  }
+}
+
+export function setSnooze(t: Dated, at: number): void {
+  writeSnoozes({ ...readSnoozes(), [t.id]: { at, for: termOf(t) } });
+}
+
+export function clearSnooze(taskId: string): void {
+  const { [taskId]: gone, ...rest } = readSnoozes();
+  if (gone) writeSnoozes(rest);
+}
+
+/** Новый срок отменил отложенное. Не стираем, а выключаем: вернут прежний срок
+ *  («Вернуть» после переноса, правка обратно) — вернётся и отложенное. */
+export function switchSnooze(taskId: string, on: boolean): void {
+  const all = readSnoozes();
+  if (all[taskId]) writeSnoozes({ ...all, [taskId]: { ...all[taskId], off: !on } });
+}
+
+/** Когда напомнить об отложенной задаче; null — не откладывали, время прошло
+ *  или у задачи с тех пор сменили срок. stale — напоминать по её сроку уже
+ *  поздно: другого напоминания не будет, и отложенное в силе и при новом. Кроме
+ *  перенесённого на день раньше и прежнего срока, и самого отложенного: «Завтра»
+ *  нажали по ошибке и вернули срок. */
+export function snoozedUntil(t: Dated, stale: boolean): number | null {
+  const s = readSnoozes()[t.id];
+  if (!s || s.for === termOf(t)) return s?.at ?? null;
+  return stale && !s.off && (s.for.slice(0, 10) <= t.dueDate! || toKey(new Date(s.at)) <= t.dueDate!) ? s.at : null;
 }
