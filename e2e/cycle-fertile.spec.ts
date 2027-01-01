@@ -38,7 +38,8 @@ async function seed(page: Page, lengths: number[], day: number, settings: Partia
     { dates, settings },
   );
   await openApp(page, '/more/cycle');
-  await expect(hero(page)).toContainText(String(day));
+  // Запас: под чужой нагрузкой экран открывается дольше обычных 7 секунд.
+  await expect(hero(page)).toContainText(String(day), { timeout: 30_000 });
 }
 
 const hero = (page: Page) => page.locator('section.card').filter({ hasText: 'День цикла' });
