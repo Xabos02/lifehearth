@@ -7,13 +7,13 @@ import { Button } from '../../components/ui/Button';
 import { db } from '../../db/db';
 import { alive } from '../../db/repo';
 import type { LearningItem, LearningLog, LearningPart } from '../../db/types';
-import { addDaysKey, formatRu, fromKey, todayKey, toKey, WEEKDAY_LABELS } from '../../lib/dates';
+import { addDaysKey, formatDayRange, formatRu, fromKey, todayKey, toKey, WEEKDAY_LABELS } from '../../lib/dates';
 import { formatDuration } from '../../lib/duration';
 import { formatNum } from '../../lib/finance';
 import { t } from '../../lib/i18n';
-import { forecastPerWeek, pace, recentPace, unitLabel, weeklyNeed, weeksAtPace } from '../../lib/learningPace';
+import { finishDay, forecastPerWeek, pace, recentPace, unitLabel, weeklyNeed } from '../../lib/learningPace';
 import { ICON } from '../../components/ui/icons';
-import { GFaCircleCheckSolid, GFaCircleExclamation, GFaClock, GFaPen } from '../../components/ui/glyphs';
+import { GFaChevronRight, GFaCircleCheckSolid, GFaCircleExclamation, GFaClock, GFaPen } from '../../components/ui/glyphs';
 import { KIND_ICONS, KIND_LABEL } from './kinds';
 import { ProgressStepper } from './ProgressStepper';
 import { LearningItemSheet } from './LearningItemSheet';
@@ -22,13 +22,13 @@ import { PartsSheet } from './PartsSheet';
 import { PlanList } from './PlanList';
 import { repairPercentScale } from './plan';
 
-/** Экран одного материала: успеваю ли к сроку, план и занятия.
- *
- *  Открывается только у материала со сроком или планом — у книги без того и
- *  другого показывать здесь нечего, ей хватает карточки в списке. */
+/** Экран одного материала: успеваю ли к сроку (без срока — когда закончу),
+ *  план и занятия. */
 export function LearningItemPage() {
   const { id } = useParams<{ id: string }>();
   const [logOpen, setLogOpen] = useState(false);
+  // Занятие, открытое на правку; null — записываем новое.
+  const [editingLog, setEditingLog] = useState<LearningLog | null>(null);
   const [partsOpen, setPartsOpen] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
 
@@ -85,13 +85,20 @@ export function LearningItemPage() {
   if (item === null || item.deletedAt) return <Navigate to="/more/learning" replace />;
 
   const perWeekActual = recentPace(liveLogs) / 60; // минуты в неделю → часы
-  const perWeekForecast = forecastPerWeek(
-    item.progressUnit,
-    item.progressCurrent,
-    toKey(new Date(item.startedAt ?? item.createdAt)),
-    liveLogs,
-  );
+  const from = toKey(new Date(item.startedAt ?? item.createdAt));
+  const perWeekForecast = forecastPerWeek(item.progressUnit, item.progressCurrent, from, liveLogs);
+  // Полкниги, прочитанные до записи в приложение, в первый день дают «закончите
+  // завтра» — не прячем прогноз, а говорим, что он пока грубый (§7.2). У часов
+  // темп всегда делится на 28 дней (recentPace), и до их конца он занижен.
+  const startedDaysAgo = differenceInCalendarDays(fromKey(todayKey()), fromKey(from));
+  const remaining = item.progressTarget - item.progressCurrent;
+  const closed = item.status === 'done' || item.status === 'dropped';
+  const finish = closed || remaining <= 0 ? null : finishDay(remaining, perWeekForecast);
   const KindIcon = KIND_ICONS[item.kind];
+  const openLog = (log: LearningLog | null) => {
+    setEditingLog(log);
+    setLogOpen(true);
+  };
 
   return (
     <Screen
@@ -129,9 +136,24 @@ export function LearningItemPage() {
             perWeekForecast={perWeekForecast}
           />
         ) : (
-          <p className="card p-4 text-sm text-lh-text-secondary">
-            {t('У материала нет срока. Поставьте его в карточке — появится график и темп.')}
-          </p>
+          <div className="card space-y-1.5 p-4 text-sm text-lh-text-secondary">
+            {finish && (
+              <p className="text-lh-text-primary">
+                {t('Таким темпом закончите к\u00A0{date}', {
+                  // Дальше года день и месяц без года читались бы как ближайшие.
+                  date: formatDayRange(finish, finish, { year: finish >= addDaysKey(todayKey(), 365) }),
+                })}
+              </p>
+            )}
+            {finish && startedDaysAgo < (item.progressUnit === 'hours' ? 28 : 7) && (
+              <p>
+                {item.progressUnit === 'hours'
+                  ? t('Первые четыре недели прогноз приблизительный')
+                  : t('Первую неделю прогноз приблизительный')}
+              </p>
+            )}
+            <p>{t('У материала нет срока. Поставьте его в карточке — появится график и темп.')}</p>
+          </div>
         )}
 
         {sched && <Chart item={item} sched={sched} />}
@@ -161,16 +183,16 @@ export function LearningItemPage() {
           )}
         </section>
 
-        <Sessions logs={liveLogs} />
+        <Sessions logs={liveLogs} onOpen={openLog} />
 
-        <Button className="w-full" onClick={() => setLogOpen(true)}>
+        <Button className="w-full" onClick={() => openLog(null)}>
           <GFaClock size={ICON.inline} className="shrink-0" />
           {t('Записать занятие')}
         </Button>
       </div>
 
       <LearningItemSheet open={editOpen} onClose={() => setEditOpen(false)} item={item} />
-      <LogSessionSheet open={logOpen} onClose={() => setLogOpen(false)} item={item} />
+      <LogSessionSheet open={logOpen} onClose={() => setLogOpen(false)} item={item} log={editingLog} />
       <PartsSheet
         open={partsOpen}
         onClose={() => setPartsOpen(false)}
@@ -192,8 +214,7 @@ function Summary({
   perWeekActual: number;
   perWeekForecast: number;
 }) {
-  const weeks = weeksAtPace(sched.remaining, perWeekForecast);
-  const finish = weeks === null ? null : addDaysKey(todayKey(), Math.round(weeks * 7));
+  const finish = finishDay(sched.remaining, perWeekForecast);
   const lateWeeks =
     finish && item.dueDate
       ? Math.round(differenceInCalendarDays(fromKey(finish), fromKey(item.dueDate)) / 7)
@@ -381,9 +402,15 @@ function Chart({
   );
 }
 
-/** Занятия: неделя столбиками и последние записи. */
-function Sessions({ logs }: { logs: LearningLog[] }) {
+/** Сколько последних занятий видно сразу; остальные — за «Показать все». */
+const RECENT_LIMIT = 6;
+
+/** Занятия: неделя столбиками и записи; тап по записи — правка. */
+function Sessions({ logs, onOpen }: { logs: LearningLog[]; onOpen: (log: LearningLog) => void }) {
   const today = todayKey();
+  const [showAll, setShowAll] = useState(false);
+  // Дальше года «12 сент.» не отличить от нынешнего.
+  const yearAgo = addDaysKey(today, -365);
   const week = useMemo(() => {
     // Понедельник текущей недели — семь ячеек, чтобы пустые дни были видны.
     const iso = fromKey(today).getDay() || 7;
@@ -399,17 +426,16 @@ function Sessions({ logs }: { logs: LearningLog[] }) {
 
   const max = Math.max(60, ...week.map((d) => d.minutes));
   const weekTotal = week.reduce((s, d) => s + d.minutes, 0);
-  const recent = logs
+  const sessions = logs
     .filter((l) => (l.minutes ?? 0) > 0)
-    .sort((a, b) => b.date.localeCompare(a.date))
-    .slice(0, 6);
+    .sort((a, b) => b.date.localeCompare(a.date));
 
   return (
     <section>
       <div className="mb-2.5 flex items-baseline gap-2 px-1">
         <h2 className="lh-section">{t('Занятия')}</h2>
         <span className="ml-auto text-xs tabular-nums text-lh-text-secondary">
-          {weekTotal > 0 ? t('{time} на этой неделе', { time: formatDuration(weekTotal) }) : t('пока пусто')}
+          {weekTotal > 0 ? t('{time} на этой неделе', { time: formatDuration(weekTotal) }) : sessions.length > 0 ? t('на этой неделе пусто') : t('пока пусто')}
         </span>
       </div>
       <div className="card p-4">
@@ -426,19 +452,37 @@ function Sessions({ logs }: { logs: LearningLog[] }) {
             </div>
           ))}
         </div>
-        {recent.length > 0 && (
+        {sessions.length > 0 && (
           <ul className="mt-3 divide-y divide-lh-border">
-            {recent.map((l) => (
-              <li key={l.id} className="flex items-baseline gap-3 py-2 text-sm">
-                <span className="w-14 shrink-0 text-xs tabular-nums text-lh-text-secondary">
-                  {l.date === today ? t('сегодня') : formatRu(l.date, 'd MMM')}
-                </span>
-                <span className="w-14 shrink-0 font-semibold tabular-nums text-lh-accent">
-                  {formatDuration(l.minutes ?? 0)}
-                </span>
-                <span className="truncate text-lh-text-secondary">{l.note}</span>
+            {(showAll ? sessions : sessions.slice(0, RECENT_LIMIT)).map((l) => (
+              <li key={l.id}>
+                <button
+                  type="button"
+                  onClick={() => onOpen(l)}
+                  className="flex min-h-11 w-full items-center gap-3 py-2 text-left text-sm active:opacity-70"
+                >
+                  <span className="w-14 shrink-0 text-xs tabular-nums text-lh-text-secondary">
+                    {l.date === today ? t('сегодня') : formatRu(l.date, l.date > yearAgo ? 'd MMM' : 'd MMM yyyy')}
+                  </span>
+                  <span className="w-14 shrink-0 font-semibold tabular-nums text-lh-accent">
+                    {formatDuration(l.minutes ?? 0)}
+                  </span>
+                  <span className="min-w-0 flex-1 truncate text-lh-text-secondary">{l.note}</span>
+                  <GFaChevronRight size={ICON.inline} className="shrink-0 text-lh-text-secondary" />
+                </button>
               </li>
             ))}
+            {sessions.length > RECENT_LIMIT && (
+              <li>
+                <button
+                  type="button"
+                  onClick={() => setShowAll((v) => !v)}
+                  className="flex h-12 w-full items-center justify-center text-sm text-lh-accent active:opacity-70"
+                >
+                  {showAll ? t('Свернуть список') : t('Показать все занятия')}
+                </button>
+              </li>
+            )}
           </ul>
         )}
       </div>

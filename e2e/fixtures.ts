@@ -278,6 +278,26 @@ export async function answerConfirm(page: Page, accept: boolean): Promise<string
   return asked;
 }
 
+/** Замеры с историей и целью и свой показатель: шторки истории, цели и формы
+ *  открываются только с карточек, обход по адресам их не видит. */
+export async function seedMeasures(page: Page): Promise<void> {
+  await page.evaluate(async () => {
+    const m = await import('/src/features/health/measures.ts');
+    const { addDaysKey, todayKey } = await import('/src/lib/dates.ts');
+    const day = (n: number) => addDaysKey(todayKey(), -n);
+    for (const n of [40, 21, 14, 7, 0]) await m.logMeasure('weight', day(n), 78 + n / 10);
+    await m.setMeasureGoal('health:weight', { target: 75, atLeast: false });
+    for (const n of [20, 3]) {
+      await m.logMeasure('bpSys', day(n), 120 + n);
+      await m.logMeasure('bpDia', day(n), 80 + n);
+    }
+    await m.saveOwnMeasure(null, 'Талия', 'см');
+    const { db } = await import('/src/db/db.ts');
+    const [own] = m.ownMeasures(await db.metrics.toArray());
+    for (const n of [9, 2]) await m.logMeasure(own, day(n), 80 + n);
+  });
+}
+
 export function collectErrors(page: Page): string[] {
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(`pageerror: ${e.message}`));
@@ -307,10 +327,25 @@ export function collectErrors(page: Page): string[] {
 // Тест, которому нужен подставной сервер, ставит свой обработчик позже —
 // в Playwright побеждает последний зарегистрированный, поэтому эта заглушка
 // ему не мешает (см. sync-two-devices.spec.ts).
-export const test = base.extend({
+export const test = base.extend<{ leaving: boolean }>({
+  // Закрытый слой ещё 200 мс доигрывает уход (src/lib/ui/motion.ts). Человек за
+  // это время ту же форму снова не откроет, а робот успевает — и видит два
+  // одинаковых поля. Поэтому уходящий слой здесь убираем в тот же миг, без единого
+  // кадра: экран сразу такой, каким станет через 200 мс. Сам уход и нажатия сквозь
+  // него держит motion.spec.ts — у него leaving: true.
+  leaving: [false, { option: true }],
   // Второй аргумент Playwright называет `use`; здесь он `run`, потому что
   // на имени `use` линтер видит React-хук вне компонента и краснеет.
-  context: async ({ context }, run) => {
+  context: async ({ context, leaving }, run) => {
+    if (!leaving) {
+      await context.addInitScript(() => {
+        new MutationObserver((records) => {
+          for (const node of records.flatMap((r) => [...r.addedNodes])) {
+            if (node instanceof HTMLElement && node.dataset.leaving !== undefined) node.remove();
+          }
+        }).observe(document, { childList: true, subtree: true });
+      });
+    }
     await context.route(WORKER_MATCH, (route) => route.abort('failed'));
     await context.routeWebSocket(WORKER_MATCH, (ws) => ws.close());
     // Погода — сторонний сервис: каждый тест, открывавший «Сегодня», ходил в

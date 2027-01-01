@@ -1,4 +1,5 @@
 import { useCallback, useRef, useState, type ReactNode } from 'react';
+import { leave } from '../../lib/ui/motion';
 import { GFaCheck } from './glyphs';
 import { ICON } from './icons';
 import { ToastContext, type ToastOptions } from './toastContext';
@@ -7,6 +8,16 @@ import { ToastContext, type ToastOptions } from './toastContext';
  *  понять, что удалил не то, и дотянуться до кнопки. */
 const PLAIN_MS = 2500;
 const ACTION_MS = 5000;
+
+/** Плашка уходит вниз, а не пропадает рывком (motion.ts). */
+const leaveRef = (el: HTMLDivElement) => () =>
+  leave(el, [
+    {
+      el,
+      from: { transform: 'none', opacity: getComputedStyle(el).opacity },
+      to: { transform: 'translateY(100%)', opacity: 0 },
+    },
+  ]);
 
 export function ToastProvider({ children }: { children: ReactNode }) {
   const [toast, setToast] = useState<{ message: string; opts?: ToastOptions } | null>(null);
@@ -27,15 +38,17 @@ export function ToastProvider({ children }: { children: ReactNode }) {
           подтверждений в приложении («Скопировано», «Не удалось сохранить»), и
           без живого региона незрячий пользователь не узнаёт о нём вообще.
           Регион висит в DOM всегда, меняется только текст: вставленный вместе с
-          сообщением, он озвучивается не во всех связках браузер-скринридер. */}
+          сообщением, он озвучивается не во всех связках браузер-скринридер.
+          Одна клетка на всех: уходящая плашка и новая не толкают друг друга. */}
       <div
         role="status"
         aria-live="polite"
-        className="pointer-events-none fixed inset-x-0 bottom-[calc(env(safe-area-inset-bottom)+73px)] z-[60] mx-auto flex max-w-lg justify-center px-4"
+        className="pointer-events-none fixed inset-x-0 bottom-[calc(env(safe-area-inset-bottom)+73px)] z-[60] mx-auto grid max-w-lg items-end justify-items-center px-4 *:[grid-area:1/1]"
       >
         {toast && (
           // Макет «Корзина»: плашка на холсте, r12, иконка · текст · глагол.
           <div
+            ref={leaveRef}
             className={`animate-fade-in flex min-h-12 items-center gap-3 rounded-lh-btn border border-lh-border-strong bg-lh-surface-2 text-sm font-medium shadow-[var(--shadow-pop)] ${
               action ? 'pointer-events-auto w-full py-1 pr-1 pl-4' : 'px-4 py-2.5'
             }`}

@@ -24,6 +24,7 @@ const seedRows = async (page: Page) => {
       id: 'm1', title: 'Книга', author: '', kind: 'book', status: 'active', goalId: null, progressUnit: 'pages', progressTarget: 100,
       progressCurrent: 0, notes: '', startedAt: null, finishedAt: null, createdAt: '2026-01-01', updatedAt: '2026-01-01', deletedAt: null,
     } as never);
+    await create(db.learningLogs, { itemId: 'm1', date: '2026-01-01', value: 0, minutes: 45, note: 'Глава 1' } as never);
     await create(db.reminderSections, { title: 'Работа', collapsed: false, sortOrder: 1 } as never);
   });
 };
@@ -39,6 +40,7 @@ const FORMS: Form[] = [
   { name: 'цель', path: '/goals', open: plus('Новая цель') },
   { name: 'материал', path: '/more/learning', open: plus() },
   { name: 'занятие', path: '/more/learning/m1', seed: seedRows, open: click('Записать занятие') },
+  { name: 'правка занятия', path: '/more/learning/m1', seed: seedRows, open: click(/Глава 1/) },
   { name: 'план материала', path: '/more/learning/m1', seed: seedRows, open: click('Составить план') },
   { name: 'способ', path: '/more/energy', open: plus() },
   { name: 'место', path: '/more/places', open: plus() },
@@ -46,7 +48,15 @@ const FORMS: Form[] = [
     await click('Замеры')(page);
     await page.getByTestId('measure-weight').getByRole('button', { name: '+ замер' }).click();
   } },
+  { name: 'свой показатель', path: '/more/health', open: async (page) => {
+    await click('Замеры')(page);
+    await page.getByRole('button', { name: 'Добавить показатель' }).click();
+  } },
   { name: 'день цикла', path: '/more/cycle', open: click('Отметить сегодня') },
+  { name: 'свой симптом в дне цикла', path: '/more/cycle', open: async (page) => {
+    await click('Отметить сегодня')(page);
+    await click('+ Свой симптом')(page);
+  } },
   { name: 'напоминание', path: '/', seed: seedRows, open: click('Добавить напоминание') },
   { name: 'проект', path: '/tasks', open: async (page) => {
     await plus()(page);

@@ -8,6 +8,7 @@
 // категорию, которой нет ни у кого.
 
 import type { SymptomDef, SymptomGroup } from '../../db/cycleTypes';
+import { t } from '../i18n';
 
 type Seed = Omit<SymptomDef, 'createdAt' | 'updatedAt' | 'builtIn' | 'enabled' | 'order'>;
 
@@ -181,6 +182,24 @@ export function builtInSymptoms(now: string): SymptomDef[] {
     createdAt: now,
     updatedAt: now,
   }));
+}
+
+/** Название на экране: встроенное — ключ словаря, своё — как набрано (своё
+ *  «Сон» в английском интерфейсе не должно становиться «Sleep»). */
+export const symptomLabel = (s: SymptomDef): string => (s.builtIn ? t(s.label) : s.label);
+
+/** Длиннее строка симптома на 320px занимает больше двух строк. */
+export const SYMPTOM_LABEL_MAX = 40;
+
+/** Лишние пробелы из набранного названия — долой. */
+export const cleanLabel = (label: string): string => label.trim().replace(/\s+/g, ' ');
+
+/** Симптом с таким же названием, без оглядки на регистр. Видимый важнее
+ *  убранного. */
+export function findSymptom(defs: SymptomDef[], label: string): SymptomDef | undefined {
+  const norm = (s: string) => cleanLabel(s).toLowerCase();
+  const same = defs.filter((s) => norm(symptomLabel(s)) === norm(label));
+  return same.find((s) => s.enabled) ?? same[0];
 }
 
 export const BUILT_IN_KEYS: readonly string[] = SEED.map((s) => s.key);

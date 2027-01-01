@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { setLang } from '../i18n';
 import { buildDoctorReport } from './report';
 import type {
   Cycle,
@@ -163,6 +164,15 @@ describe('buildDoctorReport — циклы и исключения', () => {
     expect(r.cycles[0].excludeReasonLabel).toBe('беременность');
   });
 
+  it('средние числа отчёта — без исключённого цикла', () => {
+    const cycles = chain('2026-02-01', [28, 44, 28]);
+    cycles[1].excluded = 1;
+    const r = buildDoctorReport({
+      days: [], cycles, episodes: [], symptoms: [], anomalies: [], window: '6months', today: TODAY,
+    });
+    expect(r.stats).toMatchObject({ n: 2, averageLength: 28, longestLength: 28 });
+  });
+
   it('статистика периода считается готовым cycleStats, без своей математики', () => {
     const cycles = chain('2026-02-01', [28, 30, 26]);
     const r = buildDoctorReport({
@@ -204,6 +214,27 @@ describe('buildDoctorReport — симптомы и кровотечение', (
       { key: 'headache', label: 'Головная боль', days: 2 },
       { key: 'cramps', label: 'Спазмы внизу живота', days: 2 },
     ]);
+  });
+
+  it('своё название симптома не переводится, даже если совпало со словом из словаря', () => {
+    setLang('en');
+    try {
+      const r = buildDoctorReport({
+        days: [day('2026-02-01', { symptomKeys: ['custom_1', 'cramps'] })],
+        cycles: chain('2026-02-01', [28]),
+        episodes: [],
+        symptoms: [
+          ...symptomDefs,
+          { ...symptomDefs[0], key: 'custom_1', group: 'custom', label: 'Сон', builtIn: false },
+        ],
+        anomalies: [],
+        window: '6months',
+        today: TODAY,
+      });
+      expect(r.symptomFrequency.map((s) => s.label).sort()).toEqual(['Abdominal cramps', 'Сон']);
+    } finally {
+      setLang('ru');
+    }
   });
 
   it('не включает симптомы, которых в периоде не было', () => {
