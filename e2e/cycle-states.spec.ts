@@ -27,6 +27,8 @@ async function seed(page: Page, lengths: number[], day: number, settings: Partia
       const ts = new Date().toISOString();
       await repo.ensureCycleSetup();
       await repo.updateCycleSettings({ fertilityDisplay: 'probability_map', ...settings });
+      // Второй засев в том же тесте — без ответов, данных на первом.
+      await db.cycleOverrides.clear();
       await db.cycleDays.bulkPut(
         dates.map((date) => ({
           date, bleeding: 'medium' as const, isBleedingDay: 1 as const, symptomKeys: [],
@@ -147,7 +149,7 @@ test('полночь: день цикла, месяц и «сегодня» см
   await expect(page.getByRole('button', { name: /^1 число/ })).toHaveAttribute('aria-current', 'date');
 });
 
-test('«Стереть раздел» спрашивает и убирает всё, вместе с кодом', async ({ page }) => {
+test('«Стереть раздел» спрашивает и убирает всё', async ({ page }) => {
   await seed(page, [28, 28, 28], 20);
   await page.goto('/more/cycle/settings');
   const erase = page.getByRole('button', { name: 'Стереть раздел' });

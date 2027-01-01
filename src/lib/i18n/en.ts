@@ -720,8 +720,8 @@ export const EN: Record<string, string> = {
   'Стереть раздел': 'Erase section',
   'Стереть все записи раздела?': 'Erase everything in this section?',
   'Стереть': 'Erase',
-  'Уйдут отметки дней, симптомы, заметки, настройки и код доступа, а задачи раздела — в «Корзину». Вернуть записи можно будет только из резервной копии. В уже сохранённых копиях записи останутся: облачную заменит «Сохранить сейчас» в «Резервных копиях», файлы удалите сами.':
-    'Day entries, symptoms, notes, settings and the passcode will be gone, and the section’s tasks go to “Trash”. The only way to get the records back is a backup. Backups you already saved still contain these records: “Back up now” in “Backups” replaces the cloud one, files you need to delete yourself.',
+  'Уйдут отметки дней, симптомы, заметки, настройки и код доступа, а задачи раздела, которые вы не меняли, — в «Корзину». Вернуть записи можно будет только из резервной копии. В уже сохранённых копиях записи останутся: облачную заменит «Сохранить сейчас» в «Резервных копиях», файлы удалите сами.':
+    'Day entries, symptoms, notes, settings and the passcode will be gone, and the section’s tasks you haven’t edited go to “Trash”. The only way to get the records back is a backup. Backups you already saved still contain these records: “Back up now” in “Backups” replaces the cloud one, files you need to delete yourself.',
   'Убрать код? Раздел будет открываться без него.':
     'Remove the code? The section will open without it.',
   'Раздел закрыт кодом. Он спрашивается при каждом открытии приложения.':
