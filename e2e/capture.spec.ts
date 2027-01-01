@@ -1,4 +1,4 @@
-import { test, expect, openApp, type Page } from './fixtures';
+import { test, expect, openApp, seedReminder, type Page } from './fixtures';
 
 // «Захват» показывает, что понял, до сохранения (канва design/capture-preview, А):
 // у одного дела — название и срок под текстом, список из нескольких строк
@@ -349,6 +349,21 @@ test('«Вернуть» прошлого списка не ложится на 
     return document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)?.closest('button') === el;
   });
   expect(onTop).toBe(false);
+});
+
+test('плашка, пришедшая при открытом «Сроке», видна: «Вернуть» после карточки напоминания нажимается', async ({ page }) => {
+  await seedReminder(page);
+  await page.goto('/share?text=' + encodeURIComponent('Позвонить завтра'));
+  await button(page, /завтра$/).click();
+  await expect(page.getByRole('dialog', { name: 'Срок' })).toBeVisible();
+  await page.evaluate(() => navigator.serviceWorker.dispatchEvent(new MessageEvent('message', { data: { type: 'open-url', url: '/?remind=r1' } })));
+  const card = page.getByRole('dialog', { name: 'Забрать документы' });
+  await card.getByRole('button', { name: /^Готово/ }).click();
+  await expect(card).toHaveCount(0);
+  await button(page, 'Вернуть').click({ timeout: 3000 });
+  await expect
+    .poll(() => page.evaluate(async () => (await (await import('/src/db/db.ts')).db.tasks.get('r1'))!.completedAt))
+    .toBeNull();
 });
 
 test('«Вернуть» с другого экрана: дела убраны, список с правками ждёт в «Захвате»', async ({ page }) => {
