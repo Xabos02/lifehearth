@@ -24,21 +24,25 @@ let split = { q: '', words: [] as string[] };
 
 /** Слова запроса. Помним последний разбор: запрос один на все записи.
  *
- *  Составное слово — по частям, как и в тексте («санкт-петербурге»), но не
- *  числа: «19:30» и «10-15» — одно целое. Знаки по краям и отдельное тире не
- *  ищем; от коротких отбрасываем только препинания: «c++» — не «c». */
+ *  Составное слово — по частям, как и в тексте («санкт-петербурге»), но не с
+ *  коротким куском («из-за», «wi-fi») и не числа: «10-15» — одно целое. Знаки по
+ *  краям и отдельное тире не ищем; от коротких отбрасываем только препинания:
+ *  «c++» — не «c». */
 function queryWords(q: string): string[] {
   if (split.q === q) return split.words;
   const words = q
     .split(' ')
-    .flatMap((raw) => (/\d/.test(raw) ? [raw] : raw.split(/[-,/]/)))
+    .flatMap((raw) => {
+      const parts = raw.split(/[-,/]/).filter(Boolean);
+      return /\d/.test(raw) || parts.some((part) => part.length < 3) ? [raw] : parts;
+    })
     .map((raw) => {
       const word = raw.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, '');
       return word.length >= 3 ? word : raw.replace(/^[.,:;!?()«»"]+|[.,:;!?()«»"]+$/g, '');
     })
     .filter((word) => /[\p{L}\p{N}\p{So}]/u.test(word));
   // Осталась буква-другая («5.», «- в») — только как набрано: слов на неё полбазы.
-  split = { q, words: words.join('').length > 2 ? [...new Set(words)] : [q] };
+  split = { q, words: words.length > 1 || words[0]?.length > 2 ? [...new Set(words)] : [q] };
   return split.words;
 }
 
@@ -118,8 +122,8 @@ function oneTypo(a: string, b: string): boolean {
   );
 }
 
-/** 2 — то же слово с другим окончанием, 1 — с опечаткой (от пяти букв), 0 —
- *  другое слово. В числах ошибка — это другое число. */
+/** 2 — то же слово с другим окончанием, 1 — с опечаткой (от пяти букв в обоих:
+ *  иначе «масло» — «мало»), 0 — другое слово. В числах ошибка — другое число. */
 function similarity(query: string, word: string): number {
   if (query.length < 3 || /\d/.test(query)) return 0;
   if (sameWord(query, word)) return 2;

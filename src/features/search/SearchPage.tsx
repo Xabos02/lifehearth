@@ -193,8 +193,12 @@ export function SearchPage() {
           to: `/notes/${note.id}`,
           title: note.title || text.split(' ').slice(0, 6).join(' '),
           // Название — обычно первая строка текста: повтор закрыл бы собой
-          // второе найденное слово.
-          context: note.title && text.startsWith(`${note.title} `) ? text.slice(note.title.length + 1) : text,
+          // второе найденное слово. Длинное в две строки не влезает: найденное в
+          // его конце видно только здесь.
+          context:
+            note.title && note.title.length <= 50 && text.startsWith(`${note.title} `)
+              ? text.slice(note.title.length + 1)
+              : text,
         },
         `${note.title}\n${text}`,
       );

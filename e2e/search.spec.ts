@@ -216,6 +216,7 @@ test.describe('написали иначе: порядок слов, оконч�
       await db.notes.bulkPut([
         note('n1', 'Дача', `${'грядка '.repeat(60)} полить цветы`, true),
         note('n2', 'Подарок', 'красивый цветок'),
+        note('n3', `Созвон с мастером: ${'проверить счётчик, '.repeat(5)}забрать ключ от подвала`, 'телефон записан'),
       ] as never[]);
       await db.placeItems.bulkPut([place('p1', 'Рынок цветов', 2), place('p2', 'Один цветок', 1)] as never[]);
     });
@@ -264,8 +265,14 @@ test.describe('написали иначе: порядок слов, оконч�
 
     // Одно слово в названии заметки, другое в конце текста — видны оба.
     await page.getByRole('button', { name: 'Всё · 6', exact: true }).click();
-    await input.fill('дача цветы');
-    await expect(rows.locator('mark')).toHaveText(['Дача', 'цветы']);
+    await input.fill('дача поли');
+    await expect(rows.locator('mark')).toHaveText(['Дача', 'поли']);
+
+    // Слово в конце длинного названия обрезано на второй строке — его
+    // показывает кусок текста ниже.
+    await input.fill('подвала');
+    await expect(rows.locator('p').last().locator('mark')).toHaveText('подвала');
+    await expect(rows.locator('p').last()).toContainText('телефон записан');
 
     await input.fill('цветок интернет');
     await expect(page.getByText('Ничего не найдено')).toBeVisible();
