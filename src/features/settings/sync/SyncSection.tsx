@@ -6,6 +6,9 @@ import { db } from '../../../db/db';
 import { getSyncConfig } from '../../../lib/syncState';
 import { keySavedFor } from '../../../lib/recoveryKey';
 import { createSyncAccount, disableSync, requestFullResync, runSync } from '../../../lib/sync';
+import type { Task } from '../../../db/types';
+import { HeavyRecords } from '../../home/UnsentRow';
+import { TaskEditSheet } from '../../tasks/TaskEditSheet';
 import { PairingSheet } from './PairingSheet';
 import { RecoveryKeySheet } from './RecoveryKeySheet';
 import { getLang, t } from '../../../lib/i18n';
@@ -44,9 +47,10 @@ export function SyncSection() {
     [],
   );
   // Записи, которые сервер не примет никогда (сейчас это задачи с десятком
-  // фотографий: снимки лежат прямо в строке задачи). Обмен из-за них больше не
-  // встаёт, но человек должен знать, что эти задачи живут только здесь.
-  const oversized = config?.oversized?.length ?? 0;
+  // фотографий: снимки лежат прямо в их строке, — и заметки, где не помещаются
+  // даже превью). Обмен из-за них больше не встаёт, но человек должен знать, что эти записи живут только здесь.
+  const oversized = config?.oversized ?? [];
+  const [task, setTask] = useState<Task | null>(null);
   const [sheet, setSheet] = useState<null | 'show' | 'connect'>(null);
   const [keySheet, setKeySheet] = useState(false);
   // Ключ сохранён — только если человек вставил сохранённое обратно и оно
@@ -173,16 +177,6 @@ export function SyncSection() {
                 )}
                 <br />
                 <span className="text-lh-text-secondary">{t('Последняя: {when}', { when: formatSyncedAt(config.lastSyncedAt) })}</span>
-                {!!oversized && (
-                  <>
-                    <br />
-                    <span className="text-warning">
-                      {t('Не уезжает записей: {n} — слишком тяжёлые. Обычно это задача с фотографиями: часть снимков лучше положить в заметку.', {
-                        n: oversized,
-                      })}
-                    </span>
-                  </>
-                )}
                 {failedAt && (
                   <>
                     <br />
@@ -202,6 +196,7 @@ export function SyncSection() {
                 )}
               </span>
             </p>
+            {oversized.length > 0 && <HeavyRecords of={oversized} onTask={setTask} />}
             {/* Пока ключ не сохранён, человек находится в состоянии «данные в
                 облаке есть, а вернуть их нечем» — и до этой правки не знал об
                 этом вовсе: экран показывал зелёное «Включена · E2E-шифрование».
@@ -301,6 +296,8 @@ export function SyncSection() {
           </>
         )}
       </div>
+
+      <TaskEditSheet open={task !== null} task={task} onClose={() => setTask(null)} />
 
       <RecoveryKeySheet open={keySheet} saved={Boolean(keySaved)} onClose={() => setKeySheet(false)} />
 
