@@ -30,7 +30,7 @@ export interface Release {
 export const RELEASES: Release[] = [
   {
     version: '1.118.0',
-    date: '2027-01-02',
+    date: '2027-01-01',
     items: [
       // Первый пункт уходит в push целиком (лимит 140) и на телефоны семьи —
       // поэтому без подробностей, о чём именно раздел.
