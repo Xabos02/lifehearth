@@ -87,7 +87,7 @@ export function QuickAddBar({
         remindBefore: null,
         completedAt: null,
         checklist: [],
-        recurrence: null,
+        recurrence: p.recurrence,
         tags: p.tags,
         sortOrder: await newTaskSortOrder(defaultProjectId ?? null, p.priority),
       });

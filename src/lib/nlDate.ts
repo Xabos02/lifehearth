@@ -1,14 +1,15 @@
-import { addDays, addMinutes, addMonths, addWeeks, getISODay, startOfDay, startOfWeek } from 'date-fns';
-import { formatDueDate, toKey, todayKey } from './dates';
+import { addDays, addMinutes, addMonths, addWeeks, getDaysInMonth, getISODay, startOfDay, startOfWeek } from 'date-fns';
+import { formatDueDate, isoWeekday, toKey, todayKey, WEEKDAY_LABELS } from './dates';
+import { describeRecurrence } from './recurrence';
 import { formatDueRange } from './taskDates';
 import { getLang, t } from './i18n';
-import type { Priority } from '../db/types';
+import type { Priority, Recurrence } from '../db/types';
 
 // Лёгкий разбор естественной даты/времени из текста быстрого ввода задачи.
 // «Позвонить маме завтра в 18:00» → title='Позвонить маме', dueDate=<завтра>, dueTime='18:00'.
 // Плюс: «через 3 дня», «15 июня», «15.06», «в следующий понедельник», «вечером»,
-// приоритет «!»/«!!»/«!!!» и теги «#дом». Распознаёт только однозначные
-// конструкции; остальное оставляет в тексте.
+// приоритет «!»/«!!»/«!!!» и теги «#дом», повтор «каждый понедельник» и «каждого
+// 10 числа». Распознаёт только однозначные конструкции; остальное оставляет в тексте.
 //
 // Грамматика следует за языком интерфейса (getLang), не за языком текста:
 // в EN-интерфейсе работает английская («tomorrow at 10», «in 3 days»,
@@ -21,6 +22,8 @@ export interface ParsedTask {
   /** Начало срока-периода («с 10 по 25»); только вместе с dueDate. */
   startDate: string | null;
   dueTime: string | null;
+  /** «Каждый понедельник», «каждого 10 числа»; только вместе с dueDate. */
+  recurrence: Recurrence | null;
   priority: Priority;
   tags: string[];
 }
@@ -97,14 +100,17 @@ function pad2(n: number): string {
 
 /** Ближайший будущий день месяца с этим числом (сегодня подходит) — для
  *  правой границы голой пары «с 10 по 25»: месяц не назван, значит ближайшее
- *  окно, чей дедлайн ещё не прошёл. */
-function nearestFutureDay(day: number): string | null {
+ *  окно, чей дедлайн ещё не прошёл. `clamp` — «каждого 31 числа»: в коротком
+ *  месяце это последний день, как у повтора (nextOccurrence). */
+function nearestFutureDay(day: number, clamp = false): string | null {
   if (day < 1 || day > 31) return null;
   const today = startOfDay(new Date());
   // «31 числа» в сентябре — 31 октября. Двух коротких месяцев подряд не бывает.
   for (let i = 0; i < 3; i++) {
-    const d = new Date(today.getFullYear(), today.getMonth() + i, day);
-    if (d.getDate() === day && d >= today) return toKey(d);
+    const month = new Date(today.getFullYear(), today.getMonth() + i, 1);
+    const date = clamp ? Math.min(day, getDaysInMonth(month)) : day;
+    const d = new Date(month.getFullYear(), month.getMonth(), date);
+    if (d.getDate() === date && d >= today) return toKey(d);
   }
   return null;
 }
@@ -144,6 +150,10 @@ function inMinutes(n: number): { date: string; time: string } {
   const d = addMinutes(new Date(), n);
   return { date: toKey(d), time: `${pad2(d.getHours())}:${pad2(d.getMinutes())}` };
 }
+
+/** «Бассейн — [каждый вторник]», «Уборка: [каждую субботу]»: знак, за которым
+ *  стоял только повтор, уходит с ним. */
+const withoutEdge = (text: string) => text.replace(/^[\s,]*[—–-](?=\s)|(?:\s[—–-]|:)[\s,]*$|\s[—–-](?=\s[—–-]\s)/g, '');
 
 /** Остаток фразы как название. Заглавную, что стояла на вырезанной дате
  *  («Завтра позвонить маме»), получает первая буква остатка. */
@@ -269,6 +279,31 @@ function byDeed(text: string, g: Deeds): ParsedTask | null {
   return null;
 }
 
+// Повтор ставится, только если «каждый понедельник» — день самого дела. «Не
+// каждый», «на каждый», «каждый понедельник сентября», «каждый понедельник
+// планёрка, в среду врач» — сомнительно: слова остаются в названии, повтора нет.
+interface Doubt {
+  before: RegExp; // чем кончается текст перед повтором
+  after: RegExp; // чем начинается текст за ним
+  day: RegExp; // ещё один день, кроме «за пятницу», «на выходные»
+}
+
+/** Текст без слов повтора; null — сомнительно, повтор не ставим. */
+function withoutRepeat(text: string, m: RegExpMatchArray, doubt: Doubt, timed = false): string | null {
+  const before = text.slice(0, m.index).trimEnd();
+  const after = text.slice(m.index! + m[0].length);
+  if (doubt.before.test(before) || doubt.after.test(after) || doubt.day.test(`${before} `) || doubt.day.test(after)) return null;
+  // «Каждый понедельник и …», «…, кроме праздников» — без дела впереди остался бы обрубок.
+  if (!before.trim() && /^,?\s+(?:и|или|а|но|кроме|and|or|but|except)\s/i.test(after)) return null;
+  // «Созвон [каждый понедельник] — обсудить бюджет»: тире остаётся между частями.
+  const head = before + (/(?:\s[—–-]|:)$/.test(before) ? '' : (m[0].match(/\s[—–-]$/)?.[0] ?? ''));
+  // «Врач, [каждый понедельник], с Олей», «утром [каждый понедельник], зарядка» —
+  // запятая уходит с повтором; «[каждый понедельник] утром, зарядка», «врач [каждую
+  // среду] вечером, взять карту» — встаёт перед частью дня: с запятой та ниже не узнаётся.
+  const ends = /(?:^|[,:]|\s[—–-]|\s(?:утром|дн[её]м|вечером|ночью|morning|afternoon|evening|night))$/i.test(head);
+  return head + after.replace(/^(\s(?:утром|дн[её]м|вечером|ночью))?,\s?/i, (all, part = '') => (timed && part ? all : `${ends ? '' : ','}${part} `));
+}
+
 /** Единая точка разбора: грамматика выбирается по языку интерфейса. */
 export function parseQuickTask(raw: string): ParsedTask {
   return getLang() === 'en' ? parseQuickTaskEn(raw) : parseQuickTaskRu(raw);
@@ -288,12 +323,26 @@ const DEEDS_RU: Deeds = {
   second: new RegExp(`^\\sво?\\s(?:${Object.keys(WEEKDAYS).join('|')})\\s(?!${NEAR})`, 'i'),
 };
 
+const DAY_END = '(?=[\\s,.!?:;)…/–—-])'; // «четверг!», «понедельник; …», «ср-пт» — тоже день
+const NOT_CLOCK = `(?!\\d{1,2}\\.(?:00|1[3-9]|[2-5]\\d)${DAY_END})`; // «в 18.00», «в 9.30» — не ещё один день
+const DOUBT_RU: Doubt = {
+  before: /\s(?:не|ни|на|за|про|об?|у|для|от|из|со?|ко?|по|до|через|после|перед|кроме|почти|и|или|а|но|что|чтобы|ли|кто|сколько|как|почему|зачем|раньше|около|примерно|где-то|начиная|накануне|незадолго)$|\s\d{1,2},?$|\s(?:котор\S+|чтобы|ли)\s[^,]*$|,\s(?:\S{1,3}\s)?(?:когда|если|где|что|ч[её]м|чей|чь[яюеё]|почему|зачем|кто|кого|кому|кем|скольк[оиу]|куда|откуда|как(?:ой|ая|ое|ие|ого|ом|их|им|ую)?)\s[^,]*$|(?:(?:раз\sв|кажд\S+)\s\S+|ч[её]тн\S+)\sнедел|\sраз\sв\s(?!день|неделю)\S+(?:\s\S+)?$/i,
+  after: new RegExp(
+    `^,?\\s(?:через\\s(?:раз|одн)|.*(?:(?:раз\\sв|кажд\\S+)\\s\\S+|ч[её]тн\\S+)\\sнедел|раз\\sв\\s(?!день|неделю)|по\\s(?:не)?ч[её]тным|или\\s|и\\s(?:(?:во?|по|на|до)\\s|\\d)|(?:месяца|квартала|года|лета|${Object.keys(MONTHS).join('|')})[\\s,.]|(?:утром|дн[её]м|вечером|ночью)\\s(?:и|или)\\s)`, 'i'),
+  day: new RegExp(
+    `(?:^|\\s(?!(?:за|на|ко?|до|после|от|со?|из|для|про|\\d{1,2})\\s)\\S+)[\\s,]+(?:(?:во?|следующ\\S+|эт\\S+|ближайш\\S+)\\s){0,2}(?:\\d{1,2}\\s)?${NOT_CLOCK}${DATE_WORD}${DAY_END}`, 'i'),
+};
+// «Каждый третий [вторник]», «каждое [1 сентября]», «каждого 10 и [25 числа]»:
+// без даты остался бы обрубок — она остаётся в названии.
+const STUB_RU = /[\s(]кажд(?:ый|ая|ую|ое|ого)(?:\s(?:[и—–-]|\d\S*|\S+(?:[ыио]й|[уюь]ю|[оеь]е),?))*$/i;
+
 function parseQuickTaskRu(raw: string, nested = false): ParsedTask {
   const whole = ` ${raw} `.replace(/\s+/g, ' ');
   let text = whole;
   let dueDate: string | null = null;
   let startDate: string | null = null;
   let dueTime: string | null = null;
+  let recurrence: Recurrence | null = null;
   let priority: Priority = 0;
   const tags: string[] = [];
 
@@ -306,6 +355,11 @@ function parseQuickTaskRu(raw: string, nested = false): ParsedTask {
     const m = text.match(re);
     if (m) drop(m);
     return m;
+  };
+  const dropDate = (m: RegExpMatchArray) => {
+    // «Первый [понедельник] каждого месяца» — тот же обрубок с другой стороны.
+    if (/^\sкаждого\sмесяца[\s,]/i.test(text.slice(m.index! + m[0].length))) return;
+    if (/^\s(?:во?|на|ко?|до|с)\s/i.test(m[0]) || !STUB_RU.test(text.slice(0, m.index))) drop(m);
   };
 
   // Границы слов через пробельный lookahead — \b в JS не работает с кириллицей.
@@ -524,7 +578,7 @@ function parseQuickTaskRu(raw: string, nested = false): ParsedTask {
       const street = /\sул(?:\.|иц\S+)$/i.test(text.slice(0, m.index)); // «на улицу 8 Марта»
       if (d && !street && !laterDay(m, d) && !(/^\s(?:ко?|до|на)\s/i.test(m[0]) && deedDay(m))) {
         dueDate = d;
-        drop(m);
+        dropDate(m);
       }
     }
   }
@@ -560,12 +614,18 @@ function parseQuickTaskRu(raw: string, nested = false): ParsedTask {
   }
 
   if (!dueDate && !periodRejected) {
-    // «Каждого 10 числа», «20 числа каждого месяца» остаётся в названии целиком —
-    // как «каждый понедельник» ниже: повтор разбор не ставит.
+    // «Каждого 10 числа», «до 20 числа каждого месяца» — повтор, как «каждый
+    // понедельник» ниже.
     const EVERY = 'кажд(?:ого|ое|ый)(?:\\sмесяца?)?';
+    const NTH = `(?:не\\sпоз(?:днее|же)\\s(?:чем\\s)?)?${BEFORE_DATE}(\\d{1,2})(?:-?(?:го|е))?\\sчисл[ао]`;
     const every = text.match(
-      new RegExp(`\\s(?:${EVERY}\\s${BEFORE_DATE}(\\d{1,2})\\sчисл[ао]|(\\d{1,2})\\sчисла\\s${EVERY})(?=\\s)`, 'i'),
+      new RegExp(`\\s(?:${EVERY}\\s${NTH}(?:\\s(?:каждого\\s)?месяца)?|${NTH}\\s${EVERY})(?:\\s[—–-])?(?=[\\s,])`, 'i'),
     );
+    // «25 числа каждый сдаёт» — про людей: без «месяца» повтор только у «каждого
+    // 10 числа», «каждое 25 число».
+    // «20 - 25 числа», «с 20-го до 25-го числа», «за 3 дня до 25 числа» — срок не этот день.
+    const range = /\s(?:\d{1,2}(?:-?го)?(?:\sчисла)?\s(?:[—–-]|до|по)|за\s(?:\S+\s){0,2}(?:день|дня|дней|сутки|недел\S+|месяц)\sдо)\s\d{1,2}(?:-?(?:го|е))?\sчисл/i.test(text);
+    const rest = every && !nested && !range && /^\sкажд(?:ого|ое)\s|\sмесяц/i.test(every[0]) ? withoutRepeat(text, every, DOUBT_RU, !!dueTime) : null;
     // «Собрание 5-го класса», «у 2-го заказчика» — номер, «зарплата 5-го и 20-го» — перечень.
     const ORDINAL = '-?го(?:\\sчисла)?(?!\\s(?:класса|подъезда|этажа|корпуса|дома|отдела|размера|уровня|квартала|сезона|тура|курса|блока|тома|реб[её]нка|года|разряда|участка|кабинета|сорта)[\\s,.])';
     const m = every ?? text.match(new RegExp(`\\s${BEFORE_DATE}(\\d{1,2})(?:\\sчисла|${ORDINAL}),?(?=\\s)(?!\\sследующ)`, 'i'));
@@ -575,10 +635,14 @@ function parseQuickTaskRu(raw: string, nested = false): ParsedTask {
       (/[^\s,]$/.test(text.slice(0, m.index)) && /^\s(?!(?:на|за)\s)\S*(?:[ая]|[ое]го)[\s,.]/i.test(text.slice(m.index! + m[0].length)) ||
         (text.match(/\s\d{1,2}-?го(?=[\s,])/gi) ?? []).length > 1);
     const other = !every && m && (numbered || /\s(?:после|от)$/i.test(text.slice(0, m.index)) || deedDay(m));
-    const d = m && !other && nearestFutureDay(parseInt(m[1] ?? m[2], 10));
+    const day = m && !other ? parseInt(m[1] ?? m[2], 10) : 0;
+    const d = nearestFutureDay(day, rest !== null);
     if (d) {
       dueDate = d;
-      if (!every) drop(m);
+      if (rest !== null) {
+        text = rest;
+        recurrence = { type: 'monthly', interval: 1, dayOfMonth: day };
+      } else if (m && !every) dropDate(m);
     }
   }
 
@@ -588,13 +652,13 @@ function parseQuickTaskRu(raw: string, nested = false): ParsedTask {
     const WD = `(?:${Object.keys(WEEKDAYS).join('|')})`;
     const list = (prep: string) => `(${WD}(?:(?:,\\s?|\\s(?:(?:и|или)\\s)?)(?:(?:${prep}кажд(?:ый|ую|ое))\\s)?${WD})*)`;
     const DAYS = list('во?|');
-    const nearest = (days: string) =>
+    const isoDays = (days: string) =>
       days
         .toLowerCase()
         .split(/[\s,]+/)
         .filter((w) => w in WEEKDAYS)
-        .map((w) => nextWeekday(WEEKDAYS[w]))
-        .sort()[0];
+        .map((w) => WEEKDAYS[w]);
+    const nearest = (days: string) => isoDays(days).map(nextWeekday).sort()[0];
     // У каждого дня свой час («в среду в 19 и в пятницу в 20») — срок по тому
     // дню, чей час взят; один час на всех — ближайший день перечня.
     const hours = hourAt >= 0 && (clock![0].endsWith(',') || /\sв\s\d{1,2}(?=[\s,])|\d:\d\d/.test(text.slice(hourAt)));
@@ -602,7 +666,8 @@ function parseQuickTaskRu(raw: string, nested = false): ParsedTask {
       const cutAt = hourAt - m.index!;
       return nearest(hours && cutAt > 0 && cutAt < m[0].length ? m[0].slice(0, cutAt) : m[0]);
     };
-    const every = text.match(new RegExp(`\\sкажд(?:ый|ую|ое)\\s${DAYS}(?=[\\s,])`, 'i'));
+    const EVERY = new RegExp(`(?:\\sво?)?\\sкажд(?:ый|ую|ое)\\s${DAYS}(?:\\s[—–-])?(?=[\\s,])`, 'i');
+    const every = text.match(EVERY);
     let by = text.match(
       new RegExp(`\\s(?:ко?|до)\\s(следующ(?:ему|его|ей)\\s)?(${Object.keys(WEEKDAYS_BY).join('|')}),?(?=\\s)`, 'i'),
     );
@@ -615,9 +680,32 @@ function parseQuickTaskRu(raw: string, nested = false): ParsedTask {
     } else if (cut(new RegExp(`\\s${BEFORE_DATE}завтра,?(?=\\s)`, 'i'))) {
       dueDate = toKey(addDays(today(), 1));
     } else if (every) {
-      // «Каждый понедельник» остаётся в названии: повтор разбор не ставит,
-      // а «каждый полить цветы» — обрубок. Срок — ближайший такой день.
+      // Срок — ближайший такой день, повтор — каждую неделю. «Вторник или
+      // четверг», «в среду в 19 и в пятницу в 20» одной задачей не повторить.
       dueDate = ofList(every);
+      const tail = text.slice(every.index! + every[0].length);
+      const HOUR = `(?:(?:(?:[вк]|со?)\\s)?\\d|(?:(?:рано\\s)?${WORD}|с\\sутра|в\\sобед|(?:до|после)\\s(?:обеда|работы))[\\s,])`;
+      const twice =
+        clock &&
+        (/^\s(?:в\s\d|\d{1,2}:\d\d)/i.test(tail) ||
+          (/[\s,]/.test(every[1]) && new RegExp(`\\s${WD}\\s${HOUR}.*[\\s,]${WD}\\s${HOUR}`, 'i').test(whole)));
+      // «Бассейн каждый вторник, в субботу [баня]» — два дела, а не два дня одного:
+      // за перечнем новое слово, а не «вечером», «с Олей», «в зале».
+      // Запятая, вырезанная вместе с часом («в 17:00, четверг танцы»), здесь нужна.
+      const said = (clock?.[0].endsWith(',') && `${text.slice(0, hourAt)},${text.slice(hourAt)}`.match(EVERY)) || every;
+      const next = said.input!.slice(said.index! + said[0].length);
+      const apart = /,\s?(?:во?\s|кажд)/i.test(said[1]);
+      // «…и в пятницу на рисование», «…и в субботу в баню» — куда, а не где: тоже второе дело.
+      const place = /\sво?\s/i.test(said[1]) ? '(?:со?|у)\\s|(?:во?|на)\\s\\S*[^\\sи]е(?=[\\s,])' : NEAR;
+      const two =
+        /\S/.test(text.slice(0, every.index)) &&
+        (/\sво?\s|\sкажд/i.test(said[1]) || (said[1].includes(',') && isoDays(said[1]).length < 3)) &&
+        !new RegExp(`^(?:\\s${WORD})?(?:\\s*$${apart ? '' : `|,|\\s(?:${place}|(?:после|перед|онлайн|дома)[\\s,])`})`, 'i').test(next);
+      const rest = nested || twice || two || /\sили\s/i.test(every[1]) ? null : withoutRepeat(text, every, DOUBT_RU, !!dueTime);
+      if (rest !== null) {
+        text = rest;
+        recurrence = { type: 'weekly', interval: 1, weekdays: [...new Set(isoDays(every[1]))].sort() };
+      }
     } else if (by) {
       drop(by);
       const iso = WEEKDAYS_BY[by[2].toLowerCase()];
@@ -662,7 +750,7 @@ function parseQuickTaskRu(raw: string, nested = false): ParsedTask {
         if (!either && !rest && !/[\s,]/.test(m[1] ?? m[3])) {
           // Запятая уходит с датой, если дальше нет другого дня.
           if (days.length === 1 && text[m.index + m[0].length] === ',') m[0] += ',';
-          drop(m);
+          dropDate(m);
         }
       }
     }
@@ -687,10 +775,11 @@ function parseQuickTaskRu(raw: string, nested = false): ParsedTask {
   if (dueTime && !dueDate) dueDate = todayKey();
 
   return {
-    title: titleFrom(text, raw),
+    title: titleFrom(recurrence ? withoutEdge(text) : text, raw),
     dueDate,
     startDate,
     dueTime: dueDate ? dueTime : null,
+    recurrence,
     priority,
     tags,
   };
@@ -758,6 +847,14 @@ const DEEDS_EN: Deeds = {
   second: new RegExp(`^\\son\\s(?:${WEEKDAY_ALT})\\s(?!${NEAR_EN})`, 'i'),
 };
 
+const DOUBT_EN: Doubt = {
+  before: /\s(?:not|for|from|by|after|since|until|till|before|of|and|or|but|almost|nearly|except|why|if|whether|when|that|than|like|around|about)\s*$|\s(?:bi-?weekly|every\s\S+\sweeks?)(?:\s|$)|\s(?:that|which|who|if|whether)\s[^,]*$|\s\d{1,2},?\s*$/i,
+  after: new RegExp(`^[\\s,]+(?:(?:(?:and|or|to|until|till|thru|through|every|&|\\+)\\s+)?(?:${WEEKDAY_ALT})${DAY_END}|every\\sother\\s|(?:.*\\s)?(?:bi-?weekly|every\\s\\S+\\sweeks?)${DAY_END}|or\\s|of\\s|and\\s+(?:(?:on|at|by|every|the|morning|afternoon|evening|night)\\s|\\d)|at\\s\\d+\\s+and\\s)`, 'i'),
+  day: new RegExp(
+    `(?:^|\\s(?!(?:for|by|until|till|before|after|since|to|from|of)\\s)\\S+)\\s+(?:(?:on|this|next|every)\\s(?:${WEEKDAY_ALT})|(?:on\\s)?the\\s\\d{1,2}(?:st|nd|rd|th)|today|tomorrow|tonight|${WEEKDAY_FULL_ALT})${DAY_END}`, 'i'),
+};
+const STUB_EN = /\severy(?:\s(?:other|alternate|single|first|second|third|fourth|last|\d\S*))?$/i; // как STUB_RU
+
 /** 12-часовое время в 24-часовое; час вне 1..12 — мусор, время не ставим. */
 function from12h(h: number, suffix: string): number | null {
   if (h < 1 || h > 12) return null;
@@ -770,6 +867,7 @@ function parseQuickTaskEn(raw: string, nested = false): ParsedTask {
   let dueDate: string | null = null;
   let startDate: string | null = null;
   let dueTime: string | null = null;
+  let recurrence: Recurrence | null = null;
   let priority: Priority = 0;
   const tags: string[] = [];
 
@@ -777,6 +875,11 @@ function parseQuickTaskEn(raw: string, nested = false): ParsedTask {
     const m = text.match(re);
     if (m) text = text.replace(m[0], ' ');
     return m;
+  };
+  const dropDate = (m: RegExpMatchArray) => {
+    // «First [monday] of every month» — как в русской ветке.
+    if (/^\sof\s(?:every|each)\smonth[\s,]/i.test(text.slice(m.index! + m[0].length))) return;
+    if (!STUB_EN.test(text.slice(0, m.index))) text = `${text.slice(0, m.index)} ${text.slice(m.index! + m[0].length)}`;
   };
 
   // Схема та же, что в русской ветке: текст обёрнут пробелами, распознанные
@@ -933,7 +1036,7 @@ function parseQuickTaskEn(raw: string, nested = false): ParsedTask {
       const d = explicitDate(parseInt(m[1], 10), MONTHS_EN[m[2].toLowerCase()], m[3] ? parseInt(m[3], 10) : null);
       if (d && !deedDay(m)) {
         dueDate = d;
-        text = text.replace(m[0], ' ');
+        dropDate(m);
       }
     }
   }
@@ -945,7 +1048,7 @@ function parseQuickTaskEn(raw: string, nested = false): ParsedTask {
       const d = explicitDate(parseInt(m[2], 10), MONTHS_EN[m[1].toLowerCase()], m[3] ? parseInt(m[3], 10) : null);
       if (d && !deedDay(m)) {
         dueDate = d;
-        text = text.replace(m[0], ' ');
+        dropDate(m);
       }
     }
   }
@@ -971,24 +1074,31 @@ function parseQuickTaskEn(raw: string, nested = false): ParsedTask {
   // «By the 25th» — как «до 25 числа»; «on the 2nd floor» — не дата, поэтому
   // «on the» только в конце фразы.
   if (!dueDate && !periodRejected) {
-    // «The 10th of every month» остаётся в названии, как «каждого 10 числа».
-    const every = text.match(/\sthe\s(\d{1,2})(?:st|nd|rd|th)\sof\s(?:every|each)\smonth(?=\s)/i);
+    // «The 10th of every month» — повтор, как «каждого 10 числа».
+    const every = text.match(/(?:\s(?:by|on|until|till|before))?\sthe\s(\d{1,2})(?:st|nd|rd|th)\sof\s(?:every|each)\smonth(?:\s[—–-])?(?=[\s,])/i);
+    // «From the 20th to the 25th», «3 days before the 25th» — как в русской ветке.
+    const range = /\s(?:\d\S*\s(?:to|until|till|through|thru|[—–-])|(?:days?|weeks?)\sbefore)\sthe\s\d/i.test(text);
+    const rest = every && !nested && !range ? withoutRepeat(text, every, DOUBT_EN) : null;
     const m =
       every ??
       text.match(/\s(?:(?:by|until|till|before)\sthe\s(\d{1,2})(?:st|nd|rd|th)(?=\s)(?!\sof\s)|on\sthe\s(\d{1,2})(?:st|nd|rd|th)(?=\s*$))/i);
     // «Tomorrow pay rent by the 15th» — день дела главнее срока внутри него.
     const deed = !every && m && (/\s(?:today|tomorrow|tonight)(?=[\s,])/i.test(text) || deedDay(m));
-    const d = m && !deed && nearestFutureDay(parseInt(m[1] ?? m[2], 10));
+    const day = m && !deed ? parseInt(m[1] ?? m[2], 10) : 0;
+    const d = nearestFutureDay(day, rest !== null);
     if (d) {
       dueDate = d;
-      if (!every) text = text.replace(m[0], ' ');
+      if (rest !== null) {
+        text = rest;
+        recurrence = { type: 'monthly', interval: 1, dayOfMonth: day };
+      } else if (m && !every) text = text.replace(m[0], ' ');
     }
   }
 
   // Относительные дни («day after tomorrow» — раньше «tomorrow», иначе
   // «tomorrow» съел бы середину фразы и оставил мусор в заголовке).
   if (!dueDate) {
-    const every = text.match(new RegExp(`\\severy\\s(${WEEKDAY_ALT})(?=\\s)`, 'i'));
+    const every = text.match(new RegExp(`(?:\\son)?\\severy\\s(${WEEKDAY_ALT})(?:\\s(morning|afternoon|evening|night))?(?:\\s[—–-])?(?=[\\s,])`, 'i'));
     if (cut(new RegExp(`\\s${BEFORE_DATE_EN}today,?(?=\\s)`, 'i'))) {
       dueDate = todayKey();
     } else if (cut(new RegExp(`\\s${BEFORE_DATE_EN}(?:the\\s)?day\\safter\\stomorrow(?=\\s)`, 'i'))) {
@@ -996,8 +1106,17 @@ function parseQuickTaskEn(raw: string, nested = false): ParsedTask {
     } else if (cut(new RegExp(`\\s${BEFORE_DATE_EN}tomorrow,?(?=\\s)`, 'i'))) {
       dueDate = toKey(addDays(today(), 1));
     } else if (every) {
-      // «Every monday» остаётся в названии — как «каждый понедельник».
-      dueDate = nextWeekday(WEEKDAYS_EN[every[1].toLowerCase()]);
+      const iso = WEEKDAYS_EN[every[1].toLowerCase()];
+      dueDate = nextWeekday(iso);
+      const rest = nested ? null : withoutRepeat(text, every, DOUBT_EN);
+      if (rest !== null) {
+        text = rest;
+        recurrence = { type: 'weekly', interval: 1, weekdays: [iso] };
+        // «Every friday evening at 7» — 19:00, без часа — как «this evening», «tonight».
+        const part = every[2]?.toLowerCase();
+        if (part && !dueTime) dueTime = DAY_PARTS_EN[part] ?? '19:00';
+        else if (dueTime && dueTime < '12' && bareHour && part && part !== 'morning') dueTime = `${+dueTime.slice(0, 2) + 12}${dueTime.slice(2)}`;
+      }
     } else {
       // «Next monday» — до простых дней недели (ближайший ≠ на следующей неделе).
       const nextM = cut(new RegExp(`\\s${BEFORE_DATE_EN}next\\s(${WEEKDAY_ALT}),?(?=\\s)`, 'i'));
@@ -1008,7 +1127,7 @@ function parseQuickTaskEn(raw: string, nested = false): ParsedTask {
         const wdRe = `\\s(?:(?:on|this|by|until|till|before|for)\\s(${WEEKDAY_ALT})|(${WEEKDAY_FULL_ALT})),?(?=\\s)`;
         const wdM = [...text.matchAll(new RegExp(wdRe, 'gi'))].find((m) => !deedDay(m));
         if (wdM) {
-          text = `${text.slice(0, wdM.index)} ${text.slice(wdM.index + wdM[0].length)}`;
+          dropDate(wdM);
           dueDate = nextWeekday(WEEKDAYS_EN[(wdM[1] ?? wdM[2]).toLowerCase()]);
         }
       }
@@ -1040,10 +1159,11 @@ function parseQuickTaskEn(raw: string, nested = false): ParsedTask {
   if (dueTime && !dueDate) dueDate = todayKey();
 
   return {
-    title: titleFrom(text, raw),
+    title: titleFrom(recurrence ? withoutEdge(text) : text, raw),
     dueDate,
     startDate,
     dueTime: dueDate ? dueTime : null,
+    recurrence,
     priority,
     tags,
   };
@@ -1052,6 +1172,8 @@ function parseQuickTaskEn(raw: string, nested = false): ParsedTask {
 // Ключи словаря — русские строки, перевод в момент вызова (t в колбэке рендера,
 // не в константе модуля — константы вычисляются до setLang).
 const PRIORITY_HINT: Record<Priority, string> = { 0: '', 1: '!низкий', 2: '!!средний', 3: '!!!высокий' };
+
+const lowerFirst = (s: string) => s.charAt(0).toLowerCase() + s.slice(1);
 
 /** Короткая подсказка под полем быстрого ввода — что распознано. */
 export function describeParsed(p: ParsedTask): string | null {
@@ -1062,9 +1184,17 @@ export function describeParsed(p: ParsedTask): string | null {
       : formatDueDate(p.dueDate);
     // Английский месяц — имя собственное: «December 31», но «tomorrow».
     const month = getLang() === 'en' && /^[A-Z][a-z]+\s\d/.test(label);
-    parts.push(month ? label : label.charAt(0).toLowerCase() + label.slice(1));
+    const weekday = t(WEEKDAY_LABELS[isoWeekday(p.dueDate) - 1]);
+    parts.push(
+      (month ? label : lowerFirst(label)) +
+        (p.recurrence?.type === 'weekly' ? `, ${getLang() === 'en' ? weekday : weekday.toLowerCase()}` : ''),
+    );
     if (p.dueTime) parts.push(t('в {time}', { time: p.dueTime }));
   }
+  // «17 августа, пн · каждую неделю», «… · каждую неделю по Вт, Чт», «… · каждый месяц 10-го числа».
+  if (p.recurrence?.type === 'weekly' && p.recurrence.weekdays.length === 1) parts.push(t('каждую неделю'));
+  else if (p.recurrence)
+    parts.push(`${p.recurrence.type === 'weekly' ? t('каждую неделю') : t('каждый месяц')} ${lowerFirst(describeRecurrence(p.recurrence))}`);
   if (p.priority > 0) parts.push(t(PRIORITY_HINT[p.priority]));
   for (const tag of p.tags) parts.push(`#${tag}`);
   return parts.length ? parts.join(' · ') : null;

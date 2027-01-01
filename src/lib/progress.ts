@@ -9,7 +9,7 @@ function clamp(n: number): number {
 /** Доля целым процентом. 100% — только когда сделано всё, 0% — только когда
  *  ничего: при 199 из 200 округление показало бы «100%» с задачей в списке, а
  *  у цели на 100% гаснет ещё и срок. */
-function share(done: number, total: number): number {
+export function share(done: number, total: number): number {
   if (done >= total) return 100;
   if (done <= 0) return 0;
   return Math.min(99, Math.max(1, Math.round((100 * done) / total)));

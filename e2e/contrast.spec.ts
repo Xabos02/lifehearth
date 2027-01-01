@@ -1,4 +1,4 @@
-import { test, expect, openApp, openFamilyCard, seedFamilyChats, openFoldersDrawer, seedLiveWorkout, seedPast, TRAINING_A_ITEMS, TRAINING_A_SETS } from './fixtures';
+import { test, expect, openApp, openFamilyCard, seedFamilyChats, openFoldersDrawer, seedMeasures, seedLiveWorkout, seedPast, TRAINING_A_ITEMS, TRAINING_A_SETS } from './fixtures';
 import type { Locator, Page } from '@playwright/test';
 
 // Контраст текста и иконок — по пикселям в живом браузере.
@@ -886,6 +886,51 @@ test('шторки «Исключить» и «Очистить день»: кр
   expect(bad, `пар ниже порога: ${bad.length}`).toEqual([]);
 });
 
+// Женские дни: шторка цикла (выбранная причина), отметка «не учитывается» в
+// списке, поле своего симптома и ошибка о занятом названии — открываются только
+// действием, обход по адресам их не видит.
+test('женские дни: шторка цикла и свои симптомы — AA в обеих темах', async ({ page }) => {
+  const bad: string[] = [];
+  const sheet = page.getByRole('dialog');
+  await page.clock.setFixedTime(new Date('2026-07-25T12:00:00'));
+  await openApp(page, '/more/cycle');
+  await page.evaluate(async () => {
+    const { db } = await import('/src/db/db.ts');
+    const repo = await import('/src/lib/cycle/cycleRepo.ts');
+    const ts = new Date().toISOString();
+    await repo.addCustomSymptom('Звон в ушах');
+    await repo.addCustomSymptom('Сладкое');
+    await db.cycleDays.bulkPut(['2026-06-12', '2026-07-10'].map((date) => ({
+      date, bleeding: 'medium' as const, isBleedingDay: 1 as const, symptomKeys: [], createdAt: ts, updatedAt: ts, source: 'user' as const,
+    })));
+    await repo.rebuildCycles();
+  });
+  await page.goto('/more/cycle/year');
+  await page.getByTestId('year-cycle').click();
+  await sheet.getByRole('button', { name: 'Болезнь', exact: true }).click();
+  bad.push(...(await scanThemes(page, 'шторка цикла: причина выбрана')));
+  await sheet.getByRole('button', { name: 'Не считать этот цикл', exact: true }).click();
+  await expect(page.getByTestId('year-cycle')).toContainText('не учитывается');
+  bad.push(...(await scanThemes(page, 'обзор года: цикл не учитывается')));
+  await page.getByTestId('year-cycle').click();
+  await expect(sheet.getByRole('button', { name: 'Снова считать', exact: true })).toBeVisible();
+  bad.push(...(await scanThemes(page, 'шторка цикла: не учитывается')));
+
+  await page.goto('/more/cycle');
+  await page.getByRole('button', { name: 'Отметить сегодня', exact: true }).click();
+  await sheet.getByRole('button', { name: '+ Свой симптом', exact: true }).click();
+  await sheet.getByLabel('Название симптома').fill('Озноб');
+  bad.push(...(await scanThemes(page, 'отметка дня: поле своего симптома')));
+
+  await page.goto('/more/cycle/settings');
+  await page.getByRole('button', { name: 'Звон в ушах', exact: true }).click();
+  await sheet.getByLabel('Название', { exact: true }).fill('Сладкое');
+  await expect(sheet.getByText('Такой симптом уже есть')).toBeVisible();
+  bad.push(...(await scanThemes(page, 'шторка симптома: название занято')));
+
+  expect(bad, `пар ниже порога: ${bad.length}`).toEqual([]);
+});
+
 // Карточка обязана отличаться от фона под ней.
 //
 // Проверки выше меряют текст на поверхности. А поверхность может слиться с
@@ -1284,4 +1329,35 @@ test('метки и пустые отметки видны: графика от 
   await check('/more/cycle/settings', [['пустая галочка', at('[role=switch][aria-checked=false] > span[aria-hidden]'), 'borderTopColor']]);
 
   expect(bad, `слабых меток: ${bad.length}`).toEqual([]);
+});
+
+// История замеров (telo-9): график с целью, список и формы открываются только с
+// карточек — обход SCREENS видит вкладку «Тренировки» и пустые «Замеры».
+test('замеры: карточки, график с целью, правка и свой показатель — AA в обеих темах', async ({ page }) => {
+  await openApp(page, '/more/health');
+  await seedMeasures(page);
+  await page.getByRole('button', { name: 'Замеры' }).click();
+  await expect(page.getByTestId('own-measures')).toContainText('Талия');
+  const sheet = page.locator('body > div.fixed.inset-0.z-50').last();
+  const bad: string[] = [];
+  bad.push(...(await scanThemes(page, 'вкладка')));
+
+  await page.getByTestId('measure-weight').getByRole('button', { name: 'Вес', exact: true }).click();
+  await expect(page.getByTestId('measure-goal-line')).toHaveCount(1);
+  bad.push(...(await scanThemes(page, 'история', sheet)));
+  // Линия замеров и пунктир цели — метки: 3:1 к шторке.
+  const chart = page.getByTestId('measure-chart');
+  bad.push(...(await weakMarks(page, [
+    ['линия замеров', chart.locator('g'), 'stroke'],
+    ['пунктир цели', page.getByTestId('measure-goal-line'), 'stroke'],
+  ])));
+  await page.getByTestId('measure-point').click();
+  await expect(sheet.getByRole('button', { name: 'Удалить замер за этот день' })).toBeVisible();
+  bad.push(...(await scanThemes(page, 'правка дня', sheet)));
+  await sheet.getByRole('button', { name: 'Закрыть' }).click();
+  await page.getByRole('button', { name: /^Цель/ }).click();
+  await expect(sheet.getByRole('button', { name: 'Убрать цель' })).toBeVisible();
+  bad.push(...(await scanThemes(page, 'цель', sheet)));
+
+  expect(bad, `пар ниже порога: ${bad.length}`).toEqual([]);
 });

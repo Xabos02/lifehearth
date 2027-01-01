@@ -1,4 +1,4 @@
-import { test, expect, openApp, openFamilyCard, seedFamilyChats, openFoldersDrawer, openNoteFolder, folderRow, seedLiveWorkout, seedPast, TRAINING_A_ITEMS } from './fixtures';
+import { test, expect, openApp, openFamilyCard, seedFamilyChats, openFoldersDrawer, seedMeasures, openNoteFolder, folderRow, seedLiveWorkout, seedPast, TRAINING_A_ITEMS } from './fixtures';
 import type { Page } from '@playwright/test';
 
 // Зона касания меньше 44×44 — самый частый дефект мобильной вёрстки и
@@ -594,6 +594,56 @@ test('текстовые кнопки шторок исключения и па�
   expect(bad, `мелких зон и перекрытий: ${bad.length}`).toEqual([]);
 });
 
+// Свой симптом и «Не считать этот цикл» живут в шторках, а длинное имя без
+// пробелов на 320px могло вытолкнуть чип за край вместе с его зоной.
+test('женские дни: свой симптом и шторка цикла на 320px — не меньше 44 и не налезают', async ({ page }) => {
+  const bad: string[] = [];
+  const check = async (where: string, root?: string) => {
+    for (const b of await small(page, root)) bad.push(`${where}: ${b}`);
+    for (const o of await overlapsOn(page, root)) bad.push(`${where}: ${o}`);
+    const wide = await page.evaluate((sel) => {
+      const el = [...document.querySelectorAll(sel)].pop();
+      return el ? [...el.querySelectorAll('button, button *')].filter((b) => b.getBoundingClientRect().right > innerWidth - 16).length : 0;
+    }, root ?? '#root');
+    if (wide) bad.push(`${where}: вылезло за поле справа — ${wide}`);
+  };
+  await page.setViewportSize({ width: 320, height: 660 });
+  await page.clock.setFixedTime(new Date('2026-07-25T12:00:00'));
+  await openApp(page, '/more/cycle');
+  await page.evaluate(async () => {
+    const { db } = await import('/src/db/db.ts');
+    const repo = await import('/src/lib/cycle/cycleRepo.ts');
+    const ts = new Date().toISOString();
+    await repo.addCustomSymptom('Ш'.repeat(40));
+    await repo.addCustomSymptom('Звон в ушах');
+    await db.cycleDays.bulkPut(['2026-06-12', '2026-07-10'].map((date) => ({
+      date, bleeding: 'medium' as const, isBleedingDay: 1 as const, symptomKeys: [], createdAt: ts, updatedAt: ts, source: 'user' as const,
+    })));
+    await repo.rebuildCycles();
+  });
+  await page.getByRole('button', { name: 'Отметить сегодня', exact: true }).click();
+  await check('отметки дня', SHEET);
+  await page.getByRole('button', { name: '+ Свой симптом', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Добавить', exact: true })).toBeVisible();
+  await check('поле своего симптома', SHEET);
+
+  await page.goto('/more/cycle/settings');
+  await expect(page.getByRole('button', { name: 'Звон в ушах', exact: true })).toBeVisible();
+  await check('настройки раздела');
+  await page.getByRole('button', { name: 'Звон в ушах', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Убрать симптом', exact: true })).toBeVisible();
+  await check('шторка симптома', SHEET);
+
+  await page.goto('/more/cycle/year');
+  await expect(page.getByTestId('year-cycle')).toBeVisible();
+  await check('обзор года');
+  await page.getByTestId('year-cycle').click();
+  await expect(page.getByRole('button', { name: 'Не считать этот цикл', exact: true })).toBeVisible();
+  await check('шторка цикла', SHEET);
+
+  expect(bad, `мелких зон и перекрытий: ${bad.length}`).toEqual([]);
+});
+
 // Места из работы 20.09, которых аудит не видел: шторки спорта открываются
 // тапом, форма семейной задачи живёт внутри группы, экран приоритета — только
 // до первой отметки. Сверка 24.09 нашла тут кнопки 28–32px без расширения и
@@ -1069,6 +1119,54 @@ test('цели, проект, привычка: формы с кружками �
   await page.getByRole('dialog').getByRole('button', { name: 'Новый проект' }).click();
   await expect(color).toBeVisible();
   await check('форма проекта', SHEET);
+
+  expect(bad, `мелких зон и перекрытий: ${bad.length}`).toEqual([]);
+});
+
+// История замеров (telo-9): нажимается вся карточка, а «+ замер» лежит поверх
+// неё; список дней, цель и формы открываются только отсюда. На 320px ряды с
+// длинной подписью и числом спорят за ширину сильнее всего.
+test('замеры на 320px: карточки, история, замер, цель и свой показатель — не меньше 44 и не налезают', async ({ page }) => {
+  const bad: string[] = [];
+  const check = async (where: string, root?: string) => {
+    for (const b of await small(page, root)) bad.push(`${where}: ${b}`);
+    for (const o of await overlapsOn(page, root)) bad.push(`${where}: ${o}`);
+  };
+  const sheet = page.locator(SHEET).last();
+  const close = async () => {
+    const open = await page.locator(SHEET).count();
+    await sheet.getByRole('button', { name: 'Закрыть' }).click();
+    await expect(page.locator(SHEET)).toHaveCount(open - 1);
+  };
+  await page.setViewportSize({ width: 320, height: 660 });
+  await openApp(page, '/more/health');
+  await seedMeasures(page);
+  await page.getByRole('button', { name: 'Замеры' }).click();
+  await expect(page.getByTestId('own-measures')).toContainText('Талия');
+  // Большая карточка нажимается целиком, «+ замер» лежит внутри неё, поверх:
+  // это не промах. Поэтому у вкладки — только величина, налезание — у строк.
+  for (const b of await small(page)) bad.push(`вкладка: ${b}`);
+  await check('строки своих показателей', '[data-testid="own-measures"]');
+
+  await page.getByTestId('measure-weight').getByRole('button', { name: 'Вес', exact: true }).click();
+  await expect(page.getByTestId('measure-goal-line')).toHaveCount(1);
+  await check('история веса', SHEET);
+  await page.getByTestId('measure-point').click();
+  await expect(sheet.getByRole('button', { name: 'Удалить замер за этот день' })).toBeVisible();
+  await check('правка дня', SHEET);
+  await close();
+  await page.getByRole('button', { name: /^Цель/ }).click();
+  await expect(sheet.getByRole('button', { name: 'Убрать цель' })).toBeVisible();
+  await check('цель', SHEET);
+  await close();
+  await close();
+
+  await page.getByTestId('own-measures').getByRole('button', { name: /^Талия/ }).click();
+  await page.getByRole('button', { name: 'Название и единица' }).click();
+  await expect(sheet.getByRole('button', { name: 'Удалить показатель' })).toBeVisible();
+  await check('название и единица', SHEET);
+  await close();
+  await check('история своего', SHEET);
 
   expect(bad, `мелких зон и перекрытий: ${bad.length}`).toEqual([]);
 });

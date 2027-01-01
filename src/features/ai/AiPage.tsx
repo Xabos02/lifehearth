@@ -33,6 +33,7 @@ import {
   removeMessage,
 } from '../../lib/ai/llmRepo';
 import { t } from '../../lib/i18n';
+import { reducedMotion } from '../../lib/ui/motion';
 import { askConsent } from '../../lib/consent';
 import { confirmAction } from '../../components/ui/confirmStore';
 import { Markdown } from './Markdown';
@@ -117,10 +118,13 @@ export function AiPage() {
     });
   }, [chats]);
 
-  // Автоскролл к последнему сообщению. 'auto', а не 'smooth': плавная прокрутка
-  // на каждый ответ на iOS конфликтует с инерцией и дёргает ленту.
+  // Автоскролл к последнему сообщению. Скачком: плавная прокрутка на каждый ответ
+  // на iOS конфликтует с инерцией и дёргает ленту. И саму ленту, а не
+  // scrollIntoView: тот крутит всех предков и на открытии, пока экран ещё
+  // въезжает, уводил вбок весь каркас.
   useEffect(() => {
-    bottomRef.current?.scrollIntoView({ block: 'end' });
+    const el = scrollRef.current;
+    if (el) el.scrollTop = el.scrollHeight;
   }, [messages.length, busy, streamText]);
 
   // Авторост поля: сбрасываем высоту перед замером, иначе оно не сжимается.
@@ -269,7 +273,7 @@ export function AiPage() {
             <button
               aria-label={t('К последнему сообщению')}
               className={`absolute right-3 bottom-40 z-10 grid size-10 place-items-center rounded-full border border-lh-border bg-lh-surface-2 text-lh-accent shadow-[var(--shadow-card)] active:opacity-70 ${HIT_SLOP_44_POSITIONED}`}
-              onClick={() => bottomRef.current?.scrollIntoView({ block: 'end', behavior: 'smooth' })}
+              onClick={() => bottomRef.current?.scrollIntoView({ block: 'end', behavior: reducedMotion() ? 'auto' : 'smooth' })}
             >
               <GFaArrowDown size={ICON.action} />
             </button>

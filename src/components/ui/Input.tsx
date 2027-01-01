@@ -85,7 +85,10 @@ export function Input({
       {...props}
     />
   );
-  if (!onClear && !isEmptyDate) return input;
+  // Поле даты — всегда в обёртке: без неё оно пересоздавалось, как только
+  // переставало быть пустым, и набранная с клавиатуры дата обрывалась на первой
+  // цифре года — фокус уходил вместе с прежним полем.
+  if (!onClear && props.type !== 'date') return input;
   return (
     <div className="group relative min-w-0 w-full">
       {isEmptyDate && (
