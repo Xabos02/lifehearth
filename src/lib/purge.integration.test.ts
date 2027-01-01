@@ -123,7 +123,10 @@ beforeEach(async () => {
   key = await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, true, ['encrypt', 'decrypt']);
   for (const d of devices) {
     d.on = true;
-    await Promise.all(d.db.tables.map((t) => t.clear()));
+    // Базу — заново, а не очистить: fake-indexeddb хранит все прошлые транзакции
+    // базы и перебирает их на каждую новую, к концу файла тесты шли втрое дольше.
+    await d.db.delete();
+    await d.db.open();
     await connect(d, key);
   }
 });
@@ -1185,7 +1188,10 @@ describe('фото тяжёлой заметки — кусками', () => {
   });
 
   it('связь рвётся на каждой пачке — на втором устройстве ни разу нет заметки без её фото', async () => {
-    const id = await make(a, heavy(24));
+    // 15 фото — три пачки (в пачке до 3 МиБ, это 7 фото): обрыв и до первой, и
+    // между пачками фото, и перед последней, с заметкой. Каждый круг шифрует все
+    // фото заново, поэтому больше — только дольше.
+    const id = await make(a, heavy(15));
     await a.photos.lightenNote(id, (await note(a, id))!.updatedAt);
     let ok = 0;
     for (let left = true; left; ok++) {
@@ -1199,9 +1205,9 @@ describe('фото тяжёлой заметки — кусками', () => {
       if (await note(b, id)) expect((await shown(b, id)).text).not.toContain('превью');
       left = packs > ok;
     }
-    expect(ok, 'всё ушло одной пачкой — рваться было нечему').toBeGreaterThan(2);
+    expect(ok, 'пачек меньше трёх — между фото не рвалось').toBeGreaterThan(3);
     onPush = null;
-    expect((await shown(b, id)).text).toHaveLength(24);
+    expect((await shown(b, id)).text).toHaveLength(15);
     expect(await note(b, id)).toEqual(await note(a, id));
   });
 
@@ -1342,18 +1348,23 @@ const FULL: Record<string, Record<string, unknown>> = {
   workoutTemplates: { name: MARK, items: [{ name: MARK }], totalMinutes: 2031, note: MARK, sortOrder: 1 },
 };
 
+/** Запись строкой, без меток времени и случайных id: «20:31» бывает на часах, а
+ *  «2031» — в id. Вырезаем по виду, а не по имени поля: проверяются все поля. */
+const bare = (row: unknown) =>
+  JSON.stringify(row).replace(/"(\d{4}-\d\d-\d\dT[\d:.]+Z|[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12})"/g, '""');
+
 it('от содержимого не остаётся ничего — ни здесь, ни в отправленном', async () => {
   for (const [table, row] of Object.entries(FULL)) {
     const t = a.db.table<BaseEntity, string>(table);
     const { id } = await a.repo.create(t, row as never);
     await a.repo.remove(t, id);
     await a.repo.purge([{ table: table as never, id, deletedAt: (await t.get(id))!.deletedAt! }]);
-    expect(JSON.stringify(await t.get(id)), table).not.toMatch(/СЕКРЕТ|20:?31/);
+    expect(bare(await t.get(id)), table).not.toMatch(/СЕКРЕТ|20:?31/);
   }
   await sync(a, b);
   for (const table of Object.keys(FULL)) {
     const [got] = await b.db.table(table).toArray();
     expect(got, table).toMatchObject({ purgedAt: got.updatedAt });
-    expect(JSON.stringify(got), table).not.toMatch(/СЕКРЕТ|20:?31/);
+    expect(bare(got), table).not.toMatch(/СЕКРЕТ|20:?31/);
   }
 });
