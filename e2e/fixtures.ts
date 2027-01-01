@@ -153,6 +153,24 @@ export async function seedFamilyChats(page: Page) {
   });
 }
 
+/** Включённые уведомления и задача r1 на 14:15 — напоминание о ней только что
+ *  пришло. Время страницы своё (14 декабря, 14:15), иначе кнопка «Вечером»
+ *  зависела бы от часа прогона. Карточку открывает page.goto('/?remind=r1'). */
+export async function seedReminder(page: Page, task: object = {}) {
+  await page.clock.install({ time: new Date('2026-12-14T14:15:20') });
+  await openApp(page, '/', { seenHints: ['tasks-quick-add', 'tasks-gestures'] });
+  await page.evaluate(async (extra) => {
+    localStorage.setItem('life-hub-push-sub', JSON.stringify({ endpoint: 'https://push.example/x' }));
+    const { db } = await import('/src/db/db.ts');
+    const at = new Date().toISOString();
+    await db.tasks.put({
+      id: 'r1', createdAt: at, updatedAt: at, deletedAt: null, title: 'Забрать документы', notes: 'Окно 4, до шести',
+      projectId: null, goalId: null, priority: 0, dueDate: '2026-12-14', dueTime: '14:15', duration: null, remindBefore: 0,
+      completedAt: null, checklist: [], recurrence: null, tags: [], sortOrder: 1000, ...extra,
+    } as never);
+  }, task);
+}
+
 /** Папки «Заметок» — в шторке слева, за тремя полосками у заголовка (решение
  *  Влада 07.12.2026). Открывает шторку и ждёт, пока она доедет: на въезде
  *  клики по содержимому гасятся. */
