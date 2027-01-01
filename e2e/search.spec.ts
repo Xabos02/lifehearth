@@ -1,5 +1,5 @@
 import { expect } from '@playwright/test';
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 import { collectErrors, openApp, test } from './fixtures';
 
 // Общий поиск по приложению.
@@ -218,7 +218,17 @@ test.describe('написали иначе: порядок слов, оконч�
         note('n2', 'Подарок', 'красивый цветок'),
         note('n3', `Созвон с мастером: ${'проверить счётчик, '.repeat(5)}забрать ключ от подвала`, 'телефон записан'),
       ] as never[]);
-      await db.placeItems.bulkPut([place('p1', 'Рынок цветов', 2), place('p2', 'Один цветок', 1)] as never[]);
+      await db.placeItems.bulkPut([
+        place('p1', 'Рынок цветов', 2),
+        { ...place('p2', 'Один цветок', 1), source: 'Сосед', location: 'Казань', tags: ['подарок'] },
+      ] as never[]);
+      const chat = (i: number, title: string, lastMessageText = '') => ({
+        ...base, id: `ch${i}`, title, model: 'echo', systemPrompt: '', lastMessageAt: ts, lastMessageText,
+      });
+      await db.llmChats.bulkPut([
+        chat(1, 'Полить цветы'), chat(2, 'Какой цветок подарить'), chat(3, 'Связь', `${'слово '.repeat(20)}интернет`),
+        chat(4, 'Ужин'), chat(5, 'Отпуск'), chat(6, 'Кот'), chat(7, 'Ремонт'),
+      ] as never[]);
     });
   }
 
@@ -242,6 +252,7 @@ test.describe('написали иначе: порядок слов, оконч�
     // Слова по разным местам: одно в названии, другое в описании.
     await input.fill('роутер интернет');
     await expect(rows.locator('mark')).toHaveText(['интернет', 'роутер']);
+    await expect(rows.locator('mark').last()).toBeInViewport();
 
     await input.fill('интренет');
     await expect(rows).toHaveCount(1);
@@ -272,16 +283,23 @@ test.describe('написали иначе: порядок слов, оконч�
     // показывает кусок текста ниже.
     await input.fill('подвала');
     await expect(rows.locator('p').last().locator('mark')).toHaveText('подвала');
+    await expect(rows.locator('p').last().locator('mark')).toBeInViewport();
     await expect(rows.locator('p').last()).toContainText('телефон записан');
 
     await input.fill('цветок интернет');
     await expect(page.getByText('Ничего не найдено')).toBeVisible();
   });
 
-  test('«Заметки» и «Места» — тем же правилом', async ({ page }) => {
+  test('«Заметки», «Места» и чаты «ИИ» — тем же правилом', async ({ page }) => {
     await openApp(page, '/');
     await seedWords(page);
     const line = page.getByRole('heading', { name: 'Похожее', exact: true });
+    const top = async (row: Locator) => (await row.boundingBox())!.y;
+    /** Черта — между точной строкой и похожей. */
+    const between = async (rows: Locator) => {
+      expect(await top(rows.nth(0))).toBeLessThan(await top(line));
+      expect(await top(rows.nth(1))).toBeGreaterThan(await top(line));
+    };
 
     await page.goto('/notes');
     await page.getByPlaceholder('Поиск по заметкам').fill('цветок');
@@ -292,13 +310,33 @@ test.describe('написали иначе: порядок слов, оконч�
     await expect(notes.nth(1)).toContainText('Дача');
     // Похожее слово видно в строке, а не спрятано в конце длинного текста.
     await expect(notes.nth(1).locator('mark')).toHaveText('цветы');
-    await expect(line).toBeVisible();
+    await expect(notes.nth(1).locator('mark')).toBeInViewport();
+    await between(notes);
+    // Точных нет — похожее всё равно показано.
+    await page.getByPlaceholder('Поиск по заметкам').fill('подарки');
+    await expect(notes).toHaveCount(1);
 
     await page.goto('/more/places');
     await page.getByPlaceholder('Название, город или от кого').fill('цветок');
     await expect(page.getByRole('article')).toHaveText([/Один цветок/, /Рынок цветов/]);
-    await expect(page.getByRole('article').locator('mark')).toHaveText(['цветок', 'цветов']);
-    await expect(line).toBeVisible();
+    const places = page.getByRole('article');
+    await expect(places.locator('mark')).toHaveText(['цветок', 'цветов']);
+    await between(places);
+    // Город, «от кого» и метка подсвечены там, где нашлось.
+    for (const [q, mark] of [['казани', 'Казань'], ['соседу', 'Сосед'], ['подарки', 'подарок']]) {
+      await page.getByPlaceholder('Название, город или от кого').fill(q);
+      await expect(places.locator('mark')).toHaveText(mark);
+    }
+
+    await page.goto('/more/ai');
+    await page.getByRole('button', { name: 'Список чатов' }).click();
+    const chats = page.getByRole('dialog').locator('button .font-medium');
+    await page.getByPlaceholder('Поиск по чатам').fill('цветок');
+    await expect(chats).toHaveText(['Какой цветок подарить', 'Полить цветы']);
+    await between(chats);
+    await page.getByPlaceholder('Поиск по чатам').fill('интренет');
+    await expect(chats).toHaveText(['Связь']);
+    await expect(page.getByRole('dialog').locator('mark')).toBeInViewport();
   });
 });
 

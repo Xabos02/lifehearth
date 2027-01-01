@@ -7,7 +7,8 @@ import { chatTitle, removeChat } from '../../lib/ai/llmRepo';
 import { stopTurn } from '../../lib/ai/turns';
 import { modelLabel } from '../../lib/ai/models';
 import { getLang, t } from '../../lib/i18n';
-import { findMatches, searchDoc, searchQuery } from '../../lib/searchText';
+import { findMatches, searchDoc, searchQuery, snippet } from '../../lib/searchText';
+import { Highlight } from '../search/Highlight';
 import { SimilarHeading } from '../search/SimilarHeading';
 import { ICON } from '../../components/ui/icons';
 import { HIT_SLOP_44 } from '../../components/ui/hitSlop';
@@ -77,12 +78,15 @@ export function ChatListSheet({ open, chats, activeId, onClose, onPick, onNew }:
               }`}
             >
               <button className="min-w-0 flex-1 text-left active:opacity-60" onClick={() => onPick(c.id)}>
-                <span className="block truncate font-medium">{chatTitle(c)}</span>
+                <span className="block truncate font-medium">
+                  <Highlight text={chatTitle(c)} q={q} />
+                </span>
                 {/* У открытого чата подписи основным: серый на золотой подложке
                     поверх шторки — 4.40 в тёмной (канва design/muted-on-gold). */}
                 {c.lastMessageText && (
                   <span className={`mt-0.5 block truncate text-xs ${c.id === activeId ? 'text-lh-text-primary' : 'text-lh-text-secondary'}`}>
-                    {c.lastMessageText}
+                    {/* 12 знаков до совпадения: строка одна, и слово ушло бы за обрезку. */}
+                    <Highlight text={snippet(c.lastMessageText, q, 12, 60)} q={q} />
                   </span>
                 )}
                 <span className={`mt-0.5 block text-[0.68rem] ${c.id === activeId ? 'text-lh-text-primary' : 'text-lh-text-secondary'}`}>

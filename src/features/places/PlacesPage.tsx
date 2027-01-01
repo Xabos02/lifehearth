@@ -114,13 +114,13 @@ function StatusBadge({ item: { status, kind } }: { item: PlaceItem }) {
   );
 }
 
-function Tags({ tags }: { tags: string[] }) {
+function Tags({ tags, q }: { tags: string[]; q: string }) {
   if (tags.length === 0) return null;
   return (
     <div className="flex flex-wrap gap-1.5">
       {tags.map((tag) => (
         <span key={tag} className="rounded-full bg-lh-surface-2 px-2 py-0.5 text-2xs text-lh-text-secondary">
-          {tag}
+          <Highlight text={tag} q={q} />
         </span>
       ))}
     </div>
@@ -133,7 +133,12 @@ function PlaceCard({ item, q, onOpen }: { item: PlaceItem; q: string; onOpen: ()
   const Icon = KIND_ICONS[item.kind];
   const kind = t(KIND_LABELS[item.kind]);
   // Подпись, а не «от …»: имя стоит как набрано, и «от Аня» не склонить.
-  const from = item.source ? `${t('От кого')}: ${item.source}` : '';
+  const from = item.source && (
+    <>
+      {t('От кого')}: <Highlight text={item.source} q={q} />
+    </>
+  );
+  const location = item.location && <Highlight text={snippet(item.location, q, 12, 60)} q={q} />;
   const title = <Highlight text={item.title || ''} q={q} />;
   const description = item.description && <Highlight text={snippet(item.description, q)} q={q} />;
 
@@ -154,9 +159,9 @@ function PlaceCard({ item, q, onOpen }: { item: PlaceItem; q: string; onOpen: ()
               <StatusBadge item={item} />
             </div>
             {description && <p className="mt-1 line-clamp-2 text-sm text-lh-text-secondary">{description}</p>}
-            {item.location && <p className="mt-1 truncate text-xs text-lh-text-secondary">{item.location}</p>}
+            {item.location && <p className="mt-1 truncate text-xs text-lh-text-secondary">{location}</p>}
           </div>
-          <Tags tags={item.tags} />
+          <Tags tags={item.tags} q={q} />
           {(from || item.location || item.link) && (
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="min-w-0 text-xs text-lh-text-secondary">{from}</span>
@@ -177,7 +182,8 @@ function PlaceCard({ item, q, onOpen }: { item: PlaceItem; q: string; onOpen: ()
         <div className="min-w-0 flex-1">
           <div className="flex items-start gap-2">
             <p className="min-w-0 flex-1 truncate text-xs text-lh-text-secondary">
-              {item.location ? `${kind} · ${item.location}` : kind}
+              {kind}
+              {location && <> · {location}</>}
             </p>
             <StatusBadge item={item} />
           </div>
@@ -190,7 +196,7 @@ function PlaceCard({ item, q, onOpen }: { item: PlaceItem; q: string; onOpen: ()
       </div>
       {/* Метки и действия — на всю ширину карточки: в колонке справа от плитки
           две кнопки не помещались в строку и вставали столбиком. */}
-      <Tags tags={item.tags} />
+      <Tags tags={item.tags} q={q} />
       <PlaceActions item={item} />
     </article>
   );

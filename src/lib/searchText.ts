@@ -24,33 +24,39 @@ let split = { q: '', words: [] as string[] };
 
 /** Слова запроса. Помним последний разбор: запрос один на все записи.
  *
- *  Составное слово — по частям, как и в тексте («санкт-петербурге»), но не с
- *  коротким куском («из-за», «wi-fi») и не числа: «10-15» — одно целое. Знаки по
- *  краям и отдельное тире не ищем; от коротких отбрасываем только препинания:
- *  «c++» — не «c». */
+ *  Составное слово — по частям, как и в тексте («санкт-петербурге», «т-банка»),
+ *  но не из одних коротких кусков («из-за», «wi-fi») и не числа: «10-15» — одно
+ *  целое. Знаки по краям и отдельное тире не ищем; от коротких отбрасываем только
+ *  препинания: «c++» — не «c». */
 function queryWords(q: string): string[] {
   if (split.q === q) return split.words;
-  const words = q
+  const all = q
     .split(' ')
     .flatMap((raw) => {
       const parts = raw.split(/[-,/]/).filter(Boolean);
-      return /\d/.test(raw) || parts.some((part) => part.length < 3) ? [raw] : parts;
+      return /\d/.test(raw) || parts.every((part) => part.length < 3) ? [raw] : parts;
     })
     .map((raw) => {
       const word = raw.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, '');
       return word.length >= 3 ? word : raw.replace(/^[.,:;!?()«»"]+|[.,:;!?()«»"]+$/g, '');
     })
     .filter((word) => /[\p{L}\p{N}\p{So}]/u.test(word));
+  const words = [...new Set(all)];
   // Осталась буква-другая («5.», «- в») — только как набрано: слов на неё полбазы.
-  split = { q, words: words.length > 1 || words[0]?.length > 2 ? [...new Set(words)] : [q] };
+  split = { q, words: words.length > 1 || words[0]?.length > 2 ? words : [q] };
   return split.words;
 }
 
 /** Место слова в тексте, с позиции from. Одна-две буквы — только с начала
- *  слова: «в» и «5» внутри слов есть в каждой второй записи. */
-function indexOfWord(hay: string, word: string, from = 0): number {
+ *  слова: «в» и «5» внутри слов есть в каждой второй записи. А кончаться обязано
+ *  там же: число — всегда («1 мая» — не «12 мая»), буквы — если слово уже дописано
+ *  (done): «д 5» — не «дома 5». */
+function indexOfWord(hay: string, word: string, from = 0, done = false): number {
   let at = hay.indexOf(word, from);
-  while (at > 0 && word.length < 3 && LETTER.test(hay[at - 1])) at = hay.indexOf(word, at + 1);
+  if (word.length >= 3) return at;
+  const more = /\d$/.test(word) ? /\d/ : done && LETTER.test(word.at(-1)!) ? LETTER : null;
+  while (at >= 0 && (LETTER.test(hay[at - 1] ?? '') || more?.test(hay[at + word.length] ?? '')))
+    at = hay.indexOf(word, at + 1);
   return at;
 }
 
@@ -154,8 +160,10 @@ const EXACT = 3;
 export function matchLevel(doc: SearchDoc, q: string): number {
   if (doc.hay.includes(q)) return 4;
   let level = EXACT;
-  for (const word of queryWords(q)) {
-    if (indexOfWord(doc.hay, word) >= 0) continue;
+  const words = queryWords(q);
+  for (const word of words) {
+    // Последнее слово ещё печатают: «интернет о» — уже «Оплатить интернет».
+    if (indexOfWord(doc.hay, word, 0, word !== words.at(-1)) >= 0) continue;
     doc.words ??= [...new Set(doc.hay.match(WORD))];
     let best = 0;
     for (const w of doc.words) {
@@ -210,13 +218,14 @@ export function matchRanges(text: string, q: string): [number, number][] {
 
 /** Кусок вокруг совпадения: найденное слово в длинной заметке иначе пряталось
  *  за обрезкой строки, и было непонятно, почему она нашлась. Из нескольких мест
- *  берём самое длинное: «в» и «5» ничего не объясняют. q — searchQuery. */
-export function snippet(text: string, q: string, radius = 40): string {
+ *  берём самое длинное: «в» и «5» ничего не объясняют. В одной строке tail
+ *  больше: её конец обрежет вёрстка. q — searchQuery. */
+export function snippet(text: string, q: string, radius = 40, tail = radius): string {
   if (text.length <= radius * 2) return text;
   const [first, ...others] = matchRanges(text, q);
   if (!first) return text;
   const [at, end] = others.reduce((a, b) => (b[1] - b[0] > a[1] - a[0] ? b : a), first);
   const from = Math.max(0, at - radius);
-  const to = Math.min(text.length, end + radius);
+  const to = Math.min(text.length, end + tail);
   return `${from > 0 ? '…' : ''}${text.slice(from, to).trim()}${to < text.length ? '…' : ''}`;
 }
