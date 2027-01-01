@@ -657,7 +657,7 @@ function DueSheet({
     onChange(day ? { dueDate: day, startDate: null } : { dueDate: null, startDate: null, dueTime: null, recurrence: null });
   return (
     <Sheet open={item !== undefined} onClose={onClose} title={t('Срок')} subtitle={item && shorten(item.title)}>
-      <div className="flex flex-col gap-4">
+      <div data-over-toast className="flex flex-col gap-4">
         <div className="flex flex-wrap gap-x-2 gap-y-3">
           <Chip active={dueDate === today} hapticOff={dueDate === today} onClick={() => setDay(today)}>
             {t('Сегодня')}

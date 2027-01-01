@@ -338,6 +338,19 @@ test('абзац одной строкой: в шторке «Срок» кно�
   await expect(due.getByRole('button', { name: 'Готово' })).toBeInViewport({ ratio: 1 });
 });
 
+test('«Вернуть» прошлого списка не ложится на кнопки шторки «Срок»', async ({ page }) => {
+  await openCapture(page, { shared: 'молоко\nхлеб' });
+  await button(page, 'В задачи · 2').click();
+  await field(page).fill('Позвонить завтра');
+  await button(page, /завтра$/).click();
+  await expect(page.getByRole('dialog', { name: 'Срок' })).toBeVisible();
+  const onTop = await button(page, 'Вернуть').evaluate((el) => {
+    const r = el.getBoundingClientRect();
+    return document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)?.closest('button') === el;
+  });
+  expect(onTop).toBe(false);
+});
+
 test('«Вернуть» с другого экрана: дела убраны, список с правками ждёт в «Захвате»', async ({ page }) => {
   for (const comeBack of [false, true]) {
     await openCapture(page, { shared: 'молоко\nхлеб\nсыр' });
