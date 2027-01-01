@@ -43,6 +43,7 @@ export function sqliteDb() {
     '0005_backups.sql',
     '0006_records_pull_id.sql',
     '0007_records_seq.sql',
+    '0008_reminders_attempts.sql',
   ]) {
     db.exec(readFileSync(new URL(`./migrations/${f}`, import.meta.url), 'utf8'));
   }
