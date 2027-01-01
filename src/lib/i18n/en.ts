@@ -704,10 +704,13 @@ export const EN: Record<string, string> = {
   'С какого дня — можно примерно': 'Since what day — a rough date is fine',
   'Эта дата не позже начала записи «{state}» — запись сотрётся.':
     'This date is not after the start of “{state}” — that record will be erased.',
-  'На эту дату приходится запись «{state}» — она по {date}. Выберите день позже.':
-    'This date falls within the “{state}” record, which runs through {date}. Choose a later day.',
-  'Запись «{state}» — по {date}, дальше счёт циклов начнётся заново. Если менструация уже пришла, поставьте её первый день. Если запись сделана по ошибке, поставьте {start}: она сотрётся.':
-    'The “{state}” record runs through {date}; after that the cycle count starts over. If your period has already come, set its first day. If the record was a mistake, set {start} and it will be erased.',
+  'Есть запись «{state}» по {date}. Выберите день после неё.':
+    'There’s a “{state}” record through {date}. Choose a day after it.',
+  'Запись «{state}» — по {date}, дальше счёт циклов начнётся заново.':
+    'The “{state}” record runs through {date}; after that the cycle count starts over.',
+  'Если менструация уже пришла, поставьте её первый день.': 'If your period has already come, set its first day.',
+  'Записали по ошибке — поставьте {start}: запись сотрётся.':
+    'Recorded by mistake? Set {start} and the record will be erased.',
   'Запись «{state}» закончится {date}.': 'The “{state}” record will end on {date}.',
   'Запись «{state}» откроется снова, с {date}.': 'The “{state}” record will be reopened, starting {date}.',
   'Прогноз появится, когда ответите, не пропущена ли менструация.':

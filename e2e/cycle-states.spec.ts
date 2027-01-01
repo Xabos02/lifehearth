@@ -76,7 +76,7 @@ test('беременность прячет прогноз и говорит п�
   await hero(page).getByRole('button', { name: /Что сейчас/ }).click();
   await sheet(page).getByRole('radio', { name: 'Обычный цикл' }).click();
   await sheet(page).getByLabel(/С какого дня/).fill('2026-07-10');
-  await expect(sheet(page)).toContainText('запись сотрётся');
+  await expect(sheet(page)).toContainText('не позже начала записи');
   await sheet(page).getByRole('button', { name: 'Сохранить' }).click();
   await expect(hero(page)).toContainText('День цикла');
   await expect(hero(page)).toContainText('Следующая менструация');
@@ -101,7 +101,7 @@ test('контрацепция закончилась — сказано, ког
   await hero(page).getByRole('button', { name: /Что сейчас/ }).click();
   await sheet(page).getByRole('radio', { name: 'Беременность' }).click();
   await sheet(page).getByLabel(/С какого дня/).fill('2026-07-01');
-  await expect(sheet(page)).toContainText('Выберите день позже');
+  await expect(sheet(page)).toContainText('Выберите день после неё');
   await expect(sheet(page).getByRole('button', { name: 'Сохранить' })).toBeDisabled();
   await sheet(page).getByLabel(/С какого дня/).fill('');
   await expect(sheet(page)).not.toContainText('сотрётся');

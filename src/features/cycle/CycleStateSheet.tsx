@@ -54,7 +54,7 @@ export function CycleStateSheet({
 
   function explain(): string {
     if (blockedBy) {
-      return t('На эту дату приходится запись «{state}» — она по {date}. Выберите день позже.', {
+      return t('Есть запись «{state}» по {date}. Выберите день после неё.', {
         state: stateLabel(blockedBy.kind),
         date: formatRu(blockedBy.endDate!),
       });
@@ -63,13 +63,13 @@ export function CycleStateSheet({
     if (fate === 'erased') return t('Эта дата не позже начала записи «{state}» — запись сотрётся.', { state: state! });
     const until = fate === 'ends' ? formatRu(addDaysKey(from, -1)) : '';
     if (kind === null) {
-      return fate === 'ends'
-        ? t('Запись «{state}» — по {date}, дальше счёт циклов начнётся заново. Если менструация уже пришла, поставьте её первый день. Если запись сделана по ошибке, поставьте {start}: она сотрётся.', {
-            state: state!,
-            date: until,
-            start: formatRu(last!.startDate),
-          })
-        : t('Прогноз считается по отмеченным менструациям.');
+      if (fate !== 'ends') return t('Прогноз считается по отмеченным менструациям.');
+      return [
+        t('Запись «{state}» — по {date}, дальше счёт циклов начнётся заново.', { state: state!, date: until }),
+        // Дата уже на первом дне менструации — советовать нечего.
+        !cycles.some((c) => c.startDate === from) && t('Если менструация уже пришла, поставьте её первый день.'),
+        t('Записали по ошибке — поставьте {start}: запись сотрётся.', { start: formatRu(last!.startDate) }),
+      ].filter(Boolean).join(' ');
     }
     const hides = t('Прогноз и фертильные дни скроются, пока не вернёте «Обычный цикл». Отметки останутся на месте. Выбор виден только в этом разделе и в «Отчёте для врача».');
     if (fate === 'ends') return `${t('Запись «{state}» закончится {date}.', { state: state!, date: until })} ${hides}`;
