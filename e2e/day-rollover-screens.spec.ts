@@ -44,14 +44,14 @@ async function openHabitDoneYesterday(page: Page) {
       ['2026-12-12', '2026-12-13'].map((date) => ({ ...base, id: `log-${date}`, habitId: 'h1', date, value: null })) as never[],
     );
   });
-  const card = page.locator('.card').filter({ hasText: 'Отжимания' });
-  await expect(card.getByRole('button', { name: 'Снять отметку' })).toBeVisible();
+  const card = page.getByTestId('habit-row').filter({ hasText: 'Отжимания' });
+  await expect(card.getByRole('button', { name: 'Сегодня, Снять отметку' })).toBeVisible();
   return card;
 }
 
 /** Тап по пустой галочке отметил 14-е, а 12-е и 13-е на месте. */
 async function expectMarkedToday(page: Page, card: ReturnType<Page['locator']>) {
-  await card.getByRole('button', { name: 'Выполнить' }).click();
+  await card.getByRole('button', { name: 'Сегодня, Выполнить' }).click();
   await expect
     .poll(() =>
       page.evaluate(async () => {
@@ -70,7 +70,7 @@ test('«Привычки» с вечера: утром галочка пуста
   await setVisible(page, false);
   await page.clock.setSystemTime(new Date('2026-12-14T07:50:00'));
   await setVisible(page, true);
-  await expect(card.getByRole('button', { name: 'Выполнить' })).toBeVisible();
+  await expect(card.getByRole('button', { name: 'Сегодня, Выполнить' })).toBeVisible();
   await expectMarkedToday(page, card);
 });
 
@@ -79,7 +79,7 @@ test('«Привычки» на экране в полночь: тап чере�
   const card = await openHabitDoneYesterday(page);
   await page.clock.pauseAt(new Date('2026-12-13T23:59:59.500'));
   await page.clock.runFor(1000); // 00:00:00.5 14.12 — минутный опрос ещё не дошёл
-  await expect(card.getByRole('button', { name: 'Выполнить' })).toBeVisible();
+  await expect(card.getByRole('button', { name: 'Сегодня, Выполнить' })).toBeVisible();
   await expectMarkedToday(page, card);
 });
 

@@ -180,3 +180,18 @@ test('задачу с высоким приоритетом тащат — кр�
   expect(await pinks(page.locator('#root'))).toEqual([]);
   await page.mouse.up();
 });
+
+test('месяц красной привычки: лента серии не розовая', async ({ page }) => {
+  await openApp(page, '/more/habits', { theme: 'light' });
+  await page.evaluate(async (row) => {
+    const { db } = await import('/src/db/db.ts');
+    const { addDaysKey, todayKey } = await import('/src/lib/dates.ts');
+    await db.habits.put({ ...row, id: 'h1', name: 'Зарядка', emoji: '💪', color: '#eb0000', schedule: { type: 'daily' }, target: null, unit: '', goalId: null, archivedAt: null, sortOrder: 1 } as never);
+    for (let i = 0; i < 40; i++) await db.habitLogs.put({ ...row, id: `l${i}`, habitId: 'h1', date: addDaysKey(todayKey(), -i), value: null } as never);
+  }, base('h1'));
+  await page.goto('/more/habits?id=h1');
+  await page.getByRole('button', { name: 'Предыдущий месяц' }).click();
+  const month = page.getByTestId('habit-month');
+  await expect(month.locator('.grid span.absolute').first()).toBeVisible();
+  await expect.poll(() => pinks(month)).toEqual([]);
+});

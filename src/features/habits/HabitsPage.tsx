@@ -1,24 +1,26 @@
-import { useMemo, useState } from 'react';
+import { useLayoutEffect, useMemo, useState, type ReactNode } from 'react';
+import { Link, Navigate, useSearchParams } from 'react-router';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useLoaded } from '../../hooks/useLoaded';
 import { useDayRollover } from '../../hooks/useDayRollover';
 import { Fab } from '../../components/layout/Fab';
 import { Screen } from '../../components/layout/Screen';
 import { EmptyState } from '../../components/ui/EmptyState';
-import { TaskCheck } from '../../components/ui/Checkbox';
-import { ProgressRing } from '../../components/ui/ProgressRing';
 import { SegmentedControl } from '../../components/ui/SegmentedControl';
 import { db } from '../../db/db';
 import { alive } from '../../db/repo';
-import type { Habit, HabitLog } from '../../db/types';
+import type { Habit } from '../../db/types';
 import { formatRu } from '../../lib/dates';
-import { doneDates, habitStats, isFrozenNow, scheduleLabel } from '../../lib/habits';
-import { t, tPlur } from '../../lib/i18n';
+import { habitStats, isActiveOn, isFrozenNow, isLogDone, scheduleLabel } from '../../lib/habits';
+import { t } from '../../lib/i18n';
 import { decimal } from '../health/workoutText';
 import { toggleHabitDone } from './habitRepo';
+import type { Marks } from './dayCircle';
+import { HabitPage } from './HabitPage';
 import { HabitSheet } from './HabitSheet';
 import { HabitLogSheet } from './HabitLogSheet';
-import { GFaFire, GFaLightbulb } from '../../components/ui/glyphs';
+import { HabitWeek, HabitWeekHead } from './HabitWeek';
+import { GFaChevronRight, GFaFire, GFaLightbulb } from '../../components/ui/glyphs';
 import { ICON } from '../../components/ui/icons';
 import { SECTION_BY_ID } from '../../lib/sections';
 
@@ -39,19 +41,21 @@ export function HabitsPage() {
   const habitsRaw = useLiveQuery(() => db.habits.toArray(), []);
   const logsRaw = useLiveQuery(() => db.habitLogs.toArray(), []);
   const loaded = useLoaded(habitsRaw, logsRaw);
-  const habits = alive(habitsRaw ?? []);
-  const logs = alive(logsRaw ?? []);
+  // До прихода отметок дни показались бы пропусками.
+  const habits = loaded ? alive(habitsRaw ?? []) : [];
 
-  // habitId → его логи (нужны и даты, и значения для количественных).
-  const logsByHabit = useMemo(() => {
-    const m = new Map<string, HabitLog[]>();
-    for (const l of logs) {
-      const arr = m.get(l.habitId);
-      if (arr) arr.push(l);
-      else m.set(l.habitId, [l]);
+  // habitId → привычка с отметками: дата и значение, и отдельно сделанные дни.
+  const byHabit = useMemo(() => {
+    const m = new Map<string, { habit: Habit; marks: Marks; done: Set<string> }>();
+    for (const habit of alive(habitsRaw ?? [])) m.set(habit.id, { habit, marks: new Map(), done: new Set() });
+    for (const l of alive(logsRaw ?? [])) {
+      const own = m.get(l.habitId);
+      if (!own) continue;
+      own.marks.set(l.date, l.value);
+      if (isLogDone(own.habit, l.value)) own.done.add(l.date);
     }
     return m;
-  }, [logs]);
+  }, [habitsRaw, logsRaw]);
 
   const activeHabits = habits.filter((h) => !h.archivedAt);
   const archivedHabits = habits.filter((h) => h.archivedAt);
@@ -63,13 +67,6 @@ export function HabitsPage() {
     .slice()
     .sort((a, b) => a.sortOrder - b.sortOrder);
 
-  const rows = list.map((habit) => {
-    const hlogs = logsByHabit.get(habit.id) ?? [];
-    const stats = habitStats(habit, doneDates(habit, hlogs), today);
-    const todayValue = hlogs.find((l) => l.date === today)?.value ?? 0;
-    return { habit, ...stats, todayValue };
-  });
-
   const openCreate = () => {
     setEditing(null);
     setSheetOpen(true);
@@ -79,139 +76,150 @@ export function HabitsPage() {
     setSheetOpen(true);
   };
 
-  const logValue = log ? (logsByHabit.get(log.habit.id)?.find((l) => l.date === log.date)?.value ?? 0) : 0;
+  /** Галочка ставится и снимается сразу, счётчик спрашивает число за этот день. */
+  const mark = (habit: Habit, date: string) => {
+    if (habit.target != null) setLog({ habit, date });
+    else void toggleHabitDone(habit.id, date, !byHabit.get(habit.id)!.marks.has(date));
+  };
+
+  // Экран привычки — тот же раздел с ?id=: «Назад» и жест от края ведут в список.
+  const [params] = useSearchParams();
+  const id = params.get('id');
+  const opened = habits.find((h) => h.id === id);
+  // Системное «Назад» меняет экран под окном: окно уходит вместе с ним.
+  const [shown, setShown] = useState(id);
+  if (shown !== id) {
+    setShown(id);
+    setSheetOpen(false);
+    setLog(null);
+  }
+  // ScrollReset следит только за путём, а здесь меняется ?id=.
+  useLayoutEffect(() => {
+    document.getElementById('app-scroll')?.scrollTo({ top: 0 });
+  }, [id]);
 
   return (
-    <Screen title={t('Привычки')} backTo="/home">
-      <div className="space-y-3">
-        <div className="card flex items-start gap-3 p-4">
-          <GFaLightbulb size={ICON.inline} aria-hidden className="mt-0.5 shrink-0 text-lh-accent" />
-          <p className="text-sm leading-relaxed text-lh-text-secondary">
-            {t(
-              'Отмечайте выполнение каждый день — серия 🔥 растёт, пока не пропустите запланированный день.',
+    <>
+      {opened ? (
+        <HabitPage
+          key={opened.id}
+          {...byHabit.get(opened.id)!}
+          today={today}
+          onMark={(date) => mark(opened, date)}
+          onEdit={() => openEdit(opened)}
+        />
+      ) : id && !loaded ? null : (
+        <Screen title={t('Привычки')} backTo="/home">
+          <div className="space-y-3">
+            {archivedHabits.length > 0 && (
+              <SegmentedControl<Filter>
+                options={[
+                  { value: 'active', label: t('Активные ({n})', { n: activeHabits.length }) },
+                  { value: 'archived', label: t('Архив ({n})', { n: archivedHabits.length }) },
+                ]}
+                value={effFilter}
+                onChange={setFilter}
+              />
             )}
-          </p>
-        </div>
 
-        {archivedHabits.length > 0 && (
-          <SegmentedControl<Filter>
-            options={[
-              { value: 'active', label: t('Активные ({n})', { n: activeHabits.length }) },
-              { value: 'archived', label: t('Архив ({n})', { n: archivedHabits.length }) },
-            ]}
-            value={effFilter}
-            onChange={setFilter}
-          />
-        )}
-
-        {rows.length === 0 ? (
-          loaded && <EmptyState
-            icon={HabitsIcon}
-            title={effFilter === 'archived' ? t('Архив пуст') : t('Пока нет привычек')}
-            hint={
-              effFilter === 'archived'
-                ? t('Сюда попадают привычки, убранные в архив.')
-                : t('Нажмите +, чтобы добавить привычку и вести серию.')
-            }
-          />
-        ) : (
-          rows.map(({ habit, current, best, doneToday, plannedToday, todayValue, frozenInCurrent }) => {
-            const counted = habit.target != null;
-            const target = habit.target ?? 0;
-            const pct = counted && target > 0 ? Math.min(100, (todayValue / target) * 100) : 0;
-            // Заморожена «сейчас» (открытый интервал) — название вторичным
-            // текстом, а не вся карточка под opacity: «Заморожена с …» шла на
-            // 1.9 при норме 4.5. Статистика серии спрятана за этой честной
-            // строкой: отметка на замороженный день недоступна.
-            const frozen = isFrozenNow(habit);
-            const frozenSince = frozen
-              ? habit.frozenRanges!.find((r) => r.to === undefined)!.from
-              : null;
-            const muted = habit.archivedAt || frozen;
-            return (
-              <div
-                key={habit.id}
-                onClick={() => openEdit(habit)}
-                className="card flex items-center gap-3 p-4 active:opacity-90"
-              >
-                <span
-                  className={`flex size-10 shrink-0 items-center justify-center rounded-xl bg-lh-surface-2 text-xl leading-none ${
-                    muted ? 'grayscale' : ''
-                  }`}
-                  aria-hidden
-                >
-                  {habit.emoji}
-                </span>
-                <div className="min-w-0 flex-1">
-                  <p className={`break-words leading-snug ${muted ? 'text-lh-text-secondary' : ''}`}>{habit.name}</p>
-                  {frozen ? (
-                    <p className="mt-0.5 text-xs text-lh-text-secondary">
-                      {t('Заморожена с {date}', { date: formatRu(frozenSince!) })}
-                    </p>
-                  ) : (
-                    <>
-                      <p className="mt-0.5 text-xs text-lh-text-secondary">
-                        {scheduleLabel(habit.schedule)}
-                        {counted && ` · ${decimal(target, 3)}${habit.unit ? ' ' + habit.unit : ''}`}
-                        {current > 0 && (
-                          <>
-                            {' · '}
-                            <span className="whitespace-nowrap">
-                              <GFaFire size={ICON.inline} className="inline-block align-[-2px] text-lh-accent" /> {current}
-                            </span>
-                          </>
-                        )}
-                        {best > 1 && ` · ${t('рекорд {n}', { n: best })}`}
-                      </p>
-                      {frozenInCurrent > 0 && (
-                        <p className="text-xs text-lh-text-secondary">
-                          {t('в серии заморозка')}{' '}
-                          {tPlur(frozenInCurrent, ['день', 'дня', 'дней'])}
+            {list.length === 0 ? (
+              loaded && (
+                <EmptyState
+                  icon={HabitsIcon}
+                  title={effFilter === 'archived' ? t('Архив пуст') : t('Пока нет привычек')}
+                  hint={
+                    effFilter === 'archived'
+                      ? t('Сюда попадают привычки, убранные в архив.')
+                      : t('Нажмите +, чтобы добавить привычку и вести серию.')
+                  }
+                />
+              )
+            ) : (
+              // overflow: clip вместо hidden карточки: внутри hidden строка дней не прилипает.
+              <div className="card divide-y divide-lh-border" style={{ overflow: 'clip' }}>
+                {effFilter === 'active' && <HabitWeekHead today={today} />}
+                {list.map((habit) => (
+                  <div key={habit.id} className="px-2 pt-3 pb-1" data-testid="habit-row">
+                    <Link to={`/more/habits?id=${habit.id}`} className="flex min-h-11 items-center gap-3 px-2 active:opacity-70">
+                      <span
+                        className={`flex size-10 shrink-0 items-center justify-center rounded-xl bg-lh-surface-2 text-xl leading-none ${
+                          habit.archivedAt || isFrozenNow(habit) ? 'grayscale' : ''
+                        }`}
+                        aria-hidden
+                      >
+                        {habit.emoji}
+                      </span>
+                      <div className="min-w-0 flex-1">
+                        <p className={`break-words leading-snug ${habit.archivedAt || isFrozenNow(habit) ? 'text-lh-text-secondary' : ''}`}>
+                          {habit.name}
                         </p>
-                      )}
-                    </>
-                  )}
-                </div>
-                {muted ? null : !plannedToday ? (
-                  <span className="shrink-0 text-2xs text-lh-text-secondary">{t('не сегодня')}</span>
-                ) : counted ? (
-                  <button
-                    type="button"
-                    aria-label={t('Ввести значение')}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      setLog({ habit, date: today });
-                    }}
-                  >
-                    <ProgressRing
-                      value={pct}
-                      size={44}
-                      strokeWidth={4}
-                      color={habit.color}
-                      label={doneToday ? '✓' : decimal(todayValue, 3)}
-                    />
-                  </button>
-                ) : (
-                  <TaskCheck
-                    checked={doneToday}
-                    color={habit.color}
-                    onChange={() => void toggleHabitDone(habit.id, today, !doneToday)}
-                  />
-                )}
+                        <HabitMeta {...byHabit.get(habit.id)!} today={today} />
+                      </div>
+                      <GFaChevronRight size={ICON.inline} aria-hidden className="shrink-0 text-lh-text-secondary" />
+                    </Link>
+                    {!habit.archivedAt && (
+                      <HabitWeek {...byHabit.get(habit.id)!} today={today} onMark={(date) => mark(habit, date)} />
+                    )}
+                  </div>
+                ))}
               </div>
-            );
-          })
-        )}
-      </div>
-      <Fab onClick={openCreate} />
+            )}
+
+            {effFilter === 'active' && list.length > 0 && (
+              <p className="flex gap-2 px-1 text-xs text-lh-text-secondary">
+                <GFaLightbulb size={ICON.inline} aria-hidden className="mt-0.5 shrink-0 text-lh-accent" />
+                {t('Забыли отметить — нажмите на кружок того дня. Нажмите на название — откроется месяц.')}
+              </p>
+            )}
+          </div>
+          <Fab onClick={openCreate} />
+        </Screen>
+      )}
+      {/* Удалили из правки или открыли старый адрес — обратно в список. */}
+      {id && loaded && !opened && <Navigate to="/more/habits" replace />}
       <HabitSheet open={sheetOpen} onClose={() => setSheetOpen(false)} item={editing} />
       <HabitLogSheet
         open={log != null}
         onClose={() => setLog(null)}
         habit={log?.habit ?? null}
         date={log?.date ?? today}
-        currentValue={logValue}
+        currentValue={(log && byHabit.get(log.habit.id)?.marks.get(log.date)) ?? 0}
       />
-    </Screen>
+    </>
+  );
+}
+
+/** Строка под названием: сколько сегодня, серия, рекорд. */
+function HabitMeta({ habit, marks, done, today }: { habit: Habit; marks: Marks; done: Set<string>; today: string }) {
+  const text = 'mt-0.5 text-xs text-lh-text-secondary tabular-nums';
+  // Статистика серии спрятана за этой честной строкой: отметка на
+  // замороженный день недоступна.
+  const frozen = habit.frozenRanges?.find((r) => r.to === undefined);
+  if (frozen) return <p className={text}>{t('Заморожена с {date}', { date: formatRu(frozen.from) })}</p>;
+  const { current, best } = habitStats(habit, done, today);
+  const parts: ReactNode[] = [];
+  if (habit.archivedAt) parts.push(scheduleLabel(habit.schedule));
+  if (habit.target != null) {
+    const goal = `${decimal(habit.target, 3)} ${habit.unit}`.trim();
+    parts.push(!habit.archivedAt && isActiveOn(habit, today) ? t('{a} из {b}', { a: decimal(marks.get(today) ?? 0, 3), b: goal }) : goal);
+  }
+  if (current > 0) {
+    parts.push(
+      <span className="whitespace-nowrap">
+        <GFaFire size={ICON.inline} className="inline-block align-[-2px] text-lh-accent" /> {current}
+      </span>,
+    );
+  }
+  if (best > 1) parts.push(<span className="whitespace-nowrap">{t('рекорд {n}', { n: best })}</span>);
+  if (parts.length === 0) return null;
+  return (
+    <p className={text}>
+      {parts.map((part, i) => (
+        <span key={i}>
+          {i > 0 && ' · '}
+          {part}
+        </span>
+      ))}
+    </p>
   );
 }

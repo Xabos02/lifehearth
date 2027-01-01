@@ -5,6 +5,7 @@ import { ProgressRing } from '../../components/ui/ProgressRing';
 import { Sheet } from '../../components/ui/Sheet';
 import { Haptic } from '../../components/ui/Haptic';
 import { parseDecimal } from '../../lib/decimal';
+import { formatHeaderDate, fromKey, todayKey } from '../../lib/dates';
 import { t } from '../../lib/i18n';
 import { decimal } from '../health/workoutText';
 import { setHabitValue } from './habitRepo';
@@ -21,8 +22,9 @@ interface Props {
 
 /** Ввод значения количественной привычки за день (счётчик: 30 раз, 5 км…). */
 export function HabitLogSheet({ open, onClose, habit, date, currentValue }: Props) {
+  const past = date !== todayKey();
   return (
-    <Sheet open={open} onClose={onClose} title={habit?.name ?? ''}>
+    <Sheet open={open} onClose={onClose} title={habit?.name ?? ''} subtitle={past ? formatHeaderDate(fromKey(date)) : undefined}>
       {habit && (
         <LogForm
           // Без значения в ключе: отметка с другого устройства пересоздавала
@@ -31,6 +33,7 @@ export function HabitLogSheet({ open, onClose, habit, date, currentValue }: Prop
           habit={habit}
           date={date}
           currentValue={currentValue}
+          past={past}
           onClose={onClose}
         />
       )}
@@ -42,11 +45,13 @@ function LogForm({
   habit,
   date,
   currentValue,
+  past,
   onClose,
 }: {
   habit: Habit;
   date: string;
   currentValue: number;
+  past: boolean;
   onClose: () => void;
 }) {
   // raw-строка, а не number — иначе контролируемый number-инпут ломает ввод «5.» → «5».
@@ -85,9 +90,13 @@ function LogForm({
       </div>
       <Field
         label={
-          habit.unit
-            ? t('Сколько сегодня ({unit})', { unit: habit.unit })
-            : t('Сколько сегодня')
+          past
+            ? habit.unit
+              ? t('Сколько было ({unit})', { unit: habit.unit })
+              : t('Сколько было')
+            : habit.unit
+              ? t('Сколько сегодня ({unit})', { unit: habit.unit })
+              : t('Сколько сегодня')
         }
       >
         <Input
