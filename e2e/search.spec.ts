@@ -189,6 +189,102 @@ test('запрос переживает уход к найденному: «на
   expect(errors).toEqual([]);
 });
 
+test.describe('написали иначе: порядок слов, окончание, опечатка', () => {
+  async function seedWords(page: Page) {
+    await page.evaluate(async () => {
+      const { db } = await import('/src/db/db.ts');
+      const ts = new Date().toISOString();
+      const base = { createdAt: ts, updatedAt: ts, deletedAt: null };
+      const task = (id: string, title: string, notes = '', dueDate: string | null = null) => ({
+        ...base, id, title, notes, projectId: null, goalId: null, priority: 0, dueDate, dueTime: null, duration: null,
+        remindBefore: null, completedAt: null, checklist: [], recurrence: null, tags: [], sortOrder: 1,
+      });
+      const note = (id: string, title: string, body: string, pinned = false) => ({
+        ...base, id, title, content: `${title}<div>${body}</div>`, tags: [], pinned, folderId: null,
+      });
+      const place = (id: string, title: string, sortOrder: number) => ({
+        ...base, id, title, kind: 'place', description: '', source: '', location: '', tags: [], visited: false, sortOrder,
+      });
+      // Похожее стоит в базе раньше точного: порядок обязан дать поиск.
+      await db.tasks.bulkPut([
+        task('a1', 'Цветы', '', '2026-01-15'),
+        task('b1', 'Купить цветок'),
+        task('c1', 'Оплатить интернет', `${'слово '.repeat(40)}роутер в коридоре`, '2026-01-15'),
+      ] as never[]);
+      await db.notes.bulkPut([
+        note('n1', 'Дача', `${'грядка '.repeat(60)} полить цветы`, true),
+        note('n2', 'Подарок', 'красивый цветок'),
+      ] as never[]);
+      await db.placeItems.bulkPut([place('p1', 'Рынок цветов', 2), place('p2', 'Один цветок', 1)] as never[]);
+    });
+  }
+
+  test('общий поиск: точные первыми, близкие под чертой «Похожее»', async ({ page }) => {
+    await openApp(page, '/');
+    await seedWords(page);
+    await page.goto('/search');
+    const input = page.getByPlaceholder('Искать везде…', { exact: true });
+    const main = page.locator('#app-scroll');
+    const rows = main.locator('section .card a');
+    const line = page.getByRole('heading', { name: 'Похожее', exact: true });
+
+    // Слова наоборот — точное совпадение: черты нет, подсвечены оба слова, а
+    // под названием — срок, а не кусок описания.
+    await input.fill('интернет оплатить');
+    await expect(rows).toHaveCount(1);
+    await expect(rows.locator('mark')).toHaveText(['Оплатить', 'интернет']);
+    await expect(rows).toContainText('до 15 января');
+    await expect(line).toHaveCount(0);
+
+    // Слова по разным местам: одно в названии, другое в описании.
+    await input.fill('роутер интернет');
+    await expect(rows.locator('mark')).toHaveText(['интернет', 'роутер']);
+
+    await input.fill('интренет');
+    await expect(rows).toHaveCount(1);
+    await expect(rows.locator('mark')).toHaveText('интернет');
+    await expect(line).toBeVisible();
+
+    await input.fill('цветок');
+    await expect(rows.locator('p:first-child')).toHaveText(
+      ['Купить цветок', 'Подарок', 'Один цветок', 'Цветы', 'Дача', 'Рынок цветов'],
+    );
+    const top = async (text: string) => (await main.getByText(text, { exact: true }).boundingBox())!.y;
+    const y = (await line.boundingBox())!.y;
+    expect(await top('Один цветок')).toBeLessThan(y);
+    expect(await top('Цветы')).toBeGreaterThan(y);
+    // Чип раздела считает и отбирает обе части.
+    await page.getByRole('button', { name: 'Задачи · 2', exact: true }).click();
+    await expect(rows.locator('p:first-child')).toHaveText(['Купить цветок', 'Цветы']);
+    await expect(line).toBeVisible();
+
+    await input.fill('цветок интернет');
+    await expect(page.getByText('Ничего не найдено')).toBeVisible();
+  });
+
+  test('«Заметки» и «Места» — тем же правилом', async ({ page }) => {
+    await openApp(page, '/');
+    await seedWords(page);
+    const line = page.getByRole('heading', { name: 'Похожее', exact: true });
+
+    await page.goto('/notes');
+    await page.getByPlaceholder('Поиск по заметкам').fill('цветок');
+    const notes = page.locator('.card > div');
+    await expect(notes).toHaveCount(2);
+    // Закреплённая, но только похожая — ниже точной.
+    await expect(notes.nth(0)).toContainText('Подарок');
+    await expect(notes.nth(1)).toContainText('Дача');
+    // Похожее слово видно в строке, а не спрятано в конце длинного текста.
+    await expect(notes.nth(1).locator('mark')).toHaveText('цветы');
+    await expect(line).toBeVisible();
+
+    await page.goto('/more/places');
+    await page.getByPlaceholder('Название, город или от кого').fill('цветок');
+    await expect(page.getByRole('article')).toHaveText([/Один цветок/, /Рынок цветов/]);
+    await expect(line).toBeVisible();
+  });
+});
+
 test('по одной букве база не читается', async ({ page }) => {
   await openApp(page, '/');
   await seed(page);

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { Fragment, useEffect, useMemo, useState } from 'react';
 import { useLocation } from 'react-router';
 import { useLiveQuery } from 'dexie-react-hooks';
 import type { LucideIcon } from 'lucide-react';
@@ -14,7 +14,8 @@ import { PlaceSheet } from './PlaceSheet';
 import { t } from '../../lib/i18n';
 import { ICON } from '../../components/ui/icons';
 import { APPLE_MAPS_URL } from '../../lib/consent';
-import { searchQuery, searchText } from '../../lib/searchText';
+import { findMatches, searchDoc, searchQuery } from '../../lib/searchText';
+import { SimilarHeading } from '../search/SimilarHeading';
 import {
   GFaArrowUpRightFromSquare,
   GFaBox,
@@ -220,18 +221,18 @@ export function PlacesPage() {
   }, [hash, rows]);
 
   const q = searchQuery(query);
-  const items = useMemo(
+  const { exact, similar } = useMemo(
     () =>
-      all
-        .filter((i) => (kindFilter === 'all' ? true : i.kind === kindFilter))
-        .filter((i) =>
-          !q
-            ? true
-            : searchText(`${i.title}\n${i.description}\n${i.source}\n${i.location}\n${i.tags.join(' ')}`).includes(q),
-        )
-        .sort((a, b) => b.sortOrder - a.sortOrder),
+      findMatches(
+        all
+          .filter((i) => (kindFilter === 'all' ? true : i.kind === kindFilter))
+          .sort((a, b) => b.sortOrder - a.sortOrder),
+        (i) => searchDoc(`${i.title}\n${i.description}\n${i.source}\n${i.location}\n${i.tags.join(' ')}`),
+        q,
+      ),
     [all, kindFilter, q],
   );
+  const items = [...exact, ...similar];
 
   const openCreate = () => {
     setEditing(null);
@@ -275,7 +276,10 @@ export function PlacesPage() {
           />
         ) : (
           items.map((item) => (
-            <PlaceCard key={item.id} item={item} onOpen={() => openEdit(item)} />
+            <Fragment key={item.id}>
+              {item === similar[0] && <SimilarHeading />}
+              <PlaceCard item={item} onOpen={() => openEdit(item)} />
+            </Fragment>
           ))
         )}
       </div>
