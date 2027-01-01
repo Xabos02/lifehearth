@@ -100,6 +100,14 @@ export async function upsertSelfMember(familyId: string, displayName: string): P
   await sendItem(familyId, 'member', member.id, stripMeta(member));
 }
 
+/** Открытые задачи в порядке списка — по убыванию порядка. keep — отмеченные,
+ *  которые пока остаются на своих местах (полоса в чате). */
+export function openFamilyTasks(rows: FamilyTask[], keep: string[] = []): FamilyTask[] {
+  return rows
+    .filter((x) => !x.deletedAt && (!x.completedAt || keep.includes(x.id)))
+    .sort((a, b) => b.sortOrder - a.sortOrder);
+}
+
 export async function createFamilyTask(
   familyId: string,
   data: {
@@ -118,9 +126,7 @@ export async function createFamilyTask(
   if (!c) return null;
   // Новая встаёт наверх списка, обычная — сразу под важными во главе
   // (orderUnderHigh). Список семейных идёт по убыванию порядка.
-  const active = (await db.familyTasks.where('familyId').equals(familyId).toArray())
-    .filter((t) => !t.deletedAt && !t.completedAt)
-    .sort((a, b) => b.sortOrder - a.sortOrder);
+  const active = openFamilyTasks(await db.familyTasks.where('familyId').equals(familyId).toArray());
   const top = Date.now();
   let sortOrder = data.sortOrder ?? ((data.priority ?? 0) === 3 ? top : orderUnderHigh(active, top, -1));
   if (sortOrder === null) {
