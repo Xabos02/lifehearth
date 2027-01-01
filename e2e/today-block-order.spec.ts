@@ -105,6 +105,10 @@ test('перенос пальцем: «Привычки» встают над з
   expect(await order(page)).toEqual(START);
   const tasksTop = (await block(page, 'tasks').boundingBox())!.y;
 
+  // Метка на узле: перенесённый через задачи блок — тот же, а не созданный
+  // заново (тот до ответа базы пуст, и блок моргал бы).
+  await block(page, 'habits').evaluate((el) => el.setAttribute('data-same', ''));
+
   const { touch, drag } = await grab(page, 'habits');
   // Удержание без движения — прежнее меню; повёл — меню ушло, блок едет.
   await expect(page.getByRole('button', { name: /Удалить с «Сегодня»/ })).toBeVisible();
@@ -119,6 +123,7 @@ test('перенос пальцем: «Привычки» встают над з
 
   const next = ['weather', 'habits', 'tasks', 'sport', 'reminders'];
   await expect.poll(() => order(page)).toEqual(next);
+  await expect(block(page, 'habits')).toHaveAttribute('data-same', '');
   await expect(page.getByTestId('block-ghost')).toHaveCount(0);
   await expect(page.getByTestId('block-drop-line')).toHaveCount(0);
   // Отпускание — не тап: привычка не закрыта, меню не открылось.

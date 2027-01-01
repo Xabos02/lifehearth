@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>Г: всё ниже задач — к низу экрана (в коде)</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0;background:#f6f6fa}
+</style>
+</helmet>
+<div style="width: 1684px; height: 1096px; box-sizing: border-box; padding: 32px; background: #f6f6fa; color: #26262f; display: flex; flex-direction: column; gap: 20px; font-family: -apple-system, system-ui, sans-serif">
+<h1 style="margin: 0; font-size: 28px; line-height: 34px; font-weight: 700">Г. Всё ниже задач — к низу экрана (в коде)</h1>
+<div style="display: flex; flex-direction: column; gap: 8px">
+<p style="margin: 0; font-size: 17px; line-height: 25px"><b>На практике:</b> «Спорт» встаёт сразу над «+», «Скрыто» — слева от кнопки, в полосе, которая пустовала.</p>
+<p style="margin: 0; font-size: 17px; line-height: 25px"><b>Минус:</b> при одной-трёх задачах между ними и «Спортом» остаётся пустое место.</p>
+</div>
+<div style="display: flex; gap: 16px">
+<div style="display: flex; flex-direction: column; gap: 8px"><p style="margin: 0; font-size: 15px; line-height: 20px; color: #5f5f6b">Было</p><img src="shots/d-was-dark.webp" alt="Было" style="display: block; width: 393px; height: 852px; border-radius: 24px"></div>
+<div style="display: flex; flex-direction: column; gap: 8px"><p style="margin: 0; font-size: 15px; line-height: 20px; color: #5f5f6b">Стало</p><img src="shots/d-now-dark.webp" alt="Стало" style="display: block; width: 393px; height: 852px; border-radius: 24px"></div>
+<div style="display: flex; flex-direction: column; gap: 8px"><p style="margin: 0; font-size: 15px; line-height: 20px; color: #5f5f6b">Стало, светлая тема</p><img src="shots/d-now-light.webp" alt="Стало, светлая тема" style="display: block; width: 393px; height: 852px; border-radius: 24px"></div>
+<div style="display: flex; flex-direction: column; gap: 8px"><p style="margin: 0; font-size: 15px; line-height: 20px; color: #5f5f6b">Стало, три задачи</p><img src="shots/d-tasks-dark.webp" alt="Стало, три задачи" style="display: block; width: 393px; height: 852px; border-radius: 24px"></div>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1684,"height":1096}}'>
+class Component extends DCLogic {
+renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

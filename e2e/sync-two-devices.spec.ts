@@ -723,8 +723,17 @@ async function insertPhotos(page: Page, shots: Awaited<ReturnType<typeof cameraS
 }
 
 /** Заметка глазами человека: что за снимок на месте каждого фото (отпечаток
- *  того, что показано, и ширина) и текст. */
-const seen = (page: Page) =>
+ *  того, что показано, и ширина) и текст.
+ *
+ *  С повтором: снимки переезжают в куски сразу после открытия и сохранения, и
+ *  картинка, которую подменили во время чтения, отвечает ошибкой — на медленной
+ *  машине так и бывает. А expect.poll ошибку внутри себя не повторяет. */
+const seen = async (page: Page) => {
+  let now = { photos: [] as string[], text: [] as string[] };
+  await expect(async () => void (now = await look(page))).toPass({ timeout: 20_000 });
+  return now;
+};
+const look = (page: Page) =>
   page.locator('.note-editor').evaluate(async (el) => {
     const photos: string[] = [];
     for (const img of el.querySelectorAll('img')) {
@@ -767,10 +776,7 @@ test('заметка с десятью фото и строкой после н�
   await phone.locator('.note-editor').press('ControlOrMeta+End');
   await phone.keyboard.type('Крышу смотреть весной');
   await saved(phone);
-  // Сразу после «Сохранено» снимки переезжают в куски, и картинка, которую подменили
-  // во время открытия, отвечает ошибкой — на медленной машине так и бывает.
-  let made = { photos: [] as string[], text: [] as string[] };
-  await expect(async () => void (made = await seen(phone))).toPass({ timeout: 20_000 });
+  const made = await seen(phone);
   expect(made.photos).toHaveLength(10);
   expect(new Set(made.photos).size, 'все снимки разные').toBe(10);
   expect(made.photos.every((p) => p.startsWith('1024:')), 'на экране полные снимки, а не превью').toBe(true);
