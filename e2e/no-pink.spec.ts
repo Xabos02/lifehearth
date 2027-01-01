@@ -153,6 +153,11 @@ test('микрофон во время диктовки не розовеет н
   // Пульс гасит кнопку до половины: красный сквозь белое — снова розовый.
   expect(await stop.evaluate((el) => getComputedStyle(el).animationName)).toBe('none');
   await expect.poll(() => pinks(stop)).toEqual([]);
+  // И под пальцем: нажатая кнопка-иконка гаснет, красная — не до розового.
+  await stop.hover();
+  await page.mouse.down();
+  await expect.poll(() => stop.evaluate((el) => Number(getComputedStyle(el).opacity))).toBeLessThan(1);
+  expect(await pinks(stop)).toEqual([]);
 });
 
 test('«Фокус»: свечение под «Старт» не розовое', async ({ page }) => {
