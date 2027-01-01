@@ -3,7 +3,7 @@ import { useLocation, useNavigate } from 'react-router';
 import { useLiveQuery } from 'dexie-react-hooks';
 import type { LucideIcon } from 'lucide-react';
 import { db } from '../../db/db';
-import type { FamilyConfig, FamilyMember } from '../../db/types';
+import type { FamilyConfig, FamilyMember, FamilyTask } from '../../db/types';
 import { Screen } from '../../components/layout/Screen';
 import { HIT_SLOP_44 } from '../../components/ui/hitSlop';
 import { ICON } from '../../components/ui/icons';
@@ -16,6 +16,8 @@ import { MembersTab } from './MembersTab';
 import { FamilyInviteSheet } from './FamilyInviteSheet';
 import { ChatTab } from './ChatTab';
 import { FamilyTasksTab } from './FamilyTasksTab';
+import { FamilyTaskSheet } from './FamilyTaskSheet';
+import { TaskStrip } from './TaskStrip';
 import { CallButton } from './CallButton';
 import { MemberAvatar, StackAvatar } from './MemberAvatar';
 import { chatPresence, subscribeChatPresence } from './chatPresence';
@@ -50,10 +52,11 @@ export function FamilyScreen({ config, first, view }: { config: FamilyConfig; fi
   const onLeft = () => navigate('/more/family', { replace: true });
 
   if (view === 'tasks') {
-    // Из карточки — назад в карточку; из списка и по ссылке — в список.
-    const fromCard = (state as { from?: string } | null)?.from === 'members';
+    // Из карточки — назад в карточку, из чата — в чат; из списка и по ссылке — в список.
+    const from = (state as { from?: string } | null)?.from;
+    const back = from === 'members' ? chatPath(familyId, 'members') : from === 'chat' ? chatPath(familyId) : '/more/family';
     return (
-      <Screen title={t('Общие задачи')} subtitle={title} backTo={fromCard ? chatPath(familyId, 'members') : '/more/family'}>
+      <Screen title={t('Общие задачи')} subtitle={title} backTo={back}>
         <FamilyTasksTab familyId={familyId} />
       </Screen>
     );
@@ -73,6 +76,7 @@ export function FamilyScreen({ config, first, view }: { config: FamilyConfig; fi
       config={config}
       title={title}
       partner={partner}
+      members={members}
       alive={alive}
       pair={pair}
       waiting={waiting}
@@ -85,6 +89,7 @@ function ChatScreen({
   config,
   title,
   partner,
+  members,
   alive,
   pair,
   waiting,
@@ -93,6 +98,7 @@ function ChatScreen({
   config: FamilyConfig;
   title: string;
   partner: FamilyMember | undefined;
+  members: FamilyMember[];
   alive: FamilyMember[];
   /** Личный вид чата (на двоих): от него заголовок приглашения. */
   pair: boolean;
@@ -175,6 +181,8 @@ function ChatScreen({
   // «не в сети»: связь не вернётся сама, выход один — новое приглашение.
   const unverified = Boolean(config.unverifiedAt);
   const [joining, setJoining] = useState(false);
+  // Одна форма задачи на полосу и скрепку: undefined — закрыта, null — новая.
+  const [task, setTask] = useState<FamilyTask | null | undefined>();
   return (
     <Screen
       compact
@@ -205,6 +213,16 @@ function ChatScreen({
       }
     >
       <div className="flex h-full flex-col">
+        {/* Группы больше нет — нет и полосы: отметка отсюда никому не уйдёт.
+            Сами задачи остаются в карточке чата. */}
+        {!gone && (
+          <TaskStrip
+            familyId={familyId}
+            members={members}
+            onEdit={setTask}
+            onAll={() => navigate(chatPath(familyId, 'tasks'), { state: { from: 'chat' } })}
+          />
+        )}
         {/* Правда о том, что группы больше нет, — над перепиской. Переписку
             оставляем: она его, стирать её вдогонку к исключению незачем. */}
         {gone && (
@@ -252,9 +270,17 @@ function ChatScreen({
         {/* Без внешнего скролла: у ChatTab свой, два вложенных overflow-y-auto
             давали «войну скроллов» и заморозку. */}
         <div className="min-h-0 flex-1 overflow-hidden">
-          <ChatTab familyId={familyId} />
+          <ChatTab familyId={familyId} onNewTask={() => setTask(null)} />
         </div>
       </div>
+      <FamilyTaskSheet
+        familyId={familyId}
+        open={task !== undefined}
+        onClose={() => setTask(undefined)}
+        task={task ?? null}
+        members={members}
+        assignTo={partner?.id}
+      />
       <FamilyInviteSheet familyId={familyId} pair={pair} open={inviteOpen} onClose={closeInvite} />
     </Screen>
   );

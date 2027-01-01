@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>Б на узком экране</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0;font-family:-apple-system,system-ui,sans-serif}
+</style>
+</helmet>
+<div style="width: 375px; height: 1548px; box-sizing: border-box; background: #ffffff; color: #1b1b22">
+  <h1 style="margin: 0; padding: 18px 16px 0; font-size: 20px; line-height: 1.2; font-weight: 600">Б на узком экране</h1>
+  <p style="margin: 0; padding: 8px 16px 0; font-size: 14px; line-height: 1.4; color: #4a4a55; height: 74px; box-sizing: border-box">Та же задача: карточка выросла до 155 px.</p>
+  <p style="margin: 0; padding: 14px 16px 10px; font-size: 13px; color: #4a4a55">Светлая</p>
+  <img src="shots/b-narrow-light.webp" alt="Б на узком экране, светлая тема" style="display: block; width: 375px; height: 667px">
+  <p style="margin: 0; padding: 14px 16px 10px; font-size: 13px; color: #4a4a55">Тёмная</p>
+  <img src="shots/b-narrow-dark.webp" alt="Б на узком экране, тёмная тема" style="display: block; width: 375px; height: 667px">
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":375,"height":1548}}'>
+class Component extends DCLogic {
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>
