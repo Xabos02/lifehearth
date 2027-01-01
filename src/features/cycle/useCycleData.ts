@@ -18,6 +18,7 @@ import {
   type CyclePredictionResult,
   type FertileLevel,
 } from '../../lib/cycle/predict';
+import { hiddenBecause, returnsWhen } from './states';
 import { forecastStats, predictionAccuracy, type Accuracy, type CycleStats } from '../../lib/cycle/stats';
 
 export interface CycleData {
@@ -32,6 +33,8 @@ export interface CycleData {
   episode?: CycleEpisode;
   /** Последний закончившийся эпизод: счёт начат заново после него. */
   ended?: CycleEpisode;
+  /** Почему прогноза нет из-за эпизода — словами; undefined, если дело не в нём. */
+  noForecast?: string;
   /** Цикл, посреди которого, похоже, забыта менструация: о нём спрашиваем. */
   missed?: Cycle;
   today: string;
@@ -84,6 +87,9 @@ export function useCycleData(): CycleData {
     const { stats, counted, eligible } = forecastStats(cycleList, episodeList);
     const showFertile = settings.predictionsEnabled && settings.fertilityDisplay !== 'off';
 
+    const episode = episodeList.find((e) => !e.endDate);
+    const ended = restartEpisode(episodeList);
+
     return {
       loading,
       settings,
@@ -91,8 +97,13 @@ export function useCycleData(): CycleData {
       dayByDate: new Map(dayList.map((d) => [d.date, d])),
       cycles: cycleList,
       episodes: episodeList,
-      episode: episodeList.find((e) => !e.endDate),
-      ended: restartEpisode(episodeList),
+      episode,
+      ended,
+      noForecast: episode
+        ? hiddenBecause(episode)
+        : ended && prediction.nCyclesUsed === 0
+          ? returnsWhen(ended)
+          : undefined,
       missed: missedPeriodCycle(cycleList, episodeList),
       today,
       currentDay: cycleDayFor(today, cycleList, episodeList),

@@ -177,6 +177,23 @@ describe('решение человека о задаче раздела ост�
     expect(await live('supplies')).toHaveLength(1);
   });
 
+  it('перенесла срок, началась новая менструация, удалила — в этом цикле задача не возвращается', async () => {
+    const [t] = await live('supplies');
+    await db.tasks.update(t.id, { dueDate: '2026-08-02' });
+    at('2026-07-29');
+    await putDay('2026-07-29', { bleeding: 'medium' });
+    expect((await live('supplies')).map((x) => x.id)).toEqual([t.id]);
+
+    at('2026-07-31');
+    await db.tasks.update(t.id, { deletedAt: new Date().toISOString() });
+    await mark('2026-07-31');
+    expect(await live('supplies')).toHaveLength(0);
+
+    at('2026-08-26');
+    await putDay('2026-08-26', { bleeding: 'medium' });
+    expect(await live('supplies')).toHaveLength(1);
+  });
+
   it('удалённый «Плановый визит» не возвращается, выполненный — через год', async () => {
     const [t] = await live('checkup');
     await db.tasks.update(t.id, { deletedAt: new Date().toISOString() });

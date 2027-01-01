@@ -75,7 +75,7 @@ export function CycleStateSheet({ last, onClose }: { last?: CycleEpisode; onClos
         )}
 
         <p className="text-sm leading-snug text-lh-text-secondary">
-          {last && kind !== last.kind && from <= last.startDate
+          {last && kind !== last.kind && from <= last.startDate && (kind === null || !last.endDate)
             ? t('Эта дата не позже начала записи «{state}» — запись сотрётся.', { state: stateLabel(last.kind) })
             : kind === null
               ? t('Прогноз считается по отмеченным менструациям.')

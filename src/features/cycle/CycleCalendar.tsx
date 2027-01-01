@@ -6,7 +6,6 @@ import { getLang, t } from '../../lib/i18n';
 import type { CycleData } from './useCycleData';
 import type { FertileLevel } from '../../lib/cycle/predict';
 import { ICON } from '../../components/ui/icons';
-import { hiddenBecause, returnsWhen } from './states';
 
 /** Сетка месяца с отметками цикла.
  *
@@ -42,15 +41,13 @@ function FertileMark({ level, className }: { level: FertileLevel; className: str
 
 /** Строка под календарём, пока «Фертильные дни» включены: либо чего этот расчёт
  *  не умеет, либо почему показать нечего. */
-function fertileNote({ fertile, prediction, episode, ended }: CycleData): string {
-  if (episode) return hiddenBecause(episode);
+function fertileNote({ fertile, prediction }: CycleData): string {
   if (fertile.size > 0) {
     const limits = t('Расчёт по датам, только на текущий цикл. Для предохранения не подходит.');
     return prediction.nCyclesUsed < 3
       ? `${t('Учтено меньше трёх циклов, поэтому самые вероятные дни не выделены.')} ${limits}`
       : limits;
   }
-  if (ended && prediction.nCyclesUsed === 0) return returnsWhen(ended);
   return prediction.confidence === 'very_wide'
     ? t('Фертильные дни не показаны: циклы слишком разной длины.')
     : t('Чтобы показать фертильные дни, нужен хотя бы один полный цикл, который учитывается.');
@@ -235,7 +232,8 @@ export function CycleCalendar({ data, month, onMonth, onPick }: Props) {
           </span>
         )}
       </div>
-      {data.showFertile && (
+      {/* Причину, общую с прогнозом, уже назвала карточка выше. */}
+      {data.showFertile && !data.noForecast && (
         <p className="mt-2 text-xs leading-snug text-lh-text-secondary">{fertileNote(data)}</p>
       )}
     </div>

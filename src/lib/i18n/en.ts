@@ -704,8 +704,8 @@ export const EN: Record<string, string> = {
   'Прогноз и фертильные дни скроются, пока не вернёте «Обычный цикл». Отметки останутся на месте. Выбор виден только в этом разделе и в «Отчёте для врача».':
     'The forecast and fertile days stay hidden until you switch back to “Regular cycle”. Your entries stay in place. This choice is visible only in this section and in the “Doctor’s report”.',
   'Похоже, одна менструация не отмечена': 'Looks like one period wasn’t logged',
-  'Между {from} и {to} — {n}. Если посередине была ещё одна, отметьте её дни в календаре. Пока этот цикл не учитывается.':
-    '{n} between {from} and {to}. If there was another period in between, log its days in the calendar. For now this cycle isn’t counted.',
+  'От менструации {from} до следующей, {to}, — {n}. Если между ними была ещё одна, отметьте её дни в календаре. Пока этот цикл не учитывается.':
+    '{n} from the period on {from} to the next one on {to}. If there was another period in between, log its days in the calendar. For now this cycle isn’t counted.',
   'Была, не помню когда': 'There was, not sure when',
   'Её не было': 'There wasn’t one',
   'Отметить вчера': 'Log yesterday',
@@ -720,8 +720,8 @@ export const EN: Record<string, string> = {
   'Стереть раздел': 'Erase section',
   'Стереть все записи раздела?': 'Erase everything in this section?',
   'Стереть': 'Erase',
-  'Уйдут отметки дней, симптомы, заметки, настройки и код доступа. Вернуть их можно будет только из резервной копии. В уже сохранённых копиях записи останутся: облачную заменит «Сохранить сейчас» в «Резервных копиях», файлы удалите сами.':
-    'Day entries, symptoms, notes, settings and the passcode will be gone. The only way back is a backup. Backups you already saved still contain these records: “Back up now” in “Backups” replaces the cloud one, files you need to delete yourself.',
+  'Уйдут отметки дней, симптомы, заметки, настройки и код доступа, а задачи раздела — в «Корзину». Вернуть записи можно будет только из резервной копии. В уже сохранённых копиях записи останутся: облачную заменит «Сохранить сейчас» в «Резервных копиях», файлы удалите сами.':
+    'Day entries, symptoms, notes, settings and the passcode will be gone, and the section’s tasks go to “Trash”. The only way to get the records back is a backup. Backups you already saved still contain these records: “Back up now” in “Backups” replaces the cloud one, files you need to delete yourself.',
   'Убрать код? Раздел будет открываться без него.':
     'Remove the code? The section will open without it.',
   'Раздел закрыт кодом. Он спрашивается при каждом открытии приложения.':

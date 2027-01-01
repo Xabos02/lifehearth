@@ -6,7 +6,7 @@ import { EmptyState } from '../../components/ui/EmptyState';
 import { Button } from '../../components/ui/Button';
 import { ensureCycleSetup, putOverride } from '../../lib/cycle/cycleRepo';
 import type { Cycle } from '../../db/cycleTypes';
-import { addDaysKey, formatRu } from '../../lib/dates';
+import { addDaysKey, formatDayRange, formatRu } from '../../lib/dates';
 import { getLang, t, tPlural } from '../../lib/i18n';
 import { CycleCalendar } from './CycleCalendar';
 import { CycleEnergyCard, CycleHabitsCard } from './CycleHabitsCard';
@@ -19,7 +19,7 @@ import { ICON } from '../../components/ui/icons';
 import { buildPhases } from './phases';
 import { predictionText } from './forecast';
 import { CycleStateSheet } from './CycleStateSheet';
-import { hiddenBecause, returnsWhen, stateLabel } from './states';
+import { stateLabel } from './states';
 import { SECTION_BY_ID } from '../../lib/sections';
 
 const CycleIcon = SECTION_BY_ID.get('cycle')!.icon;
@@ -46,7 +46,7 @@ export function CyclePage() {
     void ensureCycleSetup();
   }, []);
 
-  const { prediction, currentDay, stats, anomalies, settings, episode, ended } = data;
+  const { prediction, currentDay, stats, anomalies, settings, episode } = data;
   const forecast = settings.predictionsEnabled ? predictionText(prediction, today) : null;
 
   // Состояние замка живёт в модуле, а не в компоненте: раздел должен
@@ -133,7 +133,11 @@ export function CyclePage() {
                 {episode ? (
                   <div className="min-w-0">
                     <p className="text-sm text-lh-text-secondary">
-                      {t('С {date}', { date: formatRu(episode.startDate, episode.startDate.slice(0, 4) === today.slice(0, 4) ? undefined : 'd MMMM yyyy') })}
+                      {t('С {date}', {
+                        date: formatDayRange(episode.startDate, episode.startDate, {
+                          year: episode.startDate.slice(0, 4) !== today.slice(0, 4),
+                        }),
+                      })}
                     </p>
                     <p className="mt-1 text-2xl font-light">{stateLabel(episode.kind)}</p>
                   </div>
@@ -193,10 +197,8 @@ export function CyclePage() {
                   )}
                 </div>
               )}
-              {settings.predictionsEnabled && (episode || (ended && prediction.nCyclesUsed === 0)) && (
-                <p className="mt-3 text-sm leading-snug text-lh-text-secondary">
-                  {episode ? hiddenBecause(episode) : returnsWhen(ended!)}
-                </p>
+              {settings.predictionsEnabled && data.noForecast && (
+                <p className="mt-3 text-sm leading-snug text-lh-text-secondary">{data.noForecast}</p>
               )}
               <div className="-mx-5 -mb-5 mt-4 border-t border-lh-border">{stateRow}</div>
             </section>
@@ -382,7 +384,7 @@ function MissedPeriodCard({ cycle }: { cycle: Cycle }) {
         <div className="min-w-0 flex-1 text-sm leading-[1.45]">
           <p className="font-semibold">{t('Похоже, одна менструация не отмечена')}</p>
           <p className="mt-0.5 text-lh-text-secondary">
-            {t('Между {from} и {to} — {n}. Если посередине была ещё одна, отметьте её дни в календаре. Пока этот цикл не учитывается.', {
+            {t('От менструации {from} до следующей, {to}, — {n}. Если между ними была ещё одна, отметьте её дни в календаре. Пока этот цикл не учитывается.', {
               from: formatRu(cycle.startDate),
               to: formatRu(addDaysKey(cycle.startDate, cycle.lengthDays!)),
               n: formatDays(cycle.lengthDays!),

@@ -188,7 +188,11 @@ export function planAutoTasks(input: PlanInput): AutoTaskPlan {
       // В этом цикле задача уже была: её выполнили или удалили.
       const mark = marks.supplies;
       const answered = mark?.cycle
-        ? Math.abs(daysBetween(mark.cycle, cycle)) < SAME_CYCLE_DAYS
+        ? Math.abs(daysBetween(mark.cycle, cycle)) < SAME_CYCLE_DAYS ||
+          // Перенесённую из прошлого цикла удалили уже в этом — ответ на этот.
+          everOf('supplies').some(
+            (t) => t.id === mark.id && t.deletedAt && !t.completedAt && toKey(new Date(t.deletedAt)) >= cycle,
+          )
         : mark === undefined &&
           everOf('supplies').some((t) => (t.completedAt || t.deletedAt) && (t.dueDate ?? '') >= cycle);
       // Не создаём задачу в прошлом: она появилась бы сразу просроченной.
