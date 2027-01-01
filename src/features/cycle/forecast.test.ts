@@ -32,7 +32,7 @@ describe('predictionText', () => {
 
 describe('строка «Что сейчас»', () => {
   const since = (kind: CycleEpisode['kind'], startDate: string, today: string, next: EpisodeKind | null = null, endDate?: string) =>
-    defaultSince(next, { id: 'e', kind, startDate, endDate, createdAt: '', updatedAt: '' }, cycles, today);
+    defaultSince(next, [{ id: 'e', kind, startDate, endDate, createdAt: '', updatedAt: '' }], cycles, today);
 
   it('менструация вернулась — «Обычный цикл» с её первого дня, а не с сегодняшнего', () => {
     expect(since('postpartum', '2026-05-20', '2026-07-03')).toBe(START);
@@ -47,7 +47,14 @@ describe('строка «Что сейчас»', () => {
     expect(since('pregnancy', '2024-01-10', '2026-07-20', 'pregnancy', '2024-09-01')).toBe('2026-07-20');
     expect(since('pregnancy', '2026-01-10', '2026-07-20', 'postpartum')).toBe('2026-07-20');
     expect(since('pregnancy', '2026-01-10', '2026-07-20', null, '2026-07-10')).toBe('2026-07-11');
-    expect(defaultSince('pregnancy', undefined, cycles, '2026-07-20')).toBe('2026-07-20');
+    expect(defaultSince('pregnancy', [], cycles, '2026-07-20')).toBe('2026-07-20');
+    // «После родов» выбрали на днях по ошибке — вернуться к той же беременности.
+    const two = (born: string): CycleEpisode[] => [
+      { id: 'p', kind: 'pregnancy', startDate: '2025-10-01', endDate: addDaysKey(born, -1), createdAt: '', updatedAt: '' },
+      { id: 'b', kind: 'postpartum', startDate: born, createdAt: '', updatedAt: '' },
+    ];
+    expect(defaultSince('pregnancy', two('2026-07-19'), cycles, '2026-07-20')).toBe('2025-10-01');
+    expect(defaultSince('pregnancy', two('2026-01-19'), cycles, '2026-07-20')).toBe('2026-07-20');
   });
 
   it('прогноза нет — причина одна и по делу', () => {

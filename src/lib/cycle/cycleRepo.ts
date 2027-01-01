@@ -71,9 +71,6 @@ export async function ensureCycleSetup(): Promise<void> {
   const ts = now();
   const existing = await db.cycleSettings.get('app');
   if (!existing) await db.cycleSettings.put({ ...DEFAULT_CYCLE_SETTINGS, updatedAt: ts });
-  // Задачи прежней версии получают пометку сразу: без неё выключенная связка не
-  // отличила бы свои от приехавших с другого устройства.
-  else if (existing.integrations.autoTasks && !existing.autoTaskMarks) await syncAutoTasks().catch(() => 0);
 
   const count = await db.cycleSymptoms.count();
   if (count === 0) await db.cycleSymptoms.bulkPut(builtInSymptoms(ts));
@@ -90,6 +87,10 @@ async function marksToKeep(marks: AutoTaskMarks = {}): Promise<AutoTaskMarks> {
 }
 
 export async function updateCycleSettings(changes: Partial<CycleSettings>): Promise<void> {
+  const stored = await db.cycleSettings.get('app');
+  // Задачи прежней версии получают пометку до правки: без неё выключенная связка
+  // не отличила бы свои от приехавших с другого устройства.
+  if (stored?.integrations.autoTasks && !stored.autoTaskMarks) await syncAutoTasks().catch(() => 0);
   const current = await db.cycleSettings.get('app');
   const base: CycleSettings = current ?? { ...DEFAULT_CYCLE_SETTINGS, updatedAt: now() };
   await db.cycleSettings.put({
@@ -173,8 +174,11 @@ export async function deleteEpisode(id: string): Promise<void> {
 
 export interface StateChange {
   /** Что станет с последней записью: сдвинется начало (законченная откроется
-   *  снова), кончится накануне, сотрётся. Пусто — ничего. */
-  fate?: 'moves' | 'ends' | 'erased';
+   *  снова), кончится накануне, сотрётся; back — сотрётся, а продолжится та, что
+   *  была вплотную перед ней. Пусто — ничего. */
+  fate?: 'moves' | 'ends' | 'erased' | 'back';
+  /** Запись вплотную перед последней: её конец сдвинется, при back — откроется. */
+  before?: CycleEpisode;
   /** Прошлая запись, на которую приходится дата: так выбрать нельзя. */
   blockedBy?: CycleEpisode;
 }
@@ -186,7 +190,13 @@ export function stateChange(episodes: CycleEpisode[], kind: EpisodeKind | null, 
   const last = sorted.pop();
   const prev = sorted.pop();
   if (!last) return {};
-  if (prev && from <= prev.endDate!) return { blockedBy: prev };
+  if (prev && from <= prev.endDate!) {
+    const touching = !last.endDate && addDaysKey(prev.endDate!, 1) === last.startDate;
+    const older = sorted.pop();
+    if (touching && kind === last.kind && from > prev.startDate) return { fate: 'moves', before: prev };
+    if (touching && kind === prev.kind && !(older && from <= older.endDate!)) return { fate: 'back', before: prev };
+    return { blockedBy: prev };
+  }
   const inside = !last.endDate || from <= last.endDate;
   if (kind === last.kind) return inside ? { fate: 'moves' } : {};
   if (from > last.startDate) return inside || !kind ? { fate: 'ends' } : {};
@@ -201,12 +211,13 @@ export async function setCycleState(kind: EpisodeKind | null, from: LocalDate): 
   await db.transaction('rw', db.cycleEpisodes, async () => {
     const all = await db.cycleEpisodes.orderBy('startDate').toArray();
     const last = all[all.length - 1];
-    const { fate, blockedBy } = stateChange(all, kind, from);
+    const { fate, before, blockedBy } = stateChange(all, kind, from);
     if (blockedBy) return;
-    if (fate === 'erased') await db.cycleEpisodes.delete(last.id);
+    if (fate === 'moves' && before) await db.cycleEpisodes.put({ ...before, endDate: addDaysKey(from, -1), updatedAt: ts });
+    if (fate === 'erased' || fate === 'back') await db.cycleEpisodes.delete(last.id);
     if (fate === 'ends') await db.cycleEpisodes.put({ ...last, endDate: addDaysKey(from, -1), updatedAt: ts });
     if (kind) {
-      const prev = fate === 'moves' ? last : undefined;
+      const prev = fate === 'moves' ? last : fate === 'back' ? before : undefined;
       await db.cycleEpisodes.put({
         id: prev?.id ?? crypto.randomUUID(),
         kind,
@@ -327,7 +338,7 @@ async function applyAutoTasks(): Promise<number> {
 
   const ts = now();
   let changed = 0;
-  const marks = { ...settings.autoTaskMarks, ...plan.marks };
+  const marks: AutoTaskMarks = { supplies: null, checkup: null, ...settings.autoTaskMarks, ...plan.marks };
 
   for (const c of plan.create) {
     const id = crypto.randomUUID();

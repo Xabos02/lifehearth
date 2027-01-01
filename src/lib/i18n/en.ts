@@ -711,6 +711,11 @@ export const EN: Record<string, string> = {
   'Если менструация уже пришла, поставьте её первый день.': 'If your period has already come, set its first day.',
   'Записали по ошибке — поставьте {start}: запись сотрётся.':
     'Recorded by mistake? Set {start} and the record will be erased.',
+  'Запись «{state}» сотрётся, а «{before}» продолжится — с {date}.':
+    'The “{state}” record will be erased and “{before}” will continue, starting {date}.',
+  'длина под вопросом': 'length in question',
+  'Пока не считается: возможно, посреди этого цикла не отмечена менструация. Ответить можно в «Женских днях».':
+    'Not counted for now: a period may be missing in the middle of this cycle. You can answer in “Cycle”.',
   'Запись «{state}» закончится {date}.': 'The “{state}” record will end on {date}.',
   'Запись «{state}» откроется снова, с {date}.': 'The “{state}” record will be reopened, starting {date}.',
   'Прогноз появится, когда ответите, не пропущена ли менструация.':
@@ -721,8 +726,8 @@ export const EN: Record<string, string> = {
   'Прогноз и фертильные дни скроются, пока не вернёте «Обычный цикл». Отметки останутся на месте. Выбор виден только в этом разделе и в «Отчёте для врача».':
     'The forecast and fertile days stay hidden until you switch back to “Regular cycle”. Your entries stay in place. This choice is visible only in this section and in the “Doctor’s report”.',
   'Похоже, одна менструация не отмечена': 'Looks like one period wasn’t logged',
-  'От менструации {from} до следующей, {to}, — {n}. Если между ними была ещё одна, отметьте её дни в календаре. Пока этот цикл не учитывается.':
-    '{n} from the period on {from} to the next one on {to}. If there was another period in between, log its days in the calendar. For now this cycle isn’t counted.',
+  'От менструации {from} до следующей, {to}, — {n}. Если между ними была ещё одна, отметьте её дни в календаре. До ответа такие длинные циклы не учитываются.':
+    '{n} from the period on {from} to the next one on {to}. If there was another period in between, log its days in the calendar. Until you answer, cycles this long aren’t counted.',
   'Была, не помню когда': 'There was, not sure when',
   'Её не было': 'There wasn’t one',
   'Отметить вчера': 'Log yesterday',

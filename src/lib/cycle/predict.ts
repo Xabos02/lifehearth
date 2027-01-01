@@ -152,20 +152,37 @@ function ordinaryCycles(cycles: Cycle[], episodes: CycleEpisode[]): Cycle[] {
   );
 }
 
-/** ponytail: порог общий для всех, поэтому забытый месяц при цикле 21–22 дня
- *  (42–44) не ловит; сравнивать с удвоенной медианой, если это встретится. */
 const isLong = (c: Cycle): boolean => c.lengthDays! > OUTLIER_MAX;
 
-/** Циклы, длине которых можно верить, и чьи среди них длинные: её собственные
- *  или два по обычной длине с забытой менструацией между ними. Её — когда она
- *  так ответила хоть раз или когда других не бывает вовсе (с третьего цикла:
- *  по одному-двум сравнить не с чем). */
-function trustedCycles(ordinary: Cycle[]): { trusted: Cycle[]; longAreHers: boolean } {
-  const confirmed = ordinary.some((c) => isLong(c) && c.startConfirmed === 1);
-  const trusted = ordinary.filter(
-    (c) => confirmed || c.hasDataGaps === 0 || c.startConfirmed === 1 || c.lengthDays! < SUSPICIOUS_CYCLE_LENGTH,
-  );
-  return { trusted, longAreHers: confirmed || (trusted.length > 2 && trusted.every(isLong)) };
+/** Длинные циклы: её собственные или два по обычной длине с забытой между ними
+ *  менструацией. Решают последние 12 — по ним и прогноз.
+ *
+ *  Её — когда длинных явное большинство: от трёх и не меньше трёх четвертей, а
+ *  если про один она ответила «её не было», хватает и простого. Признанные
+ *  забытыми («была, не помню когда») — довод против. Одного такого ответа на
+ *  всё будущее мало: забыть отметить она может и потом.
+ *
+ *  ponytail: порог в 45 дней общий для всех, поэтому забытый месяц при цикле
+ *  21–22 дня (42–44) не ловит; сравнивать только с её медианой, если встретится. */
+function judgeLong(ordinary: Cycle[]): { trusted: Cycle[]; doubtful: Cycle[]; maybeTwo: (c: Cycle) => boolean } {
+  const recent = ordinary.filter((c) => c.excluded === 0 || c.excludeReason === 'missed_period').slice(-12);
+  const counted = recent.filter((c) => c.excluded === 0);
+  const long = counted.filter(isLong);
+  const usual = median(counted.filter((c) => !isLong(c)).map((c) => c.lengthDays!));
+  const confirmed = Math.max(0, ...long.filter((c) => c.startConfirmed === 1).map((c) => c.lengthDays!));
+  const certain = (c: Cycle) =>
+    c.hasDataGaps === 0 || c.startConfirmed === 1 || c.lengthDays! < SUSPICIOUS_CYCLE_LENGTH;
+  const sure = long.filter(certain).length;
+  const areHers = confirmed > 0 ? long.length > recent.length / 2 : sure > 2 && sure >= recent.length * 0.75;
+
+  // В полтора раза длиннее её обычного — «может, два»; 46 рядом с 44 — нет.
+  const maybeTwo = (c: Cycle) =>
+    !areHers && isLong(c) && c.startConfirmed === 0 && !(c.lengthDays! < usual * 1.5);
+  return {
+    trusted: ordinary.filter((c) => certain(c) || (areHers && c.lengthDays! < confirmed * 1.5)),
+    doubtful: counted.filter(maybeTwo),
+    maybeTwo,
+  };
 }
 
 /** Циклы под вопросом: не забыта ли посреди них менструация. В расчёт они не
@@ -174,10 +191,9 @@ function trustedCycles(ordinary: Cycle[]): { trusted: Cycle[]; longAreHers: bool
  *  ответ ничего не изменит, и вопроса нет. */
 export function doubtfulCycles(cycles: Cycle[], episodes: CycleEpisode[] = []): Cycle[] {
   const ordinary = ordinaryCycles(cycles, episodes);
-  if (trustedCycles(ordinary).longAreHers) return [];
-  const counted = ordinary.filter((c) => c.excluded === 0);
-  const long = counted.filter(isLong);
-  return long.length >= counted.length / 2 ? long : [];
+  const { doubtful } = judgeLong(ordinary);
+  const counted = ordinary.filter((c) => c.excluded === 0).slice(-12).length;
+  return doubtful.length >= counted / 2 ? doubtful : [];
 }
 
 /** О котором спросить: о последнем. */
@@ -201,11 +217,11 @@ export function poolForPrediction(
   cycles: Cycle[],
   episodes: CycleEpisode[] = [],
 ): { pool: Cycle[]; widened: boolean } {
-  const { trusted, longAreHers } = trustedCycles(ordinaryCycles(cycles, episodes));
+  const { trusted, maybeTwo } = judgeLong(ordinaryCycles(cycles, episodes));
   const counted = (list: Cycle[]) => list.filter((c) => c.excluded === 0);
   const isNarrow = (c: Cycle) => c.lengthDays! >= OUTLIER_MIN && c.lengthDays! <= OUTLIER_MAX;
   // Было: 28 и 56 с забытой менструацией давали «в среднем 42».
-  const base = longAreHers ? trusted : trusted.filter((c) => !isLong(c));
+  const base = trusted.filter((c) => !maybeTwo(c));
   const narrow = base.filter(isNarrow);
   // Исключённые вручную убираются после выбора фильтра: иначе «не считать» у
   // одного цикла возвращало в расчёт другой, который выбросом и был. Но если

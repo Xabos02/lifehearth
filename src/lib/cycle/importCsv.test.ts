@@ -191,6 +191,24 @@ describe('разбор выгрузки целиком', () => {
     expect(parseCycleCsv('Date,Notes\n2026-07-01,Heavy flow').days[0]?.bleeding).toBe('heavy');
   });
 
+  it('«строка — показатель»: уровень рядом с названием, чужие показатели мимо', () => {
+    const levels = (csv: string) => parseCycleCsv(csv).days.map((d) => `${d.date.slice(8)} ${d.bleeding}`);
+    expect(levels('date,type,value\n2026-07-01,period,heavy\n2026-07-02,period,medium\n2026-07-03,mood,normal\n2026-07-04,headache,moderate'))
+      .toEqual(['01 heavy', '02 medium']);
+    expect(levels('date,type,value\n2026-07-01,Menstrual flow,light')).toEqual(['01 light']);
+    expect(levels('type,creationDate,value\nHKCategoryTypeIdentifierMenstrualFlow,2026-07-01,HKCategoryValueMenstrualFlowLight\nHKCategoryTypeIdentifierMenstrualFlow,2026-07-02,HKCategoryValueMenstrualFlowUnspecified'))
+      .toEqual(['01 light', '02 medium']);
+    expect(levels('Дата;Показатель;Значение\n01.07.2026;Выделения;обильные\n02.07.2026;Выделения;средние\n03.07.2026;Настроение;обычное\n04.07.2026;Головная боль;средняя'))
+      .toEqual(['01 heavy', '02 medium']);
+    expect(levels('Дата;Заметки;Отметки\n01.07.2026;начались месячные;обильные\n02.07.2026;болит голова;средние\n03.07.2026;;Не обильные'))
+      .toEqual(['01 heavy', '02 medium', '03 light']);
+    expect(levels('Date,Notes\n2026-07-01,heavy (3)\n2026-07-02,Headache: heavy')).toEqual(['01 heavy']);
+    expect(levels('Дата;Отметки\n01.07.2026;Довольно обильные')).toEqual(['01 heavy']);
+    expect(levels('Дата;Интенсивность\n01.07.2026;сильная\n02.07.2026;средняя')).toEqual(['01 heavy', '02 medium']);
+    expect(levels('Date,Period day\n2026-07-01,yes\n2026-07-02,no')).toEqual(['01 medium', '02 none']);
+    expect(levels('Дата;Выделения за день\n01.07.2026;3\n02.07.2026;1')).toEqual(['01 heavy', '02 light']);
+  });
+
   it('без колонки выделений уровень ищется по остальным ячейкам', () => {
     // Часть выгрузок кладёт всё отмеченное за день в одну колонку.
     const csv = ['Дата;Отметки', '01.03.2026;Обильные'].join('\n');

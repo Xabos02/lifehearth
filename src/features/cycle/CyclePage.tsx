@@ -384,7 +384,7 @@ function MissedPeriodCard({ cycle }: { cycle: Cycle }) {
         <div className="min-w-0 flex-1 text-sm leading-[1.45]">
           <p className="font-semibold">{t('Похоже, одна менструация не отмечена')}</p>
           <p className="mt-0.5 text-lh-text-secondary">
-            {t('От менструации {from} до следующей, {to}, — {n}. Если между ними была ещё одна, отметьте её дни в календаре. Пока этот цикл не учитывается.', {
+            {t('От менструации {from} до следующей, {to}, — {n}. Если между ними была ещё одна, отметьте её дни в календаре. До ответа такие длинные циклы не учитываются.', {
               from: formatRu(cycle.startDate),
               to: formatRu(addDaysKey(cycle.startDate, cycle.lengthDays!)),
               n: formatDays(cycle.lengthDays!),

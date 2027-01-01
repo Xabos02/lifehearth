@@ -34,11 +34,11 @@ export function CycleStateSheet({
   const changed = kind !== was || (since !== undefined && from !== since);
   const dated = kind !== null || last !== undefined;
   /** Что станет с прежней записью: говорим до «Сохранить», а не молча. */
-  const { fate, blockedBy } = isDateKey(from) ? stateChange(episodes, kind, from) : {};
+  const { fate, before, blockedBy } = isDateKey(from) ? stateChange(episodes, kind, from) : {};
 
   function pick(next: EpisodeKind | null) {
     setKind(next);
-    setFrom(defaultSince(next, last, cycles, todayKey()));
+    setFrom(defaultSince(next, episodes, cycles, todayKey()));
   }
 
   async function save() {
@@ -72,6 +72,12 @@ export function CycleStateSheet({
       ].filter(Boolean).join(' ');
     }
     const hides = t('Прогноз и фертильные дни скроются, пока не вернёте «Обычный цикл». Отметки останутся на месте. Выбор виден только в этом разделе и в «Отчёте для врача».');
+    if (fate === 'back') {
+      return `${t('Запись «{state}» сотрётся, а «{before}» продолжится — с {date}.', { state: state!, before: stateLabel(before!.kind), date: formatRu(from) })} ${hides}`;
+    }
+    if (fate === 'moves' && before) {
+      return `${t('Запись «{state}» закончится {date}.', { state: stateLabel(before.kind), date: formatRu(addDaysKey(from, -1)) })} ${hides}`;
+    }
     if (fate === 'ends') return `${t('Запись «{state}» закончится {date}.', { state: state!, date: until })} ${hides}`;
     if (fate === 'moves' && last?.endDate) return `${t('Запись «{state}» откроется снова, с {date}.', { state: state!, date: formatRu(from) })} ${hides}`;
     return hides;

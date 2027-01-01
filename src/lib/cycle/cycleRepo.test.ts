@@ -210,6 +210,26 @@ describe('беременность, роды, контрацепция — од�
     expect(await episodes()).toEqual([['pregnancy', '2026-01-10', undefined]]);
   });
 
+  it('«После родов» по ошибке — «Беременность» продолжается, а не начинается вторая', async () => {
+    await setCycleState('pregnancy', '2026-02-10');
+    await setCycleState('postpartum', TODAY);
+    expect(await change('pregnancy', '2026-02-10')).toMatchObject({ fate: 'back' });
+    await setCycleState('pregnancy', '2026-02-10');
+    expect(await episodes()).toEqual([['pregnancy', '2026-02-10', undefined]]);
+  });
+
+  it('дату родов можно сдвинуть раньше: беременность закончится накануне', async () => {
+    await setCycleState('pregnancy', '2025-10-01');
+    await setCycleState('postpartum', '2026-07-10');
+    await setCycleState('postpartum', '2026-07-05');
+    expect(await episodes()).toEqual([
+      ['pregnancy', '2025-10-01', '2026-07-04'],
+      ['postpartum', '2026-07-05', undefined],
+    ]);
+    // Но не раньше самой беременности.
+    expect(await change('postpartum', '2025-10-01')).toMatchObject({ blockedBy: 'pregnancy' });
+  });
+
   it('шторка знает заранее, что станет с прежней записью', async () => {
     expect(await change('pregnancy', '2026-05-01')).toEqual({ fate: undefined, blockedBy: undefined });
     await setCycleState('pregnancy', '2026-05-01');

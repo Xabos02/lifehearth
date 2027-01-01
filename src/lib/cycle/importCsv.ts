@@ -28,13 +28,19 @@ const FLOW_KEYS = [
   'выделения', 'менструация', 'кровотечение', 'обильность', 'месячные',
 ];
 
-/** «Period length», «Period day», «Длина менструации» — число не про обильность. */
+/** «Period length», «Period day», «Длина менструации» с числом — не обильность. */
 const NOT_FLOW_KEYS = /length|day|duration|number|длин|день|дней|номер/;
 
-/** Колонки выделений нет — годится та, где хоть одна запись прямо о них: «light»
- *  и «normal» сами по себе бывают и про сон, и про настроение. */
+/** Колонки выделений нет — ищем по ячейкам. Прямо о выделениях: «Menstrual
+ *  flow: light», строка «Выделения; средние». */
 const ABOUT_FLOW = /flow|period|bleed|menstru|spotting|выделени|менструа|кровотеч|месячн|мазн|мажущ/;
-const CERTAIN_FLOW = new RegExp(`heavy|обильн|скудн|${ABOUT_FLOW.source}`);
+/** Так говорят только о выделениях — если рядом не сказано, что о другом. */
+const CERTAIN_LEVEL = /heavy|обильн|скудн|spotting|мазн|мажущ/;
+const LEVEL_HEADER = /intensity|level|интенсивн|уровень/;
+/** «Сильная», «normal», «light» бывают и про это. */
+const OTHER = /mood|pain|ache|cramp|sleep|energy|stress|sex|pill|настроени|бол(ь([^ш]|$)|и)|спазм|(^|[^а-яё])сон|энерги|стресс|секс|таблет|аппетит/;
+/** Название чужого показателя целиком: «Настроение», «Головная боль». */
+const OTHER_LABEL = /(mood|pain|ache|cramps?|sleep|energy|stress|настроение|боль|спазмы|сон|энергия|стресс|аппетит)$/;
 
 /** «Выделений не было» — только когда об этом вся запись: «No clots, heavy» и
  *  «Нет сгустков, обильные» тоже начинаются с отрицания, но это менструация. */
@@ -168,22 +174,32 @@ export function parseFlow(raw: string, wordsOnly = false): BleedingLevel | null 
   return null;
 }
 
-/** Запись «что отмечено за день»: «Боль: сильная, выделения: слабые». Годится
- *  кусок о выделениях или один уровень, без слов о чём-то ещё. */
-function parseTags(raw: string): BleedingLevel | null {
-  const levels = raw
-    .toLowerCase()
-    .split(/[,;|]/)
-    .map((part) => part.trim())
-    .filter((part) => ABOUT_FLOW.test(part) || /^((very|очень) )?[a-zа-яё]+$/.test(part))
-    .map((part) => parseFlow(part, true));
-  // «Нет» тут не ответ: оно может быть про таблетку или секс, а записалось бы
-  // «Не было».
-  return levels.find((v) => v !== null && v !== 'none') ?? null;
+/** Уровень из строки файла без колонки выделений. «Сильная» и «средняя» сами
+ *  по себе годятся, только когда о выделениях вся строка или колонка. */
+function guessFlow(cells: string[], skip: boolean[], levelColumn: boolean[]): BleedingLevel | null {
+  const lower = cells.map((c, i) => (skip[i] ? '' : c.toLowerCase()));
+  const about = lower.some((c) => ABOUT_FLOW.test(c));
+  const other = lower.some((c) => OTHER_LABEL.test(c.trim()));
+  const parts = lower.flatMap((cell, i) =>
+    cell.split(/[,;|]/).map((part) => part.trim()).filter(
+      (part) =>
+        !OTHER.test(part) &&
+        (ABOUT_FLOW.test(part) ||
+          CERTAIN_LEVEL.test(part) ||
+          ((about || (levelColumn[i] && !other)) && /^((very|очень) )?[a-zа-яё]+$/.test(part))),
+    ),
+  );
+  // «Menstrual flow; light» — уровень важнее названия. «Нет» тут не ответ: оно
+  // может быть про таблетку или секс, а записалось бы «Не было».
+  return (
+    [...parts.filter((p) => !FLOW_ONLY.test(p)), ...parts.filter((p) => FLOW_ONLY.test(p))]
+      .map((p) => parseFlow(p, true))
+      .find((v) => v !== null && v !== 'none') ?? null
+  );
 }
 
-function findColumn(header: string[], keys: string[], skip?: RegExp): number {
-  const lower = header.map((h) => h.trim().toLowerCase()).map((h) => (skip?.test(h) ? '' : h));
+function findColumn(header: string[], keys: string[], skip?: (h: string, i: number) => boolean): number {
+  const lower = header.map((h) => h.trim().toLowerCase()).map((h, i) => (skip?.(h, i) ? '' : h));
   for (const key of keys) {
     const exact = lower.indexOf(key);
     if (exact >= 0) return exact;
@@ -208,12 +224,22 @@ export function parseCycleCsv(text: string, today: LocalDate = todayKey()): Impo
   const sep = detectSeparator(lines[0]);
   const header = parseCsvLine(lines[0], sep);
   const dateIdx = findColumn(header, DATE_KEYS);
-  const flowIdx = findColumn(header, FLOW_KEYS, NOT_FLOW_KEYS);
   if (dateIdx < 0) return { ...empty, rows: lines.length - 1 };
 
   const rows = lines.slice(1).map((line) => parseCsvLine(line, sep));
-  const tagsIdx = header.findIndex(
-    (_, i) => i !== dateIdx && rows.some((cells) => CERTAIN_FLOW.test((cells[i] ?? '').toLowerCase())),
+  const some = (i: number, re: RegExp) => rows.some((cells) => re.test((cells[i] ?? '').toLowerCase()));
+  // «Выделения за день» — про обильность, «Period day» с «yes» — тоже.
+  const flowIdx = findColumn(
+    header,
+    FLOW_KEYS,
+    (h, i) => NOT_FLOW_KEYS.test(h.replace(/за день|per day/, '')) && some(i, /^\d/),
+  );
+  const skip = header.map((h, i) => i === dateIdx || OTHER.test(h.toLowerCase()));
+  const levelColumn = header.map(
+    (h, i) => LEVEL_HEADER.test(h.toLowerCase()) || rows.some((cells) => {
+      const c = (cells[i] ?? '').toLowerCase();
+      return CERTAIN_LEVEL.test(c) && !OTHER.test(c);
+    }),
   );
 
   const byDate = new Map<LocalDate, BleedingLevel>();
@@ -226,7 +252,7 @@ export function parseCycleCsv(text: string, today: LocalDate = todayKey()): Impo
       skippedNoDate++;
       continue;
     }
-    const flow = flowIdx >= 0 ? parseFlow(cells[flowIdx] ?? '') : parseTags(cells[tagsIdx] ?? '');
+    const flow = flowIdx >= 0 ? parseFlow(cells[flowIdx] ?? '') : guessFlow(cells, skip, levelColumn);
     if (!flow) {
       skippedNoFlow++;
       continue;

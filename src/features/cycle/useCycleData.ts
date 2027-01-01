@@ -12,7 +12,7 @@ import { cycleDayFor } from '../../lib/cycle/derive';
 import { detectAnomalies, type Anomaly } from '../../lib/cycle/anomalies';
 import {
   fertileDays,
-  missedPeriodCycle,
+  doubtfulCycles,
   predictNextPeriod,
   restartEpisode,
   type CyclePredictionResult,
@@ -37,6 +37,8 @@ export interface CycleData {
   noForecast?: string;
   /** Цикл, посреди которого, похоже, забыта менструация: о нём спрашиваем. */
   missed?: Cycle;
+  /** Начала всех циклов под вопросом: до ответа они не считаются. */
+  doubtful: Set<string>;
   today: string;
   currentDay?: number;
   prediction: CyclePredictionResult;
@@ -89,7 +91,8 @@ export function useCycleData(): CycleData {
 
     const episode = episodeList.find((e) => !e.endDate);
     const ended = restartEpisode(episodeList);
-    const missed = missedPeriodCycle(cycleList, episodeList);
+    const doubtful = doubtfulCycles(cycleList, episodeList);
+    const missed = doubtful[doubtful.length - 1] as Cycle | undefined;
 
     return {
       loading,
@@ -108,6 +111,7 @@ export function useCycleData(): CycleData {
         nCyclesUsed: prediction.nCyclesUsed,
       }),
       missed,
+      doubtful: new Set(doubtful.map((c) => c.startDate)),
       today,
       currentDay: cycleDayFor(today, cycleList, episodeList),
       prediction,

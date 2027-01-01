@@ -260,9 +260,26 @@ describe('решение человека о задаче раздела ост�
     expect(await live('supplies')).toHaveLength(1);
   });
 
-  it('задачи прежней версии раздел признаёт своими, как только его откроют', async () => {
+  it('после первого пересчёта на новой версии чужая задача своей не становится', async () => {
+    await db.tasks.clear();
     await db.cycleSettings.update('app', { autoTaskMarks: undefined });
-    await ensureCycleSetup();
+    await setCycleState('pregnancy', '2026-07-08');
+    await seedAutoTask('other');
+    await mark('2026-07-08');
+    expect((await db.tasks.get('other'))?.deletedAt).toBeFalsy();
+  });
+
+  it('выполненное на прежней версии в этом цикле не ставится снова', async () => {
+    const [t] = await live('supplies');
+    await db.tasks.update(t.id, { completedAt: new Date().toISOString() });
+    await db.cycleSettings.update('app', { autoTaskMarks: undefined });
+    await mark('2026-07-08');
+    await mark('2026-07-08');
+    expect(await live('supplies')).toHaveLength(0);
+  });
+
+  it('задачи прежней версии раздел признаёт своими, даже если его ещё не открывали', async () => {
+    await db.cycleSettings.update('app', { autoTaskMarks: undefined });
     await updateCycleSettings({ integrations: { autoTasks: false } as never });
     expect(await live('supplies')).toHaveLength(0);
     expect(await live('checkup')).toHaveLength(0);

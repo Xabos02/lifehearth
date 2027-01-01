@@ -116,7 +116,9 @@ export function CycleYearPage() {
                             ? t('не учитывается — {reason}', { reason: excludeReason(c) })
                             : beforeRestart(c)
                               ? t('не учитывается — счёт начат заново после записи «{state}»', { state: beforeRestart(c)! })
-                              : t('не учитывается')}
+                              : data.doubtful.has(c.startDate)
+                                ? t('не учитывается — {reason}', { reason: t('длина под вопросом') })
+                                : t('не учитывается')}
                         </span>
                       ) : (
                         !data.counted.has(c.startDate) && (
@@ -146,6 +148,7 @@ export function CycleYearPage() {
                 data.episodes,
               )}
               latest={data.episodes[data.episodes.length - 1]}
+              doubtful={data.doubtful.has(pickedCycle.startDate)}
               counted={data.counted.has(pickedCycle.startDate)}
               onClose={() => setPicked(null)}
             />
@@ -179,6 +182,7 @@ function CycleSheet({
   restart,
   within,
   latest,
+  doubtful,
   counted,
   onClose,
 }: {
@@ -188,6 +192,7 @@ function CycleSheet({
   /** Беременность или другая запись «Что сейчас», на которую пришёлся цикл. */
   within?: CycleEpisode;
   latest?: CycleEpisode;
+  doubtful: boolean;
   counted: boolean;
   onClose: () => void;
 }) {
@@ -239,6 +244,8 @@ function CycleSheet({
                 ? t('Прогноз, «Статистика» и средние числа в «Отчёте для врача» посчитаются без этого цикла. Отметки останутся на месте.')
                 : eligible
                   ? t('Прогноз и «Статистика» его и так не берут: в расчёт идут последние 12 циклов. Можно убрать его и из средних чисел «Отчёта для врача».')
+                  : doubtful
+                    ? t('Пока не считается: возможно, посреди этого цикла не отмечена менструация. Ответить можно в «Женских днях».')
                   : restart
                     ? t('Прогноз и «Статистика» его и так не берут: после записи «{state}» счёт начат заново. Можно убрать его и из средних чисел «Отчёта для врача».', { state: restart })
                     : t('Прогноз и «Статистика» его и так не берут: длина сильно выбивается, часто — из-за пропущенных отметок. Можно убрать его и из средних чисел «Отчёта для врача».')}

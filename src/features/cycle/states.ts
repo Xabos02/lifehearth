@@ -18,13 +18,18 @@ export const stateLabel = (kind: EpisodeKind | null): string =>
 /** Дата, которую шторка предлагает для выбора next. */
 export function defaultSince(
   next: EpisodeKind | null,
-  last: CycleEpisode | undefined,
+  episodes: CycleEpisode[],
   cycles: Cycle[],
   today: string,
 ): string {
+  const [prev, last] = [episodes[episodes.length - 2], episodes[episodes.length - 1]] as (CycleEpisode | undefined)[];
   if (!last) return today;
   // Запись закрыли на днях и выбирают снова — скорее открыть её, чем завести вторую.
   if (next === last.kind) return !last.endDate || daysBetween(last.endDate, today) <= 7 ? last.startDate : today;
+  // То же с записью перед ней: «После родов» нажали случайно — беременность продолжается.
+  if (next && next === prev?.kind && !last.endDate && addDaysKey(prev.endDate!, 1) === last.startDate && daysBetween(last.startDate, today) <= 7) {
+    return prev.startDate;
+  }
   if (next) return today;
   if (last.endDate) return addDaysKey(last.endDate, 1);
   // Менструация вернулась — «Обычный цикл» с её первого дня: с сегодняшнего она

@@ -127,6 +127,8 @@ export function planAutoTasks(input: PlanInput): AutoTaskPlan {
   const neutral = input.neutralTitles ?? settings.neutralNotificationText;
   const plan: AutoTaskPlan = { create: [], reschedule: [], remove: [], marks: {} };
   const marks = settings.autoTaskMarks ?? {};
+  /** Первый пересчёт после прежней версии: пометок ещё нет ни одной. */
+  const legacy = settings.autoTaskMarks === undefined;
 
   const enabled = settings.integrations.autoTasks && input.sectionAvailable !== false;
   const byKey = new Map<string, Task[]>();
@@ -144,15 +146,12 @@ export function planAutoTasks(input: PlanInput): AutoTaskPlan {
   /** Раздел ещё ведёт эту задачу: поставил её он, на этом устройстве, и человек
    *  её не правил и срок не переносил. Было: своей считалась любая задача с
    *  нашим названием, и второй телефон, где связка выключена, отправлял задачи
-   *  первого в корзину. Пометок нет вовсе, а связка включена, — задачи ещё с
-   *  прежней версии, они свои. */
+   *  первого в корзину. После прежней версии свои — все, если связка включена. */
   const isOurs = (task: Task, key: AutoTaskKey) => {
     const mark = marks[key];
     return (
       isUntouched(task, AUTO_TASK_TEMPLATES[key]) &&
-      (mark === undefined
-        ? settings.integrations.autoTasks
-        : mark?.id === task.id && mark.due === task.dueDate)
+      (legacy ? settings.integrations.autoTasks : mark?.id === task.id && mark.due === task.dueDate)
     );
   };
   const remove = (task: Task, key: AutoTaskKey) => {
@@ -178,7 +177,8 @@ export function planAutoTasks(input: PlanInput): AutoTaskPlan {
     MAX_ACTIVE_AUTO_TASKS - activeTotal - plan.create.length > 0;
 
   // --- Пополнить запасы ---
-  const [supplies] = activeOf('supplies');
+  const liveSupplies = activeOf('supplies');
+  const supplies = liveSupplies.find((t) => t.id === marks.supplies?.id) ?? liveSupplies[0];
   const cycle = prediction.fromCycleStart;
   if (prediction.lo80 === undefined || cycle === undefined || !settings.predictionsEnabled) {
     // Прогноза нет (выключен, беременность, мало циклов) — и срока у задачи нет.
@@ -193,14 +193,17 @@ export function planAutoTasks(input: PlanInput): AutoTaskPlan {
     } else {
       // В этом цикле задача уже была: её выполнили или удалили.
       const mark = marks.supplies;
+      const before = legacy
+        ? everOf('supplies').find((t) => (t.completedAt || t.deletedAt) && (t.dueDate ?? '') >= cycle)
+        : undefined;
+      if (before) plan.marks.supplies = { id: before.id, due: before.dueDate!, cycle };
       const answered = mark?.cycle
         ? Math.abs(daysBetween(mark.cycle, cycle)) < SAME_CYCLE_DAYS ||
           // Перенесённую из прошлого цикла удалили уже в этом — ответ на этот.
           everOf('supplies').some(
             (t) => t.id === mark.id && t.deletedAt && !t.completedAt && toKey(new Date(t.deletedAt)) >= cycle,
           )
-        : mark === undefined &&
-          everOf('supplies').some((t) => (t.completedAt || t.deletedAt) && (t.dueDate ?? '') >= cycle);
+        : before !== undefined;
       // Не создаём задачу в прошлом: она появилась бы сразу просроченной.
       if (!answered && due >= today && budgetLeft()) {
         plan.create.push({
@@ -216,12 +219,13 @@ export function planAutoTasks(input: PlanInput): AutoTaskPlan {
   const [checkup] = activeOf('checkup');
   const mark = marks.checkup;
   // Удалили, не выполнив, — значит, не нужна. Вернёт её переключатель раздела.
+  const dropped = legacy ? everOf('checkup').find((t) => t.deletedAt && !t.completedAt) : undefined;
   const dismissed =
-    mark === undefined
-      ? everOf('checkup').some((t) => t.deletedAt && !t.completedAt)
-      : mark !== null && !everOf('checkup').some((t) => t.id === mark.id && t.completedAt);
-  if (checkup) {
-    if (mark === undefined) plan.marks.checkup = { id: checkup.id, due: checkup.dueDate ?? '' };
+    dropped !== undefined ||
+    (mark != null && !everOf('checkup').some((t) => t.id === mark.id && t.completedAt));
+  if (checkup ?? dropped) {
+    const seen = (checkup ?? dropped)!;
+    if (legacy) plan.marks.checkup = { id: seen.id, due: seen.dueDate ?? '' };
   } else if (!dismissed && budgetLeft()) {
     const done = everOf('checkup')
       .filter((t) => t.completedAt)

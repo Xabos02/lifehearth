@@ -183,6 +183,32 @@ describe('забытая менструация в начале учёта', () 
     expect([lens([28, 28, 56]), asked([28, 28, 56])]).toEqual([[28, 28], undefined]);
   });
 
+  it('один ответ «её не было» не отключает защиту насовсем', () => {
+    expect(lens([28, 50, 28, 56], [1])).toEqual([28, 28]);
+    const cycles = chain('2026-01-01', [30, 48, 30, 85]);
+    cycles[1].startConfirmed = 1;
+    cycles[3].hasDataGaps = 1;
+    expect(poolForPrediction(cycles).pool.map((c) => c.lengthDays)).toEqual([30, 30]);
+  });
+
+  it('длинных явное большинство — они её, и один обычный этого не меняет', () => {
+    for (const own of [[45, 47, 46, 48, 47, 46], [44, 50, 49, 51, 52, 48], [28, 50, 50, 50, 50]]) {
+      expect(asked(own)).toBeUndefined();
+      expect(lens(own).length).toBeGreaterThanOrEqual(own.length - 1);
+    }
+    // 46 рядом с 44 — не «вдвое длиннее».
+    expect([lens([44, 46]), asked([44, 46])]).toEqual([[44, 46], undefined]);
+  });
+
+  it('две забытые уже признаны — третью такую же нормой не считает', () => {
+    const forgot = (cs: Cycle[]) => { for (const c of cs.slice(0, 2)) { c.excluded = 1; c.excludeReason = 'missed_period'; } };
+    expect(asked([56, 56, 56], forgot)).toBe(56);
+  });
+
+  it('о давнем цикле, который на прогноз не влияет, не спрашивает', () => {
+    expect(asked([...Array(13).fill(50), ...Array(12).fill(28)])).toBeUndefined();
+  });
+
   it('исключённый вручную и беременность — не повод спрашивать', () => {
     expect(asked([56], (c) => { c[0].excluded = 1; })).toBeUndefined();
     const cycles = chain('2026-01-01', [300]);
