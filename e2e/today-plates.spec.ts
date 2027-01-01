@@ -81,3 +81,76 @@ test('меню погоды в одной полосе с привычками �
   await expect(band).not.toContainText('Малооблачно');
   await expect(band).toContainText('Привычки');
 });
+
+// Влад, 31.12.2026, снимок дня без задач с обведёнными «Спортом» и «Скрыто»:
+// «смести в самый низ». Место под «+» пустовало, а блоки висели над ним.
+test('ниже задач всё прижато к низу: «Скрыто» — слева от «+», и на коротком дне, и в конце длинного', async ({ page }) => {
+  await openApp(page, './', { todayHidden: ['quick-add', 'energy', 'reminders'] });
+  await page.evaluate(async () => {
+    const { db } = await import('/src/db/db.ts');
+    const now = new Date().toISOString();
+    await db.workouts.put({
+      id: 'w1', createdAt: now, updatedAt: now, deletedAt: null, date: '2026-01-05', type: 'run', minutes: 20,
+      distanceKm: 3, intensity: null, note: '',
+    } as never);
+  });
+  const sport = page.getByTestId('sport-today').locator('.card');
+  const row = page.getByRole('button', { name: /^Скрыто: / });
+  await expect(sport).toBeVisible();
+  // Служебные строки сверху и снизу — не про этот экран: у Влада их нет.
+  await page.evaluate(() =>
+    document.querySelectorAll<HTMLElement>('#app-scroll button[aria-label="Скрыть"]').forEach((b) => b.click()),
+  );
+  await expect(page.getByText('Нет синхронизации и облачной копии')).toHaveCount(0);
+
+  const check = async (when: string) => {
+    const [s, r, plus, nav] = await Promise.all(
+      [sport, row, page.getByRole('button', { name: 'Добавить', exact: true }), page.locator('nav').last()].map((l) =>
+        l.boundingBox().then((b) => b!),
+      ),
+    );
+    expect(nav.y - (r.y + r.height), `${when}: под «Скрыто» пусто`).toBeLessThanOrEqual(20);
+    expect(nav.y, `${when}: «Скрыто» под нижней панелью`).toBeGreaterThanOrEqual(r.y + r.height);
+    expect(r.x + r.width, `${when}: «Скрыто» заходит под «+»`).toBeLessThanOrEqual(plus.x);
+    expect(s.y + s.height, `${when}: «Спорт» заходит под «+»`).toBeLessThanOrEqual(plus.y);
+    expect(r.y - (s.y + s.height), `${when}: «Спорт» оторвался от низа`).toBeLessThanOrEqual(24);
+  };
+  await check('день без задач');
+
+  await page.evaluate(async () => {
+    const { db } = await import('/src/db/db.ts');
+    const { todayKey } = await import('/src/lib/dates.ts');
+    const now = new Date().toISOString();
+    await db.tasks.bulkPut(
+      Array.from({ length: 12 }, (_, i) => ({
+        id: `t${i}`, createdAt: now, updatedAt: now, deletedAt: null, title: `Дело ${i + 1}`, notes: '', projectId: null,
+        goalId: null, priority: 0, dueDate: todayKey(), dueTime: null, duration: null, remindBefore: null, completedAt: null,
+        checklist: [], recurrence: null, tags: [], sortOrder: (i + 1) * 1000,
+      })) as never,
+    );
+  });
+  await expect(page.locator('[data-task-id]')).toHaveCount(12);
+  await page.locator('#app-scroll').evaluate((el) => el.scrollTo(0, el.scrollHeight));
+  await check('конец длинного дня');
+
+  // «+» сдвинули на пиксель (дрожь на удержании) — строка на месте; унесли
+  // влево — уходит из-под кнопки наверх.
+  const put = (x: number) =>
+    page.evaluate(async (x) => {
+      const { db } = await import('/src/db/db.ts');
+      await db.settings.update('app', { fabPosition: { x, y: 9999 } });
+    }, x);
+  const plus = page.getByRole('button', { name: 'Добавить', exact: true });
+  await put((await plus.boundingBox())!.x - 1);
+  await expect.poll(() => plus.evaluate((el) => el.style.left)).not.toBe('');
+  await page.locator('#app-scroll').evaluate((el) => el.scrollTo(0, el.scrollHeight));
+  await check('«+» дрогнул');
+  await put(12);
+  await expect
+    .poll(async () => {
+      await page.locator('#app-scroll').evaluate((el) => el.scrollTo(0, el.scrollHeight));
+      const [r, p] = await Promise.all([row, plus].map((l) => l.boundingBox().then((b) => b!)));
+      return p.x < 20 && r.y + r.height <= p.y;
+    })
+    .toBe(true);
+});

@@ -13,8 +13,9 @@ const notBlock = (block: Element | null, target: EventTarget) =>
 
 /** Блок экрана, который переставляют удержанием: взяли — ведёт useDragOrder.
  *
- *  Обёртка без своих отступов: поля у блоков свои и проходят сквозь неё,
- *  раскладка экрана не меняется. Блок, который ничего не рисует, даёт обёртку
+ *  Обёртка без своих отступов: поля у блоков свои. На «Сегодня» она — элемент
+ *  flex-колонки (Screen stretch), и нижнее поле блока (mb-5) лежит внутри неё:
+ *  от этого низа и отсчитана нижняя линия. Блок, который ничего не рисует, даёт обёртку
  *  нулевой высоты — в перенос она не попадает. */
 export function DragBlock({
   id,
@@ -94,7 +95,7 @@ export function DragBlock({
         <span
           aria-hidden
           data-testid="block-drop-line"
-          className={`pointer-events-none absolute inset-x-0 z-[1] h-1 rounded-full bg-lh-accent ${line === 'top' ? '-top-3' : '-bottom-3'}`}
+          className={`pointer-events-none absolute inset-x-0 z-[1] h-1 rounded-full bg-lh-accent ${line === 'top' ? '-top-3' : 'bottom-2'}`}
         />
       )}
     </div>
