@@ -1188,10 +1188,10 @@ describe('фото тяжёлой заметки — кусками', () => {
   });
 
   it('связь рвётся на каждой пачке — на втором устройстве ни разу нет заметки без её фото', async () => {
-    // 15 фото — три пачки (в пачке до 3 МиБ, это 7 фото): обрыв и до первой, и
-    // между пачками фото, и перед последней, с заметкой. Каждый круг шифрует все
-    // фото заново, поэтому больше — только дольше.
-    const id = await make(a, heavy(15));
+    // 22 фото — наименьшее, с чем пачек четыре (в пачке до 3 МиБ, это 7 фото):
+    // три пачки одних фото и последняя с заметкой, обрыв перед каждой. Каждый
+    // круг шифрует все фото заново, поэтому больше — только дольше.
+    const id = await make(a, heavy(22));
     await a.photos.lightenNote(id, (await note(a, id))!.updatedAt);
     let ok = 0;
     for (let left = true; left; ok++) {
@@ -1205,9 +1205,9 @@ describe('фото тяжёлой заметки — кусками', () => {
       if (await note(b, id)) expect((await shown(b, id)).text).not.toContain('превью');
       left = packs > ok;
     }
-    expect(ok, 'пачек меньше трёх — между фото не рвалось').toBeGreaterThan(3);
+    expect(ok, 'пачек меньше четырёх').toBeGreaterThan(4);
     onPush = null;
-    expect((await shown(b, id)).text).toHaveLength(15);
+    expect((await shown(b, id)).text).toHaveLength(22);
     expect(await note(b, id)).toEqual(await note(a, id));
   });
 
@@ -1348,10 +1348,12 @@ const FULL: Record<string, Record<string, unknown>> = {
   workoutTemplates: { name: MARK, items: [{ name: MARK }], totalMinutes: 2031, note: MARK, sortOrder: 1 },
 };
 
-/** Запись строкой, без меток времени и случайных id: «20:31» бывает на часах, а
- *  «2031» — в id. Вырезаем по виду, а не по имени поля: проверяются все поля. */
-const bare = (row: unknown) =>
-  JSON.stringify(row).replace(/"(\d{4}-\d\d-\d\dT[\d:.]+Z|[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12})"/g, '""');
+/** Запись строкой, без её собственных id и меток времени: «20:31» бывает на
+ *  часах, а «2031» — в случайном id. Любая другая метка или id остаётся. */
+const bare = (row: BaseEntity) => {
+  const own: unknown[] = [row.id, row.createdAt, row.updatedAt, row.deletedAt, row.purgedAt, row.prior?.at, row.prior?.was];
+  return JSON.stringify(row, (_, v: unknown) => (own.includes(v) ? '' : v));
+};
 
 it('от содержимого не остаётся ничего — ни здесь, ни в отправленном', async () => {
   for (const [table, row] of Object.entries(FULL)) {
@@ -1359,7 +1361,7 @@ it('от содержимого не остаётся ничего — ни зд
     const { id } = await a.repo.create(t, row as never);
     await a.repo.remove(t, id);
     await a.repo.purge([{ table: table as never, id, deletedAt: (await t.get(id))!.deletedAt! }]);
-    expect(bare(await t.get(id)), table).not.toMatch(/СЕКРЕТ|20:?31/);
+    expect(bare((await t.get(id))!), table).not.toMatch(/СЕКРЕТ|20:?31/);
   }
   await sync(a, b);
   for (const table of Object.keys(FULL)) {
