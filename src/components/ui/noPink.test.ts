@@ -6,9 +6,9 @@ import { describe, expect, it } from 'vitest';
 // 01.01.2027, канва design/delete-buttons). Поэтому бледный danger/NN живёт
 // только в тёмной теме, а рядом, в той же строке, стоит замена для светлой.
 // Тени и цвет из style отсюда не видны — их мерит e2e/no-pink.spec.ts.
-// «Семья» и «Женские дни» пока не здесь: их оформление правят отдельно.
+// «Семья» пока не здесь: её оформление правят отдельно.
 const SRC = join(import.meta.dirname, '../..');
-const LATER = /^features\/(family|cycle)\//;
+const LATER = /^features\/family\//;
 const PALE = /[\w:-]*?(bg|border|text|ring|outline|from|via|to)-(?:[a-z]+-)?danger(?:-fill)?\/[\w.[\]]+/g;
 
 /** Бледно-красные классы строки, которые в светлой теме остались бы розовыми. */
