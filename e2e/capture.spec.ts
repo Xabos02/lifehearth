@@ -284,8 +284,11 @@ test('нарочное касание не глушится: день в што�
   const was = await feed.evaluate((el) => el.scrollTop);
   await touch('touchStart', 340);
   for (const y of [310, 270, 240]) await touch('touchMove', y);
-  await page.waitForTimeout(60); // палец замер — без инерции, она съела бы касание сама
-  await touch('touchMove', 240);
+  // Палец замер и чуть дрожит — без инерции: она съела бы касание сама.
+  for (let k = 0; k < 4; k++) {
+    await page.waitForTimeout(35);
+    await touch('touchMove', k % 2 ? 240 : 241);
+  }
   await touch('touchEnd');
   await page.waitForTimeout(60);
   await page.touchscreen.tap(180, 340);

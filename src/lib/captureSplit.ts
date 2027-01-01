@@ -48,7 +48,7 @@ const PLAIN = (row: string) =>
  *  Слова — только эти: «Дата рождения мамы: 20 января» — дело, а не подпись.
  *  «Date» и «Start» — ещё и дела («Date tomorrow»), им нужен знак или час. */
 const LABEL =
-  /^(?:(?:дата|время)\s(?:и\sвремя|при[её]ма|визита|посещения|записи|встречи|собрания|начала|проведения|мероприятия|события|доставки|заезда|вылета|отправления)\s?:|(?:date\sand|start)\s(?:time|date)\s?:|(?:дата|время|когда|начало|when|starts)\s?[:—–-]?|(?:date|time|start)\s?[:—–-]|(?:time|start)(?=\s\d))\s(?=\S)/i;
+  /^(?:(?:дата|время)\s(?:и\sвремя|при[её]ма|визита|посещения|записи|встречи|собрания|начала|проведения|мероприятия|события|доставки|заезда|вылета|отправления)\s?:|(?:date\sand|start)\s(?:time|date)\s?:|(?:дата|время|когда|начало|when|starts)\s?[:—–-]?|(?:срок|дедлайн|date|time|start|deadline)\s?[:—–-]|(?:time|start)(?=\s\d))\s(?=\S)/i;
 const WEEKDAY = new RegExp(`^(?:${[WEEKDAYS, WEEKDAYS_BY, WEEKDAYS_EN].flatMap(Object.keys).join('|')})$`, 'i');
 
 /** Значок перед сроком: «📅 15 января», «🕐 12:00». */
@@ -216,6 +216,9 @@ export function captureOne(text: string): CaptureItem {
   const first = parse(all[at].trim());
   let from = first;
   let k = at + 1;
+  // «Дата: 23 января» вернее срока, что назван выше мимоходом («Ответ ждём сегодня»).
+  const tags = all.map((l, i) => i > at && LABEL.test(bare(l.trim())) && onlyDue(bare(l.trim())) && parse(l.trim()));
+  if (!first.dueDate && tags.some((p) => p && !p.hourOnly)) k = tags.findIndex(Boolean);
   for (; !from.dueDate && k < all.length; k++) from = parse(all[k].trim());
   const alone = onlyDue(bare(all[k - 1].trim())) !== null;
   // Час в самом деле («Позвонить в 18:00»), а ниже — день с другим часом: это о другом.

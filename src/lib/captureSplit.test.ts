@@ -289,13 +289,21 @@ describe('срок по частям: ни день, ни час не теряю
       dueDate: '2027-01-14',
       dueTime: null,
     });
-    expect(captureOne('Приём\nДата выдачи направления 10.01.2027\nДата: 20.01.2027\nВремя: 9:30').dueTime).toBeNull();
+    expect(captureOne('Приём\nДата выдачи направления 10.01.2027\nДата: 20.01.2027\nВремя: 9:30')).toMatchObject({ dueDate: '2027-01-20', dueTime: '09:30' });
     expect(captureOne('Позвонить маме в 19:00\nЗавтра в 9:00\nврач')).toMatchObject({ dueDate: '2027-01-12', dueTime: '19:00' });
     expect(captureOne('Приём в 10:00\nул. Ленина 5\nДата: 25 января')).toMatchObject({ dueDate: '2027-01-25', dueTime: '10:00' });
     expect(captureOne('Приём\nДата: 20 января\nврач Иванов\nВремя: 10:00')).toMatchObject({ dueDate: '2027-01-20', dueTime: '10:00' });
     // Час назвали не в самом деле, а строкой ниже: день всё равно тот, что подписан.
-    for (const text of ['Соревнования\nСбор в 8:30\nДата: 23 января\nНачало: 10:00', 'Соревнования\nСбор в 8:30\n23 января, 10:00'])
-      expect(captureOne(text)).toMatchObject({ dueDate: '2027-01-23', dueTime: '08:30' });
+    expect(captureOne('Соревнования\nСбор в 8:30\n23 января, 10:00')).toMatchObject({ dueDate: '2027-01-23', dueTime: '08:30' });
+    // Подписанный день вернее того, что назван мимоходом между ним и названием.
+    for (const row of ['Сбор в 8:30', 'Регистратура работает до 20:00', 'Ответ ждём сегодня', 'Подтвердите до завтра', 'Ждём вас утром'])
+      expect(captureOne(`Приём у врача\n${row}\nДата: 23 января\nВремя: 10:00`)).toMatchObject({ dueDate: '2027-01-23', dueTime: '10:00' });
+    expect(captureOne('Приём\nОтвет ждём сегодня\nВремя: 10:00\nДата: 23 января')).toMatchObject({ dueDate: '2027-01-23', dueTime: '10:00' });
+    for (const text of ['Сдать отчёт\nСрок: 15 января', 'Сдать отчёт\nДедлайн: до 15 января\nОтветственный: Иван']) {
+      expect(looksLikeList(text)).toBe(false);
+      expect(captureOne(text)).toMatchObject({ title: 'Сдать отчёт', dueDate: '2027-01-15' });
+    }
+    expect(captureMany('Срок сдачи отчёта 15 января\nКупить торт').map((x) => x.heading)).toEqual([false, false]);
     // День тот же, что в названии, — и час его.
     for (const text of ['Приём у врача 20 января\nДата: 20 января\nВремя: 10:00', 'Приём 20 января\nклиника\nДата: 20 января\nв 10:00'])
       expect(captureOne(text)).toMatchObject({ dueDate: '2027-01-20', dueTime: '10:00' });
