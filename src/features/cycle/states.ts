@@ -1,5 +1,7 @@
-import type { CycleEpisode, EpisodeKind } from '../../db/cycleTypes';
+import type { Cycle, CycleEpisode, EpisodeKind } from '../../db/cycleTypes';
+import { daysBetween } from '../../lib/cycle/derive';
 import { EPISODE_KIND_LABELS } from '../../lib/cycle/report';
+import { addDaysKey } from '../../lib/dates';
 import { t } from '../../lib/i18n';
 
 /** Один выбор вместо трёх экранов: идёт что-то одно. null — обычный цикл. */
@@ -12,6 +14,45 @@ export const CYCLE_STATES: { kind: EpisodeKind | null; hint?: string }[] = [
 
 export const stateLabel = (kind: EpisodeKind | null): string =>
   t(kind === null ? 'Обычный цикл' : EPISODE_KIND_LABELS[kind]);
+
+/** Дата, которую шторка предлагает для выбора next. */
+export function defaultSince(
+  next: EpisodeKind | null,
+  last: CycleEpisode | undefined,
+  cycles: Cycle[],
+  today: string,
+): string {
+  if (!last) return today;
+  // Запись закрыли на днях и выбирают снова — скорее открыть её, чем завести вторую.
+  if (next === last.kind) return !last.endDate || daysBetween(last.endDate, today) <= 7 ? last.startDate : today;
+  if (next) return today;
+  if (last.endDate) return addDaysKey(last.endDate, 1);
+  // Менструация вернулась — «Обычный цикл» с её первого дня: с сегодняшнего она
+  // осталась бы внутри записи, и нынешний цикл пропал бы. На гормонах
+  // кровотечения от препарата, им веры нет.
+  const start = cycles[cycles.length - 1]?.startDate;
+  return last.kind !== 'hormonal_suppression' && start > last.startDate && daysBetween(start, today) <= 35
+    ? start
+    : today;
+}
+
+/** Почему прогноза нет — одной фразой, или undefined: он есть либо идёт самый
+ *  первый цикл. */
+export function noForecastReason(d: {
+  episode?: CycleEpisode;
+  ended?: CycleEpisode;
+  missed?: Cycle;
+  cycles: Cycle[];
+  nCyclesUsed: number;
+}): string | undefined {
+  if (d.episode) return hiddenBecause(d.episode);
+  if (d.nCyclesUsed > 0) return undefined;
+  if (d.missed) return t('Прогноз появится, когда ответите, не пропущена ли менструация.');
+  if (d.ended) return returnsWhen(d.ended);
+  return d.cycles.some((c) => c.status !== 'current')
+    ? t('Прогноз появится после первого полного цикла, который учитывается.')
+    : undefined;
+}
 
 /** Почему прогноза нет, пока эпизод идёт. */
 export function hiddenBecause(episode: CycleEpisode): string {

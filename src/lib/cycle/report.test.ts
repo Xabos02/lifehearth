@@ -199,7 +199,9 @@ describe('buildDoctorReport — забытая менструация', () => {
       });
     const cycles = chain('2026-04-01', [28, 56]);
     expect(build(cycles).stats.averageLength).toBe(28);
-    expect(build(cycles).cycles.map((c) => c.lengthDays)).toEqual([56, 28]);
+    expect(build(cycles).cycles.map((c) => [c.lengthDays, c.doubtful])).toEqual([[56, true], [28, false]]);
+    // Оба длинных под вопросом, а спрашиваем об одном — в средние не идёт ни один.
+    expect(build(chain('2026-02-20', [56, 28, 56])).stats.averageLength).toBe(28);
     // «Её не было»: цикл такой и есть.
     cycles[1].startConfirmed = 1;
     expect(build(cycles).stats.averageLength).toBe(42);

@@ -181,6 +181,16 @@ describe('разбор выгрузки целиком', () => {
     expect(r.skippedFuture).toBe(1);
   });
 
+  it('«сильная» и «normal» про боль и настроение — не менструация', () => {
+    for (const csv of [
+      'Date,Mood\n2026-07-01,normal', 'Date,Headache\n2026-07-01,moderate', 'Date,Energy\n2026-07-01,low',
+      'Дата;Отметки\n01.07.2026;Боль: сильная', 'Date,Period length\n2026-07-01,4', 'Date,Period day\n2026-07-01,2',
+    ]) expect([csv, parseCycleCsv(csv).days]).toEqual([csv, []]);
+    // А рядом с болью про саму менструацию — по-прежнему она.
+    expect(parseCycleCsv('Дата;Отметки\n01.07.2026;Боль: сильная, выделения: слабые').days[0]?.bleeding).toBe('light');
+    expect(parseCycleCsv('Date,Notes\n2026-07-01,Heavy flow').days[0]?.bleeding).toBe('heavy');
+  });
+
   it('без колонки выделений уровень ищется по остальным ячейкам', () => {
     // Часть выгрузок кладёт всё отмеченное за день в одну колонку.
     const csv = ['Дата;Отметки', '01.03.2026;Обильные'].join('\n');

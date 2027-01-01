@@ -568,6 +568,7 @@ export const EN: Record<string, string> = {
   'гормональный метод контрацепции': 'hormonal contraception',
   'болезнь': 'illness',
   'пропуски в данных': 'gaps in the data',
+  'менструация не отмечена': 'a period wasn’t logged',
   'перенесено из другого приложения, дата неточна': 'imported from another app, date approximate',
   'Беременность': 'Pregnancy',
   'Лактационная аменорея': 'Lactational amenorrhea',
@@ -655,8 +656,9 @@ export const EN: Record<string, string> = {
     'Your recent cycles differ noticeably in length from earlier ones, so the range is wide.',
   'Скорее всего {range}': 'Most likely {range}',
   'Примерно в четырёх случаях из пяти — между {range}.': 'About four times out of five — between {range}.',
-  'Прошло на {n} больше ожидаемого. У циклов бывает разброс — это само по себе ни о чём не говорит.':
-    "{n} more than expected. Cycles naturally vary — this alone doesn't mean anything.",
+  'Прошло на {n} больше ожидаемого.': '{n} more than expected.',
+  'У циклов бывает разброс — это само по себе ни о чём не говорит.':
+    "Cycles naturally vary — this alone doesn't mean anything.",
   'Это наблюдения по вашим отметкам, а не диагноз. Приложение ничего не измеряет — только считает то, что вы отметили.':
     "These are observations based on your entries, not a diagnosis. The app doesn't measure anything — it only counts what you've logged.",
   'Циклов учтено': 'Cycles counted',
@@ -673,6 +675,8 @@ export const EN: Record<string, string> = {
   'Отметить сегодня': 'Log today',
   'Ожидается {dates}': 'Expected {dates}',
   'Пока не отмечена': 'Not logged yet',
+  'со дня на день': 'any day now',
+  'Сегодня последний из ожидаемых дней.': 'Today is the last of the expected days.',
   'Срок уже идёт: может начаться в любой из этих дней.':
     'The window is open: it can start on any of these days.',
   'С {date}': 'Since {date}',
@@ -700,6 +704,16 @@ export const EN: Record<string, string> = {
   'С какого дня — можно примерно': 'Since what day — a rough date is fine',
   'Эта дата не позже начала записи «{state}» — запись сотрётся.':
     'This date is not after the start of “{state}” — that record will be erased.',
+  'На эту дату приходится запись «{state}» — она по {date}. Выберите день позже.':
+    'This date falls within the “{state}” record, which runs through {date}. Choose a later day.',
+  'Запись «{state}» — по {date}, дальше счёт циклов начнётся заново. Если менструация уже пришла, поставьте её первый день. Если запись сделана по ошибке, поставьте {start}: она сотрётся.':
+    'The “{state}” record runs through {date}; after that the cycle count starts over. If your period has already come, set its first day. If the record was a mistake, set {start} and it will be erased.',
+  'Запись «{state}» закончится {date}.': 'The “{state}” record will end on {date}.',
+  'Запись «{state}» откроется снова, с {date}.': 'The “{state}” record will be reopened, starting {date}.',
+  'Прогноз появится, когда ответите, не пропущена ли менструация.':
+    'The forecast will appear once you answer whether a period is missing.',
+  'Прогноз появится после первого полного цикла, который учитывается.':
+    'The forecast will appear after the first full cycle that is counted.',
   'Прогноз считается по отмеченным менструациям.': 'The forecast is based on the periods you log.',
   'Прогноз и фертильные дни скроются, пока не вернёте «Обычный цикл». Отметки останутся на месте. Выбор виден только в этом разделе и в «Отчёте для врача».':
     'The forecast and fertile days stay hidden until you switch back to “Regular cycle”. Your entries stay in place. This choice is visible only in this section and in the “Doctor’s report”.',
@@ -720,8 +734,8 @@ export const EN: Record<string, string> = {
   'Стереть раздел': 'Erase section',
   'Стереть все записи раздела?': 'Erase everything in this section?',
   'Стереть': 'Erase',
-  'Уйдут отметки дней, симптомы, заметки, настройки и код доступа, а задачи раздела, которые вы не меняли, — в «Корзину». Вернуть записи можно будет только из резервной копии. В уже сохранённых копиях записи останутся: облачную заменит «Сохранить сейчас» в «Резервных копиях», файлы удалите сами.':
-    'Day entries, symptoms, notes, settings and the passcode will be gone, and the section’s tasks you haven’t edited go to “Trash”. The only way to get the records back is a backup. Backups you already saved still contain these records: “Back up now” in “Backups” replaces the cloud one, files you need to delete yourself.',
+  'Уйдут отметки дней, симптомы, заметки, записи «Что сейчас», настройки и код доступа. Задачи раздела, которые вы не меняли, — в «Корзину», остальные останутся в списке. Вернуть записи можно будет только из резервной копии. В уже сохранённых копиях они останутся: облачную замените в «Резервных копиях», файлы удалите сами.':
+    'Day entries, symptoms, notes, “Right now” records, settings and the passcode will be gone. The section’s tasks you haven’t edited go to “Trash”, the rest stay in your list. The only way to get the records back is a backup. Backups you already saved still contain them: replace the cloud one in “Backups” and delete the files yourself.',
   'Убрать код? Раздел будет открываться без него.':
     'Remove the code? The section will open without it.',
   'Раздел закрыт кодом. Он спрашивается при каждом открытии приложения.':
@@ -837,6 +851,8 @@ export const EN: Record<string, string> = {
   'Отмечены в {n} циклах за полгода, вне дней менструации.':
     'Recorded in {n} cycles over six months, outside period days.',
   'Менструации нет три месяца': 'No period for three months',
+  'Запись «{state}» закончилась {days} назад, и менструация с тех пор не отмечена. Если беременность исключена, это повод показаться врачу.':
+    "The “{state}” record ended {days} ago, and no period has been logged since. If pregnancy is ruled out, it's worth seeing a doctor.",
   'Последнее начало — {days} назад. Если беременность исключена, это повод показаться врачу.':
     "Last period started {days} ago. If pregnancy is ruled out, it's worth seeing a doctor.",
   'Обильные менструации': 'Heavy periods',
@@ -984,6 +1000,8 @@ export const EN: Record<string, string> = {
   'Составлено {date}': 'Generated {date}',
   'За выбранный период отметок нет.': 'No entries for the selected period.',
   'Менструация: {days}': 'Period: {days}',
+  'Длина под вопросом: возможно, одна менструация не отмечена':
+    'Length in question: one period may not have been logged',
   'Исключён из статистики{reason}': 'Excluded from statistics{reason}',
   'Статистика периода': 'Period statistics',
   'Завершённых циклов': 'Completed cycles',

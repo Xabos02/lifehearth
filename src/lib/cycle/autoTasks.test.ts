@@ -236,9 +236,9 @@ describe('planAutoTasks', () => {
     expect(p.create.find((c) => c.originKey === 'checkup')?.dueDate).toBe('2027-05-10');
   });
 
-  it('после выключения связки убирает только нетронутые невыполненные', () => {
-    const p = planAutoTasks({
-      settings: settings(),
+  it('после выключения связки убирает только свои нетронутые невыполненные', () => {
+    const plan = (id: string) => planAutoTasks({
+      settings: { ...settings(), autoTaskMarks: { supplies: { id, due: task({}).dueDate! }, checkup: null } },
       prediction: prediction('2026-08-10'),
       existing: [
         task({ id: 'clean' }),
@@ -247,7 +247,11 @@ describe('planAutoTasks', () => {
       ],
       today: TODAY,
     });
-    expect(p.remove).toEqual(['clean']);
+    expect(plan('clean').remove).toEqual(['clean']);
+    expect(plan('renamed').remove).toEqual([]);
+    expect(plan('done').remove).toEqual([]);
+    // Пометки нет — задачу поставило другое устройство.
+    expect(plan('other').remove).toEqual([]);
   });
 
   it('не трогает задачи, созданные человеком', () => {

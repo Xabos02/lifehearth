@@ -4,7 +4,7 @@ import { Button } from '../../components/ui/Button';
 import { Chip } from '../../components/ui/Chip';
 import { FIELD_CAPTION } from '../../components/ui/Input';
 import { Sheet } from '../../components/ui/Sheet';
-import type { CycleExcludeReason } from '../../db/cycleTypes';
+import type { CycleEpisode, CycleExcludeReason } from '../../db/cycleTypes';
 import { addDaysKey, formatRu } from '../../lib/dates';
 import { t, tPlur } from '../../lib/i18n';
 import { putOverride } from '../../lib/cycle/cycleRepo';
@@ -140,11 +140,12 @@ export function CycleYearPage() {
               cycle={pickedCycle}
               eligible={data.eligible.has(pickedCycle.startDate)}
               restart={beforeRestart(pickedCycle)}
-              inEpisode={overlapsEpisode(
+              within={overlapsEpisode(
                 pickedCycle.startDate,
                 addDaysKey(pickedCycle.startDate, pickedCycle.lengthDays - 1),
                 data.episodes,
-              ) !== undefined}
+              )}
+              latest={data.episodes[data.episodes.length - 1]}
               counted={data.counted.has(pickedCycle.startDate)}
               onClose={() => setPicked(null)}
             />
@@ -176,14 +177,17 @@ function CycleSheet({
   cycle,
   eligible,
   restart,
-  inEpisode,
+  within,
+  latest,
   counted,
   onClose,
 }: {
   cycle: YearCycleSummary;
   eligible: boolean;
   restart?: string;
-  inEpisode: boolean;
+  /** Беременность или другая запись «Что сейчас», на которую пришёлся цикл. */
+  within?: CycleEpisode;
+  latest?: CycleEpisode;
   counted: boolean;
   onClose: () => void;
 }) {
@@ -215,10 +219,13 @@ function CycleSheet({
               {t('Цикл не учитывается: {reason}. Отметки остались на месте.', { reason: excludeReason(cycle) })}
             </p>
             {/* Цикл внутри беременности кнопкой не вернуть: его убрал не человек. */}
-            {inEpisode ? (
-              <p className="text-sm leading-snug text-lh-text-secondary">
-                {t('Если дата неверна, поправьте её в «Женских днях», строка «Что сейчас».')}
-              </p>
+            {within ? (
+              // Поправить можно только последнюю запись (stateChange).
+              within.id === latest?.id && (
+                <p className="text-sm leading-snug text-lh-text-secondary">
+                  {t('Если дата неверна, поправьте её в «Женских днях», строка «Что сейчас».')}
+                </p>
+              )
             ) : (
               <Button className="w-full" onClick={() => void save(false)}>
                 {t('Снова считать')}

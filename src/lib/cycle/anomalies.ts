@@ -17,8 +17,9 @@
 
 import type { AgeBand, Cycle, CycleDayLog, CycleEpisode, LocalDate } from '../../db/cycleTypes';
 import { addDaysKey } from '../dates';
-import { daysBetween, overlapsEpisode } from './derive';
-import { poolForPrediction } from './predict';
+import { daysBetween, inEpisode, overlapsEpisode } from './derive';
+import { poolForPrediction, restartEpisode } from './predict';
+import { EPISODE_KIND_LABELS } from './report';
 import { t, tPlur } from '../i18n';
 
 // Числа в этих текстах — про здоровье, и читает их человек, а не машина.
@@ -68,7 +69,7 @@ const INFREQUENT_MAX = 2;
  *  ВАЖНО: величина общеупотребительная, первоисточником в разборе НЕ
  *  подтверждена. Держим её здесь одним числом, чтобы заменить в одном месте,
  *  когда появится проверенный источник. */
-const AMENORRHEA_DAYS = 90;
+export const AMENORRHEA_DAYS = 90;
 
 /** Норма FIGO 2018 — справочная рамка второго уровня. Возрастные пороги
  *  требуют возраста, а профиля мы не заводим: спрашиваем возрастную группу
@@ -240,16 +241,24 @@ export function detectAnomalies(input: AnomalyInput): Anomaly[] {
   if (
     lastPeriod &&
     !input.onSuppressiveMethod &&
-    !overlapsEpisode(lastPeriod.startDate, input.today, episodes)
+    !inEpisode(input.today, episodes)
   ) {
-    const since = daysBetween(lastPeriod.startDate, input.today);
+    // Беременность или гормоны закончились — три месяца идут заново, от их конца.
+    const ended = restartEpisode(episodes);
+    const after = ended && ended.endDate! >= lastPeriod.startDate ? ended : undefined;
+    const since = daysBetween(after?.endDate ?? lastPeriod.startDate, input.today);
     if (since >= AMENORRHEA_DAYS) {
       out.push({
         kind: 'amenorrhea',
         title: t('Менструации нет три месяца'),
-        detail: t('Последнее начало — {days} назад. Если беременность исключена, это повод показаться врачу.', {
-          days: tPlur(since, DAYS),
-        }),
+        detail: after
+          ? t('Запись «{state}» закончилась {days} назад, и менструация с тех пор не отмечена. Если беременность исключена, это повод показаться врачу.', {
+              state: t(EPISODE_KIND_LABELS[after.kind]),
+              days: tPlur(since, DAYS),
+            })
+          : t('Последнее начало — {days} назад. Если беременность исключена, это повод показаться врачу.', {
+              days: tPlur(since, DAYS),
+            }),
         worthAsking: true,
       });
     }

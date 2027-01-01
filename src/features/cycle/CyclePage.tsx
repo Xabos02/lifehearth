@@ -365,7 +365,7 @@ export function CyclePage() {
         onClose={() => setPickedDate(null)}
       />
       {choosing && !locked && (
-        <CycleStateSheet last={data.episodes[data.episodes.length - 1]} onClose={() => setChoosing(false)} />
+        <CycleStateSheet episodes={data.episodes} cycles={data.cycles} onClose={() => setChoosing(false)} />
       )}
     </Screen>
   );
@@ -373,7 +373,7 @@ export function CyclePage() {
 
 const monthOf = (date: string): string => date.slice(0, 7) + '-01';
 
-/** Длинный цикл в самом начале учёта: скорее забыли отметить, чем он такой.
+/** Длинный цикл, пока обычных не больше: скорее забыли отметить, чем он такой.
  *  Молча выбросить его нельзя — у кого циклы и правда длинные, тот остался бы
  *  без прогноза и без причины. */
 function MissedPeriodCard({ cycle }: { cycle: Cycle }) {
@@ -396,7 +396,7 @@ function MissedPeriodCard({ cycle }: { cycle: Cycle }) {
         <Button
           variant="secondary"
           className="min-[400px]:flex-1"
-          onClick={() => void putOverride(cycle.startDate, { excluded: 1, excludeReason: 'data_gaps' })}
+          onClick={() => void putOverride(cycle.startDate, { excluded: 1, excludeReason: 'missed_period' })}
         >
           {t('Была, не помню когда')}
         </Button>

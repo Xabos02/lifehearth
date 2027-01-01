@@ -93,8 +93,21 @@ test('контрацепция закончилась — сказано, ког
 
   await hero(page).getByRole('button', { name: /Что сейчас/ }).click();
   await sheet(page).getByRole('radio', { name: 'Обычный цикл' }).click();
+  await expect(sheet(page)).toContainText('счёт циклов начнётся заново');
   await sheet(page).getByRole('button', { name: 'Сохранить' }).click();
   await expect(hero(page)).toContainText('Прогноз вернётся после первого полного цикла без гормонов');
+
+  // Законченная запись держит свои дни: другая на них не встанет.
+  await hero(page).getByRole('button', { name: /Что сейчас/ }).click();
+  await sheet(page).getByRole('radio', { name: 'Беременность' }).click();
+  await sheet(page).getByLabel(/С какого дня/).fill('2026-07-01');
+  await expect(sheet(page)).toContainText('Выберите день позже');
+  await expect(sheet(page).getByRole('button', { name: 'Сохранить' })).toBeDisabled();
+  await sheet(page).getByLabel(/С какого дня/).fill('');
+  await expect(sheet(page)).not.toContainText('сотрётся');
+  await sheet(page).getByRole('radio', { name: 'Обычный цикл' }).click();
+  await page.keyboard.press('Escape');
+  await expect(sheet(page)).toHaveCount(0);
 
   await page.getByRole('link', { name: 'Обзор за год' }).click();
   await expect(page.getByTestId('year-cycle').first()).toContainText(
@@ -105,7 +118,7 @@ test('контрацепция закончилась — сказано, ког
 test('карточка не показывает прошедших дат и не торопится считать опоздание', async ({ page }) => {
   // Ровные 28: срок — 27 июля — 31 июля или около, точные границы — predict.test.
   await seed(page, Array(6).fill(28), 29);
-  await expect(hero(page)).toContainText(/Ожидается (до \d+ (июля|августа)|сегодня)/);
+  await expect(hero(page)).toContainText(/Ожидается\sдо\s\d+\s(июля|августа)/);
   await expect(hero(page)).not.toContainText('больше ожидаемого');
 
   await seed(page, Array(6).fill(28), 45);
@@ -122,6 +135,7 @@ test('забытый месяц не раздувает среднее: вопр
   await expect(card).toContainText('56');
   await card.getByRole('button', { name: 'Её не было' }).click();
   await expect(card).toHaveCount(0);
+  await expect(hero(page)).toContainText('42');
 
   await seed(page, [28, 56], 10);
   await card.getByRole('button', { name: 'Была, не помню когда' }).click();

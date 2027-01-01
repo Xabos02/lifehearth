@@ -157,6 +157,8 @@ export type CycleExcludeReason =
   | 'hormonal_method'
   | 'illness'
   | 'data_gaps'
+  /** «Была, не помню когда»: в силе, пока цикл длинный, — дни могут найтись. */
+  | 'missed_period'
   | 'imported_uncertain';
 
 /** Цикл — производная сущность, детерминированный кэш над дневными записями.

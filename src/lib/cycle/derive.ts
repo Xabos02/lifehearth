@@ -43,6 +43,9 @@ const MIN_CYCLE_LENGTH = 15;
  *  двух видов пропусков длину цикла искажает только этот. */
 export const SUSPICIOUS_CYCLE_LENGTH = 60;
 
+/** Длиннее обычного: один такой цикл может быть двумя с забытой менструацией. */
+export const LONG_CYCLE_LENGTH = 45;
+
 const isMenstrual = (d: CycleDayLog): boolean =>
   d.bleeding !== undefined && MENSTRUAL_LEVELS.includes(d.bleeding);
 
@@ -221,7 +224,12 @@ export function deriveCycles(input: DeriveInput): Cycle[] {
     // целиком внутри цикла, не задев ни начала, ни конца.
     const episode = overlapsEpisode(run.start, endDate, episodes);
 
-    const o = overrideFor(run.start, overrides);
+    const found = overrideFor(run.start, overrides);
+    // Забытую менструацию отметили — цикл снова обычный, и отвечать уже не на что.
+    const o =
+      found?.excludeReason === 'missed_period' && lengthDays !== undefined && lengthDays <= LONG_CYCLE_LENGTH
+        ? undefined
+        : found;
     const excluded: 0 | 1 = o?.excluded ?? (episode ? 1 : 0);
     const excludeReason =
       o?.excludeReason ??

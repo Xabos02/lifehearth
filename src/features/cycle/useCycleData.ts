@@ -18,7 +18,7 @@ import {
   type CyclePredictionResult,
   type FertileLevel,
 } from '../../lib/cycle/predict';
-import { hiddenBecause, returnsWhen } from './states';
+import { noForecastReason } from './states';
 import { forecastStats, predictionAccuracy, type Accuracy, type CycleStats } from '../../lib/cycle/stats';
 
 export interface CycleData {
@@ -89,6 +89,7 @@ export function useCycleData(): CycleData {
 
     const episode = episodeList.find((e) => !e.endDate);
     const ended = restartEpisode(episodeList);
+    const missed = missedPeriodCycle(cycleList, episodeList);
 
     return {
       loading,
@@ -99,12 +100,14 @@ export function useCycleData(): CycleData {
       episodes: episodeList,
       episode,
       ended,
-      noForecast: episode
-        ? hiddenBecause(episode)
-        : ended && prediction.nCyclesUsed === 0
-          ? returnsWhen(ended)
-          : undefined,
-      missed: missedPeriodCycle(cycleList, episodeList),
+      noForecast: noForecastReason({
+        episode,
+        ended,
+        missed,
+        cycles: cycleList,
+        nCyclesUsed: prediction.nCyclesUsed,
+      }),
+      missed,
       today,
       currentDay: cycleDayFor(today, cycleList, episodeList),
       prediction,

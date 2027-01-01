@@ -1,3 +1,4 @@
+import { AMENORRHEA_DAYS } from '../../lib/cycle/anomalies';
 import type { CyclePredictionResult } from '../../lib/cycle/predict';
 import { formatDayRange, formatRu } from '../../lib/dates';
 import { t, tPlur } from '../../lib/i18n';
@@ -7,7 +8,8 @@ import { t, tPlur } from '../../lib/i18n';
 export function expectedDates(p: CyclePredictionResult, today: string): string | null {
   if (p.lo80 === undefined || p.hi80 === undefined || today > p.hi80) return null;
   if (today <= p.lo80) return formatDayRange(p.lo80, p.hi80);
-  return today === p.hi80 ? t('сегодня') : t('до {date}', { date: formatRu(p.hi80) }).replace(/ /g, '\u00A0');
+  // В последний день срока «сегодня» обещало бы одну дату.
+  return today === p.hi80 ? t('со дня на день') : t('до {date}', { date: formatRu(p.hi80) }).replace(/ /g, '\u00A0');
 }
 
 /** Как называем прогноз словами на карточке раздела.
@@ -26,13 +28,18 @@ export function predictionText(p: CyclePredictionResult, today: string): { title
   if (p.confidence === 'none' || p.lo80 === undefined || p.hi80 === undefined) return null;
 
   if (today > p.hi80) {
+    // Сознательно не «задержка»: это слово подразумевает вывод, который
+    // приложение делать не вправе.
+    const note = t('Прошло на {n} больше ожидаемого.', {
+      n: tPlur(p.daysPastPrediction, ['день', 'дня', 'дней']),
+    });
     return {
       title: t('Пока не отмечена'),
-      // Сознательно не «задержка»: это слово подразумевает вывод, который
-      // приложение делать не вправе.
-      note: t('Прошло на {n} больше ожидаемого. У циклов бывает разброс — это само по себе ни о чём не говорит.', {
-        n: tPlur(p.daysPastPrediction, ['день', 'дня', 'дней']),
-      }),
+      // Через три месяца рядом уже стоит «повод показаться врачу» (anomalies.ts).
+      note:
+        p.currentDay! > AMENORRHEA_DAYS
+          ? note
+          : `${note} ${t('У циклов бывает разброс — это само по себе ни о чём не говорит.')}`,
     };
   }
   const open = today > p.lo80;
@@ -61,7 +68,14 @@ export function predictionText(p: CyclePredictionResult, today: string): { title
               : t('Циклы заметно разной длины, поэтому диапазон широкий.'),
     };
   }
-  if (open) return { title: until, note: t('Срок уже идёт: может начаться в любой из этих дней.') };
+  if (open) {
+    return {
+      title: until,
+      note: today === p.hi80
+        ? t('Сегодня последний из ожидаемых дней.')
+        : t('Срок уже идёт: может начаться в любой из этих дней.'),
+    };
+  }
   return {
     title: t('Скорее всего {range}', { range: formatDayRange(p.lo50!, p.hi50!) }),
     note: t('Примерно в четырёх случаях из пяти — между {range}.', {

@@ -3,7 +3,7 @@
 import 'fake-indexeddb/auto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { db, DEFAULT_SETTINGS } from '../../db/db';
-import type { CycleDayLog } from '../../db/cycleTypes';
+import type { EpisodeKind, CycleDayLog } from '../../db/cycleTypes';
 import { addDaysKey } from '../dates';
 import { setLang } from '../i18n';
 import {
@@ -15,6 +15,7 @@ import {
   rebuildCycles,
   renameSymptom,
   setCycleState,
+  stateChange,
   setSymptomEnabled,
   syncAutoTasks,
   updateCycleSettings,
@@ -181,15 +182,55 @@ describe('беременность, роды, контрацепция — од�
     expect(await episodes()).toEqual([['hormonal_suppression', TODAY, undefined]]);
   });
 
-  it('ранняя дата не стирает прошлую беременность', async () => {
+  const change = async (...args: [EpisodeKind | null, string]) => {
+    const c = stateChange(await db.cycleEpisodes.toArray(), ...args);
+    return { fate: c.fate, blockedBy: c.blockedBy?.kind };
+  };
+
+  it('дата, на которую приходится прошлая запись, не подходит: ничего не двигается молча', async () => {
     await setCycleState('pregnancy', '2026-01-10');
     await setCycleState(null, '2026-03-01');
+    const before = await episodes();
+    // Раньше начала законченной беременности другое состояние не поставить.
+    expect(await change('hormonal_suppression', '2026-01-05')).toEqual({ fate: undefined, blockedBy: 'pregnancy' });
+    await setCycleState('hormonal_suppression', '2026-01-05');
+    expect(await episodes()).toEqual(before);
+
     await setCycleState('hormonal_suppression', '2026-06-01');
+    expect(await change('hormonal_suppression', '2026-02-01')).toMatchObject({ blockedBy: 'pregnancy' });
     await setCycleState('hormonal_suppression', '2026-02-01');
-    expect(await episodes()).toEqual([
-      ['pregnancy', '2026-01-10', '2026-02-28'],
-      ['hormonal_suppression', '2026-03-01', undefined],
-    ]);
+    expect(await episodes()).toEqual([...before, ['hormonal_suppression', '2026-06-01', undefined]]);
+  });
+
+  it('закрыла беременность по ошибке — та же дата открывает её снова', async () => {
+    await setCycleState('pregnancy', '2026-01-10');
+    await setCycleState(null, '2026-07-20');
+    expect(await change('pregnancy', '2026-01-10')).toEqual({ fate: 'moves', blockedBy: undefined });
+    await setCycleState('pregnancy', '2026-01-10');
+    expect(await episodes()).toEqual([['pregnancy', '2026-01-10', undefined]]);
+  });
+
+  it('шторка знает заранее, что станет с прежней записью', async () => {
+    expect(await change('pregnancy', '2026-05-01')).toEqual({ fate: undefined, blockedBy: undefined });
+    await setCycleState('pregnancy', '2026-05-01');
+    expect(await change(null, '2026-05-01')).toMatchObject({ fate: 'erased' });
+    expect(await change(null, '2026-05-02')).toMatchObject({ fate: 'ends' });
+    expect(await change('postpartum', '2026-07-01')).toMatchObject({ fate: 'ends' });
+    await setCycleState(null, '2026-07-01');
+    // Внутрь законченной — та укоротится; после неё — не тронется.
+    expect(await change('postpartum', '2026-06-20')).toMatchObject({ fate: 'ends' });
+    expect(await change('postpartum', '2026-07-10')).toEqual({ fate: undefined, blockedBy: undefined });
+  });
+});
+
+describe('«Была, не помню когда»', () => {
+  it('дни нашлись — цикл снова считается', async () => {
+    const [, long] = await seed('2026-04-11', [28, 56]);
+    await putOverride(long, { excluded: 1, excludeReason: 'missed_period' });
+    expect(await marked()).toEqual([long]);
+    for (let i = 0; i < 5; i++) await putDay(addDaysKey(long, 28 + i), { bleeding: 'medium' });
+    expect(await marked()).toEqual([]);
+    expect(await average()).toBe(28);
   });
 });
 
@@ -214,6 +255,12 @@ describe('«Стереть раздел»', () => {
       expect(await db[t].count(), t).toBe(0);
     }
     // Дополненная человеком задача — уже его запись.
+    expect(await alive()).toEqual(['Плановый визит к врачу']);
+
+    // И перенесённая тоже — даже когда раздел откроют снова.
+    await db.tasks.update(own.id, { notes: '' });
+    await ensureCycleSetup();
+    await putDay(TODAY, { bleeding: 'medium' });
     expect(await alive()).toEqual(['Плановый визит к врачу']);
   });
 });

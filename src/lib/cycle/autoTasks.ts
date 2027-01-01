@@ -141,12 +141,18 @@ export function planAutoTasks(input: PlanInput): AutoTaskPlan {
   }
   const activeOf = (key: AutoTaskKey) =>
     (byKey.get(key) ?? []).filter((t) => !t.completedAt);
-  /** Раздел ещё ведёт эту задачу: человек её не правил и срок не переносил. */
+  /** Раздел ещё ведёт эту задачу: поставил её он, на этом устройстве, и человек
+   *  её не правил и срок не переносил. Было: своей считалась любая задача с
+   *  нашим названием, и второй телефон, где связка выключена, отправлял задачи
+   *  первого в корзину. Пометок нет вовсе, а связка включена, — задачи ещё с
+   *  прежней версии, они свои. */
   const isOurs = (task: Task, key: AutoTaskKey) => {
     const mark = marks[key];
     return (
       isUntouched(task, AUTO_TASK_TEMPLATES[key]) &&
-      (mark?.id !== task.id || mark.due === task.dueDate)
+      (mark === undefined
+        ? settings.integrations.autoTasks
+        : mark?.id === task.id && mark.due === task.dueDate)
     );
   };
   const remove = (task: Task, key: AutoTaskKey) => {
@@ -215,7 +221,7 @@ export function planAutoTasks(input: PlanInput): AutoTaskPlan {
       ? everOf('checkup').some((t) => t.deletedAt && !t.completedAt)
       : mark !== null && !everOf('checkup').some((t) => t.id === mark.id && t.completedAt);
   if (checkup) {
-    if (mark?.id !== checkup.id) plan.marks.checkup = { id: checkup.id, due: checkup.dueDate ?? '' };
+    if (mark === undefined) plan.marks.checkup = { id: checkup.id, due: checkup.dueDate ?? '' };
   } else if (!dismissed && budgetLeft()) {
     const done = everOf('checkup')
       .filter((t) => t.completedAt)

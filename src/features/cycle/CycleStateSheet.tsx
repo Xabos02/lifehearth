@@ -5,17 +5,25 @@ import { Haptic } from '../../components/ui/Haptic';
 import { Field, Input } from '../../components/ui/Input';
 import { ICON } from '../../components/ui/icons';
 import { Sheet } from '../../components/ui/Sheet';
-import type { CycleEpisode, EpisodeKind } from '../../db/cycleTypes';
-import { setCycleState } from '../../lib/cycle/cycleRepo';
-import { addDaysKey, isDateKey, todayKey } from '../../lib/dates';
+import type { Cycle, CycleEpisode, EpisodeKind } from '../../db/cycleTypes';
+import { setCycleState, stateChange } from '../../lib/cycle/cycleRepo';
+import { addDaysKey, formatRu, isDateKey, todayKey } from '../../lib/dates';
 import { t } from '../../lib/i18n';
-import { CYCLE_STATES, stateLabel } from './states';
+import { CYCLE_STATES, defaultSince, stateLabel } from './states';
 
 /** Беременность, роды и контрацепция — один выбор с датой. Почему беременность
- *  закончилась, не спрашиваем: «Обычный цикл» — тоже ответ.
- *
- *  last — последний эпизод, даже закончившийся: дату его конца можно поправить. */
-export function CycleStateSheet({ last, onClose }: { last?: CycleEpisode; onClose: () => void }) {
+ *  закончилась, не спрашиваем: «Обычный цикл» — тоже ответ. */
+export function CycleStateSheet({
+  episodes,
+  cycles,
+  onClose,
+}: {
+  episodes: CycleEpisode[];
+  cycles: Cycle[];
+  onClose: () => void;
+}) {
+  /** Последняя запись, даже закончившаяся: дату её конца можно поправить. */
+  const last = episodes[episodes.length - 1] as CycleEpisode | undefined;
   const was = last && !last.endDate ? last.kind : null;
   /** С какого дня идёт то, что выбрано сейчас; у обычного цикла без эпизодов даты нет. */
   const since = last && (last.endDate ? addDaysKey(last.endDate, 1) : last.startDate);
@@ -25,10 +33,12 @@ export function CycleStateSheet({ last, onClose }: { last?: CycleEpisode; onClos
 
   const changed = kind !== was || (since !== undefined && from !== since);
   const dated = kind !== null || last !== undefined;
+  /** Что станет с прежней записью: говорим до «Сохранить», а не молча. */
+  const { fate, blockedBy } = isDateKey(from) ? stateChange(episodes, kind, from) : {};
 
   function pick(next: EpisodeKind | null) {
     setKind(next);
-    setFrom(next === was && since ? since : todayKey());
+    setFrom(defaultSince(next, last, cycles, todayKey()));
   }
 
   async function save() {
@@ -40,6 +50,31 @@ export function CycleStateSheet({ last, onClose }: { last?: CycleEpisode; onClos
     } finally {
       setSaving(false);
     }
+  }
+
+  function explain(): string {
+    if (blockedBy) {
+      return t('На эту дату приходится запись «{state}» — она по {date}. Выберите день позже.', {
+        state: stateLabel(blockedBy.kind),
+        date: formatRu(blockedBy.endDate!),
+      });
+    }
+    const state = last && stateLabel(last.kind);
+    if (fate === 'erased') return t('Эта дата не позже начала записи «{state}» — запись сотрётся.', { state: state! });
+    const until = fate === 'ends' ? formatRu(addDaysKey(from, -1)) : '';
+    if (kind === null) {
+      return fate === 'ends'
+        ? t('Запись «{state}» — по {date}, дальше счёт циклов начнётся заново. Если менструация уже пришла, поставьте её первый день. Если запись сделана по ошибке, поставьте {start}: она сотрётся.', {
+            state: state!,
+            date: until,
+            start: formatRu(last!.startDate),
+          })
+        : t('Прогноз считается по отмеченным менструациям.');
+    }
+    const hides = t('Прогноз и фертильные дни скроются, пока не вернёте «Обычный цикл». Отметки останутся на месте. Выбор виден только в этом разделе и в «Отчёте для врача».');
+    if (fate === 'ends') return `${t('Запись «{state}» закончится {date}.', { state: state!, date: until })} ${hides}`;
+    if (fate === 'moves' && last?.endDate) return `${t('Запись «{state}» откроется снова, с {date}.', { state: state!, date: formatRu(from) })} ${hides}`;
+    return hides;
   }
 
   return (
@@ -74,17 +109,13 @@ export function CycleStateSheet({ last, onClose }: { last?: CycleEpisode; onClos
           </Field>
         )}
 
-        <p className="text-sm leading-snug text-lh-text-secondary">
-          {last && kind !== last.kind && from <= last.startDate && (kind === null || !last.endDate)
-            ? t('Эта дата не позже начала записи «{state}» — запись сотрётся.', { state: stateLabel(last.kind) })
-            : kind === null
-              ? t('Прогноз считается по отмеченным менструациям.')
-              : t('Прогноз и фертильные дни скроются, пока не вернёте «Обычный цикл». Отметки останутся на месте. Выбор виден только в этом разделе и в «Отчёте для врача».')}
+        <p aria-live="polite" className="text-sm leading-snug text-lh-text-secondary">
+          {explain()}
         </p>
 
         <Button
           className="w-full"
-          disabled={!changed || saving || !isDateKey(from) || from > todayKey()}
+          disabled={!changed || saving || !isDateKey(from) || from > todayKey() || blockedBy !== undefined}
           onClick={() => void save()}
         >
           {t('Сохранить')}

@@ -218,6 +218,20 @@ describe('detectAnomalies', () => {
     expect(kinds(cycles, daysFor(cycles), { episodes })).not.toContain('amenorrhea');
   });
 
+  it('после закончившегося эпизода три месяца считаются от его конца', () => {
+    const cycles = chain('2025-10-01', [28]);
+    const last = { ...cycles[0], startDate: '2025-10-29', status: 'current' as const, endDate: undefined, lengthDays: undefined };
+    const at = (endDate: string) => {
+      const episodes: CycleEpisode[] = [
+        { id: 'e', kind: 'hormonal_suppression', startDate: '2025-11-10', endDate, createdAt: NOW, updatedAt: NOW },
+      ];
+      return detectAnomalies({ cycles: [...cycles, last], days: daysFor(cycles), today: TODAY, episodes })
+        .find((a) => a.kind === 'amenorrhea');
+    };
+    expect(at('2026-05-20')).toBeUndefined();
+    expect(at('2026-03-20')?.detail).toContain('127 дней');
+  });
+
   it('ловит обильные менструации по трём дням подряд в двух циклах', () => {
     const cycles = chain('2026-03-01', [28, 28, 28, 28]);
     const days = daysFor(cycles, 'heavy');

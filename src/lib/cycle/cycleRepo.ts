@@ -16,6 +16,7 @@
 
 import { db } from '../../db/db';
 import type {
+  AutoTaskMarks,
   Cycle,
   CycleDayLog,
   CycleEpisode,
@@ -70,9 +71,22 @@ export async function ensureCycleSetup(): Promise<void> {
   const ts = now();
   const existing = await db.cycleSettings.get('app');
   if (!existing) await db.cycleSettings.put({ ...DEFAULT_CYCLE_SETTINGS, updatedAt: ts });
+  // Задачи прежней версии получают пометку сразу: без неё выключенная связка не
+  // отличила бы свои от приехавших с другого устройства.
+  else if (existing.integrations.autoTasks && !existing.autoTaskMarks) await syncAutoTasks().catch(() => 0);
 
   const count = await db.cycleSymptoms.count();
   if (count === 0) await db.cycleSymptoms.bulkPut(builtInSymptoms(ts));
+}
+
+/** «Задачи по циклу» включили заново: то, что раньше удаляли, снова нужно, а
+ *  перенесённое и выполненное остаётся как есть. */
+async function marksToKeep(marks: AutoTaskMarks = {}): Promise<AutoTaskMarks> {
+  const keep = async (mark: AutoTaskMarks['supplies']) => {
+    const task = mark && (await db.tasks.get(mark.id));
+    return task && (task.completedAt || !task.deletedAt) ? mark : null;
+  };
+  return { supplies: await keep(marks.supplies), checkup: await keep(marks.checkup) };
 }
 
 export async function updateCycleSettings(changes: Partial<CycleSettings>): Promise<void> {
@@ -83,9 +97,8 @@ export async function updateCycleSettings(changes: Partial<CycleSettings>): Prom
     ...changes,
     // integrations вложенный — поверхностный spread затёр бы соседние флаги.
     integrations: { ...base.integrations, ...(changes.integrations ?? {}) },
-    // «Задачи по циклу» включили заново — и то, что раньше удаляли, снова нужно.
     ...(changes.integrations?.autoTasks && !base.integrations.autoTasks
-      ? { autoTaskMarks: { supplies: null, checkup: null } }
+      ? { autoTaskMarks: await marksToKeep(base.autoTaskMarks) }
       : {}),
     id: 'app',
     updatedAt: now(),
@@ -158,35 +171,46 @@ export async function deleteEpisode(id: string): Promise<void> {
   await rebuildCycles();
 }
 
+export interface StateChange {
+  /** Что станет с последней записью: сдвинется начало (законченная откроется
+   *  снова), кончится накануне, сотрётся. Пусто — ничего. */
+  fate?: 'moves' | 'ends' | 'erased';
+  /** Прошлая запись, на которую приходится дата: так выбрать нельзя. */
+  blockedBy?: CycleEpisode;
+}
+
+/** Что сделает выбор — шторке, чтобы сказать заранее, и самой записи. Менять
+ *  можно только последний эпизод, поэтому они никогда не пересекаются. */
+export function stateChange(episodes: CycleEpisode[], kind: EpisodeKind | null, from: LocalDate): StateChange {
+  const sorted = [...episodes].sort((a, b) => (a.startDate < b.startDate ? -1 : 1));
+  const last = sorted.pop();
+  const prev = sorted.pop();
+  if (!last) return {};
+  if (prev && from <= prev.endDate!) return { blockedBy: prev };
+  const inside = !last.endDate || from <= last.endDate;
+  if (kind === last.kind) return inside ? { fate: 'moves' } : {};
+  if (from > last.startDate) return inside || !kind ? { fate: 'ends' } : {};
+  // Раньше законченной записи новую не поставить: та стала бы внутренней.
+  return kind && last.endDate ? { blockedBy: last } : { fate: 'erased' };
+}
+
 /** Выбор «Обычный цикл / Беременность / После родов / Контрацепция»: с даты from
- *  идёт kind, null — обычный цикл. Меняет только последний эпизод: прежний
- *  кончается накануне, а тот же самый выбор сдвигает его начало. Так дату можно
- *  поправить, и эпизоды никогда не пересекаются. */
+ *  идёт kind, null — обычный цикл. */
 export async function setCycleState(kind: EpisodeKind | null, from: LocalDate): Promise<void> {
   const ts = now();
   await db.transaction('rw', db.cycleEpisodes, async () => {
     const all = await db.cycleEpisodes.orderBy('startDate').toArray();
-    let last = all.pop();
-    // Новый выбор с датой раньше законченного эпизода его не отменяет.
-    if (kind && last?.endDate && from <= last.startDate) {
-      all.push(last);
-      last = undefined;
-    }
-    const before = all[all.length - 1]?.endDate;
-    const start = before && from <= before ? addDaysKey(before, 1) : from;
-    const same = last && kind === last.kind && (!last.endDate || start <= last.endDate);
-    if (last && !same) {
-      if (start <= last.startDate) await db.cycleEpisodes.delete(last.id);
-      else if (!kind || !last.endDate || start <= last.endDate) {
-        await db.cycleEpisodes.put({ ...last, endDate: addDaysKey(start, -1), updatedAt: ts });
-      }
-    }
+    const last = all[all.length - 1];
+    const { fate, blockedBy } = stateChange(all, kind, from);
+    if (blockedBy) return;
+    if (fate === 'erased') await db.cycleEpisodes.delete(last.id);
+    if (fate === 'ends') await db.cycleEpisodes.put({ ...last, endDate: addDaysKey(from, -1), updatedAt: ts });
     if (kind) {
-      const prev = same ? last : undefined;
+      const prev = fate === 'moves' ? last : undefined;
       await db.cycleEpisodes.put({
         id: prev?.id ?? crypto.randomUUID(),
         kind,
-        startDate: start,
+        startDate: from,
         createdAt: prev?.createdAt ?? ts,
         updatedAt: ts,
       });

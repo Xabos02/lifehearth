@@ -20,7 +20,7 @@ import { addMonths } from 'date-fns';
 import { fromKey, toKey } from '../dates';
 import { getLang, t } from '../i18n';
 import type { Anomaly } from './anomalies';
-import { missedPeriodCycle } from './predict';
+import { doubtfulCycles } from './predict';
 import { cycleStats, type CycleStats } from './stats';
 import { symptomLabel } from './symptoms';
 
@@ -39,6 +39,7 @@ export const EXCLUDE_REASON_LABELS: Record<CycleExcludeReason, string> = {
   hormonal_method: 'гормональный метод контрацепции',
   illness: 'болезнь',
   data_gaps: 'пропуски в данных',
+  missed_period: 'менструация не отмечена',
   imported_uncertain: 'перенесено из другого приложения, дата неточна',
 };
 
@@ -70,6 +71,8 @@ export interface DoctorReportCycleRow {
   excluded: boolean;
   /** Только когда excluded — русская причина по словарю выше. */
   excludeReasonLabel?: string;
+  /** Раздел ещё спрашивает, не забыта ли посреди него менструация. */
+  doubtful: boolean;
 }
 
 export interface DoctorReportSymptomRow {
@@ -150,6 +153,10 @@ export function buildDoctorReport(input: DoctorReportInput): DoctorReport {
     .filter((c) => c.startDate >= from && c.startDate <= to)
     .sort((a, b) => (a.startDate < b.startDate ? 1 : -1)); // новые сверху — так их проще найти на приёме
 
+  // Циклы, о которых раздел ещё спрашивает «не забыта ли менструация», в средние
+  // не идут и здесь: в списке они остаются с пометкой.
+  const doubtful = new Set(doubtfulCycles(cycles, episodes));
+
   const cycleRows: DoctorReportCycleRow[] = cyclesInPeriod.map((c) => ({
     startDate: c.startDate,
     lengthDays: c.lengthDays,
@@ -159,15 +166,13 @@ export function buildDoctorReport(input: DoctorReportInput): DoctorReport {
       c.excluded === 1 && c.excludeReason !== undefined
         ? t(EXCLUDE_REASON_LABELS[c.excludeReason])
         : undefined,
+    doubtful: doubtful.has(c),
   }));
 
   // Статистика — без своей математики, готовым cycleStats. Лимит равен числу
   // циклов периода (минимум 1: cycleStats(...,0) отдал бы пустой срез).
-  // Цикл, о котором раздел ещё спрашивает «не забыта ли менструация», в средние
-  // не идёт и здесь: строкой в списке он остаётся.
-  const doubtful = missedPeriodCycle(cycles, episodes);
   const stats = cycleStats(
-    cyclesInPeriod.filter((c) => c !== doubtful),
+    cyclesInPeriod.filter((c) => !doubtful.has(c)),
     Math.max(cyclesInPeriod.length, 1),
   );
 
