@@ -226,13 +226,11 @@ export function deriveCycles(input: DeriveInput): Cycle[] {
     const excludeReason =
       o?.excludeReason ??
       (episode
-        ? episode.kind === 'pregnancy'
-          ? 'pregnancy'
-          : episode.kind === 'loss'
-            ? 'loss'
-            : episode.kind === 'hormonal_suppression'
-              ? 'hormonal_method'
-              : 'user'
+        ? episode.kind === 'pregnancy' || episode.kind === 'postpartum' || episode.kind === 'loss'
+          ? episode.kind
+          : episode.kind === 'hormonal_suppression'
+            ? 'hormonal_method'
+            : 'user'
         : undefined);
 
     const status: Cycle['status'] = isLast
@@ -270,19 +268,19 @@ export function deriveCycles(input: DeriveInput): Cycle[] {
 }
 
 /** День цикла для даты: 1 — первый день менструации.
- *  undefined, если дата вне известных циклов (раньше первой записи или внутри
- *  эпизода, где понятие дня цикла не имеет смысла). */
+ *  undefined, если дата вне известных циклов: раньше первой записи, внутри
+ *  эпизода или после него, пока новой менструации не было — иначе на следующий
+ *  день после беременности стоял бы «День цикла 300». */
 export function cycleDayFor(
   date: LocalDate,
   cycles: Cycle[],
   episodes: CycleEpisode[] = [],
 ): number | undefined {
-  if (inEpisode(date, episodes)) return undefined;
   for (let i = cycles.length - 1; i >= 0; i--) {
     const c = cycles[i];
     if (date < c.startDate) continue;
     if (c.endDate !== undefined && date > c.endDate) continue;
-    return daysBetween(c.startDate, date) + 1;
+    return overlapsEpisode(c.startDate, date, episodes) ? undefined : daysBetween(c.startDate, date) + 1;
   }
   return undefined;
 }

@@ -2,12 +2,13 @@ import { Link } from 'react-router';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { GFaChevronRight } from '../../components/ui/glyphs';
 import { db } from '../../db/db';
-import { todayKey, formatDayRange } from '../../lib/dates';
+import { useDayRollover } from '../../hooks/useDayRollover';
 import { cycleDayFor } from '../../lib/cycle/derive';
 import { predictNextPeriod } from '../../lib/cycle/predict';
 import { cycleAllowed } from '../../lib/sections';
 import { t } from '../../lib/i18n';
 import { ICON } from '../../components/ui/icons';
+import { expectedDates } from './forecast';
 
 /** Строка раздела на экране «Сегодня».
  *
@@ -21,6 +22,7 @@ import { ICON } from '../../components/ui/icons';
  *  статистики, а здесь хватает циклов и эпизодов — на экране «Сегодня» лишний
  *  запрос ко всей истории ни к чему. */
 export function CycleTodayLine() {
+  const today = useDayRollover();
   const appSettings = useLiveQuery(() => db.settings.get('app'), []);
   const settings = useLiveQuery(() => db.cycleSettings.get('app'), []);
   const cycles = useLiveQuery(() => db.cycles.orderBy('startDate').toArray(), []);
@@ -39,17 +41,12 @@ export function CycleTodayLine() {
   if (!settings?.integrations.todayCard) return null;
   if (cycles === undefined || episodes === undefined || cycles.length === 0) return null;
 
-  const today = todayKey();
   const day = cycleDayFor(today, cycles, episodes);
   if (day === undefined) return null;
 
-  const prediction = settings.predictionsEnabled
-    ? predictNextPeriod({ cycles, episodes, today })
+  const range = settings.predictionsEnabled
+    ? expectedDates(predictNextPeriod({ cycles, episodes, today }), today)
     : null;
-  const range =
-    prediction?.lo80 !== undefined && prediction.hi80 !== undefined
-      ? formatDayRange(prediction.lo80, prediction.hi80)
-      : null;
 
   return (
     <Link to="/more/cycle" className="card mb-5 flex items-center gap-3 p-4 active:opacity-80">

@@ -3,68 +3,41 @@ import { Link } from 'react-router';
 import { GFaChevronRight, GFaLightbulb, GFaPlus, GFaSliders } from '../../components/ui/glyphs';
 import { Screen } from '../../components/layout/Screen';
 import { EmptyState } from '../../components/ui/EmptyState';
-import { ensureCycleSetup } from '../../lib/cycle/cycleRepo';
-import { todayKey, formatDayRange, addDaysKey } from '../../lib/dates';
-import { getLang, t, tPlur, tPlural } from '../../lib/i18n';
+import { Button } from '../../components/ui/Button';
+import { ensureCycleSetup, putOverride } from '../../lib/cycle/cycleRepo';
+import type { Cycle } from '../../db/cycleTypes';
+import { addDaysKey, formatRu } from '../../lib/dates';
+import { getLang, t, tPlural } from '../../lib/i18n';
 import { CycleCalendar } from './CycleCalendar';
 import { CycleEnergyCard, CycleHabitsCard } from './CycleHabitsCard';
 import { DayLogSheet } from './DayLogSheet';
 import { useCycleData } from './useCycleData';
 import { CycleLock } from './CycleLock';
 import { isUnlocked, subscribeLock } from './lockState';
-import type { CyclePredictionResult } from '../../lib/cycle/predict';
 import { IconButton } from '../../components/ui/IconButton';
 import { ICON } from '../../components/ui/icons';
 import { buildPhases } from './phases';
+import { predictionText } from './forecast';
+import { CycleStateSheet } from './CycleStateSheet';
+import { hiddenBecause, returnsWhen, stateLabel } from './states';
 import { SECTION_BY_ID } from '../../lib/sections';
 
 const CycleIcon = SECTION_BY_ID.get('cycle')!.icon;
 
-/** Как называем прогноз словами.
- *
- *  Диапазон показывается всегда, одиночная дата — никогда. Ширина диапазона
- *  должна быть постоянным элементом, а не тем, что появляется в плохие времена:
- *  иначе её сужение и расширение читается как поломка, а не как информация
- *  «мой цикл стал стабильнее». Формулировка «±2 дня» запрещена: при типичном
- *  разбросе это интервал, мимо которого промахивается каждый третий цикл,
- *  а «±2» человек читает как «точно». */
-function predictionText(p: CyclePredictionResult): { title: string; note?: string } | null {
-  if (p.confidence === 'none' || p.lo80 === undefined || p.hi80 === undefined) return null;
-
-  if (p.confidence === 'population_prior') {
-    return {
-      title: t('Примерно {range}', { range: formatDayRange(p.lo80, p.hi80) }),
-      note: t('Пока это оценка по усреднённым данным, а не по вашим: циклов слишком мало.'),
-    };
-  }
-  if (p.confidence === 'very_wide' || p.confidence === 'wide') {
-    // Подпись называет ту причину, по которой интервал действительно широк
-    // (predict.ts, wideBecause), а не одну на уровень уверенности: при трёх
-    // ровных циклах «заметно разной длины» было неправдой.
-    return {
-      title: t('Между {range}', { range: formatDayRange(p.lo80, p.hi80, { between: true }) }),
-      note:
-        p.wideBecause === 'spread'
-          ? t('Прогноз ориентировочный: разница между вашими циклами больше двух недель.')
-          : p.wideBecause === 'few_cycles'
-            ? t('Своих циклов пока мало — разброс взят по усреднённым данным, поэтому диапазон широкий.')
-            : p.wideBecause === 'drift'
-              ? t('Последние циклы по длине заметно отличаются от прежних, поэтому диапазон широкий.')
-              : t('Циклы заметно разной длины, поэтому диапазон широкий.'),
-    };
-  }
-  return {
-    title: t('Скорее всего {range}', { range: formatDayRange(p.lo50!, p.hi50!) }),
-    note: t('Примерно в четырёх случаях из пяти — между {range}.', {
-      range: formatDayRange(p.lo80, p.hi80, { between: true }),
-    }),
-  };
-}
-
 export function CyclePage() {
   const data = useCycleData();
-  const [month, setMonth] = useState(() => todayKey().slice(0, 7) + '-01');
+  const { today } = data;
+  const [month, setMonth] = useState(() => monthOf(today));
   const [pickedDate, setPickedDate] = useState<string | null>(null);
+  const [choosing, setChoosing] = useState(false);
+
+  // Месяц, стоявший на нынешнем, уходит вместе со сменой суток: открытый с
+  // вечера 31-го раздел утром показывал прошлый месяц.
+  const [shownToday, setShownToday] = useState(today);
+  if (shownToday !== today) {
+    setShownToday(today);
+    if (month === monthOf(shownToday)) setMonth(monthOf(today));
+  }
 
   // Справочник симптомов и настройки заводятся при первом открытии раздела, а
   // не при старте приложения: человек, который сюда не заходит, не должен
@@ -73,8 +46,8 @@ export function CyclePage() {
     void ensureCycleSetup();
   }, []);
 
-  const { prediction, currentDay, stats, anomalies, settings } = data;
-  const forecast = settings.predictionsEnabled ? predictionText(prediction) : null;
+  const { prediction, currentDay, stats, anomalies, settings, episode, ended } = data;
+  const forecast = settings.predictionsEnabled ? predictionText(prediction, today) : null;
 
   // Состояние замка живёт в модуле, а не в компоненте: раздел должен
   // оставаться открытым при переходе на его же настройки и обратно, но
@@ -87,7 +60,7 @@ export function CyclePage() {
   // фертильные дни — те же, что в календаре (fertileDays). Без
   // среднего полосу не рисуем: «где я в цикле» без длины цикла — выдумка.
   const cycleLen = stats.averageLength !== undefined ? Math.round(stats.averageLength) : undefined;
-  const start = currentDay !== undefined ? addDaysKey(todayKey(), 1 - currentDay) : undefined;
+  const start = currentDay !== undefined ? addDaysKey(today, 1 - currentDay) : undefined;
   const phases =
     start !== undefined && cycleLen !== undefined && cycleLen > 0
       ? buildPhases(
@@ -100,7 +73,24 @@ export function CyclePage() {
           currentDay,
         )
       : null;
+  const yesterday = addDaysKey(today, -1);
   const showStats = data.cycles.some((c) => c.lengthDays !== undefined);
+
+  // Тихой строкой: меняют это раз в годы, но искать в настройках, когда
+  // беременность уже началась, не должны.
+  const stateRow = (
+    <button
+      type="button"
+      onClick={() => setChoosing(true)}
+      className="flex min-h-12 w-full items-center justify-between gap-3 px-5 text-left text-[15px] active:opacity-60"
+    >
+      <span className="text-lh-text-secondary">{t('Что сейчас')}</span>
+      <span className="flex min-w-0 items-center gap-2 text-lh-accent">
+        <span className="min-w-0 truncate">{episode ? t('Изменить') : stateLabel(null)}</span>
+        <GFaChevronRight size={ICON.inline} aria-hidden className="shrink-0" />
+      </span>
+    </button>
+  );
 
   return (
     <Screen
@@ -123,13 +113,16 @@ export function CyclePage() {
       ) : (
       <div className="space-y-6">
         {!data.hasAnyData && !data.loading ? (
-          <EmptyState
-            icon={CycleIcon}
-            title={t('Пока нет ни одной отметки')}
-            hint={t(
-              'Отметьте дни последней менструации — и появится календарь. Прогноз включится, когда наберётся хотя бы один полный цикл.',
-            )}
-          />
+          <>
+            <EmptyState
+              icon={CycleIcon}
+              title={t('Пока нет ни одной отметки')}
+              hint={t(
+                'Отметьте дни последней менструации — и появится календарь. Прогноз включится, когда наберётся хотя бы один полный цикл.',
+              )}
+            />
+            <div className="card">{stateRow}</div>
+          </>
         ) : (
           <>
             {/* Карточка «сейчас». Факт (день цикла) и оценка (прогноз) —
@@ -137,15 +130,24 @@ export function CyclePage() {
                 оговоркой. Смешивать их нельзя — человек запомнит оценку как факт. */}
             <section className="card p-5">
               <div className="flex items-end justify-between gap-3">
-                <div className="min-w-0">
-                  <p className="text-sm text-lh-text-secondary">
-                    {currentDay !== undefined ? t('День цикла') : t('Цикл')}
-                  </p>
-                  <p className="mt-1 text-5xl font-light tabular-nums">
-                    {currentDay ?? '—'}
-                  </p>
-                </div>
-                {stats.n > 0 && stats.averageLength !== undefined && (
+                {episode ? (
+                  <div className="min-w-0">
+                    <p className="text-sm text-lh-text-secondary">
+                      {t('С {date}', { date: formatRu(episode.startDate, episode.startDate.slice(0, 4) === today.slice(0, 4) ? undefined : 'd MMMM yyyy') })}
+                    </p>
+                    <p className="mt-1 text-2xl font-light">{stateLabel(episode.kind)}</p>
+                  </div>
+                ) : (
+                  <div className="min-w-0">
+                    <p className="text-sm text-lh-text-secondary">
+                      {currentDay !== undefined ? t('День цикла') : t('Цикл')}
+                    </p>
+                    <p className="mt-1 text-5xl font-light tabular-nums">
+                      {currentDay ?? '—'}
+                    </p>
+                  </div>
+                )}
+                {!episode && stats.n > 0 && stats.averageLength !== undefined && (
                   <p className="shrink-0 text-right text-sm text-lh-text-secondary tabular-nums">
                     {t('Цикл в среднем')}
                     <br />
@@ -189,17 +191,14 @@ export function CyclePage() {
                   {forecast.note && (
                     <p className="mt-1 text-xs leading-snug text-lh-text-secondary">{forecast.note}</p>
                   )}
-                  {prediction.daysPastPrediction > 0 && (
-                    // Сознательно не «задержка»: это слово подразумевает вывод,
-                    // который приложение делать не вправе.
-                    <p className="mt-1.5 text-xs leading-snug text-lh-text-secondary">
-                      {t('Прошло на {n} больше ожидаемого. У циклов бывает разброс — это само по себе ни о чём не говорит.', {
-                        n: tPlur(prediction.daysPastPrediction, ['день', 'дня', 'дней']),
-                      })}
-                    </p>
-                  )}
                 </div>
               )}
+              {settings.predictionsEnabled && (episode || (ended && prediction.nCyclesUsed === 0)) && (
+                <p className="mt-3 text-sm leading-snug text-lh-text-secondary">
+                  {episode ? hiddenBecause(episode) : returnsWhen(ended!)}
+                </p>
+              )}
+              <div className="-mx-5 -mb-5 mt-4 border-t border-lh-border">{stateRow}</div>
             </section>
 
             <CycleCalendar
@@ -208,6 +207,8 @@ export function CyclePage() {
               onMonth={setMonth}
               onPick={(d) => setPickedDate(d)}
             />
+
+            {data.missed && !episode && <MissedPeriodCard cycle={data.missed} />}
 
             {anomalies.length > 0 && (
               <section aria-label={t('Стоит обратить внимание')}>
@@ -326,13 +327,26 @@ export function CyclePage() {
         )}
 
         <div className="space-y-2">
-          <button
-            type="button"
-            onClick={() => setPickedDate(todayKey())}
-            className="flex h-[52px] w-full items-center justify-center gap-2 rounded-xl bg-lh-accent text-base font-semibold text-lh-bg active:opacity-80"
-          >
-            <GFaPlus size={ICON.inline} /> {t('Отметить сегодня')}
-          </button>
+          <div className="flex gap-2">
+            {/* Утром отмечают вчерашний вечер. Отмечено — кнопка уходит. */}
+            {!data.loading && !data.dayByDate.has(yesterday) && (
+              <Button
+                variant="secondary"
+                className="h-[52px]"
+                aria-label={t('Отметить вчера')}
+                onClick={() => setPickedDate(yesterday)}
+              >
+                {t('Вчера')}
+              </Button>
+            )}
+            <button
+              type="button"
+              onClick={() => setPickedDate(today)}
+              className="flex h-[52px] min-w-0 flex-1 items-center justify-center gap-2 rounded-xl bg-lh-accent text-base font-semibold text-lh-bg active:opacity-80"
+            >
+              <GFaPlus size={ICON.inline} /> {t('Отметить сегодня')}
+            </button>
+          </div>
           {/* Обещание проверяется privacy.test.ts: таблицы раздела не входят
               в синхронизацию и не видны семье. */}
           <p className="px-6 text-center text-xs text-lh-text-secondary">
@@ -348,7 +362,51 @@ export function CyclePage() {
         date={pickedDate}
         onClose={() => setPickedDate(null)}
       />
+      {choosing && !locked && (
+        <CycleStateSheet last={data.episodes[data.episodes.length - 1]} onClose={() => setChoosing(false)} />
+      )}
     </Screen>
+  );
+}
+
+const monthOf = (date: string): string => date.slice(0, 7) + '-01';
+
+/** Длинный цикл в самом начале учёта: скорее забыли отметить, чем он такой.
+ *  Молча выбросить его нельзя — у кого циклы и правда длинные, тот остался бы
+ *  без прогноза и без причины. */
+function MissedPeriodCard({ cycle }: { cycle: Cycle }) {
+  return (
+    <section className="card p-4" aria-label={t('Похоже, одна менструация не отмечена')}>
+      <div className="flex gap-3">
+        <GFaLightbulb size={ICON.inline} className="mt-0.5 shrink-0 text-lh-accent" />
+        <div className="min-w-0 flex-1 text-sm leading-[1.45]">
+          <p className="font-semibold">{t('Похоже, одна менструация не отмечена')}</p>
+          <p className="mt-0.5 text-lh-text-secondary">
+            {t('Между {from} и {to} — {n}. Если посередине была ещё одна, отметьте её дни в календаре. Пока этот цикл не учитывается.', {
+              from: formatRu(cycle.startDate),
+              to: formatRu(addDaysKey(cycle.startDate, cycle.lengthDays!)),
+              n: formatDays(cycle.lengthDays!),
+            })}
+          </p>
+        </div>
+      </div>
+      <div className="mt-3 flex flex-col gap-2 min-[400px]:flex-row">
+        <Button
+          variant="secondary"
+          className="min-[400px]:flex-1"
+          onClick={() => void putOverride(cycle.startDate, { excluded: 1, excludeReason: 'data_gaps' })}
+        >
+          {t('Была, не помню когда')}
+        </Button>
+        <Button
+          variant="secondary"
+          className="min-[400px]:flex-1"
+          onClick={() => void putOverride(cycle.startDate, { startConfirmed: 1 })}
+        >
+          {t('Её не было')}
+        </Button>
+      </div>
+    </section>
   );
 }
 

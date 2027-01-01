@@ -570,9 +570,7 @@ export const EN: Record<string, string> = {
   'пропуски в данных': 'gaps in the data',
   'перенесено из другого приложения, дата неточна': 'imported from another app, date approximate',
   'Беременность': 'Pregnancy',
-  'Послеродовой период': 'Postpartum',
   'Лактационная аменорея': 'Lactational amenorrhea',
-  'Гормональное подавление цикла': 'Hormonal cycle suppression',
   'Потеря беременности': 'Pregnancy loss',
   'Другая медицинская причина': 'Other medical reason',
   'Мазня': 'Spotting',
@@ -673,6 +671,57 @@ export const EN: Record<string, string> = {
   'Точность прогноза считается по вашим циклам: обещанный диапазон против факта. Разброс — биологический, а не ошибка программы.':
     'Forecast accuracy is calculated from your cycles: the predicted range compared to what actually happened. The variation is biological, not a bug.',
   'Отметить сегодня': 'Log today',
+  'Ожидается {dates}': 'Expected {dates}',
+  'Пока не отмечена': 'Not logged yet',
+  'Срок уже идёт: может начаться в любой из этих дней.':
+    'The window is open: it can start on any of these days.',
+  'С {date}': 'Since {date}',
+  'Что сейчас': 'Right now',
+  'Обычный цикл': 'Regular cycle',
+  'После родов': 'After childbirth',
+  'после родов': 'after childbirth',
+  'Гормональная контрацепция': 'Hormonal birth control',
+  'Пока цикл не вернулся': 'Until your cycle returns',
+  'Таблетки, пластырь, кольцо, имплант, гормональная спираль': 'Pill, patch, ring, implant, hormonal IUD',
+  'Прогноз и фертильные дни скрыты: во время беременности менструаций нет.':
+    'The forecast and fertile days are hidden: there are no periods during pregnancy.',
+  'Прогноз и фертильные дни скрыты: когда вернётся цикл, по прежним датам не посчитать.':
+    'The forecast and fertile days are hidden: past dates can’t tell when your cycle will return.',
+  'Прогноз и фертильные дни скрыты: на гормональной контрацепции кровотечения зависят от препарата, а не от цикла.':
+    'The forecast and fertile days are hidden: on hormonal birth control, bleeding follows the medication, not your cycle.',
+  'Прогноз и фертильные дни скрыты: сейчас не обычный цикл.':
+    'The forecast and fertile days are hidden: this isn’t a regular cycle right now.',
+  'Прогноз вернётся после первого полного цикла после беременности: от одной менструации до следующей.':
+    'The forecast returns after your first full cycle following the pregnancy — from one period to the next.',
+  'Прогноз вернётся после первого полного цикла без гормонов: от одной менструации до следующей.':
+    'The forecast returns after your first full cycle without hormones — from one period to the next.',
+  'Прогноз вернётся после первого полного цикла: от одной менструации до следующей.':
+    'The forecast returns after your first full cycle — from one period to the next.',
+  'С какого дня — можно примерно': 'Since what day — a rough date is fine',
+  'Эта дата не позже начала записи «{state}» — запись сотрётся.':
+    'This date is not after the start of “{state}” — that record will be erased.',
+  'Прогноз считается по отмеченным менструациям.': 'The forecast is based on the periods you log.',
+  'Прогноз и фертильные дни скроются, пока не вернёте «Обычный цикл». Отметки останутся на месте. Выбор виден только в этом разделе и в «Отчёте для врача».':
+    'The forecast and fertile days stay hidden until you switch back to “Regular cycle”. Your entries stay in place. This choice is visible only in this section and in the “Doctor’s report”.',
+  'Похоже, одна менструация не отмечена': 'Looks like one period wasn’t logged',
+  'Между {from} и {to} — {n}. Если посередине была ещё одна, отметьте её дни в календаре. Пока этот цикл не учитывается.':
+    '{n} between {from} and {to}. If there was another period in between, log its days in the calendar. For now this cycle isn’t counted.',
+  'Была, не помню когда': 'There was, not sure when',
+  'Её не было': 'There wasn’t one',
+  'Отметить вчера': 'Log yesterday',
+  'не учитывается — счёт начат заново после записи «{state}»':
+    'not counted — counting restarted after “{state}”',
+  'Прогноз и «Статистика» его и так не берут: после записи «{state}» счёт начат заново. Можно убрать его и из средних чисел «Отчёта для врача».':
+    'The forecast and “Statistics” already skip it: counting restarted after “{state}”. You can also leave it out of the averages in the “Doctor’s report”.',
+  'Если дата неверна, поправьте её в «Женских днях», строка «Что сейчас».':
+    'If the date is wrong, change it in “Cycle”, in the “Right now” row.',
+  'Отмеченные дни менструации в общем календаре приложения. Прогноза там нет.':
+    'Logged period days in the app’s shared calendar. The forecast isn’t shown there.',
+  'Стереть раздел': 'Erase section',
+  'Стереть все записи раздела?': 'Erase everything in this section?',
+  'Стереть': 'Erase',
+  'Уйдут отметки дней, симптомы, заметки, настройки и код доступа. Вернуть их можно будет только из резервной копии. В уже сохранённых копиях записи останутся: облачную заменит «Сохранить сейчас» в «Резервных копиях», файлы удалите сами.':
+    'Day entries, symptoms, notes, settings and the passcode will be gone. The only way back is a backup. Backups you already saved still contain these records: “Back up now” in “Backups” replaces the cloud one, files you need to delete yourself.',
   'Убрать код? Раздел будет открываться без него.':
     'Remove the code? The section will open without it.',
   'Раздел закрыт кодом. Он спрашивается при каждом открытии приложения.':
@@ -726,8 +775,6 @@ export const EN: Record<string, string> = {
   'День цикла и, если включён прогноз, ожидаемые даты.':
     'Cycle day and, if the forecast is on, the expected dates.',
   'Отметки в календаре': 'Calendar marks',
-  'Дни менструации и диапазон прогноза в общем календаре приложения.':
-    "Period days and the forecast range in the app's shared calendar.",
   'Силы по дням цикла': 'Energy by cycle day',
   'Средняя отметка сил в дни менструации, перед ней и в остальные дни. Только ваши числа, без выводов и советов.':
     'Average energy on period days, just before them, and on other days. Just your numbers, no conclusions or advice.',

@@ -191,6 +191,21 @@ describe('buildDoctorReport — циклы и исключения', () => {
   });
 });
 
+describe('buildDoctorReport — забытая менструация', () => {
+  it('цикл под вопросом не раздувает средние, но в списке остаётся', () => {
+    const build = (cycles: Cycle[]) =>
+      buildDoctorReport({
+        days: [], cycles, episodes: [], symptoms: symptomDefs, anomalies: [], window: '6months', today: TODAY,
+      });
+    const cycles = chain('2026-04-01', [28, 56]);
+    expect(build(cycles).stats.averageLength).toBe(28);
+    expect(build(cycles).cycles.map((c) => c.lengthDays)).toEqual([56, 28]);
+    // «Её не было»: цикл такой и есть.
+    cycles[1].startConfirmed = 1;
+    expect(build(cycles).stats.averageLength).toBe(42);
+  });
+});
+
 describe('buildDoctorReport — симптомы и кровотечение', () => {
   it('считает дни симптома и подставляет русское название', () => {
     const cycles = chain('2026-02-01', [28]);

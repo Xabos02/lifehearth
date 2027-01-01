@@ -5,14 +5,16 @@ import { Chip } from '../../components/ui/Chip';
 import { FIELD_CAPTION } from '../../components/ui/Input';
 import { Sheet } from '../../components/ui/Sheet';
 import type { CycleExcludeReason } from '../../db/cycleTypes';
-import { formatRu } from '../../lib/dates';
+import { addDaysKey, formatRu } from '../../lib/dates';
 import { t, tPlur } from '../../lib/i18n';
 import { putOverride } from '../../lib/cycle/cycleRepo';
+import { overlapsEpisode } from '../../lib/cycle/derive';
 import { EXCLUDE_REASON_LABELS } from '../../lib/cycle/report';
 import { buildYearOverview, type YearCycleSummary, type YearDayCell } from '../../lib/cycle/yearView';
 import { useCycleData } from './useCycleData';
 import { CycleLock } from './CycleLock';
 import { isUnlocked, subscribeLock } from './lockState';
+import { stateLabel } from './states';
 
 /** Годовой обзор: 12 месяцев ретроспективы одним экраном.
  *
@@ -38,6 +40,9 @@ export function CycleYearPage() {
   );
   const [picked, setPicked] = useState<string | null>(null);
   const pickedCycle = view.cycles.find((c) => c.startDate === picked);
+  /** После чего счёт начат заново, если этот цикл был раньше. */
+  const beforeRestart = (c: YearCycleSummary): string | undefined =>
+    data.ended && c.startDate <= data.ended.endDate! ? stateLabel(data.ended.kind) : undefined;
 
   return (
     <Screen title={t('Год')} backTo="/more/cycle">
@@ -109,7 +114,9 @@ export function CycleYearPage() {
                         <span className="mt-0.5 block text-xs text-lh-text-secondary">
                           {c.excluded
                             ? t('не учитывается — {reason}', { reason: excludeReason(c) })
-                            : t('не учитывается')}
+                            : beforeRestart(c)
+                              ? t('не учитывается — счёт начат заново после записи «{state}»', { state: beforeRestart(c)! })
+                              : t('не учитывается')}
                         </span>
                       ) : (
                         !data.counted.has(c.startDate) && (
@@ -132,6 +139,12 @@ export function CycleYearPage() {
             <CycleSheet
               cycle={pickedCycle}
               eligible={data.eligible.has(pickedCycle.startDate)}
+              restart={beforeRestart(pickedCycle)}
+              inEpisode={overlapsEpisode(
+                pickedCycle.startDate,
+                addDaysKey(pickedCycle.startDate, pickedCycle.lengthDays - 1),
+                data.episodes,
+              ) !== undefined}
               counted={data.counted.has(pickedCycle.startDate)}
               onClose={() => setPicked(null)}
             />
@@ -162,11 +175,15 @@ const REASON_OPTIONS: { value: CycleExcludeReason; label: string }[] = [
 function CycleSheet({
   cycle,
   eligible,
+  restart,
+  inEpisode,
   counted,
   onClose,
 }: {
   cycle: YearCycleSummary;
   eligible: boolean;
+  restart?: string;
+  inEpisode: boolean;
   counted: boolean;
   onClose: () => void;
 }) {
@@ -197,9 +214,16 @@ function CycleSheet({
             <p className="text-sm leading-snug text-lh-text-secondary">
               {t('Цикл не учитывается: {reason}. Отметки остались на месте.', { reason: excludeReason(cycle) })}
             </p>
-            <Button className="w-full" onClick={() => void save(false)}>
-              {t('Снова считать')}
-            </Button>
+            {/* Цикл внутри беременности кнопкой не вернуть: его убрал не человек. */}
+            {inEpisode ? (
+              <p className="text-sm leading-snug text-lh-text-secondary">
+                {t('Если дата неверна, поправьте её в «Женских днях», строка «Что сейчас».')}
+              </p>
+            ) : (
+              <Button className="w-full" onClick={() => void save(false)}>
+                {t('Снова считать')}
+              </Button>
+            )}
           </>
         ) : (
           <>
@@ -208,7 +232,9 @@ function CycleSheet({
                 ? t('Прогноз, «Статистика» и средние числа в «Отчёте для врача» посчитаются без этого цикла. Отметки останутся на месте.')
                 : eligible
                   ? t('Прогноз и «Статистика» его и так не берут: в расчёт идут последние 12 циклов. Можно убрать его и из средних чисел «Отчёта для врача».')
-                  : t('Прогноз и «Статистика» его и так не берут: длина сильно выбивается, часто — из-за пропущенных отметок. Можно убрать его и из средних чисел «Отчёта для врача».')}
+                  : restart
+                    ? t('Прогноз и «Статистика» его и так не берут: после записи «{state}» счёт начат заново. Можно убрать его и из средних чисел «Отчёта для врача».', { state: restart })
+                    : t('Прогноз и «Статистика» его и так не берут: длина сильно выбивается, часто — из-за пропущенных отметок. Можно убрать его и из средних чисел «Отчёта для врача».')}
             </p>
             <div role="group" aria-labelledby="cycle-reason">
               <span id="cycle-reason" className={FIELD_CAPTION}>

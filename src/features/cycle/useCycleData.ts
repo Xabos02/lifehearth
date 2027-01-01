@@ -4,14 +4,17 @@
 import { useMemo } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { db } from '../../db/db';
-import type { Cycle, CycleDayLog, CycleSettings } from '../../db/cycleTypes';
-import { isDateKey, todayKey } from '../../lib/dates';
+import type { Cycle, CycleDayLog, CycleEpisode, CycleSettings } from '../../db/cycleTypes';
+import { isDateKey } from '../../lib/dates';
+import { useDayRollover } from '../../hooks/useDayRollover';
 import { DEFAULT_CYCLE_SETTINGS } from '../../lib/cycle/cycleRepo';
 import { cycleDayFor } from '../../lib/cycle/derive';
 import { detectAnomalies, type Anomaly } from '../../lib/cycle/anomalies';
 import {
   fertileDays,
+  missedPeriodCycle,
   predictNextPeriod,
+  restartEpisode,
   type CyclePredictionResult,
   type FertileLevel,
 } from '../../lib/cycle/predict';
@@ -24,6 +27,13 @@ export interface CycleData {
   days: CycleDayLog[];
   dayByDate: Map<string, CycleDayLog>;
   cycles: Cycle[];
+  episodes: CycleEpisode[];
+  /** Беременность, роды или контрацепция, которые идут сейчас. */
+  episode?: CycleEpisode;
+  /** Последний закончившийся эпизод: счёт начат заново после него. */
+  ended?: CycleEpisode;
+  /** Цикл, посреди которого, похоже, забыта менструация: о нём спрашиваем. */
+  missed?: Cycle;
   today: string;
   currentDay?: number;
   prediction: CyclePredictionResult;
@@ -42,12 +52,12 @@ export interface CycleData {
 }
 
 export function useCycleData(): CycleData {
-  const today = todayKey();
+  const today = useDayRollover();
 
   const settingsRow = useLiveQuery(() => db.cycleSettings.get('app'), []);
   const days = useLiveQuery(() => db.cycleDays.toArray(), []);
   const cycles = useLiveQuery(() => db.cycles.orderBy('startDate').toArray(), []);
-  const episodes = useLiveQuery(() => db.cycleEpisodes.toArray(), []);
+  const episodes = useLiveQuery(() => db.cycleEpisodes.orderBy('startDate').toArray(), []);
   const predictions = useLiveQuery(() => db.cyclePredictions.toArray(), []);
 
   const loading =
@@ -80,6 +90,10 @@ export function useCycleData(): CycleData {
       days: dayList,
       dayByDate: new Map(dayList.map((d) => [d.date, d])),
       cycles: cycleList,
+      episodes: episodeList,
+      episode: episodeList.find((e) => !e.endDate),
+      ended: restartEpisode(episodeList),
+      missed: missedPeriodCycle(cycleList, episodeList),
       today,
       currentDay: cycleDayFor(today, cycleList, episodeList),
       prediction,
@@ -100,7 +114,7 @@ export function useCycleData(): CycleData {
           settings.mode === 'contraception' &&
           settings.contraception?.regimen === 'continuous',
       }),
-      hasAnyData: dayList.length > 0,
+      hasAnyData: dayList.length > 0 || episodeList.length > 0,
     };
   }, [days, cycles, episodes, predictions, settingsRow, loading, today]);
 }

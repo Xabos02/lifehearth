@@ -10,7 +10,7 @@
 
 import type { Cycle, CycleDayLog, CycleEpisode, LocalDate } from '../../db/cycleTypes';
 import { addDaysKey } from '../dates';
-import { daysBetween, deriveCycles, overlapsEpisode, SUSPICIOUS_CYCLE_LENGTH, type DeriveInput } from './derive';
+import { daysBetween, deriveCycles, inEpisode, overlapsEpisode, SUSPICIOUS_CYCLE_LENGTH, type DeriveInput } from './derive';
 
 /** Сколько дней от овуляции до первого дня СЛЕДУЮЩЕЙ менструации.
  *
@@ -104,9 +104,9 @@ export interface CyclePredictionResult {
   fromCycleStart?: LocalDate;
   /** Сколько дней прошло с начала текущего цикла. */
   currentDay?: number;
-  /** Насколько прогноз просрочен (0, если ещё не наступил). Именно «сколько
-   *  дней сверх ожидаемого», а не «задержка»: слово «задержка» подразумевает
-   *  вывод, который приложение делать не вправе. */
+  /** Сколько дней прошло после hi80 — конца обещанного срока; до него 0.
+   *  Именно «сколько дней сверх ожидаемого», а не «задержка»: слово «задержка»
+   *  подразумевает вывод, который приложение делать не вправе. */
   daysPastPrediction: number;
   /** Чем на самом деле расширен интервал (у wide и very_wide) — подпись
    *  обязана называть эту причину, а не одну на все случаи. Было: у трёх
@@ -119,6 +119,48 @@ export interface CyclePredictionResult {
    *  прежних, интервал расширен в 1,3 раза; variability — её собственный
    *  разброс (MAD). */
   wideBecause?: 'spread' | 'few_cycles' | 'drift' | 'variability';
+}
+
+/** Последний закончившийся эпизод: счёт циклов начинается заново после него.
+ *  Какими они станут после беременности или отмены гормонов, прежние не
+ *  говорят — а с ними прогноз сразу был бы узким. */
+export function restartEpisode(episodes: CycleEpisode[]): CycleEpisode | undefined {
+  return episodes
+    .filter((e) => e.endDate !== undefined)
+    .sort((a, b) => (a.endDate! < b.endDate! ? -1 : 1))
+    .pop();
+}
+
+/** Завершённые циклы, которые вообще бывают обычными: вне эпизодов и после
+ *  последнего закончившегося. */
+function ordinaryCycles(cycles: Cycle[], episodes: CycleEpisode[]): Cycle[] {
+  const restart = restartEpisode(episodes)?.endDate ?? '';
+  return cycles.filter(
+    (c) =>
+      c.status !== 'current' &&
+      c.lengthDays !== undefined &&
+      c.startDate > restart &&
+      !overlapsEpisode(c.startDate, c.endDate, episodes),
+  );
+}
+
+/** Сколько первых циклов длинный может оказаться двумя с забытой менструацией
+ *  между ними: сравнить ещё не с чем. Дальше решает большинство. */
+const SHORT_HISTORY = 2;
+
+/** Длиннее обычного, и человек не говорил, что так и было.
+ *  ponytail: порог общий для всех, поэтому забытый месяц при цикле 21–22 дня
+ *  (42–44) не ловит; сравнивать с удвоенной медианой, если это встретится. */
+const maybeTwoCycles = (c: Cycle): boolean => c.lengthDays! > OUTLIER_MAX && c.startConfirmed === 0;
+
+/** Цикл, о котором стоит спросить: не забыта ли посреди него менструация.
+ *  В расчёт он не идёт (poolForPrediction), и молчать об этом нельзя: у кого
+ *  циклы и правда длинные, тот остался бы без прогноза и без причины. */
+export function missedPeriodCycle(cycles: Cycle[], episodes: CycleEpisode[] = []): Cycle | undefined {
+  const done = ordinaryCycles(cycles, episodes);
+  return done.length <= SHORT_HISTORY
+    ? done.filter((c) => c.excluded === 0 && maybeTwoCycles(c)).pop()
+    : undefined;
 }
 
 /** Отбирает циклы, пригодные для расчёта.
@@ -138,24 +180,28 @@ export function poolForPrediction(
   cycles: Cycle[],
   episodes: CycleEpisode[] = [],
 ): { pool: Cycle[]; widened: boolean } {
-  const base = cycles.filter(
-    (c) =>
-      c.status !== 'current' &&
-      c.lengthDays !== undefined &&
-      (c.hasDataGaps === 0 || c.startConfirmed === 1 || c.lengthDays < SUSPICIOUS_CYCLE_LENGTH) &&
-      !overlapsEpisode(c.startDate, c.endDate, episodes),
+  const trusted = ordinaryCycles(cycles, episodes).filter(
+    (c) => c.hasDataGaps === 0 || c.startConfirmed === 1 || c.lengthDays! < SUSPICIOUS_CYCLE_LENGTH,
   );
-  const narrow = base.filter(
-    (c) => c.lengthDays! >= OUTLIER_MIN && c.lengthDays! <= OUTLIER_MAX,
-  );
+  const counted = (list: Cycle[]) => list.filter((c) => c.excluded === 0);
+  const isNarrow = (c: Cycle) => c.lengthDays! >= OUTLIER_MIN && c.lengthDays! <= OUTLIER_MAX;
+  // Длинные циклы меняют меру, только когда их большинство. Было: хватало
+  // половины — 28 и 56 с забытой менструацией давали «в среднем 42».
+  const voters = counted(trusted);
+  const base =
+    trusted.length <= SHORT_HISTORY || voters.filter(isNarrow).length >= voters.length / 2
+      ? trusted.filter((c) => !maybeTwoCycles(c))
+      : trusted;
+  const narrow = base.filter(isNarrow);
   // Исключённые вручную убираются после выбора фильтра: иначе «не считать» у
   // одного цикла возвращало в расчёт другой, который выбросом и был. Но если
   // среди оставшихся узких меньшинство, берём широкий: значит, такие они и есть.
-  const counted = (list: Cycle[]) => list.filter((c) => c.excluded === 0);
   const pool = counted(narrow);
   if (base.length > 0 && (narrow.length <= base.length / 2 || pool.length < counted(base).length / 2)) {
     return {
-      pool: counted(base.filter((c) => c.lengthDays! >= WIDE_MIN && c.lengthDays! <= WIDE_MAX)),
+      pool: counted(
+        base.filter((c) => c.lengthDays! >= WIDE_MIN && (c.lengthDays! <= WIDE_MAX || c.startConfirmed === 1)),
+      ),
       widened: true,
     };
   }
@@ -252,7 +298,7 @@ export function predictNextPeriod(input: PredictInput): CyclePredictionResult {
             ? 'drift'
             : 'variability';
 
-  const past = daysBetween(predictedStart, input.today);
+  const hi80 = addDaysKey(predictedStart, d80);
 
   return {
     ...base,
@@ -261,13 +307,13 @@ export function predictNextPeriod(input: PredictInput): CyclePredictionResult {
     lo50: addDaysKey(predictedStart, -d50),
     hi50: addDaysKey(predictedStart, d50),
     lo80: addDaysKey(predictedStart, -d80),
-    hi80: addDaysKey(predictedStart, d80),
+    hi80,
     centerLength: centerFinal,
     sigma: sigmaPred,
     drift,
     fromCycleStart: current.startDate,
     currentDay,
-    daysPastPrediction: past > 0 ? past : 0,
+    daysPastPrediction: Math.max(0, daysBetween(hi80, input.today)),
     ...(wideBecause ? { wideBecause } : {}),
   };
 }
@@ -412,6 +458,8 @@ export function startsCycleEarly(
   history: Pick<DeriveInput, 'days' | 'overrides' | 'episodes'>,
   date: LocalDate,
 ): boolean {
+  // В эпизоде начинать нечего: его циклы всё равно не считаются.
+  if (inEpisode(date, history.episodes ?? [])) return false;
   const derive = (days: CycleDayLog[]) => deriveCycles({ ...history, days, today: date, now: '' });
   const others = history.days.filter((d) => d.date !== date);
   const mark = { date, bleeding: 'light' } as CycleDayLog;

@@ -20,6 +20,7 @@ import { addMonths } from 'date-fns';
 import { fromKey, toKey } from '../dates';
 import { getLang, t } from '../i18n';
 import type { Anomaly } from './anomalies';
+import { missedPeriodCycle } from './predict';
 import { cycleStats, type CycleStats } from './stats';
 import { symptomLabel } from './symptoms';
 
@@ -32,6 +33,7 @@ export type DoctorReportWindow = 'last2cycles' | '6months' | '12months';
 export const EXCLUDE_REASON_LABELS: Record<CycleExcludeReason, string> = {
   user: 'исключён вручную',
   pregnancy: 'беременность',
+  postpartum: 'после родов',
   loss: 'потеря беременности',
   emergency_contraception: 'экстренная контрацепция',
   hormonal_method: 'гормональный метод контрацепции',
@@ -41,11 +43,11 @@ export const EXCLUDE_REASON_LABELS: Record<CycleExcludeReason, string> = {
 };
 
 /** Русские названия видов эпизода (беременность и т.п.). */
-const EPISODE_KIND_LABELS: Record<EpisodeKind, string> = {
+export const EPISODE_KIND_LABELS: Record<EpisodeKind, string> = {
   pregnancy: 'Беременность',
-  postpartum: 'Послеродовой период',
+  postpartum: 'После родов',
   lactational_amenorrhea: 'Лактационная аменорея',
-  hormonal_suppression: 'Гормональное подавление цикла',
+  hormonal_suppression: 'Гормональная контрацепция',
   loss: 'Потеря беременности',
   other_medical: 'Другая медицинская причина',
 };
@@ -161,7 +163,13 @@ export function buildDoctorReport(input: DoctorReportInput): DoctorReport {
 
   // Статистика — без своей математики, готовым cycleStats. Лимит равен числу
   // циклов периода (минимум 1: cycleStats(...,0) отдал бы пустой срез).
-  const stats = cycleStats(cyclesInPeriod, Math.max(cyclesInPeriod.length, 1));
+  // Цикл, о котором раздел ещё спрашивает «не забыта ли менструация», в средние
+  // не идёт и здесь: строкой в списке он остаётся.
+  const doubtful = missedPeriodCycle(cycles, episodes);
+  const stats = cycleStats(
+    cyclesInPeriod.filter((c) => c !== doubtful),
+    Math.max(cyclesInPeriod.length, 1),
+  );
 
   const daysInPeriod = days.filter((d) => d.date >= from && d.date <= to);
 

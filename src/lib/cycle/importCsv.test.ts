@@ -80,7 +80,7 @@ describe('уровень выделений', () => {
   it('температура и вес — не обильность', () => {
     for (const s of ['36.6', '62', '5', '-1', '1.5']) expect(parseFlow(s), s).toBeNull();
     expect(parseFlow('4')).toBe('heavy');
-    expect(['0.0', '1.0', '2,0', '3.0'].map(parseFlow)).toEqual(['none', 'light', 'medium', 'heavy']);
+    expect(['0.0', '1.0', '2,0', '3.0'].map((s) => parseFlow(s))).toEqual(['none', 'light', 'medium', 'heavy']);
   });
 
   it('«нет» про другое — не «выделений нет»', () => {
@@ -136,6 +136,17 @@ describe('разбор выгрузки целиком', () => {
     const r = parseCycleCsv(csv);
     expect(r.days).toEqual([{ date: '2026-03-01', bleeding: 'heavy' }]);
     expect(r.skippedNoFlow).toBe(1);
+  });
+
+  it('без колонки выделений число и «да» из чужой колонки — не менструация', () => {
+    // «Cycle day 2» и «Mood 3» читались как «умеренно» и «обильно», «Pill: yes» —
+    // как менструация.
+    const r = parseCycleCsv('Date,Cycle day,Mood,Pill\n2026-07-01,2,3,yes\n2026-07-02,3,1,да');
+    expect(r.flowColumn).toBeNull();
+    expect(r.days).toEqual([]);
+    expect(r.skippedNoFlow).toBe(2);
+    // В своей колонке и число, и «да» — по-прежнему отметка.
+    expect(parseCycleCsv('Date,Flow\n2026-07-01,2\n2026-07-02,yes').days.map((d) => d.bleeding)).toEqual(['medium', 'medium']);
   });
 
   it('повторы по дате: побеждает последняя запись', () => {

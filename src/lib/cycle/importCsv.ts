@@ -139,22 +139,24 @@ function readDate(s: string): LocalDate | null {
   return null;
 }
 
-/** Уровень выделений из произвольной записи. */
-export function parseFlow(raw: string): BleedingLevel | null {
+/** Уровень выделений из произвольной записи. wordsOnly — ячейка не из колонки
+ *  выделений: число там — день цикла или настроение, а «да» — про таблетку. */
+export function parseFlow(raw: string, wordsOnly = false): BleedingLevel | null {
   const s = raw.trim().toLowerCase();
   if (!s) return null;
   if (NO_FLOW.test(s)) return 'none';
   if (NOT_HEAVY.test(s)) return 'light';
   for (const [word, level] of LEVEL_WORDS) if (s.includes(word)) return level;
   if (/(^|[^a-z])low([^a-z]|$)/.test(s)) return 'light';
+  if (FLOW_ONLY.test(s)) return 'medium';
+  if (wordsOnly) return null;
   // Числовые шкалы: 0 — нет, дальше по возрастанию. Встречаются в выгрузках,
-  // где обильность записана цифрой 0..3 или 1..4. Другие числа — не обильность:
-  // без колонки выделений сюда попадают и температура 36.6, и вес.
+  // где обильность записана цифрой 0..3 или 1..4. Другие числа — не обильность.
   const scale: BleedingLevel[] = ['none', 'light', 'medium', 'heavy', 'heavy'];
   if (/^\d([.,]0)?$/.test(s)) return scale[Number(s[0])] ?? null;
   // Отметка «да» без уровня — считаем обычной менструацией: пропустить её
   // значило бы потерять сам факт дня, а это главное, что импортируют.
-  if (['yes', 'true', 'да', 'x', '✓'].includes(s) || FLOW_ONLY.test(s)) return 'medium';
+  if (['yes', 'true', 'да', 'x', '✓'].includes(s)) return 'medium';
   return null;
 }
 
@@ -204,7 +206,7 @@ export function parseCycleCsv(text: string, today: LocalDate = todayKey()): Impo
     const flow =
       flowIdx >= 0
         ? parseFlow(cells[flowIdx] ?? '')
-        : cells.map(parseFlow).find((v) => v !== null && v !== 'none') ?? null;
+        : cells.map((c) => parseFlow(c, true)).find((v) => v !== null && v !== 'none') ?? null;
     if (!flow) {
       skippedNoFlow++;
       continue;

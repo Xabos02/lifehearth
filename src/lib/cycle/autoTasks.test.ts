@@ -27,7 +27,7 @@ const withAutoTasks = (over: Partial<CycleSettings> = {}) =>
 
 const prediction = (lo80?: string): CyclePredictionResult => ({
   confidence: lo80 ? 'normal' : 'none',
-  ...(lo80 ? { lo80, hi80: '2026-08-20', predictedStart: '2026-08-15' } : {}),
+  ...(lo80 ? { lo80, hi80: '2026-08-20', predictedStart: '2026-08-15', fromCycleStart: '2026-07-18' } : {}),
   nCyclesUsed: 6,
   drift: false,
   widenedFilter: false,

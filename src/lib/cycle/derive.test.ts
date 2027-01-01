@@ -316,6 +316,14 @@ describe('deriveCycles', () => {
     expect(cycles[0]).toMatchObject({ excluded: 1, excludeReason: 'pregnancy' });
   });
 
+  it('цикл после родов — с причиной «после родов», а не «исключён вручную»', () => {
+    const episodes: CycleEpisode[] = [
+      { id: 'e4', kind: 'postpartum', startDate: '2026-01-20', createdAt: NOW, updatedAt: NOW },
+    ];
+    const cycles = deriveCycles({ days: cycle('2026-01-01', 5, 28), episodes, today: '2026-02-01', now: NOW });
+    expect(cycles[0]).toMatchObject({ excluded: 1, excludeReason: 'postpartum' });
+  });
+
   it('переживает смену года и невисокосный февраль', () => {
     const days = [...cycle('2025-12-20', 5, 28), ...cycle('2026-01-17', 5, 28)];
     const cycles = deriveCycles({ days, today: '2026-02-14', now: NOW });
@@ -353,5 +361,14 @@ describe('cycleDayFor', () => {
       },
     ];
     expect(cycleDayFor('2026-01-15', cycles, episodes)).toBeUndefined();
+  });
+
+  it('после эпизода счёт не продолжается с менструации до него', () => {
+    // Было бы «День цикла 300» на следующий день после беременности.
+    const over: CycleEpisode[] = [
+      { id: 'e1', kind: 'pregnancy', startDate: '2026-02-10', endDate: '2026-02-20', createdAt: NOW, updatedAt: NOW },
+    ];
+    expect(cycleDayFor('2026-02-05', cycles, over)).toBe(8);
+    expect(cycleDayFor('2026-02-21', cycles, over)).toBeUndefined();
   });
 });

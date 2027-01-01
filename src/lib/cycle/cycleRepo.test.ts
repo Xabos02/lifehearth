@@ -2,7 +2,7 @@
 
 import 'fake-indexeddb/auto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { db } from '../../db/db';
+import { db, DEFAULT_SETTINGS } from '../../db/db';
 import type { CycleDayLog } from '../../db/cycleTypes';
 import { addDaysKey } from '../dates';
 import { setLang } from '../i18n';
@@ -14,7 +14,11 @@ import {
   putOverride,
   rebuildCycles,
   renameSymptom,
+  setCycleState,
   setSymptomEnabled,
+  syncAutoTasks,
+  updateCycleSettings,
+  wipeCycleData,
 } from './cycleRepo';
 import { predictNextPeriod } from './predict';
 import { forecastStats } from './stats';
@@ -128,5 +132,88 @@ describe('свои симптомы', () => {
     await renameSymptom(own.key, ' Звон в ушах ');
     expect((await db.cycleSymptoms.get(own.key))?.label).toBe('Звон в ушах');
     expect((await db.cycleDays.get(TODAY))?.symptomKeys).toEqual([own.key]);
+  });
+});
+
+describe('беременность, роды, контрацепция — одним выбором', () => {
+  const episodes = async () =>
+    (await db.cycleEpisodes.orderBy('startDate').toArray()).map((e) => [e.kind, e.startDate, e.endDate]);
+  const forecast = async () =>
+    predictNextPeriod({
+      cycles: await db.cycles.orderBy('startDate').toArray(),
+      episodes: await db.cycleEpisodes.toArray(),
+      today: TODAY,
+    }).predictedStart;
+
+  it('пока идёт — прогноза нет; роды закрывают беременность, обычный цикл — роды', async () => {
+    await seed('2026-03-12', [28, 28, 28]);
+    expect(await forecast()).toBeDefined();
+
+    await setCycleState('pregnancy', '2026-06-20');
+    expect(await episodes()).toEqual([['pregnancy', '2026-06-20', undefined]]);
+    expect(await forecast()).toBeUndefined();
+
+    await setCycleState('postpartum', '2026-07-01');
+    await setCycleState(null, '2026-07-20');
+    expect(await episodes()).toEqual([
+      ['pregnancy', '2026-06-20', '2026-06-30'],
+      ['postpartum', '2026-07-01', '2026-07-19'],
+    ]);
+    // Менструации после родов ещё не было — считать не от чего.
+    expect(await forecast()).toBeUndefined();
+  });
+
+  it('дату можно поправить: тот же выбор двигает начало, а не заводит второй эпизод', async () => {
+    await setCycleState('hormonal_suppression', '2026-07-10');
+    await setCycleState('hormonal_suppression', '2026-05-01');
+    expect(await episodes()).toEqual([['hormonal_suppression', '2026-05-01', undefined]]);
+    await setCycleState(null, '2026-07-20');
+    await setCycleState(null, '2026-07-15');
+    expect(await episodes()).toEqual([['hormonal_suppression', '2026-05-01', '2026-07-14']]);
+  });
+
+  it('выбрали по ошибке и вернули в тот же день — следа не остаётся', async () => {
+    await setCycleState('pregnancy', TODAY);
+    await setCycleState(null, TODAY);
+    expect(await episodes()).toEqual([]);
+    await setCycleState('pregnancy', TODAY);
+    await setCycleState('hormonal_suppression', TODAY);
+    expect(await episodes()).toEqual([['hormonal_suppression', TODAY, undefined]]);
+  });
+
+  it('ранняя дата не стирает прошлую беременность', async () => {
+    await setCycleState('pregnancy', '2026-01-10');
+    await setCycleState(null, '2026-03-01');
+    await setCycleState('hormonal_suppression', '2026-06-01');
+    await setCycleState('hormonal_suppression', '2026-02-01');
+    expect(await episodes()).toEqual([
+      ['pregnancy', '2026-01-10', '2026-02-28'],
+      ['hormonal_suppression', '2026-03-01', undefined],
+    ]);
+  });
+});
+
+describe('«Стереть раздел»', () => {
+  it('убирает все записи раздела и его нетронутые задачи, чужого не трогает', async () => {
+    await db.settings.put({ ...DEFAULT_SETTINGS, gender: 'female' });
+    await ensureCycleSetup();
+    await updateCycleSettings({ integrations: { autoTasks: true } as never });
+    await seed('2026-03-30', [28, 28, 28, 28]);
+    await setCycleState('hormonal_suppression', '2026-01-01');
+    await setCycleState(null, '2026-02-01');
+    await addCustomSymptom('Озноб');
+    await syncAutoTasks();
+    const alive = async () => (await db.tasks.toArray()).filter((t) => !t.deletedAt).map((t) => t.title).sort();
+    expect(await alive()).toEqual(['Плановый визит к врачу', 'Пополнить запасы']);
+    const own = (await db.tasks.toArray()).find((t) => t.originKey === 'checkup')!;
+    await db.tasks.update(own.id, { notes: 'взять выписку' });
+
+    await wipeCycleData();
+
+    for (const t of ['cycleDays', 'cycles', 'cycleOverrides', 'cycleEpisodes', 'cyclePredictions', 'cycleSettings', 'cycleSymptoms'] as const) {
+      expect(await db[t].count(), t).toBe(0);
+    }
+    // Дополненная человеком задача — уже его запись.
+    expect(await alive()).toEqual(['Плановый визит к врачу']);
   });
 });
