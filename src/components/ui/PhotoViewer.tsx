@@ -1,4 +1,4 @@
-import { useEffect, useState, type PointerEvent as ReactPointerEvent } from 'react';
+import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { t } from '../../lib/i18n';
 import { GFaTrashCan } from './glyphs';
@@ -33,6 +33,10 @@ export function PhotoViewer({
   const [i, setI] = useState(index);
   const [dx, setDx] = useState(0);
   const [from, setFrom] = useState<number | null>(null);
+  // Тянули ли снимок мышью с последнего нажатия. Не по dx: после мыши приходит
+  // ещё и click, а onUp к этому моменту сдвиг уже обнулил. Палец не считаем:
+  // тап это или свайп, браузер решает сам и после свайпа click не шлёт.
+  const dragged = useRef(false);
 
   // Открыт поверх всего — Escape закрывает: на маке приложение живёт в окне
   // браузера, и тянуться мышью к картинке ради закрытия неудобно.
@@ -54,17 +58,23 @@ export function PhotoViewer({
   if (!src) return null;
 
   // Порог листания — четверть ширины. Меньше значит «дрогнула рука»: снимок
-  // возвращается на место, а не перескакивает на соседний.
-  const SWIPE = typeof window === 'undefined' ? 90 : window.innerWidth / 4;
+  // возвращается на место, а не перескакивает на соседний. Не больше 120px: на
+  // широком окне четверть — это 360–480px мышью.
+  const SWIPE = typeof window === 'undefined' ? 90 : Math.min(120, window.innerWidth / 4);
 
   const onDown = (e: ReactPointerEvent<HTMLDivElement>) => {
-    if (!many) return;
+    dragged.current = false;
     setFrom(e.clientX);
     setDx(0);
   };
   const onMove = (e: ReactPointerEvent<HTMLDivElement>) => {
     if (from == null) return;
-    setDx(e.clientX - from);
+    // Кнопку отпустили за краем окна: pointerup не пришёл, и снимок ехал бы за
+    // курсором без нажатия. У касания и пера в контакте buttons = 1.
+    if (e.buttons === 0) return onUp();
+    const d = e.clientX - from;
+    if (e.pointerType !== 'touch' && Math.abs(d) >= 8) dragged.current = true;
+    if (many) setDx(d);
   };
   const onUp = () => {
     if (from == null) return;
@@ -86,7 +96,8 @@ export function PhotoViewer({
       // Закрытие тапом по фону — как в чате. Свайп тапом не считается:
       // сдвинул палец, отпустил — снимок листается, а не закрывается.
       onClick={() => {
-        if (Math.abs(dx) < 8) onClose();
+        if (dragged.current) dragged.current = false;
+        else onClose();
       }}
       onPointerDown={onDown}
       onPointerMove={onMove}
