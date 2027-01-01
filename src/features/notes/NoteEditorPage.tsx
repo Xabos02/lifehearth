@@ -1214,7 +1214,7 @@ export function NoteEditorPage() {
               label={t('Остановить')}
               onClick={voice.stop}
               tone="danger"
-              className="animate-pulse bg-danger/20"
+              className="animate-pulse bg-danger/20 light:animate-none light:bg-lh-surface-2"
             />
           ) : (
             <IconButton icon={GFaEllipsis} size={ICON.base} label={t('Ещё')} onClick={() => setMenuOpen(true)} tone="muted" />
