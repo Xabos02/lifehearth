@@ -200,7 +200,6 @@ export default function App() {
         <PhotoMigrationRunner />
         <FamilyRunner />
         <CallRunner />
-        <SwNavBridge />
         <PomodoroProvider>
         <LiveWorkoutProvider>
         <ErrorBoundary>
@@ -310,6 +309,8 @@ export default function App() {
                 него — «Заметка», «Вся программа», «Отменить тренировку?». */}
             <LiveWorkoutScreen />
           </div>
+          {/* Внутри «Фокуса»: из карточки напоминания открывается форма задачи. */}
+          <SwNavBridge />
           {/* Обязательный выбор пола — первым делом, раньше тура и остальных
               окон: он стоит в DOM ПОСЛЕ них и тем же z-[80] перекрывает всё,
               пока выбор не сделан. Порядок именно такой, а не условный рендер
