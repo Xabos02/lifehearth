@@ -1032,7 +1032,10 @@ export function ChatTab({ familyId, onNewTask }: { familyId: string; onNewTask: 
   const lastSeq = list.reduce((mx, m) => Math.max(mx, m.seq ?? 0), 0);
   const shownSeq = useRef(0);
   const feedGoal = useRef<string | null | undefined>(null); // куда крутили в последний раз
-  useEffect(() => {
+  // Слой, а не эффект после кадра: сообщения приходят подряд, и событие
+  // прокрутки от прошлого успевало встать между новым и докруткой — низ уже
+  // уехал, и лента решала, что человек ушёл вверх.
+  useLayoutEffect(() => {
     const el = scrollRef.current;
     if (!el || !lastId) return;
     const before = shownSeq.current;
@@ -1053,11 +1056,9 @@ export function ChatTab({ familyId, onNewTask }: { familyId: string; onNewTask: 
     // новых, а не мимо него.
     if (wasAtBottom.current) {
       feedGoal.current = list.find((m) => m.seq != null && m.seq > before && m.senderMemberId !== selfId)?.clientMsgId;
-      requestAnimationFrame(() => {
-        el.scrollTop = feedTop(el, feedGoal.current);
-        wasAtBottom.current = nearBottom(el);
-        feedBox.current = readFeedBox(el);
-      });
+      el.scrollTop = feedTop(el, feedGoal.current);
+      wasAtBottom.current = nearBottom(el);
+      feedBox.current = readFeedBox(el);
     }
     // list и selfId — того же рендера, что lastId и lastSeq; сами по себе
     // (реакция, правка, отметка о прочтении) ленту не двигают.

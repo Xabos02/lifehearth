@@ -167,6 +167,18 @@ for (const count of [20, 300]) {
   });
 }
 
+test('событие прокрутки попало между новым сообщением и докруткой — лента всё равно доезжает', async ({ page }) => {
+  await openChat(page, 20);
+  // Сообщения подряд: прокрутка от прошлого сообщает о себе, когда новое уже в
+  // разметке. Ловим этот миг наверняка — сразу за изменением разметки.
+  await feed(page).evaluate((el) => {
+    new MutationObserver(() => el.dispatchEvent(new Event('scroll'))).observe(el, { childList: true, subtree: true });
+  });
+  await put(page, [{ id: 'tall', seq: 21, from: 'p1', text: tall }]);
+  await expect(page.getByText(/строка 9/)).toBeVisible();
+  await atBottom(page);
+});
+
 test('новое фото видно целиком: низ уезжает, когда оно раскрылось', async ({ page }) => {
   await openChat(page, 300);
   for (const k of [1, 2, 3]) {
