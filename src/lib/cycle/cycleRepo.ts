@@ -272,7 +272,17 @@ async function rebuildCyclesOnly(): Promise<Cycle[]> {
  *  устройства не должна, пока это не решено явно.
  *
  *  Возвращает число изменений — удобно в тестах и логах. */
-export async function syncAutoTasks(): Promise<number> {
+export function syncAutoTasks(): Promise<number> {
+  // Транзакция — от двух пересчётов разом: каждый не видел задачу другого, и
+  // «Пополнить запасы» вставала дважды.
+  return db.transaction(
+    'rw',
+    [db.tasks, db.cycleSettings, db.settings, db.cycles, db.cycleEpisodes],
+    applyAutoTasks,
+  );
+}
+
+async function applyAutoTasks(): Promise<number> {
   const [settings, app, cycles, episodes] = await Promise.all([
     db.cycleSettings.get('app'),
     db.settings.get('app'),

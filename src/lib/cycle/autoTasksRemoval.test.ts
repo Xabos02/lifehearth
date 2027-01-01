@@ -214,6 +214,15 @@ describe('решение человека о задаче раздела ост�
     expect(await db.tasks.count()).toBe(2);
   });
 
+  it('два пересчёта разом не ставят задачу дважды', async () => {
+    await updateCycleSettings({ integrations: { autoTasks: false } as never });
+    await db.tasks.clear();
+    await db.cycleSettings.update('app', { integrations: { autoTasks: true } as never });
+    await Promise.all([syncAutoTasks(), syncAutoTasks()]);
+    expect(await live('supplies')).toHaveLength(1);
+    expect(await live('checkup')).toHaveLength(1);
+  });
+
   it('убрало само приложение — при включении задачи возвращаются', async () => {
     await updateCycleSettings({ integrations: { autoTasks: false } as never });
     expect(await live('supplies')).toHaveLength(0);
