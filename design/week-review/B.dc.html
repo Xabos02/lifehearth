@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>Б: плитками, задачи по дням</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0;background:#f6f6fa}
+</style>
+</helmet>
+<div style="width: 1221px; height: 1990px; box-sizing: border-box; padding: 32px; background: #f6f6fa; color: #26262f; display: flex; flex-direction: column; gap: 20px; font-family: -apple-system, system-ui, sans-serif">
+<h1 style="margin: 0; font-size: 28px; line-height: 34px; font-weight: 700">Б: плитками, задачи по дням</h1>
+<div style="display: flex; flex-direction: column; gap: 8px">
+<p style="margin: 0; font-size: 17px; line-height: 25px"><b>На практике:</b> сверху задачи столбиками по дням, ниже плитка на каждый раздел с крупным числом.</p>
+<p style="margin: 0; font-size: 17px; line-height: 25px"><b>Минус:</b> весь итог на экран не входит: цели и незакрытое — только после прокрутки. Прошлую неделю сравнивать труднее: числа не стоят столбцом.</p>
+</div>
+<div style="display: flex; gap: 16px">
+<div style="display: flex; flex-direction: column; gap: 8px"><p style="margin: 0; font-size: 15px; line-height: 20px; color: #5f5f6b">Итог недели</p><img src="shots/b-main-dark.webp" alt="Итог недели" style="display: block; width: 375px; height: 812px; border-radius: 24px"></div>
+<div style="display: flex; flex-direction: column; gap: 8px"><p style="margin: 0; font-size: 15px; line-height: 20px; color: #5f5f6b">Прокрутили</p><img src="shots/b-mid-dark.webp" alt="Прокрутили" style="display: block; width: 375px; height: 812px; border-radius: 24px"></div>
+<div style="display: flex; flex-direction: column; gap: 8px"><p style="margin: 0; font-size: 15px; line-height: 20px; color: #5f5f6b">Неделей раньше</p><img src="shots/b-prev-dark.webp" alt="Неделей раньше" style="display: block; width: 375px; height: 812px; border-radius: 24px"></div>
+</div>
+<div style="display: flex; gap: 16px">
+<div style="display: flex; flex-direction: column; gap: 8px"><p style="margin: 0; font-size: 15px; line-height: 20px; color: #5f5f6b">Итог недели</p><img src="shots/b-main-light.webp" alt="Итог недели" style="display: block; width: 375px; height: 812px; border-radius: 24px"></div>
+<div style="display: flex; flex-direction: column; gap: 8px"><p style="margin: 0; font-size: 15px; line-height: 20px; color: #5f5f6b">Прокрутили</p><img src="shots/b-mid-light.webp" alt="Прокрутили" style="display: block; width: 375px; height: 812px; border-radius: 24px"></div>
+<div style="display: flex; flex-direction: column; gap: 8px"><p style="margin: 0; font-size: 15px; line-height: 20px; color: #5f5f6b">Неделей раньше</p><img src="shots/b-prev-light.webp" alt="Неделей раньше" style="display: block; width: 375px; height: 812px; border-radius: 24px"></div>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1221,"height":1990}}'>
+class Component extends DCLogic {
+renderVals() { return {}; }
+}
+</script>
+</body>
+</html>
