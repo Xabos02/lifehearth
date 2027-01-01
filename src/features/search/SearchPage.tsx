@@ -20,8 +20,10 @@ import { Haptic } from '../../components/ui/Haptic';
 import { db } from '../../db/db';
 import { alive } from '../../db/repo';
 import { searchMessages } from '../../lib/family/searchMessages';
-import { searchQuery, searchText, snippet } from '../../lib/searchText';
+import { findMatches, matchLevel, searchDoc, searchQuery, snippet } from '../../lib/searchText';
+import type { SearchDoc } from '../../lib/searchText';
 import { Highlight } from './Highlight';
+import { SimilarHeading } from './SimilarHeading';
 import { t } from '../../lib/i18n';
 import { formatRu, toKey } from '../../lib/dates';
 import { ICON } from '../../components/ui/icons';
@@ -50,19 +52,30 @@ interface Hit {
   to: string;
   title: string;
   context: string;
+  /** Срок или день выполнения: название подходит точнее описания (context) —
+   *  показываем его, по нему задачу и узнают. Функция, чтобы писать дату только
+   *  показанным строкам, а не всем задачам базы. */
+  when?: () => string;
   /** Выполненная задача: галочка и зачёркнутый заголовок, как в макете. */
   done?: boolean;
 }
 
-interface SectionResult {
+interface Section {
   key: string;
   label: string;
   icon: LucideIcon;
-  hits: Hit[];
-  total: number;
+  rows: { hit: Hit; doc: SearchDoc }[];
+}
+
+interface SectionResult extends Omit<Section, 'rows'> {
+  /** Точные совпадения и похожие — под чертой, ниже точных всех разделов. */
+  exact: Hit[];
+  similar: Hit[];
 }
 
 function Row({ icon: Icon, hit, q }: { icon: LucideIcon; hit: Hit; q: string }) {
+  const level = (text: string) => matchLevel(searchDoc(text || ''), q);
+  const context = hit.when && level(hit.title) > level(hit.context) ? hit.when() : hit.context;
   return (
     <Link to={hit.to} className="flex items-start gap-3 px-4 py-3 active:bg-lh-surface-2">
       <span
@@ -77,9 +90,9 @@ function Row({ icon: Icon, hit, q }: { icon: LucideIcon; hit: Hit; q: string }) 
         >
           {hit.title ? <Highlight text={hit.title} q={q} /> : t('Без названия')}
         </p>
-        {hit.context && (
+        {context && (
           <p className="mt-0.5 line-clamp-2 text-sm leading-snug text-lh-text-secondary">
-            <Highlight text={snippet(hit.context, q)} q={q} />
+            <Highlight text={snippet(context, q)} q={q} />
           </p>
         )}
       </div>
@@ -120,93 +133,126 @@ export function SearchPage() {
   //
   // Короткий запрос тоже не читаем: по одной букве находится вся база, и
   // пользы в таком ответе нет.
+  //
+  // И держим прочитанное до конца поиска: пока запрос зависел от буквы, базу
+  // на каждую отдавал заново кэш Dexie, и текст всех записей собирался снова —
+  // 0,4 с на 3000 дел (процессор, замедленный вчетверо).
+  const searching = q.length >= 2;
   const data = useLiveQuery(async () => {
-    if (q.length < 2) return null;
-    const [tasks, notes, goals, places, learning, energy, expenses, reminders, families] =
-      await Promise.all([
-        db.tasks.toArray(),
-        db.notes.toArray(),
-        db.goals.toArray(),
-        db.placeItems.toArray(),
-        db.learningItems.toArray(),
-        db.energyItems.toArray(),
-        db.expenseItems.toArray(),
-        db.reminderItems.toArray(),
-        db.family.toArray(),
-      ]);
-    // Переписку ищем тем же способом, что и внутри чата: по хвосту истории
-    // и по составному индексу, а не полным чтением таблицы.
-    const chat = (
-      await Promise.all(families.map((f) => searchMessages(f.familyId, query)))
-    ).flat();
-    return { tasks, notes, goals, places, learning, energy, expenses, reminders, chat };
-  }, [q, query]);
+    if (!searching) return null;
+    const [tasks, notes, goals, places, learning, energy, expenses, reminders] = await Promise.all([
+      db.tasks.toArray(),
+      db.notes.toArray(),
+      db.goals.toArray(),
+      db.placeItems.toArray(),
+      db.learningItems.toArray(),
+      db.energyItems.toArray(),
+      db.expenseItems.toArray(),
+      db.reminderItems.toArray(),
+    ]);
+    return { tasks, notes, goals, places, learning, energy, expenses, reminders };
+  }, [searching]);
 
-  const sections = useMemo<SectionResult[]>(() => {
-    if (!q || !data) return [];
+  // Переписку ищем тем же способом, что и внутри чата: по хвосту истории
+  // и по составному индексу, а не полным чтением таблицы.
+  const chat = useLiveQuery(async () => {
+    if (!searching) return [];
+    const families = await db.family.toArray();
+    return (await Promise.all(families.map((f) => searchMessages(f.familyId, query)))).flat();
+  }, [searching, query]);
+
+  const records = useMemo<Section[]>(() => {
+    if (!data) return [];
     const { tasks, notes, goals, places, learning, energy, expenses, reminders } = data;
 
-    const build = (
-      key: string,
-      label: string,
-      icon: LucideIcon,
-      all: Hit[],
-    ): SectionResult => ({ key, label, icon, hits: all, total: all.length });
+    const row = (hit: Hit, text: string) => ({ hit, doc: searchDoc(text) });
 
-    const taskHits: Hit[] = alive(tasks ?? [])
-      .filter((task) => searchText(`${task.title}\n${task.notes}`).includes(q))
-      .map((task) => ({
-        id: task.id,
-        to: '/tasks',
-        title: task.title,
-        done: Boolean(task.completedAt),
-        // Совпало в описании — показываем его кусок; иначе — когда: срок или
-        // день выполнения, по нему задачу и узнают.
-        context:
-          searchText(task.notes ?? '').includes(q)
-            ? task.notes
-            : task.completedAt
+    const taskRows = alive(tasks ?? []).map((task) =>
+      row(
+        {
+          id: task.id,
+          to: '/tasks',
+          title: task.title,
+          done: Boolean(task.completedAt),
+          context: task.notes ?? '',
+          when: () =>
+            task.completedAt
               ? t('Выполнено {date}', { date: formatRu(toKey(new Date(task.completedAt))) })
               : task.dueDate
                 ? t('до {date}', { date: formatRu(task.dueDate) })
                 : '',
-      }));
+        },
+        `${task.title}\n${task.notes}`,
+      ),
+    );
 
-    const noteHits: Hit[] = alive(notes ?? [])
-      .map((n) => ({ note: n, text: htmlToText(n.content) }))
-      .filter(({ note, text }) => searchText(`${note.title}\n${text}`).includes(q))
-      .map(({ note, text }) => ({
-        id: note.id,
-        to: `/notes/${note.id}`,
-        title: note.title || text.split(' ').slice(0, 6).join(' '),
-        context: text,
-      }));
+    const noteRows = alive(notes ?? []).map((note) => {
+      const text = htmlToText(note.content);
+      return row(
+        {
+          id: note.id,
+          to: `/notes/${note.id}`,
+          title: note.title || text.split(' ').slice(0, 6).join(' '),
+          // Название — обычно первая строка текста: повтор закрыл бы собой
+          // второе найденное слово. Длинное в две строки не влезает: найденное в
+          // его конце видно только здесь.
+          context:
+            note.title && note.title.length <= 50 && text.startsWith(`${note.title} `)
+              ? text.slice(note.title.length + 1)
+              : text,
+        },
+        `${note.title}\n${text}`,
+      );
+    });
 
-    const goalHits: Hit[] = alive(goals ?? [])
-      .filter((g) => searchText(`${g.title}\n${g.description}`).includes(q))
-      .map((g) => ({ id: g.id, to: `/goals/${g.id}`, title: g.title, context: g.description }));
+    const goalRows = alive(goals ?? []).map((g) =>
+      row({ id: g.id, to: `/goals/${g.id}`, title: g.title, context: g.description }, `${g.title}\n${g.description}`),
+    );
 
-    const placeHits: Hit[] = alive(places ?? [])
-      .filter((p) => searchText(`${p.title}\n${p.description}\n${p.source}`).includes(q))
-      .map((p) => ({ id: p.id, to: `/more/places#${p.id}`, title: p.title, context: p.description }));
+    const placeRows = alive(places ?? []).map((p) =>
+      row(
+        { id: p.id, to: `/more/places#${p.id}`, title: p.title, context: p.description },
+        `${p.title}\n${p.description}\n${p.source}`,
+      ),
+    );
 
-    const learningHits: Hit[] = alive(learning ?? [])
-      .filter((l) => searchText(`${l.title}\n${l.author}`).includes(q))
-      .map((l) => ({ id: l.id, to: '/more/learning', title: l.title, context: l.author }));
+    const learningRows = alive(learning ?? []).map((l) =>
+      row({ id: l.id, to: '/more/learning', title: l.title, context: l.author }, `${l.title}\n${l.author}`),
+    );
 
-    const energyHits: Hit[] = alive(energy ?? [])
-      .filter((e) => searchText(`${e.title}\n${e.description}`).includes(q))
-      .map((e) => ({ id: e.id, to: '/more/energy', title: e.title, context: e.description }));
+    const energyRows = alive(energy ?? []).map((e) =>
+      row({ id: e.id, to: '/more/energy', title: e.title, context: e.description }, `${e.title}\n${e.description}`),
+    );
 
-    const expenseHits: Hit[] = alive(expenses ?? [])
-      .filter((x) => searchText(`${x.title}\n${x.category}`).includes(q))
-      .map((x) => ({ id: x.id, to: '/more/finance', title: x.title, context: t(x.category) }));
+    const expenseRows = alive(expenses ?? []).map((x) =>
+      row({ id: x.id, to: '/more/finance', title: x.title, context: t(x.category) }, `${x.title}\n${x.category}`),
+    );
+
+    const reminderRows = alive(reminders ?? []).map((r) => row({ id: r.id, to: '/', title: r.text, context: '' }, r.text));
+
+    return [
+      { key: 'tasks', label: t('Задачи'), icon: SECTION_BY_ID.get('tasks')!.icon, rows: taskRows },
+      { key: 'notes', label: t('Заметки'), icon: SECTION_BY_ID.get('notes')!.icon, rows: noteRows },
+      { key: 'goals', label: t('Цели'), icon: SECTION_BY_ID.get('goals')!.icon, rows: goalRows },
+      { key: 'reminders', label: t('Напоминания'), icon: GFaBell, rows: reminderRows },
+      // Сюда встают находки из переписки: их ищет searchMessages.
+      { key: 'family', label: t('Семейный чат'), icon: SECTION_BY_ID.get('family')!.icon, rows: [] },
+      { key: 'places', label: t('Места'), icon: SECTION_BY_ID.get('places')!.icon, rows: placeRows },
+      { key: 'learning', label: t('Обучение'), icon: SECTION_BY_ID.get('learning')!.icon, rows: learningRows },
+      { key: 'energy', label: t('Энергия'), icon: SECTION_BY_ID.get('energy')!.icon, rows: energyRows },
+      { key: 'expenses', label: t('Финансы'), icon: SECTION_BY_ID.get('finance')!.icon, rows: expenseRows },
+    ];
+  }, [data]);
+
+  const sections = useMemo<SectionResult[]>(() => {
+    if (!searching) return [];
 
     // Чат append-only и без другой навигации, кроме скролла, — поиск обязан
     // его видеть. Отбор (удалённые, системные, регистр, «ё») уже сделан
     // searchMessages: он же используется внутри самого чата, и расхождения
-    // между «нашлось в поиске» и «нашлось в чате» быть не должно.
-    const chatHits: Hit[] = data.chat
+    // между «нашлось в поиске» и «нашлось в чате» быть не должно. Поэтому и
+    // похожих у чата нет, пока их не ищет сам чат.
+    const chatHits: Hit[] = (chat ?? [])
       .sort((a, b) => (b.message.seq ?? 0) - (a.message.seq ?? 0))
       .map(({ message: m }) => ({
         id: m.clientMsgId,
@@ -215,27 +261,52 @@ export function SearchPage() {
         context: new Date(m.createdAt).toLocaleDateString('ru-RU'),
       }));
 
-    const reminderHits: Hit[] = alive(reminders ?? [])
-      .filter((r) => searchText(r.text).includes(q))
-      .map((r) => ({ id: r.id, to: '/', title: r.text, context: '' }));
-
-    return [
-      build('tasks', t('Задачи'), SECTION_BY_ID.get('tasks')!.icon, taskHits),
-      build('notes', t('Заметки'), SECTION_BY_ID.get('notes')!.icon, noteHits),
-      build('goals', t('Цели'), SECTION_BY_ID.get('goals')!.icon, goalHits),
-      build('reminders', t('Напоминания'), GFaBell, reminderHits),
-      build('family', t('Семейный чат'), SECTION_BY_ID.get('family')!.icon, chatHits),
-      build('places', t('Места'), SECTION_BY_ID.get('places')!.icon, placeHits),
-      build('learning', t('Обучение'), SECTION_BY_ID.get('learning')!.icon, learningHits),
-      build('energy', t('Энергия'), SECTION_BY_ID.get('energy')!.icon, energyHits),
-      build('expenses', t('Финансы'), SECTION_BY_ID.get('finance')!.icon, expenseHits),
-    ].filter((s) => s.total > 0);
-  }, [q, data]);
+    return records
+      .map(({ rows, ...section }) => {
+        const { exact, similar } = findMatches(rows, (r) => r.doc, q);
+        return {
+          ...section,
+          exact: section.key === 'family' ? chatHits : exact.map((r) => r.hit),
+          similar: similar.map((r) => r.hit),
+        };
+      })
+      .filter((s) => s.exact.length + s.similar.length > 0);
+  }, [searching, q, records, chat]);
 
   const active = sections.some((s) => s.key === filter) ? filter : 'all';
   const shown = active === 'all' ? sections : sections.filter((s) => s.key === active);
-  const totalAll = sections.reduce((n, s) => n + s.total, 0);
-  const chips = [{ key: 'all', label: t('Всё'), total: totalAll }, ...sections];
+  const counted = sections.map((s) => ({ key: s.key, label: s.label, total: s.exact.length + s.similar.length }));
+  const totalAll = counted.reduce((n, s) => n + s.total, 0);
+  const chips = [{ key: 'all', label: t('Всё'), total: totalAll }, ...counted];
+
+  const renderHits = (kind: 'exact' | 'similar') =>
+    shown
+      .filter((s) => s[kind].length > 0)
+      .map((s) => {
+        const all = s[kind];
+        const hits = active === 'all' ? all.slice(0, PER_SECTION) : all;
+        return (
+          <section key={s.key}>
+            <h2 className="mb-2 px-1 lh-section">
+              {s.label} · {all.length}
+            </h2>
+            <div className="card divide-y divide-lh-border">
+              {hits.map((hit) => (
+                <Row key={hit.id} icon={s.icon} hit={hit} q={q} />
+              ))}
+              {all.length > hits.length && (
+                <button
+                  type="button"
+                  onClick={() => setFilter(s.key)}
+                  className="flex h-11 w-full items-center px-4 text-left text-sm text-lh-accent active:bg-lh-surface-2"
+                >
+                  {t('и ещё {n}', { n: all.length - hits.length })}
+                </button>
+              )}
+            </div>
+          </section>
+        );
+      });
 
   return (
     <Screen title={t('Поиск')} backTo="/">
@@ -295,30 +366,9 @@ export function SearchPage() {
         <EmptyState icon={GFaMagnifyingGlass} title={t('Ничего не найдено')} hint={t('Попробуйте другой запрос')} />
       ) : (
         <div className="mt-3 space-y-5">
-          {shown.map((s) => {
-            const hits = active === 'all' ? s.hits.slice(0, PER_SECTION) : s.hits;
-            return (
-              <section key={s.key}>
-                <h2 className="mb-2 px-1 lh-section">
-                  {s.label} · {s.total}
-                </h2>
-                <div className="card divide-y divide-lh-border">
-                  {hits.map((hit) => (
-                    <Row key={hit.id} icon={s.icon} hit={hit} q={q} />
-                  ))}
-                  {s.total > hits.length && (
-                    <button
-                      type="button"
-                      onClick={() => setFilter(s.key)}
-                      className="flex h-11 w-full items-center px-4 text-left text-sm text-lh-accent active:bg-lh-surface-2"
-                    >
-                      {t('и ещё {n}', { n: s.total - hits.length })}
-                    </button>
-                  )}
-                </div>
-              </section>
-            );
-          })}
+          {renderHits('exact')}
+          {shown.some((s) => s.similar.length > 0) && <SimilarHeading />}
+          {renderHits('similar')}
           <p className="px-1 pb-2 text-center text-xs text-lh-text-secondary">
             {t('Ищем в задачах, заметках, целях, напоминаниях, чате, местах, обучении, энергии и финансах')}
           </p>
