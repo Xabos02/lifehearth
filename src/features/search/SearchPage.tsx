@@ -52,9 +52,10 @@ interface Hit {
   to: string;
   title: string;
   context: string;
-  /** Срок или день выполнения: нашлось по названию, а не в описании (context) —
-   *  показываем его, по нему задачу и узнают. */
-  when?: string;
+  /** Срок или день выполнения: название подходит точнее описания (context) —
+   *  показываем его, по нему задачу и узнают. Функция, чтобы писать дату только
+   *  показанным строкам, а не всем задачам базы. */
+  when?: () => string;
   /** Выполненная задача: галочка и зачёркнутый заголовок, как в макете. */
   done?: boolean;
 }
@@ -73,8 +74,8 @@ interface SectionResult extends Omit<Section, 'rows'> {
 }
 
 function Row({ icon: Icon, hit, q }: { icon: LucideIcon; hit: Hit; q: string }) {
-  const found = (text: string) => matchLevel(searchDoc(text), q) > 0;
-  const context = hit.when !== undefined && found(hit.title || '') && !found(hit.context) ? hit.when : hit.context;
+  const level = (text: string) => matchLevel(searchDoc(text || ''), q);
+  const context = hit.when && level(hit.title) > level(hit.context) ? hit.when() : hit.context;
   return (
     <Link to={hit.to} className="flex items-start gap-3 px-4 py-3 active:bg-lh-surface-2">
       <span
@@ -133,8 +134,8 @@ export function SearchPage() {
   // Короткий запрос тоже не читаем: по одной букве находится вся база, и
   // пользы в таком ответе нет.
   //
-  // И читаем один раз за поиск, а не на каждую букву: на 3000 дел каждая
-  // буква стоила телефону почти полсекунды. Дальше ищем по прочитанному.
+  // И читаем один раз за поиск, а не на каждую букву: на 3000 дел это было
+  // 0,4 с на букву (процессор, замедленный вчетверо). Ищем по прочитанному.
   const searching = q.length >= 2;
   const data = useLiveQuery(async () => {
     if (!searching) return null;
@@ -173,11 +174,12 @@ export function SearchPage() {
           title: task.title,
           done: Boolean(task.completedAt),
           context: task.notes ?? '',
-          when: task.completedAt
-            ? t('Выполнено {date}', { date: formatRu(toKey(new Date(task.completedAt))) })
-            : task.dueDate
-              ? t('до {date}', { date: formatRu(task.dueDate) })
-              : '',
+          when: () =>
+            task.completedAt
+              ? t('Выполнено {date}', { date: formatRu(toKey(new Date(task.completedAt))) })
+              : task.dueDate
+                ? t('до {date}', { date: formatRu(task.dueDate) })
+                : '',
         },
         `${task.title}\n${task.notes}`,
       ),
@@ -190,7 +192,9 @@ export function SearchPage() {
           id: note.id,
           to: `/notes/${note.id}`,
           title: note.title || text.split(' ').slice(0, 6).join(' '),
-          context: text,
+          // Название — обычно первая строка текста: повтор закрыл бы собой
+          // второе найденное слово.
+          context: note.title && text.startsWith(`${note.title} `) ? text.slice(note.title.length + 1) : text,
         },
         `${note.title}\n${text}`,
       );

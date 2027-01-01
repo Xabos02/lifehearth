@@ -14,7 +14,8 @@ import { PlaceSheet } from './PlaceSheet';
 import { t } from '../../lib/i18n';
 import { ICON } from '../../components/ui/icons';
 import { APPLE_MAPS_URL } from '../../lib/consent';
-import { findMatches, searchDoc, searchQuery } from '../../lib/searchText';
+import { findMatches, searchDoc, searchQuery, snippet } from '../../lib/searchText';
+import { Highlight } from '../search/Highlight';
 import { SimilarHeading } from '../search/SimilarHeading';
 import {
   GFaArrowUpRightFromSquare,
@@ -128,11 +129,13 @@ function Tags({ tags }: { tags: string[] }) {
 
 /** Карточка места. С фото — обложка с плашкой вида поверх и текст под ней;
  *  без фото — плитка с иконкой вида слева, как в макете. */
-function PlaceCard({ item, onOpen }: { item: PlaceItem; onOpen: () => void }) {
+function PlaceCard({ item, q, onOpen }: { item: PlaceItem; q: string; onOpen: () => void }) {
   const Icon = KIND_ICONS[item.kind];
   const kind = t(KIND_LABELS[item.kind]);
   // Подпись, а не «от …»: имя стоит как набрано, и «от Аня» не склонить.
   const from = item.source ? `${t('От кого')}: ${item.source}` : '';
+  const title = <Highlight text={item.title || ''} q={q} />;
+  const description = item.description && <Highlight text={snippet(item.description, q)} q={q} />;
 
   if (item.photo) {
     return (
@@ -147,12 +150,10 @@ function PlaceCard({ item, onOpen }: { item: PlaceItem; onOpen: () => void }) {
         <div className="flex flex-col gap-3 p-4">
           <div>
             <div className="flex items-start gap-2">
-              <h2 className="min-w-0 flex-1 text-base font-semibold leading-snug">{item.title}</h2>
+              <h2 className="min-w-0 flex-1 text-base font-semibold leading-snug">{title}</h2>
               <StatusBadge item={item} />
             </div>
-            {item.description && (
-              <p className="mt-1 line-clamp-2 text-sm text-lh-text-secondary">{item.description}</p>
-            )}
+            {description && <p className="mt-1 line-clamp-2 text-sm text-lh-text-secondary">{description}</p>}
             {item.location && <p className="mt-1 truncate text-xs text-lh-text-secondary">{item.location}</p>}
           </div>
           <Tags tags={item.tags} />
@@ -180,10 +181,8 @@ function PlaceCard({ item, onOpen }: { item: PlaceItem; onOpen: () => void }) {
             </p>
             <StatusBadge item={item} />
           </div>
-          <h2 className="mt-0.5 text-base font-semibold leading-snug">{item.title}</h2>
-          {item.description && (
-            <p className="mt-1 line-clamp-2 text-xs text-lh-text-secondary">{item.description}</p>
-          )}
+          <h2 className="mt-0.5 text-base font-semibold leading-snug">{title}</h2>
+          {description && <p className="mt-1 line-clamp-2 text-xs text-lh-text-secondary">{description}</p>}
           {/* «От кого» — своей строкой, как на карточке с фото: в одном абзаце
               с описанием line-clamp уносил его за многоточие. */}
           {from && <p className="mt-1 break-words text-xs text-lh-text-secondary">{from}</p>}
@@ -278,7 +277,7 @@ export function PlacesPage() {
           items.map((item) => (
             <Fragment key={item.id}>
               {item === similar[0] && <SimilarHeading />}
-              <PlaceCard item={item} onOpen={() => openEdit(item)} />
+              <PlaceCard item={item} q={q} onOpen={() => openEdit(item)} />
             </Fragment>
           ))
         )}

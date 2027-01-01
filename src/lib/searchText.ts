@@ -18,33 +18,42 @@ export function searchQuery(s: string): string {
 }
 
 const WORD = /[\p{L}\p{N}]+/gu;
-const LETTER_BEFORE = /[\p{L}\p{N}]$/u;
+const LETTER = /[\p{L}\p{N}]/u;
 
-/** Слова запроса. Знаки по краям отбрасываем («интернет,»), но не когда от
- *  слова остались бы одна-две буквы: «c++» — не «c». */
+let split = { q: '', words: [] as string[] };
+
+/** Слова запроса. Помним последний разбор: запрос один на все записи.
+ *
+ *  Составное слово — по частям, как и в тексте («санкт-петербурге»), но не
+ *  числа: «19:30» и «10-15» — одно целое. Знаки по краям и отдельное тире не
+ *  ищем; от коротких отбрасываем только препинания: «c++» — не «c». */
 function queryWords(q: string): string[] {
-  return [
-    ...new Set(
-      q.split(' ').map((raw) => {
-        const word = raw.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, '');
-        return word.length >= 3 ? word : raw;
-      }),
-    ),
-  ];
+  if (split.q === q) return split.words;
+  const words = q
+    .split(' ')
+    .flatMap((raw) => (/\d/.test(raw) ? [raw] : raw.split(/[-,/]/)))
+    .map((raw) => {
+      const word = raw.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, '');
+      return word.length >= 3 ? word : raw.replace(/^[.,:;!?()«»"]+|[.,:;!?()«»"]+$/g, '');
+    })
+    .filter((word) => /[\p{L}\p{N}\p{So}]/u.test(word));
+  // Осталась буква-другая («5.», «- в») — только как набрано: слов на неё полбазы.
+  split = { q, words: words.join('').length > 2 ? [...new Set(words)] : [q] };
+  return split.words;
 }
 
 /** Место слова в тексте, с позиции from. Одна-две буквы — только с начала
  *  слова: «в» и «5» внутри слов есть в каждой второй записи. */
 function indexOfWord(hay: string, word: string, from = 0): number {
   let at = hay.indexOf(word, from);
-  while (at > 0 && word.length < 3 && LETTER_BEFORE.test(hay[at - 1])) at = hay.indexOf(word, at + 1);
+  while (at > 0 && word.length < 3 && LETTER.test(hay[at - 1])) at = hay.indexOf(word, at + 1);
   return at;
 }
 
 // Окончания. Два слова — одно и то же, если после общего начала у обоих
 // остаётся по окончанию.
-// ponytail: без словаря, поэтому «день — дня» и «куплю — купить» разные, а
-// «платье — платить» похожи. Станет мешать — стеммер Snowball.
+// ponytail: без словаря, поэтому «день — дня», «сдал — сдать» и «куплю —
+// купить» разные, а «платье — платить» похожи. Станет мешать — стеммер Snowball.
 const ENDINGS = new Set([
   '',
   ...(
@@ -78,9 +87,9 @@ function sameWord(a: string, b: string): boolean {
     const y = b.slice(at);
     if (x.length > 5 || y.length > 5) return false;
     const ending = (s: string) => ENDINGS.has(s) || (at >= 4 && LONG_ENDINGS.has(s.replace(/с[яь]$/, '')));
-    // Две буквы начала — только у «чай — чая», «май — мая», но не «пой — по».
-    const enough = at >= 3 || (x === 'й' && y) || (y === 'й' && x);
-    if (enough && ending(x) && ending(y)) return true;
+    // После двух букв начала окончание обязано быть у обоих: «Аня — Ане», «чай —
+    // чая», но не «пой — по».
+    if ((at >= 3 || (x && y)) && ending(x) && ending(y)) return true;
     if (isFleeting(x, y) || isFleeting(y, x)) return true;
   }
   return false;
@@ -118,9 +127,9 @@ function similarity(query: string, word: string): number {
   // заметок отпадают, не доходя до разбора.
   const sameStart =
     query[0] === word[0] || query[1] === word[1] || query[1] === word[0] || query[0] === word[1];
-  if (query.length < 5 || !sameStart) return 0;
-  // Окончание снимаем с одной стороны: с обеих «ребёнок» находил бы «решение».
-  return oneTypo(query, word) || oneTypo(query, stem(word)) || oneTypo(stem(query), word) ? 1 : 0;
+  if (query.length < 5 || word.length < 5 || !sameStart) return 0;
+  // Опечатка и другое окончание сразу: «квортира» — «квартиру».
+  return oneTypo(query, word) || oneTypo(stem(query), stem(word)) ? 1 : 0;
 }
 
 /** Запись, готовая к поиску. words — по требованию: почти всем хватает hay. */
@@ -168,7 +177,8 @@ export function findMatches<T>(items: T[], doc: (item: T) => SearchDoc, q: strin
 }
 
 /** Найденные места текста по порядку, без наложений: фраза целиком, иначе
- *  каждое слово запроса, а где его самого нет — похожие. q — searchQuery. */
+ *  каждое слово запроса, а где его самого нет — похожие. Одна-две буквы — только
+ *  отдельным словом: «к врачу» не красит «купить корм». q — searchQuery. */
 export function matchRanges(text: string, q: string): [number, number][] {
   if (!q) return [];
   const hay = searchText(text);
@@ -179,7 +189,10 @@ export function matchRanges(text: string, q: string): [number, number][] {
       let at = indexOfWord(hay, word);
       if (at < 0)
         for (const m of hay.matchAll(WORD)) if (similarity(word, m[0])) found.push([m.index, m.index + m[0].length]);
-      for (; at >= 0; at = indexOfWord(hay, word, at + word.length)) found.push([at, at + word.length]);
+      for (; at >= 0; at = indexOfWord(hay, word, at + word.length)) {
+        const end = at + word.length;
+        if (word.length >= 3 || !LETTER.test(hay[end] ?? '')) found.push([at, end]);
+      }
     }
 
   const merged: [number, number][] = [];

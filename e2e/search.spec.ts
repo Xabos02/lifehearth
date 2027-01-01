@@ -208,7 +208,9 @@ test.describe('написали иначе: порядок слов, оконч�
       // Похожее стоит в базе раньше точного: порядок обязан дать поиск.
       await db.tasks.bulkPut([
         task('a1', 'Цветы', '', '2026-01-15'),
-        task('b1', 'Купить цветок'),
+        task('b1', 'Купить цветок', 'мама любит цветы', '2026-01-16'),
+        // Испорченная дата у чужой записи не мешает искать остальные.
+        { ...task('d1', 'Другое'), completedAt: 'вчера' },
         task('c1', 'Оплатить интернет', `${'слово '.repeat(40)}роутер в коридоре`, '2026-01-15'),
       ] as never[]);
       await db.notes.bulkPut([
@@ -249,6 +251,8 @@ test.describe('написали иначе: порядок слов, оконч�
     await expect(rows.locator('p:first-child')).toHaveText(
       ['Купить цветок', 'Подарок', 'Один цветок', 'Цветы', 'Дача', 'Рынок цветов'],
     );
+    // В описании слово только похоже — под точным названием остаётся срок.
+    await expect(rows.first()).toContainText('до 16 января');
     const top = async (text: string) => (await main.getByText(text, { exact: true }).boundingBox())!.y;
     const y = (await line.boundingBox())!.y;
     expect(await top('Один цветок')).toBeLessThan(y);
@@ -257,6 +261,11 @@ test.describe('написали иначе: порядок слов, оконч�
     await page.getByRole('button', { name: 'Задачи · 2', exact: true }).click();
     await expect(rows.locator('p:first-child')).toHaveText(['Купить цветок', 'Цветы']);
     await expect(line).toBeVisible();
+
+    // Одно слово в названии заметки, другое в конце текста — видны оба.
+    await page.getByRole('button', { name: 'Всё · 6', exact: true }).click();
+    await input.fill('дача цветы');
+    await expect(rows.locator('mark')).toHaveText(['Дача', 'цветы']);
 
     await input.fill('цветок интернет');
     await expect(page.getByText('Ничего не найдено')).toBeVisible();
@@ -281,6 +290,7 @@ test.describe('написали иначе: порядок слов, оконч�
     await page.goto('/more/places');
     await page.getByPlaceholder('Название, город или от кого').fill('цветок');
     await expect(page.getByRole('article')).toHaveText([/Один цветок/, /Рынок цветов/]);
+    await expect(page.getByRole('article').locator('mark')).toHaveText(['цветок', 'цветов']);
     await expect(line).toBeVisible();
   });
 });
