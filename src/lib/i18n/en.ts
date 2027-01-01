@@ -724,8 +724,10 @@ export const EN: Record<string, string> = {
   'Когда выключено, раздел ведёт только календарь — без оценок и диапазонов.':
     'When off, the section just keeps a calendar — no estimates or ranges.',
   'Фертильные дни': 'Fertile days',
-  'Оценка окна зачатия. По календарю она приблизительная — интервал около двух недель, поэтому для предохранения не годится.':
-    "An estimate of the conception window. Based on the calendar it's approximate — a span of about two weeks, so it's not reliable for contraception.",
+  'Оценка окна зачатия по датам. Она приблизительная и для предохранения не подходит, а на гормональной контрацепции, при беременности и после родов неверна.':
+    'An estimate of the conception window based on dates. It is approximate and not suitable for contraception, and it is wrong on hormonal birth control, during pregnancy and after childbirth.',
+  'Считаются по прогнозу: сначала включите «Показывать прогноз».':
+    'Based on the forecast: turn on “Show forecast” first.',
   'Связь с приложением': 'App integration',
   'Задачи по циклу': 'Cycle tasks',
   'Приложение само поставит «{title}» перед ожидаемой менструацией и напомнит о плановом визите к врачу. Не больше {n} задач одновременно.':
@@ -918,11 +920,26 @@ export const EN: Record<string, string> = {
   '{d} число': 'Day {d}',
   'менструация': 'period',
   'ожидается менструация': 'period expected',
-  'вероятны фертильные дни': 'fertile days likely',
+  'вероятнее всего фертильный день': 'most likely a fertile day',
+  'возможно фертильный день': 'possibly a fertile day',
   'есть отметки': 'symptoms logged',
   'мазня': 'spotting',
   'ожидается': 'expected',
-  'фертильные дни': 'fertile days',
+  'вероятнее всего фертильные': 'most likely fertile',
+  'возможно фертильные': 'possibly fertile',
+  'Расчёт по датам, только на текущий цикл. Для предохранения не подходит.':
+    'Calculated from dates, for the current cycle only. Not suitable for contraception.',
+  'Учтено меньше трёх циклов, поэтому самые вероятные дни не выделены.':
+    'Fewer than three cycles counted, so the most likely days are not singled out.',
+  'Фертильные дни не показаны: циклы слишком разной длины.':
+    'Fertile days are not shown: your cycles vary too much in length.',
+  'Чтобы показать фертильные дни, нужен хотя бы один полный цикл, который учитывается.':
+    'Showing fertile days takes at least one full cycle that counts.',
+  'Это начало менструации?': 'Is this the start of your period?',
+  'Если да, с этого дня пойдёт новый цикл. Если нет, день запишется как «Мазня», и счёт не собьётся.':
+    'If yes, a new cycle begins on this day. If not, the day is saved as “Spotting” and the count stays on track.',
+  'Да, началась': 'Yes, it started',
+  'Нет, мазня': 'No, spotting',
   'Отчёт для врача': "Doctor's report",
   '2 цикла': '2 cycles',
   '6 месяцев': '6 months',

@@ -338,6 +338,20 @@ describe('спорт', () => {
     expect(alive(await db.workouts.toArray())).toHaveLength(0);
   });
 
+  // Часы стоят: запись и метка ассистента попали в одну миллисекунду — так
+  // бывает на быстрой машине, и отмена принимала второй вид за правку человека.
+  it('log_workout: три вида записаны в ту же миллисекунду — отмена срабатывает сразу, без вопроса', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      const r = await run('log_workout', { items: [{ type: 'run', minutes: 30 }, { type: 'strength', minutes: 45 }, { type: 'boxing', minutes: 10 }] });
+      await saved(r.actions!);
+      expect(await settleAction('m1', 0, 'undo')).toBe('ok');
+      expect(alive(await db.workouts.toArray())).toEqual([]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   // Поиск 23.12.2026, №5 и №6: дата вперёд и потерянные поля с ответом «ok».
   it('log_workout: дата позже сегодняшней — ошибка, вчера — запись', async () => {
     const day = (by: number) => toKey(new Date(Date.now() + by * 86_400_000));

@@ -980,7 +980,7 @@ export function NotesPage() {
           <button
             disabled={selected.size === 0}
             onClick={() => void deleteSelected()}
-            className="flex flex-1 items-center justify-center gap-2 rounded-lh-btn bg-lh-surface-2 py-3 text-base font-semibold text-danger disabled:opacity-40 active:opacity-80"
+            className="flex flex-1 items-center justify-center gap-2 rounded-lh-btn bg-lh-surface-2 py-3 text-base font-semibold text-danger disabled:opacity-40 light:disabled:text-lh-text-secondary active:opacity-80"
           >
             <GFaTrashCan size={ICON.action} />
             {t('Удалить ({n})', { n: selected.size })}

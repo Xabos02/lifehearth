@@ -9,7 +9,7 @@ type Tone = 'accent' | 'muted' | 'danger' | 'text' | 'frost';
 const TONE: Record<Tone, string> = {
   accent: 'text-lh-accent',
   muted: 'text-lh-text-secondary',
-  danger: 'text-danger',
+  danger: 'text-danger light:active:opacity-80',
   text: 'text-lh-text-primary',
   frost: 'text-frost',
 };

@@ -8,18 +8,18 @@
 // интервал, то есть каждый третий цикл окажется снаружи, а «±2» читается как
 // «точно». Либо называем вероятность словами, либо не показываем интервал.
 
-import type { Cycle, CycleEpisode, LocalDate } from '../../db/cycleTypes';
+import type { Cycle, CycleDayLog, CycleEpisode, LocalDate } from '../../db/cycleTypes';
 import { addDaysKey } from '../dates';
-import { daysBetween, overlapsEpisode, SUSPICIOUS_CYCLE_LENGTH } from './derive';
+import { daysBetween, deriveCycles, overlapsEpisode, SUSPICIOUS_CYCLE_LENGTH, type DeriveInput } from './derive';
 
-/** Длина лютеиновой фазы по умолчанию.
+/** Сколько дней от овуляции до первого дня СЛЕДУЮЩЕЙ менструации.
  *
- *  Источники расходятся: у Flo ≈14, у Clue 13 в прогнозе и 14 в ретро-расчёте,
- *  в учебниках «около 14», а две крупнейшие эмпирические работы (Fehring 2006 и
- *  Bull 2019 на 612 613 овуляторных циклах) дают 12,4. Берём 13 как компромисс.
- *  Смещение относительно 12,4 — примерно полдня, на фоне общей погрешности
- *  оценки овуляции (±10 дней по 95-процентному интервалу) это шум. Важно другое:
- *  константа обязана быть одна и в одном месте. У Clue она разъехалась на две. */
+ *  Это не длина лютеиновой фазы, а на день больше: фаза кончается накануне
+ *  менструации, вычитаем же мы из её первого дня. Bull 2019 (612 613
+ *  овуляторных циклов) даёт фазу 12,4 дня — значит, вычитать надо около 13,4, и
+ *  13 ближе, чем учебниковые 14. Так же считают Apple и, судя по их справке,
+ *  Clue (в прогнозе). Важно другое: константа обязана быть одна и в одном месте.
+ *  У Clue она разъехалась на две. */
 export const LUTEAL_PHASE_DAYS = 13;
 
 /** Разброс длины лютеиновой фазы. Выведен из 95-процентных диапазонов
@@ -358,4 +358,67 @@ export function fertilityMap(
     out.push({ date, probability: norm > 0 ? p / norm : 0 });
   }
   return out;
+}
+
+/** «Вероятнее всего» — шесть дней окна от расчётной овуляции; «возможно» —
+ *  дни вокруг, которые захватывает неопределённость самого расчёта. */
+export type FertileLevel = 'likely' | 'possible';
+
+/** С какой вероятности день называется возможным. При σ прогноза до шести
+ *  циклов это 14 дней, с шести ровных — 10. Ниже порога вероятность не ноль:
+ *  поэтому рядом с календарём всегда стоит «для предохранения не подходит». */
+const POSSIBLE_FROM = 0.2;
+/** Пока циклов меньше, центр окна держится на усреднённых данных, а не на её
+ *  собственных: выделять шесть дней значило бы обещать лишнее. */
+const LIKELY_MIN_CYCLES = 3;
+
+/** Фертильные дни текущего цикла — единственный источник для календаря, полосы
+ *  на карточке и подписей диктору. Было: порог стоял в каждом месте свой (0,05
+ *  и 0,15), и на одном экране выходили 16–22 дня против 12–16.
+ *
+ *  На днях с отмеченной менструацией бледная ступень не нужна: при обычном
+ *  цикле это почти никогда не фертильные дни. Яркую оставляем — у цикла около
+ *  21 дня окно и правда начинается в последние дни менструации. */
+export function fertileDays(
+  prediction: CyclePredictionResult,
+  periodDates: ReadonlySet<LocalDate> = new Set(),
+): Map<LocalDate, FertileLevel> {
+  const out = new Map<LocalDate, FertileLevel>();
+  const ovulation = estimateOvulation(prediction);
+  if (ovulation.centerDate === undefined || prediction.fromCycleStart === undefined) return out;
+  for (const { date, probability } of fertilityMap(ovulation, prediction.fromCycleStart, 60)) {
+    const before = daysBetween(date, ovulation.centerDate);
+    if (prediction.nCyclesUsed >= LIKELY_MIN_CYCLES && before >= 0 && before <= 5) {
+      out.set(date, 'likely');
+    } else if (probability > POSSIBLE_FROM && !periodDates.has(date)) {
+      out.set(date, 'possible');
+    }
+  }
+  return out;
+}
+
+/** Самый короткий промежуток, который без своих данных ещё похож на цикл. */
+const SHORT_CYCLE = 21;
+
+/** Начнёт ли кровотечение в этот день новый цикл намного раньше ожидаемого.
+ *
+ *  Так выглядят скудные выделения в середине цикла: записанные как «Скудно»,
+ *  они закрывали текущий цикл, сбивали счёт дней и прогноз. Отличить их от
+ *  ранней менструации по датам нельзя, поэтому ответ — повод спросить, а не
+ *  решить за человека. Срок считаем по дням до отметки — вперёд история может
+ *  быть уже заполнена, — а «новый ли это цикл» по всей: если за отметкой сразу
+ *  идут отмеченные дни, она продлевает менструацию, а не начинает другую. */
+export function startsCycleEarly(
+  history: Pick<DeriveInput, 'days' | 'overrides' | 'episodes'>,
+  date: LocalDate,
+): boolean {
+  const derive = (days: CycleDayLog[]) => deriveCycles({ ...history, days, today: date, now: '' });
+  const others = history.days.filter((d) => d.date !== date);
+  const mark = { date, bleeding: 'light' } as CycleDayLog;
+  const cycles = derive(others.filter((d) => d.date < date));
+  const current = cycles[cycles.length - 1];
+  const opened = derive([...others, mark]).find((c) => c.startDate === date);
+  if (!current || opened?.periodEndDate !== date) return false;
+  const { lo80 } = predictNextPeriod({ cycles, episodes: history.episodes, today: date });
+  return date < (lo80 ?? addDaysKey(current.startDate, SHORT_CYCLE));
 }

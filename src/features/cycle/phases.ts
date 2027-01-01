@@ -1,6 +1,7 @@
 import { addDaysKey } from '../../lib/dates';
+import type { FertileLevel } from '../../lib/cycle/predict';
 
-export type PhaseKind = 'period' | 'fertile' | 'plain';
+export type PhaseKind = 'period' | FertileLevel | 'plain';
 
 /** Склеивает дни цикла в отрезки одной фазы для полосы на карточке «сейчас».
  *  Если цикл уже длиннее среднего, полоса растягивается до текущего дня —
@@ -17,7 +18,7 @@ export function buildPhases(
   periodLen: number,
   avgPeriodLen: number,
   start: string,
-  fertile: Map<string, number>,
+  fertile: Map<string, FertileLevel>,
   currentDay?: number,
 ): { runs: { kind: PhaseKind; days: number }[]; total: number; marker: number } {
   const day = currentDay ?? 1;
@@ -28,9 +29,7 @@ export function buildPhases(
     const kind: PhaseKind =
       i < periodLen || (ongoing && i < avgPeriodLen)
         ? 'period'
-        : (fertile.get(addDaysKey(start, i)) ?? 0) > 0.15
-          ? 'fertile'
-          : 'plain';
+        : (fertile.get(addDaysKey(start, i)) ?? 'plain');
     const last = runs[runs.length - 1];
     if (last && last.kind === kind) last.days++;
     else runs.push({ kind, days: 1 });
