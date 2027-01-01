@@ -2527,6 +2527,14 @@ export const EN: Record<string, string> = {
   'Новая группа': 'New group',
   'Создаём…': 'Creating…',
   'Чат уже есть': 'Chat already exists',
+  'Чат с именем «{name}» уже есть': 'You already have a chat with “{name}”',
+  'Может, такой чат уже есть?': 'Maybe you already have this chat?',
+  'Если это тот же человек — откройте его чат. Если другой — начните новый.':
+    'If it’s the same person, open their chat. If not, start a new one.',
+  'Человек мог назваться здесь иначе, чем «{name}». Если это он — откройте его чат.':
+    'They may go by a different name here than “{name}”. If it’s them, open their chat.',
+  'То же имя': 'Same name',
+  'Начать новый чат': 'Start a new chat',
   'участники и настройки': 'members and settings',
   'Начать чат': 'Start chat',
   'Показать QR': 'Show QR',

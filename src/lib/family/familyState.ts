@@ -6,14 +6,23 @@ import { db } from '../../db/db';
 import { clearDraft } from './draft';
 import type { FamilyConfig } from '../../db/types';
 
+// Личные чаты, заведённые до 1.82, пометки pair не несут: первый из них
+// считался общей группой — с «Общими задачами» и без «Ждём…». Узнаём их по
+// названию, которое им давало приложение (на обоих языках), и помечаем при
+// чтении — одинаково для списка, экрана чата и нового приглашения.
+const OLD_PAIR_NAMES = ['Личный чат', 'Personal chat'];
+const markPair = (c: FamilyConfig): FamilyConfig =>
+  !c.pair && OLD_PAIR_NAMES.includes(c.familyName) ? { ...c, pair: true } : c;
+
 export async function getFamilyConfig(familyId: string): Promise<FamilyConfig | undefined> {
-  return db.family.get(familyId);
+  const c = await db.family.get(familyId);
+  return c && markPair(c);
 }
 
 /** Все семейные группы пользователя. Порядок — по sortOrder (перестановка в
  *  «Управлении группами»), у кого его нет — в хвост по joinedAt. */
 export async function listFamilyConfigs(): Promise<FamilyConfig[]> {
-  const all = await db.family.toArray();
+  const all = (await db.family.toArray()).map(markPair);
   const so = (c: FamilyConfig) => c.sortOrder ?? Number.MAX_SAFE_INTEGER;
   return all.sort((a, b) => so(a) - so(b) || a.joinedAt.localeCompare(b.joinedAt));
 }

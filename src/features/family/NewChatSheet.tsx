@@ -1,13 +1,14 @@
 import { useState, type ReactNode } from 'react';
 import type { FamilyConfig, FamilyMember } from '../../db/types';
 import { Sheet } from '../../components/ui/Sheet';
+import { Button } from '../../components/ui/Button';
 import { GFaChevronRight, GFaUsers, GFaUserPlus, GFaQrcode } from '../../components/ui/glyphs';
 import { ICON } from '../../components/ui/icons';
 import { useToast } from '../../components/ui/toastContext';
 import { createFamily } from '../../lib/family/familyLifecycle';
 import { t } from '../../lib/i18n';
 import { CreateFamilySheet, JoinFamilySheet, NewPairSheet } from './FamilyOnboarding';
-import { MemberAvatar } from './MemberAvatar';
+import { GroupAvatar, MemberAvatar } from './MemberAvatar';
 import { awaitingPartner, isAlive, partnerOf, pendingPartners, rememberPending } from './chats';
 
 const norm = (s: string) => s.trim().toLocaleLowerCase();
@@ -24,6 +25,10 @@ const norm = (s: string) => s.trim().toLocaleLowerCase();
  * Позвать можно и того, кого нет ни в одной вашей группе («Пригласить по QR»),
  * и любого из ваших групп одним нажатием. QR в обоих случаях показывает уже
  * экран чата (onOpenChat с invite): закрыли — вы в переписке.
+ *
+ * Общей личности между чатами нет, поэтому «это тот же человек» приложение
+ * знает только по имени, а имя в каждом чате своё. Перед созданием показываем
+ * уже начатые личные чаты и спрашиваем: иначе с одним человеком их выходило два.
  */
 export function NewChatSheet({
   open,
@@ -44,6 +49,7 @@ export function NewChatSheet({
   const toast = useToast();
   const [mode, setMode] = useState<null | 'create' | 'pair' | 'join'>(null);
   const [busy, setBusy] = useState<string | null>(null);
+  const [ask, setAsk] = useState<{ name: string; create: () => void } | null>(null);
 
   // Люди из общих групп, кроме меня. Один человек в разных группах — разные
   // memberId: общей личности между группами нет (memberId рождается при
@@ -57,19 +63,30 @@ export function NewChatSheet({
   const sameName = new Map<string, number>();
   for (const { member } of people) sameName.set(norm(member.displayName), (sameName.get(norm(member.displayName)) ?? 0) + 1);
 
-  // Уже есть ли чат с человеком: у пары — по имени собеседника, у ожидающей —
-  // по имени того, кого позвали. Только при единственном таком имени: иначе
-  // не угадать, с кем из двоих этот чат.
+  // Начатые личные чаты: у пары имя собеседника, у ожидающей — того, кого
+  // позвали. Удалённые и те, откуда меня исключили, не в счёт: там не напишешь.
+  // waiting — ещё не входил; собеседник вышел — partner пуст, но и не waiting.
   const pending = pendingPartners();
-  const chatWith = (name: string) => {
-    if (sameName.get(norm(name)) !== 1) return undefined;
-    for (const p of pairs) {
-      const partner = partnerOf(p, members);
-      const who = partner?.displayName ?? pending[p.familyId];
-      if (who && norm(who) === norm(name)) return { id: p.familyId, waiting: !partner };
-    }
-    return undefined;
-  };
+  const started = pairs.flatMap((p) => {
+    const partner = partnerOf(p, members);
+    const name = partner?.displayName ?? pending[p.familyId];
+    const waiting = awaitingPartner(p, members);
+    if (p.removedAt || p.groupDeletedAt || (!name && !waiting)) return [];
+    return [{ id: p.familyId, partner, name: name ?? p.familyName, waiting }];
+  });
+  // Уже есть ли чат с человеком из группы. Только при единственном таком
+  // имени: иначе не угадать, с кем из двоих этот чат.
+  const chatWith = (name: string) =>
+    sameName.get(norm(name)) === 1 ? started.find((s) => norm(s.name) === norm(name)) : undefined;
+
+  /** Новый личный чат — только после вопроса, если уже есть из чего выбирать. */
+  function beforeCreate(name: string, create: () => void) {
+    if (started.length === 0) return create();
+    (document.activeElement as HTMLElement | null)?.blur(); // клавиатура закрыла бы список
+    setAsk({ name, create });
+  }
+  const same = (s: { name: string }) => ask !== null && norm(s.name) === norm(ask.name);
+  const namesake = started.some(same);
 
   // Своё имя — то, под которым меня знают в общей группе: вводить его на
   // каждую пару заново незачем.
@@ -113,7 +130,7 @@ export function NewChatSheet({
                 icon={<MemberAvatar member={member} className="size-10 text-base" />}
                 title={member.displayName}
                 hint={
-                  chat?.waiting
+                  chat && !chat.partner
                     ? t('Ждём, пока войдёт по приглашению')
                     : chat
                       ? t('Чат уже есть')
@@ -123,9 +140,11 @@ export function NewChatSheet({
                 }
                 disabled={busy !== null}
                 // Ожидающей паре — то же приглашение заново, а не вторая пара.
-                onClick={() => (chat ? onOpenChat(chat.id, chat.waiting) : void start(member, source))}
+                onClick={() =>
+                  chat ? onOpenChat(chat.id, !chat.partner) : beforeCreate(member.displayName, () => void start(member, source))
+                }
                 end={
-                  chat && !chat.waiting ? (
+                  chat?.partner ? (
                     <GFaChevronRight size={ICON.inline} className="shrink-0 text-lh-text-secondary" />
                   ) : (
                     <span className="shrink-0 font-semibold text-lh-accent">
@@ -172,7 +191,12 @@ export function NewChatSheet({
         open={open && mode === 'pair'}
         onClose={() => setMode(null)}
         myName={selfName(groups[0] ?? pairs[0])}
-        waitingWith={(name) => pairs.find((p) => awaitingPartner(p, members) && norm(pending[p.familyId] ?? '') === norm(name))?.familyId}
+        // Позвали снова того, кого ещё ждём, — то же приглашение, без вопроса.
+        beforeCreate={(name, create) => {
+          const again = started.find((s) => s.waiting && norm(s.name) === norm(name));
+          if (again) onOpenChat(again.id, true);
+          else beforeCreate(name, create);
+        }}
         onReady={(id) => {
           setMode(null);
           onOpenChat(id, true);
@@ -186,6 +210,44 @@ export function NewChatSheet({
           onOpenChat(id);
         }}
       />
+
+      <Sheet
+        open={open && ask !== null}
+        onClose={() => setAsk(null)}
+        title={namesake ? t('Чат с именем «{name}» уже есть', { name: ask?.name ?? '' }) : t('Может, такой чат уже есть?')}
+        footer={
+          <Button
+            variant={namesake ? 'secondary' : 'primary'}
+            className="w-full"
+            onClick={() => {
+              setAsk(null);
+              ask?.create();
+            }}
+          >
+            {t('Начать новый чат')}
+          </Button>
+        }
+      >
+        <p className="mb-2 text-sm leading-normal text-lh-text-secondary">
+          {namesake
+            ? t('Если это тот же человек — откройте его чат. Если другой — начните новый.')
+            : t('Человек мог назваться здесь иначе, чем «{name}». Если это он — откройте его чат.', { name: ask?.name ?? '' })}
+        </p>
+        <ul className="pb-2">
+          {/* Одноимённый — первым; остальные в том же порядке, что в списке чатов. */}
+          {[...started].sort((a, b) => Number(same(b)) - Number(same(a))).map((s) => (
+            <li key={s.id}>
+              <Row
+                icon={s.partner ? <MemberAvatar member={s.partner} className="size-10 text-base" /> : <GroupAvatar className="size-10" glyph={ICON.base} />}
+                title={s.name}
+                hint={s.waiting ? t('Ждём, пока войдёт по приглашению') : same(s) ? t('То же имя') : undefined}
+                onClick={() => onOpenChat(s.id, !s.partner)}
+                end={<GFaChevronRight size={ICON.inline} className="shrink-0 text-lh-text-secondary" />}
+              />
+            </li>
+          ))}
+        </ul>
+      </Sheet>
     </>
   );
 }

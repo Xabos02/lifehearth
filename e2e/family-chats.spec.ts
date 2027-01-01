@@ -169,6 +169,9 @@ test('«Новый личный чат»: есть — открыть, нет �
   await expect(page.getByRole('heading', { name: 'Новый чат' })).toBeVisible();
 
   await page.getByRole('button', { name: /Папа.*Начать чат/ }).click();
+  // Личные чаты уже есть — сначала вопрос, не с Папой ли один из них
+  // (family-second-chat.spec). Не с ним — новый.
+  await page.getByRole('button', { name: 'Начать новый чат' }).click();
   // Пара создана — человеку остаётся войти по QR и кодовому слову. Название
   // нейтральное: оно открыто лежит в коде приглашения.
   await expect(page.getByRole('heading', { name: 'Пригласить в личный чат' })).toBeVisible();
@@ -206,6 +209,7 @@ test('«Пригласить по QR»: имя — и сразу QR поверх
   await expect(go).toBeDisabled();
   await page.getByPlaceholder('Например, Мама').fill('Петя');
   await go.click();
+  await page.getByRole('button', { name: 'Начать новый чат' }).click();
 
   await expect(page.getByRole('heading', { name: 'Пригласить в личный чат' })).toBeVisible();
   await expect(page.getByAltText('QR-код приглашения')).toBeVisible();

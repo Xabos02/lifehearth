@@ -1203,7 +1203,7 @@ describe('фото тяжёлой заметки — кусками', () => {
     onPush = null;
     expect((await shown(b, id)).text).toHaveLength(24);
     expect(await note(b, id)).toEqual(await note(a, id));
-  });
+  }, 30_000); // десяток синков подряд: под нагрузкой не укладывался в 5 с
 
   it('карточку убрали на прежней версии — фото в тексте остаётся; ссылку потеряли — фото карточкой', async () => {
     const id = await make(a, heavy(4));

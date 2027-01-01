@@ -208,7 +208,7 @@ export function ChatList({ configs }: { configs: FamilyConfig[] }) {
         open={newOpen}
         onClose={() => setNewOpen(false)}
         groups={groups}
-        pairs={pairs}
+        pairs={personal}
         members={members}
         onOpenChat={(id, invite) => {
           setNewOpen(false);

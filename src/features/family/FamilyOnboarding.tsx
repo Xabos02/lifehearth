@@ -106,7 +106,7 @@ export function NewPairSheet({
   open,
   onClose,
   myName,
-  waitingWith,
+  beforeCreate = (_name, create) => create(),
   onReady,
 }: {
   open: boolean;
@@ -114,8 +114,9 @@ export function NewPairSheet({
   /** Своё имя из общей группы — подставляем, но даём поправить: в семье вы
    *  «Папа», а коллеге, которого зовёте, нужно настоящее имя. */
   myName?: string;
-  /** Уже ждём собеседника с таким именем — его чат, а не второй такой же. */
-  waitingWith?: (name: string) => string | undefined;
+  /** Личные чаты уже есть: сначала вопрос, не с этим ли человеком один из них.
+   *  create — завести новый. */
+  beforeCreate?: (name: string, create: () => void) => void;
   onReady: (familyId: string) => void;
 }) {
   const toast = useToast();
@@ -128,13 +129,6 @@ export function NewPairSheet({
   const self = name.trim();
 
   async function create() {
-    if (!partner.trim() || !self || busy) return;
-    const again = waitingWith?.(partner.trim());
-    if (again) {
-      setPartner('');
-      onReady(again);
-      return;
-    }
     setBusy(true);
     try {
       const id = await createFamily(t('Личный чат'), self, { pair: true });
@@ -164,7 +158,7 @@ export function NewPairSheet({
             placeholder={t('Например, Влад')}
           />
         </Field>
-        <Button className="w-full" disabled={!partner.trim() || !self || busy} onClick={() => void create()}>
+        <Button className="w-full" disabled={!partner.trim() || !self || busy} onClick={() => beforeCreate(partner.trim(), () => void create())}>
           {busy ? t('Создаём…') : t('Показать QR')}
         </Button>
       </div>

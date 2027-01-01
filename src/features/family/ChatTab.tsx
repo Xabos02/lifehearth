@@ -886,6 +886,7 @@ export function ChatTab({ familyId, onNewTask }: { familyId: string; onNewTask: 
   const [highlightId, setHighlightId] = useState<string | null>(null);
   const [showJump, setShowJump] = useState(false);
   const [atBottom, setAtBottom] = useState(true);
+  const wasAtBottom = useRef(true); // то же для докрутки: ей нужно значение, а не перерисовка
   const [viewImage, setViewImage] = useState<string | null>(null);
   const [reads, setReadsState] = useState<Record<string, number>>({});
   useEffect(() => subscribeReads(familyId, setReadsState), [familyId]);
@@ -1015,9 +1016,12 @@ export function ChatTab({ familyId, onNewTask }: { familyId: string; onNewTask: 
   // scrollIntoView — тот прокручивает ВСЕХ предков, что в паре вложенных
   // overflow-контейнеров устраивало «войну скроллов» (заморозка на iOS).
   const didInitialScroll = useRef(false);
+  // По последнему сообщению, а не по числу: в переписке длиннее окна ленты
+  // новое вытесняет самое старое, и число не меняется.
+  const lastId = list.at(-1)?.clientMsgId;
   useEffect(() => {
     const el = scrollRef.current;
-    if (!el || list.length === 0) return;
+    if (!el || !lastId) return;
     // Первый показ ленты. Если есть непрочитанное — встаём на границу, чтобы
     // читать с того места, где остановились, а не отлистывать назад вручную.
     // Метку ставим чуть выше верхнего края, иначе она упирается в шапку.
@@ -1027,16 +1031,19 @@ export function ChatTab({ familyId, onNewTask }: { familyId: string; onNewTask: 
         ? el.querySelector<HTMLElement>(`[data-msg-id="${CSS.escape(firstUnreadId)}"]`)
         : null;
       el.scrollTop = mark ? Math.max(0, mark.offsetTop - el.offsetTop - 56) : el.scrollHeight;
+      // Граница на самом верху — прокрутки нет, и события о ней тоже.
+      wasAtBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < NEAR_BOTTOM;
       return;
     }
-    // Дальше — доскролл к низу при новом сообщении, только если уже у низа.
-    const nearBottom = el.scrollHeight - el.scrollTop - el.clientHeight < NEAR_BOTTOM;
-    if (nearBottom) {
+    // Дальше — доскролл к низу при новом сообщении, только если человек был у
+    // низа ДО него: мерить сейчас поздно, высокое сообщение само отодвинуло низ.
+    if (wasAtBottom.current) {
       requestAnimationFrame(() => {
         el.scrollTop = el.scrollHeight;
+        feedBox.current = readFeedBox(el);
       });
     }
-  }, [list.length, firstUnreadId]);
+  }, [lastId, firstUnreadId]);
 
   // Лента сменила высоту. Человек у самого низа — последнее сообщение остаётся
   // над полем ввода; листает — читаемое место стоит на экране: сдвигаем на
@@ -1410,7 +1417,8 @@ export function ChatTab({ familyId, onNewTask }: { familyId: string; onNewTask: 
             const el = e.currentTarget;
             const below = el.scrollHeight - el.scrollTop - el.clientHeight;
             setShowJump(below > 320);
-            setAtBottom(below < NEAR_BOTTOM);
+            wasAtBottom.current = below < NEAR_BOTTOM;
+            setAtBottom(wasAtBottom.current);
             // Дошли до верха окна — доливаем предыдущую страницу переписки.
             // Высоту запоминаем ДО дорисовки: восстановлением позиции займётся
             // слой ниже, уже после того как новые сообщения окажутся в разметке.

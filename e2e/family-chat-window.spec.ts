@@ -115,3 +115,56 @@ test('подъём уходит глубже предела чтения из б
     )
     .toBe(true);
 });
+
+// Окно ленты — 60 последних: пришло новое — ушло самое старое, и длина списка
+// не меняется. Докрутка к низу следила за длиной и в такой переписке молчала:
+// низ высокого сообщения оставался под полем ввода.
+for (const count of [20, 300]) {
+  for (const own of [true, false]) {
+    test(`высокое новое сообщение видно до конца: в переписке ${count}, ${own ? 'своё' : 'чужое'}`, async ({ page }) => {
+      await openApp(page, '/more/family', { seenHints: ['chat-gestures'] });
+      await seedChat(page, count);
+      await expect(page.getByText(`Сообщение ${count - 1}`)).toBeVisible();
+      const lane = page.locator('[class*="overscroll-contain"]').first();
+      const below = () => lane.evaluate((el) => Math.round(el.scrollHeight - el.scrollTop - el.clientHeight));
+      await expect.poll(below).toBeLessThanOrEqual(1);
+      await page.evaluate(
+        async ({ count, own }) => {
+          const { db } = await import('/src/db/db.ts');
+          await db.familyMessages.put({
+            clientMsgId: 'tall', familyId: 'f1', seq: count + 1, senderMemberId: own ? 'me' : 'p1',
+            text: Array.from({ length: 9 }, (_, i) => `строка ${i + 1}`).join('\n'),
+            createdAt: new Date().toISOString(), deliveryState: 'sent',
+          } as never);
+        },
+        { count, own },
+      );
+      await expect(page.getByText(/строка 9/)).toBeVisible();
+      await expect.poll(below).toBeLessThanOrEqual(1);
+    });
+  }
+}
+
+test('листаешь старое — новое сообщение ленту не двигает', async ({ page }) => {
+  await openApp(page, '/more/family', { seenHints: ['chat-gestures'] });
+  await seedChat(page, 300);
+  await expect(page.getByText('Сообщение 299')).toBeVisible();
+  const lane = page.locator('[class*="overscroll-contain"]').first();
+  await lane.evaluate((el) => {
+    el.scrollTop = el.scrollHeight - el.clientHeight - 900;
+  });
+  const seen = page.getByText('Сообщение 280', { exact: true });
+  const y = async () => Math.round((await seen.boundingBox())!.y);
+  await page.waitForTimeout(300); // кадр на событие прокрутки: лента должна узнать, что низ ушёл
+  const was = await y();
+  await page.evaluate(async () => {
+    const { db } = await import('/src/db/db.ts');
+    await db.familyMessages.put({
+      clientMsgId: 'tall', familyId: 'f1', seq: 301, senderMemberId: 'p1', text: 'новое\n'.repeat(9),
+      createdAt: new Date().toISOString(), deliveryState: 'sent',
+    } as never);
+  });
+  await expect(page.getByText(/^новое/)).toHaveCount(1);
+  await page.waitForTimeout(300);
+  expect(Math.abs((await y()) - was)).toBeLessThanOrEqual(1);
+});

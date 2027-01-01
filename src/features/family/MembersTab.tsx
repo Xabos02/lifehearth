@@ -40,7 +40,7 @@ import { t, tPlur } from '../../lib/i18n';
 import { ICON } from '../../components/ui/icons';
 import { HIT_SLOP_44 } from '../../components/ui/hitSlop';
 import { GroupAvatar, MemberAvatar } from './MemberAvatar';
-import { chatPath, isAlive, ownerLeaveNote, pendingPartners } from './chats';
+import { chatPath, isAlive, ownerLeaveNote, startedPersonal } from './chats';
 import { confirmAction } from '../../components/ui/confirmStore';
 import { SECTION_BY_ID } from '../../lib/sections';
 
@@ -394,7 +394,7 @@ export function MembersTab({
           {/* У чата, заведённого личным, название («Личный чат») не видно никому:
               он под именем собеседника, переименование ничего бы не изменило.
               Обычная группа на двоих — другое дело: её название видит второй. */}
-          {!(personal && (config?.pair || pendingPartners()[familyId])) && (
+          {!(personal && config && startedPersonal(config)) && (
             <ActionRow icon={GFaPen} label={t('Переименовать группу')} onClick={() => setRenaming(true)} />
           )}
           {/* Разбор последнего сорвавшегося звонка: сюда и приходят, когда «не дозвонился». */}

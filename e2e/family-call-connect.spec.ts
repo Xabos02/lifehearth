@@ -401,6 +401,9 @@ test.describe('звонок между двумя телефонами', () => {
       (callManager as unknown as { pc: RTCPeerConnection }).pc.close();
     });
     await expect.poll(async () => (await snapshot(vlad)).reconnecting, { timeout: 30_000 }).toBe(true);
+    // И Влад это видит: слова вместо бегущего времени разговора.
+    await expect(vlad.getByText('Восстанавливаю связь…')).toBeVisible();
+    await expect(vlad.getByText(/^\d+:\d{2}$/)).toHaveCount(0);
     await vlad.clock.fastForward(41_000);
 
     await expect.poll(async () => (await snapshot(vlad)).endReason).toBe('Связь не восстановилась');

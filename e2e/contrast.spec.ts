@@ -361,6 +361,12 @@ test('семья: список чатов, карточка личного ча�
   await page.getByRole('button', { name: /Пригласить по QR/ }).click();
   await expect(page.getByRole('heading', { name: 'Новый личный чат' })).toBeVisible();
   bad.push(...(await scanThemes(page, 'новый личный чат')));
+  await page.getByPlaceholder('Например, Мама').fill('Мама');
+  await page.getByRole('button', { name: 'Показать QR' }).click();
+  await expect(page.getByRole('heading', { name: 'Чат с именем «Мама» уже есть' })).toBeVisible();
+  bad.push(...(await scanThemes(page, 'чат уже есть')));
+  await page.getByRole('button', { name: 'Закрыть' }).last().click();
+  await expect(page.getByRole('heading', { name: 'Чат с именем «Мама» уже есть' })).toBeHidden();
   await page.getByRole('button', { name: 'Закрыть' }).click();
   await expect(page.getByRole('heading', { name: 'Новый личный чат' })).toBeHidden();
 

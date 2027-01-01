@@ -53,6 +53,14 @@ function statusText(snap: CallSnapshot): string {
   }
 }
 
+/** Строка под именем: идёт разговор — его время; связь пропала — так и
+ *  говорим, а не считаем секунды дальше. Одна на экран и свёрнутую плашку. */
+function statusLine(snap: CallSnapshot, now: number): string {
+  return snap.status === 'active' && snap.startedAt && !snap.reconnecting
+    ? fmtElapsed(now - snap.startedAt)
+    : statusText(snap);
+}
+
 export function CallOverlay({ snap, onMinimize }: { snap: CallSnapshot; onMinimize?: () => void }) {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
@@ -163,13 +171,11 @@ export function CallOverlay({ snap, onMinimize }: { snap: CallSnapshot; onMinimi
           <p className="text-3xl font-light tracking-tight">{snap.peerName || t('Участник')}</p>
           <p
             className={`mt-2 flex items-center justify-center gap-2 text-base tabular-nums ${
-              snap.status === 'active' ? 'text-success' : 'text-lh-text-secondary'
+              active && !snap.reconnecting ? 'text-success' : 'text-lh-text-secondary'
             }`}
           >
-            {snap.status === 'active' && <span aria-hidden className="size-2 rounded-full bg-success" />}
-            {snap.status === 'active' && snap.startedAt
-              ? fmtElapsed(now - snap.startedAt)
-              : statusText(snap)}
+            {active && !snap.reconnecting && <span aria-hidden className="size-2 rounded-full bg-success" />}
+            {statusLine(snap, now)}
           </p>
         </div>
       </div>
@@ -239,7 +245,7 @@ export function CallOverlay({ snap, onMinimize }: { snap: CallSnapshot; onMinimi
     {locked && earpiece && (
       <CallGuard
         peerName={snap.peerName || t('Участник')}
-        elapsed={snap.startedAt ? fmtElapsed(now - snap.startedAt) : '0:00'}
+        status={snap.reconnecting ? statusText(snap) : `${t('На связи')} · ${fmtElapsed(now - (snap.startedAt ?? now))}`}
         onUnlock={unlock}
       />
     )}
@@ -360,14 +366,13 @@ export function MinimizedCallBar({ snap, onExpand }: { snap: CallSnapshot; onExp
         // остальных удержаний. w-max: у края хода (left: 100%) ширина иначе
         // сжалась бы до нуля. Сдвиг — свойством translate: transform занят
         // сжатием удержания.
-        className={`pointer-events-auto absolute flex w-max touch-none select-none [-webkit-touch-callout:none] items-center gap-2 rounded-full bg-success-fill px-3 py-2 text-on-light shadow-lg active:opacity-90 ${HIT_SLOP_44_POSITIONED}`}
+        className={`pointer-events-auto absolute flex w-max max-w-full touch-none select-none [-webkit-touch-callout:none] items-center gap-2 rounded-full bg-success-fill px-3 py-2 text-on-light shadow-lg active:opacity-90 ${HIT_SLOP_44_POSITIONED}`}
         style={{ left: `${pos.x * 100}%`, top: `${pos.y * 100}%`, translate: `${-pos.x * 100}% ${-pos.y * 100}%` }}
       >
-        <Phone size={ICON.inline} className="animate-pulse" />
+        <Phone size={ICON.inline} className="shrink-0 animate-pulse" />
         <span className="max-w-[7rem] truncate text-xs font-semibold">{snap.peerName || t('Участник')}</span>
-        <span className="text-xs tabular-nums opacity-90">
-          {snap.status === 'active' && snap.startedAt ? fmtElapsed(now - snap.startedAt) : statusText(snap)}
-        </span>
+        {/* Имя уступает место: «Восстанавливаю связь…» на экране 320 с ним целиком не встаёт. */}
+        <span className="shrink-0 text-xs tabular-nums opacity-90">{statusLine(snap, now)}</span>
       </button>
     </div>
   );
