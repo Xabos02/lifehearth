@@ -877,6 +877,10 @@ test('список чатов семьи и «Новый чат»: не мень
   await page.locator('[class*="overscroll-contain"]').evaluate((el) => (el.scrollTop = 0));
   await expect(page.getByRole('button', { name: 'К последним сообщениям' })).toBeVisible();
   await check('лента с цитатой');
+  // Полоса задач: раскрытая лежит поверх ленты, поэтому меряется сама.
+  await page.getByTestId('task-strip').locator('[aria-expanded]').click();
+  await expect(page.getByTestId('task-strip').getByRole('listitem')).toHaveCount(3);
+  await check('полоса задач', '[data-testid="task-strip"]');
   expect(bad, `мелких зон и перекрытий: ${bad.length}`).toEqual([]);
 });
 
