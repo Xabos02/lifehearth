@@ -8,8 +8,8 @@ import { useDayRollover } from '../../hooks/useDayRollover';
 import { db } from '../../db/db';
 import { remove, restore, update } from '../../db/repo';
 import { cancelReminder, scheduleReminder } from '../../lib/push';
-import { addDaysKey, formatDueDate, formatRu, toKey, todayKey } from '../../lib/dates';
-import { addMinutesToTime, formatDueRange } from '../../lib/taskDates';
+import { dayInPhrase, formatDueDate, formatRu, toKey, todayKey } from '../../lib/dates';
+import { addMinutesToTime, formatDueRange, toTomorrow } from '../../lib/taskDates';
 import { describeRecurrence, nextOccurrence } from '../../lib/recurrence';
 import { getLang, t, tPlur } from '../../lib/i18n';
 import { isSleeping, launchTasks, skipTask, toggleTask } from './taskActions';
@@ -35,15 +35,12 @@ const PRIORITY_BAR: Record<number, string> = {
 
 /** «сегодня» / «вчера» / «20 октября» — день отметки в середине фразы. */
 function doneOn(iso: string): string {
-  return midPhraseDay(toKey(new Date(iso)));
+  return dayInPhrase(toKey(new Date(iso)));
 }
 
-/** «Сегодня»/«Завтра»/«Вчера» приходят с заглавной — в середине фразы строчная.
- *  short — «14 дек.» для узкой строки меты (макет 02: «Повторится 14 дек.»). */
-function midPhraseDay(key: string, short = false): string {
-  const d = formatDueDate(key);
-  if (d !== formatRu(key)) return d.toLowerCase();
-  if (!short) return d;
+/** «завтра» / «14 дек.» — для узкой строки меты (макет 02: «Повторится 14 дек.»). */
+function shortDay(key: string): string {
+  if (formatDueDate(key) !== formatRu(key)) return dayInPhrase(key);
   // Год — когда он другой: «Завтра · Повторится 14 дек.» читалось как тот же день.
   const year = key.slice(0, 4) === todayKey().slice(0, 4) ? '' : getLang() === 'ru' ? ' yyyy' : ', yyyy';
   return formatRu(key, (getLang() === 'ru' ? 'd MMM' : 'MMM d') + year);
@@ -180,25 +177,18 @@ export const TaskItem = memo(function TaskItem({
     setDx(0);
     const next = await toggleTask(task);
     if (!done && task.recurrence?.type === 'manual') toast(t('Сделано · запустите снова, когда пора'));
-    // «Завтра» и «Сегодня» приходят с заглавной — в середине фразы строчная.
-    if (next) {
-      const d = formatDueDate(next);
-      toast(t('Повторится {date}', { date: d === formatRu(next) ? d : d.toLowerCase() }));
-    }
+    if (next) toast(t('Повторится {date}', { date: dayInPhrase(next) }));
   };
 
   const handleTomorrow = () => {
     setDx(0);
-    const dueDate = addDaysKey(todayKey(), 1);
-    // Начало окна не может оказаться позже нового дедлайна: окно из будущего
-    // схлопывается в завтрашний день.
-    const startDate = task.startDate && task.startDate > dueDate ? dueDate : (task.startDate ?? null);
-    void update(db.tasks, task.id, { dueDate, startDate });
+    const dates = toTomorrow(task);
+    void update(db.tasks, task.id, dates);
     // Переносим и пуш-напоминание (иначе оно осталось бы на сегодня, а завтра
     // не сработало бы). scheduleReminder сам снимет пуш, если времени нет.
     // Отмеченной — никакого: спящая ручная задача стоит в живом списке, и
     // свайп по ней иначе ставил бы пуш о сделанном.
-    if (!done) void scheduleReminder({ ...task, dueDate });
+    if (!done) void scheduleReminder({ ...task, ...dates });
     toast(t('Перенесено на завтра'));
   };
 
@@ -351,7 +341,7 @@ export const TaskItem = memo(function TaskItem({
     meta.push(
       overdue ? (
         <span className="text-warning">
-          {t('Просрочено')} · {task.startDate ? when : midPhraseDay(task.dueDate)}
+          {t('Просрочено')} · {task.startDate ? when : dayInPhrase(task.dueDate)}
           {time}
         </span>
       ) : inDay && !task.startDate ? (
@@ -381,7 +371,7 @@ export const TaskItem = memo(function TaskItem({
           {describeRecurrence(task.recurrence)}
         </span>
       ) : (
-        <span>{t('Повторится {date}', { date: midPhraseDay(nextOccurrence(task.recurrence, task.dueDate), true) })}</span>
+        <span>{t('Повторится {date}', { date: shortDay(nextOccurrence(task.recurrence, task.dueDate)) })}</span>
       ),
     );
   if (showProject && project) meta.push(<span className="truncate">{project.name}</span>);
