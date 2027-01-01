@@ -10,21 +10,11 @@ import type { BleedingLevel, Severity, SymptomEntry } from '../../db/cycleTypes'
 import { addCustomSymptom, deleteDay, putDay } from '../../lib/cycle/cycleRepo';
 import { findSymptom, SYMPTOM_GROUP_LABELS, SYMPTOM_LABEL_MAX, symptomLabel } from '../../lib/cycle/symptoms';
 import { formatRu } from '../../lib/dates';
+import { LEVELS } from './levels';
 import { t } from '../../lib/i18n';
 import { ICON } from '../../components/ui/icons';
-import { confirmAction } from '../../components/ui/confirmStore';
-
-/** Шкала кровотечения. Пять значений вместо принятого у Apple и Google
- *  разделения на «поток» и «межменструальное кровотечение»: человеку проще
- *  выбрать одно из пяти, чем понять, в какое из двух полей писать. Семантика
- *  восстанавливается расчётом. */
-const LEVELS: { value: BleedingLevel; label: string; dots: number }[] = [
-  { value: 'none', label: 'Не было', dots: 0 },
-  { value: 'spotting', label: 'Мазня', dots: 0 },
-  { value: 'light', label: 'Скудно', dots: 1 },
-  { value: 'medium', label: 'Умеренно', dots: 2 },
-  { value: 'heavy', label: 'Обильно', dots: 3 },
-];
+import { chooseAction, confirmAction } from '../../components/ui/confirmStore';
+import { startsCycleEarly } from '../../lib/cycle/predict';
 
 const SEVERITY_LABELS: Record<Severity, string> = { 1: 'слабо', 2: 'средне', 3: 'сильно' };
 
@@ -118,10 +108,29 @@ function DayLogForm({ date, onClose }: { date: string; onClose: () => void }) {
     if (saving) return;
     setSaving(true);
     try {
+      // «Скудно» задолго до срока — чаще выделения в середине цикла, чем ранняя
+      // менструация. Молча оно начинало новый цикл и сбивало счёт дней и
+      // прогноз. Спрашиваем, только когда уровень выбран сейчас: у дня с
+      // заметкой, дописанной позже, ответ уже есть.
+      let level = currentBleeding;
+      if (
+        bleeding === 'light' &&
+        startsCycleEarly(await db.cycleDays.toArray(), await db.cycleEpisodes.toArray(), date)
+      ) {
+        const started = await chooseAction({
+          title: t('Это начало менструации?'),
+          message: t('До ожидаемой ещё далеко. Если она началась, с этого дня пойдёт новый цикл. Если нет, день запишется как «Мазня», и счёт не собьётся.'),
+          confirmLabel: t('Да, началась'),
+          cancelLabel: t('Нет, мазня'),
+          danger: false,
+        });
+        if (started === null) return;
+        if (!started) level = 'spotting';
+      }
       // Набрали название и нажали сразу «Сохранить» — симптом тоже записан.
       const withOwn = await addOwn();
       await putDay(date, {
-        ...(currentBleeding !== undefined ? { bleeding: currentBleeding } : {}),
+        ...(level !== undefined ? { bleeding: level } : {}),
         symptoms: withOwn,
         note: currentNote.trim() || undefined,
       });
@@ -161,7 +170,7 @@ function DayLogForm({ date, onClose }: { date: string; onClose: () => void }) {
                   aria-pressed={active}
                   className={`flex min-h-11 min-w-0 flex-col items-center justify-center gap-1 rounded-xl border px-1 py-2 text-2xs transition-colors ${
                     active
-                      ? 'border-danger bg-danger/15 font-semibold text-danger'
+                      ? 'border-cycle-period bg-cycle-period-dim font-semibold text-cycle-period'
                       : 'border-lh-border bg-lh-surface-2 text-lh-text-secondary'
                   }`}
                 >

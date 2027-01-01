@@ -10,6 +10,7 @@ import { Sheet } from '../../components/ui/Sheet';
 import { hashPin } from '../../lib/crypto';
 import { isUnlocked, lockCycleSection, subscribeLock } from './lockState';
 import { CycleLock } from './CycleLock';
+import { LEVELS } from './levels';
 import { db } from '../../db/db';
 import type { CycleSettings, SymptomDef } from '../../db/cycleTypes';
 import {
@@ -257,6 +258,14 @@ function ImportSection() {
                     ? t(', выделения: «{col}»', { col: report.flowColumn })
                     : t(', выделения — по содержимому строк')}
                 </p>
+                {/* Разбивка по уровням — чтобы неверно прочитанное «No flow» было
+                    видно до записи: отменить перенос нельзя. */}
+                <p className="text-lh-text-secondary">
+                  {LEVELS.map((l) => ({ ...l, n: report.days.filter((d) => d.bleeding === l.value).length }))
+                    .filter((l) => l.n > 0)
+                    .map((l) => `${t(l.label)}: ${l.n}`)
+                    .join(', ')}
+                </p>
                 {report.skippedNoDate + report.skippedNoFlow + report.skippedFuture > 0 && (
                   <p className="text-warning">
                     {t('Пропущено строк: {n}', { n: report.skippedNoDate + report.skippedNoFlow + report.skippedFuture })}
@@ -407,9 +416,12 @@ export function CycleSettingsPage() {
             <ToggleRow
               label={t('Фертильные дни')}
               hint={t(
-                'Оценка окна зачатия. По календарю она приблизительная — интервал около двух недель, поэтому для предохранения не годится.',
+                s.predictionsEnabled
+                  ? 'Оценка окна зачатия по датам. Она приблизительная и для предохранения не подходит, а на гормональной контрацепции, при беременности и после родов неверна.'
+                  : 'Считаются по прогнозу: сначала включите «Показывать прогноз».',
               )}
-              checked={s.fertilityDisplay !== 'off'}
+              checked={s.predictionsEnabled && s.fertilityDisplay !== 'off'}
+              disabled={!s.predictionsEnabled}
               onChange={(v) =>
                 void updateCycleSettings({ fertilityDisplay: v ? 'probability_map' : 'off' })
               }

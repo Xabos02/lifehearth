@@ -4,6 +4,7 @@ import { HIT_SLOP_44 } from '../../components/ui/Checkbox';
 import { addDaysKey, todayKey, WEEKDAY_LABELS } from '../../lib/dates';
 import { getLang, t } from '../../lib/i18n';
 import type { CycleData } from './useCycleData';
+import type { FertileLevel } from '../../lib/cycle/predict';
 import { ICON } from '../../components/ui/icons';
 
 /** Сетка месяца с отметками цикла.
@@ -22,6 +23,34 @@ interface Props {
   month: string; // 'YYYY-MM-01'
   onMonth: (next: string) => void;
   onPick: (date: string) => void;
+}
+
+/** Две ступени отличаются формой, а не бледностью: сплошная черта и пунктир.
+ *  Бледный цвет на солнце пропадал бы, а метка обязана держать 3:1. */
+function FertileMark({ level, className }: { level: FertileLevel; className: string }) {
+  return (
+    <span
+      aria-hidden
+      data-fertile={level}
+      className={`border-t-[3px] border-cycle-fertile ${
+        level === 'likely' ? 'rounded-full' : 'border-dotted'
+      } ${className}`}
+    />
+  );
+}
+
+/** Строка под календарём, пока «Фертильные дни» включены: либо чего этот расчёт
+ *  не умеет, либо почему показать нечего. */
+function fertileNote({ fertile, prediction }: CycleData): string {
+  if (fertile.size > 0) {
+    const limits = t('Расчёт по датам, только на текущий цикл. Для предохранения не подходит.');
+    return prediction.nCyclesUsed < 3
+      ? `${t('Учтено меньше трёх циклов, поэтому дни показаны с запасом.')} ${limits}`
+      : limits;
+  }
+  return prediction.confidence === 'very_wide'
+    ? t('Фертильные дни не показаны: циклы слишком разной длины.')
+    : t('Фертильные дни появятся, когда наберётся хотя бы один полный цикл.');
 }
 
 const BLEEDING_DOTS: Record<string, number> = { spotting: 1, light: 1, medium: 2, heavy: 3 };
@@ -59,11 +88,13 @@ export function CycleCalendar({ data, month, onMonth, onPick }: Props) {
 
   const { prediction, settings } = data;
   const inPredictedWindow = (date: string): boolean =>
+    settings.predictionsEnabled &&
     prediction.lo80 !== undefined &&
     prediction.hi80 !== undefined &&
     date >= prediction.lo80 &&
     date <= prediction.hi80 &&
     date > today;
+  const shown = [...data.fertile.values()];
 
   return (
     <div className="card p-4">
@@ -113,7 +144,7 @@ export function CycleCalendar({ data, month, onMonth, onPick }: Props) {
           const isSpotting = log?.bleeding === 'spotting';
           const isToday = date === today;
           const predicted = inPredictedWindow(date);
-          const fertileP = settings.fertilityDisplay !== 'off' ? (data.fertile.get(date) ?? 0) : 0;
+          const fertile = data.fertile.get(date);
           const hasSymptoms = (log?.symptomKeys?.length ?? 0) > 0;
 
           // Подпись для скринридера собирается словами: точки и пунктир для
@@ -123,7 +154,8 @@ export function CycleCalendar({ data, month, onMonth, onPick }: Props) {
             dots > 0 && !isSpotting ? t('менструация') : null,
             isSpotting ? t('мажущие выделения') : null,
             predicted ? t('ожидается менструация') : null,
-            fertileP > 0.15 ? t('вероятны фертильные дни') : null,
+            fertile === 'likely' ? t('вероятнее всего фертильный день') : null,
+            fertile === 'possible' ? t('возможно фертильный день') : null,
             hasSymptoms ? t('есть отметки') : null,
           ]
             .filter(Boolean)
@@ -147,22 +179,16 @@ export function CycleCalendar({ data, month, onMonth, onPick }: Props) {
               // другой день, а не удаляется запись.
               className={`relative flex min-h-11 flex-col items-center justify-center rounded-xl py-1 text-sm transition-colors active:opacity-70 ${
                 dots > 0 && !isSpotting
-                  ? 'bg-danger/15 font-semibold text-danger'
+                  ? 'bg-cycle-period-dim font-semibold text-cycle-period'
                   : isToday
                     ? 'bg-lh-accent-dim font-semibold text-lh-accent'
                     : 'text-lh-text-primary'
-              } ${predicted ? 'border border-dashed border-danger/50' : ''}`}
+              } ${predicted ? 'border border-dashed border-cycle-period' : ''}`}
             >
               {/* Фертильность — тонкая полоса сверху, а не заливка ячейки:
                   заливкой она конкурировала бы с фактом менструации, а факт
-                  всегда важнее оценки. Прозрачность отражает вероятность. */}
-              {fertileP > 0.05 && (
-                <span
-                  aria-hidden
-                  className="absolute inset-x-2 top-1 h-0.5 rounded-full bg-success"
-                  style={{ opacity: Math.min(1, 0.25 + fertileP) }}
-                />
-              )}
+                  всегда важнее оценки. */}
+              {fertile && <FertileMark level={fertile} className="absolute inset-x-2 top-1" />}
               <span className="leading-none">
                 {new Date(date + 'T00:00:00Z').getUTCDate()}
               </span>
@@ -170,10 +196,10 @@ export function CycleCalendar({ data, month, onMonth, onPick }: Props) {
                   различаются, а три точки от одной отличаются всегда. */}
               <span aria-hidden className="mt-0.5 flex h-1 items-center gap-0.5">
                 {isSpotting ? (
-                  <span className="size-1 rounded-full border border-danger/70" />
+                  <span className="size-1 rounded-full border border-cycle-period" />
                 ) : (
                   Array.from({ length: dots }, (_, k) => (
-                    <span key={k} className="size-1 rounded-full bg-danger" />
+                    <span key={k} className="size-1 rounded-full bg-cycle-period" />
                   ))
                 )}
                 {hasSymptoms && dots === 0 && <span className="size-1 rounded-full bg-lh-text-secondary" />}
@@ -185,20 +211,30 @@ export function CycleCalendar({ data, month, onMonth, onPick }: Props) {
 
       <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1.5 border-t border-lh-border pt-3 text-xs text-lh-text-secondary">
         <span className="flex items-center gap-1">
-          <span className="size-1.5 rounded-full bg-danger" /> {t('менструация')}
+          <span className="size-1.5 rounded-full bg-cycle-period" /> {t('менструация')}
         </span>
         <span className="flex items-center gap-1">
-          <span className="size-1.5 rounded-full border border-danger/70" /> {t('мазня')}
+          <span className="size-1.5 rounded-full border border-cycle-period" /> {t('мазня')}
         </span>
-        <span className="flex items-center gap-1">
-          <span className="size-2.5 rounded border border-dashed border-danger/50" /> {t('ожидается')}
-        </span>
-        {settings.fertilityDisplay !== 'off' && (
+        {settings.predictionsEnabled && (
           <span className="flex items-center gap-1">
-            <span className="h-0.5 w-3 rounded-full bg-success" /> {t('фертильные дни')}
+            <span className="size-2.5 rounded border border-dashed border-cycle-period" /> {t('ожидается')}
+          </span>
+        )}
+        {shown.includes('likely') && (
+          <span className="flex items-center gap-1">
+            <FertileMark level="likely" className="w-4" /> {t('вероятнее всего фертильные')}
+          </span>
+        )}
+        {shown.includes('possible') && (
+          <span className="flex items-center gap-1">
+            <FertileMark level="possible" className="w-4" /> {t('возможно фертильные')}
           </span>
         )}
       </div>
+      {data.showFertile && (
+        <p className="mt-2 text-xs leading-snug text-lh-text-secondary">{fertileNote(data)}</p>
+      )}
     </div>
   );
 }

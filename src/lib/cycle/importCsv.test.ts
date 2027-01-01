@@ -63,6 +63,25 @@ describe('уровень выделений', () => {
     expect(parseFlow('да')).toBe('medium');
   });
 
+  it('«flow» — не «low», а «необильные» — не «обильные»', () => {
+    // «low» искалось по вхождению и находилось в самом слове «flow»: «No flow»
+    // и «Heavy flow» становились скудными, и 112 сухих дней — менструацией.
+    expect(parseFlow('No flow')).toBe('none');
+    expect(parseFlow('no')).toBe('none');
+    expect(parseFlow('Не было')).toBe('none');
+    expect(parseFlow('Low')).toBe('light');
+    expect(parseFlow('Light flow')).toBe('light');
+    expect(parseFlow('Medium flow')).toBe('medium');
+    expect(parseFlow('Heavy flow')).toBe('heavy');
+    expect(parseFlow('Необильные')).toBe('light');
+    expect(parseFlow('Не обильные')).toBe('light');
+  });
+
+  it('температура и вес — не обильность', () => {
+    for (const s of ['36.6', '62', '5', '-1', '1.5']) expect(parseFlow(s), s).toBeNull();
+    expect(parseFlow('4')).toBe('heavy');
+  });
+
   it('пустое и непонятное — не уровень', () => {
     expect(parseFlow('')).toBeNull();
     expect(parseFlow('головная боль')).toBeNull();

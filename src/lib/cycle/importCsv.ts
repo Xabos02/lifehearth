@@ -28,15 +28,20 @@ const FLOW_KEYS = [
   'выделения', 'менструация', 'кровотечение', 'обильность', 'месячные',
 ];
 
+/** «Не было» — раньше всех уровней: «No flow» и «Не обильные» начинаются с
+ *  отрицания, а дальше в них стоит слово-уровень. */
+const NO_FLOW = /^(no|none|false)\b|^нет|^не было/;
+
 /** Значение → уровень. Ключи в нижнем регистре, сравнение по вхождению:
- *  приложения пишут и «Light», и «light flow», и «Слабые выделения». */
+ *  приложения пишут и «Light», и «light flow», и «Слабые выделения». «low» —
+ *  отдельным словом (parseFlow): по вхождению оно находилось в самом «flow». */
 const LEVEL_WORDS: [string, BleedingLevel][] = [
   ['spot', 'spotting'], ['мазн', 'spotting'], ['мажущ', 'spotting'],
-  ['light', 'light'], ['слаб', 'light'], ['скуд', 'light'], ['low', 'light'],
+  ['light', 'light'], ['слаб', 'light'], ['скуд', 'light'],
+  ['необильн', 'light'], ['не обильн', 'light'],
   ['medium', 'medium'], ['moderate', 'medium'], ['normal', 'medium'],
   ['умерен', 'medium'], ['средн', 'medium'], ['обычн', 'medium'],
   ['heavy', 'heavy'], ['обильн', 'heavy'], ['сильн', 'heavy'], ['high', 'heavy'],
-  ['none', 'none'], ['нет', 'none'], ['no flow', 'none'],
 ];
 
 export interface ImportedDay {
@@ -133,19 +138,17 @@ function readDate(s: string): LocalDate | null {
 export function parseFlow(raw: string): BleedingLevel | null {
   const s = raw.trim().toLowerCase();
   if (!s) return null;
+  if (NO_FLOW.test(s)) return 'none';
   for (const [word, level] of LEVEL_WORDS) if (s.includes(word)) return level;
+  if (/\blow\b/.test(s)) return 'light';
   // Числовые шкалы: 0 — нет, дальше по возрастанию. Встречаются в выгрузках,
-  // где обильность записана цифрой 0..3 или 1..4.
-  const n = Number(s);
-  if (Number.isFinite(n)) {
-    if (n <= 0) return 'none';
-    if (n === 1) return 'light';
-    if (n === 2) return 'medium';
-    if (n >= 3) return 'heavy';
-  }
+  // где обильность записана цифрой 0..3 или 1..4. Другие числа — не обильность:
+  // без колонки выделений сюда попадают и температура 36.6, и вес.
+  const scale: BleedingLevel[] = ['none', 'light', 'medium', 'heavy', 'heavy'];
+  if (/^\d$/.test(s)) return scale[Number(s)] ?? null;
   // Отметка «да» без уровня — считаем обычной менструацией: пропустить её
   // значило бы потерять сам факт дня, а это главное, что импортируют.
-  if (['yes', 'true', 'да', '1', 'x', '✓'].includes(s)) return 'medium';
+  if (['yes', 'true', 'да', 'x', '✓'].includes(s)) return 'medium';
   return null;
 }
 
