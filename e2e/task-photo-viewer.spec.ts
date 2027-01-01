@@ -110,3 +110,37 @@ test('снимок открывается на весь экран: «Сегод
     await expect(page.getByLabel('Название')).toHaveCount(0);
   }
 });
+
+// В форме задачи жил свой просмотр — fixed внутри панели шторки, а у неё свой
+// transform. Форму с длинной заметкой прокрутили до снимка — он открывался на
+// 592px выше экрана: нажал, и как будто ничего не произошло (31.12.2026).
+test('снимок из прокрученной формы задачи — на весь экран, листается; закрыли — форма на месте', async ({ page }) => {
+  await openApp(page, '/tasks');
+  await seed(page, [PNG, PNG]);
+  await page.evaluate(async () => {
+    const { db } = await import('/src/db/db.ts');
+    await db.tasks.update('t1', { notes: Array.from({ length: 30 }, (_, i) => `Строка ${i + 1}`).join('\n') });
+  });
+  await page.getByText('Замерить крышку унитаза').click();
+  const form = page.getByRole('dialog').filter({ has: page.locator('textarea[placeholder="Название"]') });
+  const second = form.getByRole('button', { name: 'Открыть фото' }).nth(1);
+  await second.scrollIntoViewIfNeeded();
+  const scrolled = await form.evaluate((el) => el.scrollTop);
+  expect(scrolled).toBeGreaterThan(200);
+  await second.click();
+
+  const { width, height } = page.viewportSize()!;
+  const viewer = page.getByTestId('photo-viewer');
+  expect(await viewer.boundingBox()).toEqual({ x: 0, y: 0, width, height });
+  // Верхний слой: подвал формы с «Сохранить» под снимком, а не поверх.
+  expect(await viewer.evaluate((el, y) => el.contains(document.elementFromPoint(40, y)), height - 40)).toBe(true);
+  await expect(viewer).toContainText('2 / 2');
+  await page.keyboard.press('ArrowLeft');
+  await expect(viewer).toContainText('1 / 2');
+
+  // Escape забирает снимок, а не форма под ним; прокрутка формы прежняя.
+  await page.keyboard.press('Escape');
+  await expect(viewer).toHaveCount(0);
+  await expect(form).toBeVisible();
+  expect(await form.evaluate((el) => el.scrollTop)).toBe(scrolled);
+});

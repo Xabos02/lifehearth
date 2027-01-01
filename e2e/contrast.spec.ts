@@ -1,4 +1,4 @@
-import { test, expect, openApp, openFamilyCard, seedFamilyChats, openFoldersDrawer, seedMeasures, seedLiveWorkout, seedPast, TRAINING_A_ITEMS, TRAINING_A_SETS } from './fixtures';
+import { test, expect, openApp, openFamilyCard, seedFamilyChats, seedReminder, openFoldersDrawer, seedMeasures, seedLiveWorkout, seedPast, TRAINING_A_ITEMS, TRAINING_A_SETS } from './fixtures';
 import type { Locator, Page } from '@playwright/test';
 
 // Контраст текста и иконок — по пикселям в живом браузере.
@@ -284,6 +284,25 @@ test('семья: свои сообщения, участники, звонок 
   const bad: string[] = [];
   bad.push(...(await scanThemes(page, 'чат')));
 
+  // Полоса задач: свёрнутая уже в замере чата, здесь раскрытая — просроченный
+  // срок, заметка и отмеченная строка.
+  await page.evaluate(async () => {
+    const { db } = await import('/src/db/db.ts');
+    const t1 = (await db.familyTasks.get('t1'))!;
+    await db.familyTasks.bulkPut([
+      { ...t1, dueDate: '2026-01-01', notes: 'Чёрный, нарезанный' },
+      { ...t1, id: 't2', title: 'Купить молоко', color: null, sortOrder: 900 },
+    ]);
+  });
+  const strip = page.getByTestId('task-strip');
+  await expect(strip.getByText('ещё 1')).toBeVisible();
+  bad.push(...(await scanThemes(page, 'полоса задач')));
+  await strip.locator('[aria-expanded]').click();
+  await strip.getByRole('button', { name: 'Выполнить' }).last().click();
+  await expect(strip.getByRole('button', { name: 'Снять отметку' })).toBeVisible();
+  bad.push(...(await scanThemes(page, 'полоса задач раскрыта')));
+  await strip.locator('[aria-expanded]').click();
+
   // «Кому позвонить» — из шапки чата: в карточке группы трубка у каждого.
   await page.getByRole('button', { name: 'Позвонить', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Кому позвонить' })).toBeVisible();
@@ -327,6 +346,12 @@ test('семья: список чатов, карточка личного ча�
   await expect(page.getByRole('heading', { name: 'Личные' })).toBeVisible();
   // Золотой бейдж и время непрочитанного уже нарисованы — их и мерим.
   await expect(page.getByRole('button', { name: /Мама.*2 непрочитанных/ })).toBeVisible();
+  // Счётчик задач у личного чата — рядом с бейджем.
+  await page.evaluate(async () => {
+    const { db } = await import('/src/db/db.ts');
+    await db.familyTasks.put({ ...(await db.familyTasks.get('t1'))!, id: 'pt', familyId: 'p-mom' });
+  });
+  await expect(page.getByRole('button', { name: /Мама.*1 активная задача/ })).toBeVisible();
   const bad: string[] = [];
   bad.push(...(await scanThemes(page, 'список чатов')));
 
@@ -588,6 +613,14 @@ test('форма задачи: ряды, чипы, чеклист и подва�
   await page.getByRole('button', { name: /^Ещё/ }).last().click();
   await expect(page.getByRole('switch', { name: /Временная/ })).toBeVisible();
   const bad = await scanThemes(page, 'форма задачи');
+  expect(bad, `пар ниже порога: ${bad.length}`).toEqual([]);
+});
+
+test('карточка напоминания: кнопки, время и заметка — AA в обеих темах', async ({ page }) => {
+  await seedReminder(page);
+  await page.goto('/?remind=r1');
+  await expect(page.getByRole('dialog')).toBeVisible();
+  const bad = await scanThemes(page, 'карточка напоминания', page.getByRole('dialog'));
   expect(bad, `пар ниже порога: ${bad.length}`).toEqual([]);
 });
 

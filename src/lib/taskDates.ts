@@ -3,7 +3,7 @@
 
 import { differenceInCalendarDays } from 'date-fns';
 import type { Task } from '../db/types';
-import { addDaysKey, formatDayRange, formatDueDate, formatRangeToWord, formatRu, fromKey } from './dates';
+import { addDaysKey, formatDayRange, formatDueDate, formatRangeToWord, formatRu, fromKey, todayKey } from './dates';
 
 /** Актуальна ли задача в этот день: точечный срок — ровно в свой день,
  *  период — каждый день окна включительно. Этим предикатом живут «Сегодня»
@@ -42,6 +42,13 @@ export function nextWindowStart(
 ): string {
   const span = differenceInCalendarDays(fromKey(dueKey), fromKey(startKey));
   return addDaysKey(nextDueKey, -Math.max(0, span));
+}
+
+/** «Завтра»: новый срок. Начало окна не может оказаться позже нового дедлайна:
+ *  окно из будущего схлопывается в завтрашний день. */
+export function toTomorrow(t: Pick<Task, 'startDate'>): { dueDate: string; startDate: string | null } {
+  const dueDate = addDaysKey(todayKey(), 1);
+  return { dueDate, startDate: t.startDate && t.startDate > dueDate ? dueDate : (t.startDate ?? null) };
 }
 
 /** Прибавляет минуты к 'HH:mm', сворачивая в пределах суток — для конца интервала. */

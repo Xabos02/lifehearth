@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type PointerEvent as ReactPointerEvent } from 'react';
+import { flushSync } from 'react-dom';
 import Dexie from 'dexie';
 import { useLiveQuery } from 'dexie-react-hooks';
 import type { LucideIcon } from 'lucide-react';
@@ -75,6 +76,7 @@ import { isAlive, snippetOf } from './chats';
 import { MemberAvatar } from './MemberAvatar';
 import { HIT_SLOP_44, HIT_SLOP_44_POSITIONED } from '../../components/ui/hitSlop';
 import { ICON } from '../../components/ui/icons';
+import { SECTION_BY_ID } from '../../lib/sections';
 import { confirmAction } from '../../components/ui/confirmStore';
 import { Haptic } from '../../components/ui/Haptic';
 import { buzz } from '../../lib/feedback';
@@ -95,6 +97,13 @@ const READ_WINDOW = 400;
 
 // Ближе этого к концу ленты человек «внизу»: новое доскролливается и видно.
 const NEAR_BOTTOM = 120;
+
+// Знак раздела «Задачи» — из реестра (PROTOCOL §20).
+const TasksIcon = SECTION_BY_ID.get('tasks')!.icon;
+
+/** Где лента и какой она высоты. Верх — по вёрстке, а не по экрану: клавиатура
+ *  iPhone двигает экранные координаты. */
+const readFeedBox = (el: HTMLElement) => ({ top: el.parentElement!.offsetTop, height: el.clientHeight });
 
 /** мм:сс из секунд. */
 function fmtDur(sec: number): string {
@@ -684,7 +693,7 @@ function MessageRow({
   );
 }
 
-export function ChatTab({ familyId }: { familyId: string }) {
+export function ChatTab({ familyId, onNewTask }: { familyId: string; onNewTask: () => void }) {
   const toast = useToast();
   // Размер окна держим вместе с группой, к которой он относится: при переходе
   // в другую группу он вычисляется заново прямо в рендере. Сброс эффектом
@@ -1029,6 +1038,26 @@ export function ChatTab({ familyId }: { familyId: string }) {
     }
   }, [list.length, firstUnreadId]);
 
+  // Лента сменила высоту. Человек у самого низа — последнее сообщение остаётся
+  // над полем ввода; листает — читаемое место стоит на экране: сдвигаем на
+  // столько, на сколько уехал верх ленты (полоса задач), а рост поля ввода
+  // снизу не трогаем.
+  const feedBox = useRef({ top: 0, height: 0 });
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    feedBox.current = readFeedBox(el);
+    const ro = new ResizeObserver(() => {
+      const was = feedBox.current;
+      const now = (feedBox.current = readFeedBox(el));
+      const shrunk = Math.max(0, was.height - now.height);
+      const below = el.scrollHeight - el.scrollTop - el.clientHeight;
+      el.scrollTop += below - shrunk <= 1 ? shrunk : now.top - was.top;
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
   // Показать сообщение, до которого человек не долистывал: находка поиска или
   // цитата на старое сообщение. Лента держит в разметке только хвост
   // переписки, поэтому сначала разворачиваем её настолько, чтобы нужное
@@ -1056,6 +1085,8 @@ export function ChatTab({ familyId }: { familyId: string }) {
     const nr = node.getBoundingClientRect();
     const sr = scrollEl.getBoundingClientRect();
     scrollEl.scrollTop += nr.top - sr.top - 72;
+    // Место отмерено по нынешней ленте: закрытый только что поиск не в счёт.
+    feedBox.current = readFeedBox(scrollEl);
     setHighlightId(id);
     if (highlightTimer.current) clearTimeout(highlightTimer.current);
     highlightTimer.current = setTimeout(() => setHighlightId(null), 1300);
@@ -1323,7 +1354,8 @@ export function ChatTab({ familyId }: { familyId: string }) {
                   <button
                     key={h.message.clientMsgId}
                     onClick={() => {
-                      setSearchOpen(false);
+                      // Сначала убрать панель, потом мерить, куда прыгать.
+                      flushSync(() => setSearchOpen(false));
                       revealMessage(h.message);
                     }}
                     className="flex w-full items-baseline gap-2 border-b border-lh-border/50 px-3 py-2 text-left last:border-0 active:bg-lh-surface-2"
@@ -1532,7 +1564,9 @@ export function ChatTab({ familyId }: { familyId: string }) {
         )}
       </div>
 
-      {!gone && <div className="shrink-0 border-t border-lh-border bg-lh-bg">
+      {/* z-20: поле ввода выше подложки раскрытой полосы задач (TaskStrip) —
+          одно касание и сворачивает её, и ставит курсор. */}
+      {!gone && <div className="relative z-20 shrink-0 border-t border-lh-border bg-lh-bg">
         {editingId && (
           <div className="flex items-center gap-2 px-1 pt-2 text-sm text-lh-text-secondary">
             <GFaPen size={ICON.inline} className="shrink-0 text-lh-accent" />
@@ -1707,6 +1741,16 @@ export function ChatTab({ familyId }: { familyId: string }) {
           >
             <GFaFile size={ICON.inline} className="text-lh-accent" />
             {t('Файл')}
+          </button>
+          <button
+            onClick={() => {
+              setAttachSheetOpen(false);
+              onNewTask();
+            }}
+            className="flex w-full items-center gap-3 rounded-xl bg-lh-surface-2 p-3.5 text-left active:opacity-80"
+          >
+            <TasksIcon size={ICON.inline} className="text-lh-accent" />
+            {t('Задача')}
           </button>
         </div>
       </Sheet>

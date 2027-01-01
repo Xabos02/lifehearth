@@ -38,11 +38,20 @@ const pushOf = (data: unknown) => ({ data: { json: () => data } });
 const clickOf = (url: string) => ({ notification: { close: () => {}, data: { url } } });
 
 describe('push-sw: адреса из области действия SW', () => {
-  it('напоминание о задаче ведёт в приложение по нынешнему адресу', async () => {
+  it('напоминание о задаче ведёт на её карточку, по нынешнему адресу', async () => {
     const sw = bootSw('https://xabos02.github.io/lifehearth/');
     await sw.fire('push', pushOf({ title: 'Оплатить интернет', taskId: 't1' }));
-    expect(sw.shown[0].opts.data.url).toBe('/lifehearth/');
+    expect(sw.shown[0].opts.data.url).toBe('/lifehearth/?remind=t1');
     expect(sw.shown[0].opts.icon).toBe('/lifehearth/icons/icon-192.png');
+    await sw.fire('notificationclick', clickOf(sw.shown[0].opts.data.url));
+    expect(sw.openWindow).toHaveBeenCalledWith('/lifehearth/?remind=t1');
+  });
+
+  it('у таймера «Фокуса» и пуша без задачи карточки нет — открывается само приложение', async () => {
+    const sw = bootSw('https://xabos02.github.io/lifehearth/');
+    await sw.fire('push', pushOf({ title: 'Круг окончен', taskId: 'pomodoro-end:abc' }));
+    await sw.fire('push', pushOf({ title: 'Напоминание' }));
+    expect(sw.shown.map((n) => n.opts.data.url)).toEqual(['/lifehearth/', '/lifehearth/']);
   });
 
   it('пуш семьи ведёт в чат своей группы', async () => {
