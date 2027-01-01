@@ -42,12 +42,12 @@ describe('список чатов', () => {
     expect(pairs.map((c) => c.familyId)).toEqual(['mom']);
   });
 
-  it('личный чат без пометки, переименованный, — личный по имени позванного', () => {
-    vi.stubGlobal('localStorage', { getItem: () => '{"old":"Мама"}' });
-    const { groups, pairs } = splitChats([cfg('old'), cfg('fam')], [mem('old', 'me-old'), mem('fam', 'me-fam'), mem('fam', 'Жена')]);
+  it('личный чат без пометки, который назвали «Семья», остаётся группой: в нём ведут общие задачи', () => {
+    vi.stubGlobal('localStorage', { getItem: () => '{"fam":"Жена"}' }); // начат кнопкой «Начать чат»
+    const { groups, pairs } = splitChats([cfg('fam'), cfg('bro')], [mem('fam', 'me-fam'), mem('fam', 'Жена'), mem('bro', 'me-bro'), mem('bro', 'Брат')]);
     vi.unstubAllGlobals();
     expect(groups.map((c) => c.familyId)).toEqual(['fam']);
-    expect(pairs.map((c) => c.familyId)).toEqual(['old']);
+    expect(pairs.map((c) => c.familyId)).toEqual(['bro']);
   });
 
   it('исключённые и ушедшие не держат группу общей и не становятся собеседником', () => {

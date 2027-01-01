@@ -38,7 +38,8 @@ const addChats = (page: Page, chats: Seed[]) =>
   }, chats);
 
 /** Убрать засеянную общую группу: остаются только личные. Засеянные личные
- *  пометки не несут и названы как обычные группы на двоих — ставим её. */
+ *  пометки не несут и названы как обычные группы на двоих: без неё первая из
+ *  них по правилу «первая не личная — общая» сама встала бы в «Группу». */
 const dropGroup = (page: Page) =>
   page.evaluate(async () => {
     const { db } = await import('/src/db/db.ts');
@@ -112,16 +113,15 @@ test.describe('второй личный чат с тем же человеко�
   };
 
   test('человек из двух групп: чат уже начат — приложение спрашивает и открывает его, второго нет', async ({ page }) => {
-    await addChats(page, [{ id: 'f2', name: 'Дача', people: [['mom3', 'Мама'], ['uncle', 'Дядя']] }]);
+    await addChats(page, [{ id: 'f2', name: 'Дача', people: [['anya3', 'Аня'], ['uncle', 'Дядя']] }]);
     await openNew(page);
     const was = await chatCount(page);
-    await page.getByRole('button', { name: /Мама.*Дача.*Начать чат/ }).click();
-    await expect(page.getByRole('heading', { name: 'Чат с именем «Мама» уже есть' })).toBeVisible();
-    // Одноимённый — первым и с подписью, остальные ниже.
-    await expect(ask(page).getByRole('listitem').first()).toContainText(/Мама.*То же имя/);
-    await ask(page).getByRole('button', { name: /Мама/ }).click();
-    await expect(page).toHaveURL(/g=p-mom/);
-    await expect(page.getByText('Возьми ключи от дачи')).toBeVisible();
+    await page.getByRole('button', { name: /Аня.*Дача.*Начать чат/ }).click();
+    await expect(page.getByRole('heading', { name: 'Чат с именем «Аня» уже есть' })).toBeVisible();
+    // Одноимённый — первым и с подписью, хотя с Мамой переписывались позже.
+    await expect(ask(page).getByRole('listitem').first()).toContainText(/Аня.*То же имя/);
+    await ask(page).getByRole('button', { name: /Аня/ }).click();
+    await expect(page).toHaveURL(/g=p-anya/);
     expect(await chatCount(page)).toBe(was);
   });
 

@@ -304,11 +304,14 @@ test('связь пропала посреди разговора — вмест
   const time = page.getByText(/\d+:\d{2}$/);
   await set({ status: 'active', familyId: 'f1', peerId: 'mom', peerName: 'Мама', startedAt: Date.now() - 65_000, speakerOn: true });
   await expect(time).toHaveText(/^1:\d{2}$/);
+  await expect(time).toHaveClass(/text-success/);
 
-  // Экран звонка.
+  // Экран звонка: вместе со временем гаснут зелёный цвет и точка.
   await set({ reconnecting: true });
   await expect(lost).toBeVisible();
   await expect(time).toHaveCount(0);
+  await expect(lost).not.toHaveClass(/text-success/);
+  await expect(lost.locator('span')).toHaveCount(0);
   await set({ reconnecting: false });
   await expect(lost).toHaveCount(0);
   await expect(time).toHaveText(/^1:\d{2}$/); // счёт разговора не начался заново

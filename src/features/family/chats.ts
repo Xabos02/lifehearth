@@ -6,8 +6,8 @@
 // вся группа. Поэтому личный чат — это отдельная группа на двоих со своим
 // ключом, а не фильтр общей ленты. Вид вычисляется по составу: приглашение
 // живёт сутки и не одноразовое, так что пара может стать тройкой — тогда она
-// честно переедет наверх. Заведённый как личный (startedPersonal) только не
-// участвует в правиле «первая группа — общая» (firstGroupId).
+// честно переедет наверх. Пометка pair у конфига (чат заведён как личный)
+// только исключает его из правила «первая группа — общая» (firstGroupId).
 
 import type { FamilyConfig, FamilyMember, FamilyMessage } from '../../db/types';
 import { t } from '../../lib/i18n';
@@ -27,15 +27,10 @@ export const isAlive = (m: FamilyMember) => !m.leftAt && !m.removedAt;
  *  семья с общими задачами, а не «личка». Остальные — личные. */
 export const isGroupChat = (first: boolean, alive: number) => first || alive > 2;
 
-/** Чат заводили, чтобы позвать одного человека: пометка pair или имя в
- *  pendingPartners. У чатов до 1.82 пометки нет — её ставит чтение по
- *  названию (familyState.ts), а переименованный узнаём по позванному. */
-export const startedPersonal = (c: FamilyConfig) => Boolean(c.pair || pendingPartners()[c.familyId]);
-
 /** «Первая» группа — первая по порядку из НЕ заведённых как личные. Личный
  *  чат по QR часто стоит у человека первым (других групп ещё нет), и если бы
  *  первым считался он, семья из двоих, созданная после, ушла бы в «Личные». */
-export const firstGroupId = (configs: FamilyConfig[]) => configs.find((c) => !startedPersonal(c))?.familyId;
+export const firstGroupId = (configs: FamilyConfig[]) => configs.find((c) => !c.pair)?.familyId;
 
 export function splitChats(
   configs: FamilyConfig[],
@@ -59,15 +54,16 @@ export function partnerOf(cfg: FamilyConfig, members: FamilyMember[]): FamilyMem
 }
 
 /** Личный чат ждёт собеседника: его заводили, чтобы позвать одного человека
- *  (startedPersonal), я его завёл (секрет владельца есть только у создателя и
- *  его устройств) и, кроме меня, в нём никого ещё не было. Новая обычная
- *  группа, где пока я один, — не «ждём»: звали не одного человека. Вошедший по
- *  приглашению до прихода участников с сервера собеседника тоже не видит — но
- *  звать ему некого.
+ *  (пометка pair или имя в pendingPartners: у чата до 1.82 со своим названием
+ *  пометки нет, familyState.ts узнаёт только данное приложением), я его
+ *  завёл (секрет владельца есть только у создателя и его устройств) и, кроме
+ *  меня, в нём никого ещё не было. Новая обычная группа, где пока я один, —
+ *  не «ждём»: звали не одного человека. Вошедший по приглашению до прихода
+ *  участников с сервера собеседника тоже не видит — но звать ему некого.
  *  Ушедший собеседник — не «ждём»: он был и вышел. */
 export function awaitingPartner(cfg: FamilyConfig, members: FamilyMember[]): boolean {
   return (
-    startedPersonal(cfg) &&
+    Boolean(cfg.pair || pendingPartners()[cfg.familyId]) &&
     Boolean(cfg.ownerSecret) &&
     !members.some((m) => m.familyId === cfg.familyId && m.id !== cfg.selfMemberId)
   );
