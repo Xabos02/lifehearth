@@ -1277,8 +1277,14 @@ test('метки и пустые отметки видны: графика от 
       ...base('ml'), title: 'Книга', author: '', kind: 'book', status: 'inProgress', goalId: null, progressUnit: 'pages', progressTarget: 300,
       progressCurrent: 120, notes: '', startedAt: now, finishedAt: null, dueDate: addDaysKey(todayKey(), 30),
     } as never);
-    const { ensureCycleSetup } = await import('/src/lib/cycle/cycleRepo.ts');
-    await ensureCycleSetup();
+    const cycle = await import('/src/lib/cycle/cycleRepo.ts');
+    await cycle.ensureCycleSetup();
+    await cycle.updateCycleSettings({ fertilityDisplay: 'probability_map' });
+    await db.cycleDays.bulkPut([0, 1, 2, 3].map((k) => ({
+      date: addDaysKey(todayKey(), -7 - 28 * k), bleeding: 'medium', isBleedingDay: 1, symptomKeys: [],
+      createdAt: now, updatedAt: now, source: 'user',
+    })) as never[]);
+    await cycle.rebuildCycles();
   });
   const bad: string[] = [];
   const check = async (path: string, marks: Array<[string, Locator, MarkProp]>) => {
@@ -1334,6 +1340,13 @@ test('метки и пустые отметки видны: графика от 
   await page.getByRole('button', { name: /^Выключить раздел/ }).last().click();
   await expect(at('button[aria-label^="Включить раздел"]').first()).toBeVisible();
   bad.push(...(await weakMarks(page, [['выключенный раздел', at('button[aria-label^="Включить раздел"]'), 'boxShadow']])));
+  // Ступени фертильных дней различает форма: бледным не должен быть и пунктир.
+  await check('/more/cycle', [
+    ['черта «вероятнее всего»', at('[data-fertile=likely]'), 'borderTopColor'],
+    ['пунктир «возможно»', at('[data-fertile=possible]'), 'borderTopColor'],
+    ['менструация на полосе', at('[data-phase=period]'), 'backgroundColor'],
+    ['пунктир на полосе', at('[data-phase=possible] > b'), 'borderTopColor'],
+  ]);
   await check('/more/cycle/settings', [['пустая галочка', at('[role=switch][aria-checked=false] > span[aria-hidden]'), 'borderTopColor']]);
 
   expect(bad, `слабых меток: ${bad.length}`).toEqual([]);

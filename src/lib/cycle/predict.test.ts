@@ -2,12 +2,14 @@ import { describe, expect, it } from 'vitest';
 import {
   LUTEAL_PHASE_DAYS,
   estimateOvulation,
+  fertileDays,
   fertilityMap,
   poolForPrediction,
   predictNextPeriod,
+  startsCycleEarly,
 } from './predict';
 import { daysBetween } from './derive';
-import type { Cycle, CycleEpisode, LocalDate } from '../../db/cycleTypes';
+import type { Cycle, CycleDayLog, CycleEpisode, CycleOverride, LocalDate } from '../../db/cycleTypes';
 import { addDaysKey } from '../dates';
 
 const NOW = '2026-07-25T10:00:00.000Z';
@@ -312,5 +314,101 @@ describe('fertilityMap', () => {
 
   it('без оценки овуляции карта пустая', () => {
     expect(fertilityMap({ basis: 'none' }, last, 10)).toEqual([]);
+  });
+});
+
+describe('fertileDays: две ступени из одного расчёта', () => {
+  /** Дни цикла каждой ступени: «9–18» читается и сверяется глазами. */
+  function levels(lengths: number[], period: number[] = []) {
+    const cycles = chain('2026-01-01', lengths);
+    const start = cycles[cycles.length - 1].startDate;
+    const map = fertileDays(
+      predictNextPeriod({ cycles, today: addDaysKey(start, 5) }),
+      new Set(period.map((d) => addDaysKey(start, d - 1))),
+    );
+    const of = (level: string) =>
+      [...map].filter(([, l]) => l === level).map(([date]) => daysBetween(start, date) + 1);
+    return { likely: of('likely'), all: [...map.keys()].map((date) => daysBetween(start, date) + 1) };
+  }
+  const range = (a: number, b: number) => Array.from({ length: b - a + 1 }, (_, i) => a + i);
+
+  it('ровный цикл 28: ярко шесть дней, вокруг — по два-четыре', () => {
+    // Было одинаковой чертой: 22 дня (3–24) на трёх циклах и 16 (6–21) на шести.
+    expect(levels([28, 28, 28])).toEqual({ likely: range(11, 16), all: range(7, 20) });
+    expect(levels(Array(6).fill(28))).toEqual({ likely: range(11, 16), all: range(9, 18) });
+    expect(levels(Array(12).fill(28))).toEqual({ likely: range(11, 16), all: range(9, 18) });
+  });
+
+  it('до трёх циклов яркой ступени нет: своих данных ещё мало', () => {
+    for (const lengths of [[28], [24], [28, 28]]) {
+      const r = levels(lengths);
+      expect(r.likely, String(lengths)).toEqual([]);
+      expect(r.all.length, String(lengths)).toBe(14);
+    }
+  });
+
+  it('на отмеченной менструации гаснет только бледная ступень', () => {
+    // При цикле 21 день окно честно заходит на последние дни менструации:
+    // спрятать и его — убрать почти четверть настоящих фертильных дней.
+    const plain = levels(Array(6).fill(21));
+    const r = levels(Array(6).fill(21), [1, 2, 3, 4, 5]);
+    expect(r.likely).toEqual(range(4, 9));
+    expect(plain.all).toContain(3);
+    expect(r.all).toEqual(range(4, 11));
+  });
+
+  it('циклы слишком разные или их нет — пусто', () => {
+    expect(levels([22, 40, 28]).all).toEqual([]);
+    expect(levels([]).all).toEqual([]);
+  });
+});
+
+describe('startsCycleEarly: «Скудно» в середине цикла', () => {
+  /** Менструации по пять дней через lengths; отметка — на день day последнего
+   *  цикла, later — с какого дня отмечено после неё, excluded — какие циклы
+   *  (по порядку) человек не считает. */
+  function early(lengths: number[], day: number, later: number[] = [], excluded: number[] = []) {
+    const starts = ['2026-01-01'];
+    for (const len of lengths) starts.push(addDaysKey(starts[starts.length - 1], len));
+    const last = starts[starts.length - 1];
+    const days = [...starts, ...later.map((n) => addDaysKey(last, n - 1))].flatMap((s) =>
+      [0, 1, 2, 3, 4].map((i) => ({ date: addDaysKey(s, i), bleeding: 'medium' }) as CycleDayLog),
+    );
+    const overrides = excluded.map((i) => ({ startDate: starts[i], excluded: 1 }) as CycleOverride);
+    return startsCycleEarly({ days, overrides, episodes: [] }, addDaysKey(last, day - 1));
+  }
+
+  it('спрашивает до нижней границы прогноза, в срок — нет', () => {
+    expect(early([28, 28, 28], 17)).toBe(true);
+    expect(early([28, 28, 28], 19)).toBe(true);
+    expect(early([35, 35, 35], 17)).toBe(true);
+    expect(early([28, 28, 28], 26)).toBe(false);
+    expect(early(Array(6).fill(21), 21)).toBe(false);
+  });
+
+  it('пока своих циклов нет — по самому короткому обычному', () => {
+    expect(early([], 19)).toBe(true);
+    expect(early([], 23)).toBe(false);
+  });
+
+  it('в менструации и сразу после неё новый цикл не начинается — и вопроса нет', () => {
+    expect(early([28, 28, 28], 6)).toBe(false);
+    expect(early([28, 28, 28], 12)).toBe(false);
+    expect(startsCycleEarly({ days: [], overrides: [], episodes: [] }, '2026-01-01')).toBe(false);
+  });
+
+  it('день задним числом: следующая менструация отмечена позже — спрашивает', () => {
+    expect(early([28, 28, 28], 19, [29])).toBe(true);
+  });
+
+  it('день вплотную к уже отмеченной менструации её продлевает — вопроса нет', () => {
+    expect(early(Array(6).fill(28), 25, [26])).toBe(false);
+    // И повторная отметка первого дня подтверждённого раннего цикла.
+    expect(early(Array(6).fill(28), 20, [20])).toBe(false);
+  });
+
+  it('исключённые циклы в срок не входят — как и в прогноз на экране', () => {
+    expect(early([26, 40, 41], 28)).toBe(true);
+    expect(early([26, 40, 41], 28, [], [1, 2])).toBe(false);
   });
 });
