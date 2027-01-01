@@ -27,7 +27,8 @@ import {
 } from '../../components/ui/glyphs';
 
 const PRIORITY_BAR: Record<number, string> = {
-  3: 'bg-danger',
+  // Пока строку или проект тащат, они гаснут до 40%: на белом красное розовеет.
+  3: 'bg-danger light:in-[.opacity-40]:bg-lh-text-secondary',
   2: 'bg-warning',
   1: 'bg-lh-text-secondary/75',
   0: 'bg-transparent',

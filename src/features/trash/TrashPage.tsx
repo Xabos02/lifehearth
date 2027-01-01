@@ -181,7 +181,7 @@ export function TrashPage() {
                   </button>
                   <button
                     aria-label={t('Удалить навсегда')}
-                    className={`flex size-9 shrink-0 items-center justify-center rounded-full text-danger active:opacity-60 ${HIT_SLOP_44}`}
+                    className={`flex size-9 shrink-0 items-center justify-center rounded-full text-danger active:opacity-60 light:active:opacity-80 ${HIT_SLOP_44}`}
                     onClick={() => void handlePurge([entry])}
                   >
                     <GFaTrashCan size={ICON.action} />
