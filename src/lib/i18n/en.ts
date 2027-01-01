@@ -919,15 +919,15 @@ export const EN: Record<string, string> = {
   'возможно фертильные': 'possibly fertile',
   'Расчёт по датам, только на текущий цикл. Для предохранения не подходит.':
     'Calculated from dates, for the current cycle only. Not suitable for contraception.',
-  'Учтено меньше трёх циклов, поэтому дни показаны с запасом.':
-    'Fewer than three cycles counted, so the range is wider.',
+  'Учтено меньше трёх циклов, поэтому самые вероятные дни не выделены.':
+    'Fewer than three cycles counted, so the most likely days are not singled out.',
   'Фертильные дни не показаны: циклы слишком разной длины.':
     'Fertile days are not shown: your cycles vary too much in length.',
-  'Фертильные дни появятся, когда наберётся хотя бы один полный цикл.':
-    'Fertile days will appear once there is at least one full cycle.',
+  'Чтобы показать фертильные дни, нужен хотя бы один полный цикл, который учитывается.':
+    'Showing fertile days takes at least one full cycle that counts.',
   'Это начало менструации?': 'Is this the start of your period?',
-  'До ожидаемой ещё далеко. Если она началась, с этого дня пойдёт новый цикл. Если нет, день запишется как «Мазня», и счёт не собьётся.':
-    'It is well before the expected date. If your period has started, a new cycle begins on this day. If not, the day is saved as “Spotting” and the count stays on track.',
+  'Если да, с этого дня пойдёт новый цикл. Если нет, день запишется как «Мазня», и счёт не собьётся.':
+    'If yes, a new cycle begins on this day. If not, the day is saved as “Spotting” and the count stays on track.',
   'Да, началась': 'Yes, it started',
   'Нет, мазня': 'No, spotting',
   'Отчёт для врача': "Doctor's report",

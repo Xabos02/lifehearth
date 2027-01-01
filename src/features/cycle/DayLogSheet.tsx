@@ -115,11 +115,18 @@ function DayLogForm({ date, onClose }: { date: string; onClose: () => void }) {
       let level = currentBleeding;
       if (
         bleeding === 'light' &&
-        startsCycleEarly(await db.cycleDays.toArray(), await db.cycleEpisodes.toArray(), date)
+        startsCycleEarly(
+          {
+            days: await db.cycleDays.toArray(),
+            overrides: await db.cycleOverrides.toArray(),
+            episodes: await db.cycleEpisodes.toArray(),
+          },
+          date,
+        )
       ) {
         const started = await chooseAction({
           title: t('Это начало менструации?'),
-          message: t('До ожидаемой ещё далеко. Если она началась, с этого дня пойдёт новый цикл. Если нет, день запишется как «Мазня», и счёт не собьётся.'),
+          message: t('Если да, с этого дня пойдёт новый цикл. Если нет, день запишется как «Мазня», и счёт не собьётся.'),
           confirmLabel: t('Да, началась'),
           cancelLabel: t('Нет, мазня'),
           danger: false,

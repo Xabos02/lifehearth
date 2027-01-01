@@ -28,9 +28,15 @@ const FLOW_KEYS = [
   'выделения', 'менструация', 'кровотечение', 'обильность', 'месячные',
 ];
 
-/** «Не было» — раньше всех уровней: «No flow» и «Не обильные» начинаются с
- *  отрицания, а дальше в них стоит слово-уровень. */
-const NO_FLOW = /^(no|none|false)\b|^нет|^не было/;
+/** «Выделений не было» — только когда об этом вся запись: «No clots, heavy» и
+ *  «Нет сгустков, обильные» тоже начинаются с отрицания, но это менструация. */
+const NO_FLOW =
+  /^(no|false)$|^no[\s_-]*(menstrual )?(flow|period|bleeding|spotting)$|none$|^нет( выделений| менструации| месячных)?$|^не было|^без выделений$/;
+/** «Не обильные», «необильные», «не очень сильные». Буквы перед «не» быть не
+ *  должно: иначе отрицание находилось внутри «крайНЕ ОБИЛЬНые». */
+const NOT_HEAVY = /(^|[^а-яё])не\s?(очень |слишком |особо )?(обильн|сильн)/;
+/** Выделения есть, уровня нет: «Flow», «Menstrual flow», «Unspecified». */
+const FLOW_ONLY = /(^|[^a-z])flow$|unspecified$/;
 
 /** Значение → уровень. Ключи в нижнем регистре, сравнение по вхождению:
  *  приложения пишут и «Light», и «light flow», и «Слабые выделения». «low» —
@@ -38,7 +44,6 @@ const NO_FLOW = /^(no|none|false)\b|^нет|^не было/;
 const LEVEL_WORDS: [string, BleedingLevel][] = [
   ['spot', 'spotting'], ['мазн', 'spotting'], ['мажущ', 'spotting'],
   ['light', 'light'], ['слаб', 'light'], ['скуд', 'light'],
-  ['необильн', 'light'], ['не обильн', 'light'],
   ['medium', 'medium'], ['moderate', 'medium'], ['normal', 'medium'],
   ['умерен', 'medium'], ['средн', 'medium'], ['обычн', 'medium'],
   ['heavy', 'heavy'], ['обильн', 'heavy'], ['сильн', 'heavy'], ['high', 'heavy'],
@@ -139,16 +144,17 @@ export function parseFlow(raw: string): BleedingLevel | null {
   const s = raw.trim().toLowerCase();
   if (!s) return null;
   if (NO_FLOW.test(s)) return 'none';
+  if (NOT_HEAVY.test(s)) return 'light';
   for (const [word, level] of LEVEL_WORDS) if (s.includes(word)) return level;
-  if (/\blow\b/.test(s)) return 'light';
+  if (/(^|[^a-z])low([^a-z]|$)/.test(s)) return 'light';
   // Числовые шкалы: 0 — нет, дальше по возрастанию. Встречаются в выгрузках,
   // где обильность записана цифрой 0..3 или 1..4. Другие числа — не обильность:
   // без колонки выделений сюда попадают и температура 36.6, и вес.
   const scale: BleedingLevel[] = ['none', 'light', 'medium', 'heavy', 'heavy'];
-  if (/^\d$/.test(s)) return scale[Number(s)] ?? null;
+  if (/^\d([.,]0)?$/.test(s)) return scale[Number(s[0])] ?? null;
   // Отметка «да» без уровня — считаем обычной менструацией: пропустить её
   // значило бы потерять сам факт дня, а это главное, что импортируют.
-  if (['yes', 'true', 'да', 'x', '✓'].includes(s)) return 'medium';
+  if (['yes', 'true', 'да', 'x', '✓'].includes(s) || FLOW_ONLY.test(s)) return 'medium';
   return null;
 }
 
@@ -193,11 +199,12 @@ export function parseCycleCsv(text: string, today: LocalDate = todayKey()): Impo
       continue;
     }
     // Колонки выделений нет — берём любую ячейку, похожую на уровень: часть
-    // выгрузок кладёт всё в одну колонку «что отмечено за день».
+    // выгрузок кладёт всё в одну колонку «что отмечено за день». «Нет» тут не
+    // ответ: оно может быть про таблетку или секс, а записалось бы «Не было».
     const flow =
       flowIdx >= 0
         ? parseFlow(cells[flowIdx] ?? '')
-        : cells.map(parseFlow).find((v): v is BleedingLevel => v !== null) ?? null;
+        : cells.map(parseFlow).find((v) => v !== null && v !== 'none') ?? null;
     if (!flow) {
       skippedNoFlow++;
       continue;

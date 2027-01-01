@@ -45,12 +45,12 @@ function fertileNote({ fertile, prediction }: CycleData): string {
   if (fertile.size > 0) {
     const limits = t('Расчёт по датам, только на текущий цикл. Для предохранения не подходит.');
     return prediction.nCyclesUsed < 3
-      ? `${t('Учтено меньше трёх циклов, поэтому дни показаны с запасом.')} ${limits}`
+      ? `${t('Учтено меньше трёх циклов, поэтому самые вероятные дни не выделены.')} ${limits}`
       : limits;
   }
   return prediction.confidence === 'very_wide'
     ? t('Фертильные дни не показаны: циклы слишком разной длины.')
-    : t('Фертильные дни появятся, когда наберётся хотя бы один полный цикл.');
+    : t('Чтобы показать фертильные дни, нужен хотя бы один полный цикл, который учитывается.');
 }
 
 const BLEEDING_DOTS: Record<string, number> = { spotting: 1, light: 1, medium: 2, heavy: 3 };

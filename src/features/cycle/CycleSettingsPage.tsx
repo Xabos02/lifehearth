@@ -51,16 +51,17 @@ function ToggleRow({
       aria-checked={checked}
       disabled={disabled}
       onClick={() => onChange(!checked)}
-      className="flex w-full items-start gap-3 py-3.5 text-left disabled:opacity-40"
+      className="group flex w-full items-start gap-3 py-3.5 text-left"
     >
       {/* Пол ширины подписи: без него длинный заголовок ужимает саму галочку. */}
       <span className="min-w-0 flex-1">
-        <span className="block font-medium">{label}</span>
+        <span className="block font-medium group-disabled:opacity-40">{label}</span>
+        {/* Подпись не гаснет: у выключенной строки она и есть причина. */}
         {hint && <span className="mt-0.5 block text-sm leading-snug text-lh-text-secondary">{hint}</span>}
       </span>
       <span
         aria-hidden
-        className={`mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-[6px] border transition-colors ${
+        className={`mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-[6px] border transition-colors group-disabled:opacity-40 ${
           checked ? 'border-lh-accent bg-lh-accent text-lh-bg' : 'border-lh-text-secondary bg-lh-surface-2'
         }`}
       >

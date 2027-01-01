@@ -9,7 +9,7 @@ import {
   startsCycleEarly,
 } from './predict';
 import { daysBetween } from './derive';
-import type { Cycle, CycleDayLog, CycleEpisode, LocalDate } from '../../db/cycleTypes';
+import type { Cycle, CycleDayLog, CycleEpisode, CycleOverride, LocalDate } from '../../db/cycleTypes';
 import { addDaysKey } from '../dates';
 
 const NOW = '2026-07-25T10:00:00.000Z';
@@ -364,15 +364,18 @@ describe('fertileDays: две ступени из одного расчёта', 
 });
 
 describe('startsCycleEarly: «Скудно» в середине цикла', () => {
-  /** Менструации по пять дней через lengths; отметка — на день day последнего цикла. */
-  function early(lengths: number[], day: number, later: number[] = []) {
+  /** Менструации по пять дней через lengths; отметка — на день day последнего
+   *  цикла, later — с какого дня отмечено после неё, excluded — какие циклы
+   *  (по порядку) человек не считает. */
+  function early(lengths: number[], day: number, later: number[] = [], excluded: number[] = []) {
     const starts = ['2026-01-01'];
     for (const len of lengths) starts.push(addDaysKey(starts[starts.length - 1], len));
     const last = starts[starts.length - 1];
-    const days = [...starts, ...later.map((n) => addDaysKey(last, n))].flatMap((s) =>
+    const days = [...starts, ...later.map((n) => addDaysKey(last, n - 1))].flatMap((s) =>
       [0, 1, 2, 3, 4].map((i) => ({ date: addDaysKey(s, i), bleeding: 'medium' }) as CycleDayLog),
     );
-    return startsCycleEarly(days, [], addDaysKey(last, day - 1));
+    const overrides = excluded.map((i) => ({ startDate: starts[i], excluded: 1 }) as CycleOverride);
+    return startsCycleEarly({ days, overrides, episodes: [] }, addDaysKey(last, day - 1));
   }
 
   it('спрашивает до нижней границы прогноза, в срок — нет', () => {
@@ -391,10 +394,21 @@ describe('startsCycleEarly: «Скудно» в середине цикла', ()
   it('в менструации и сразу после неё новый цикл не начинается — и вопроса нет', () => {
     expect(early([28, 28, 28], 6)).toBe(false);
     expect(early([28, 28, 28], 12)).toBe(false);
-    expect(startsCycleEarly([], [], '2026-01-01')).toBe(false);
+    expect(startsCycleEarly({ days: [], overrides: [], episodes: [] }, '2026-01-01')).toBe(false);
   });
 
-  it('день задним числом: следующая менструация уже отмечена', () => {
-    expect(early([28, 28, 28], 19, [28])).toBe(true);
+  it('день задним числом: следующая менструация отмечена позже — спрашивает', () => {
+    expect(early([28, 28, 28], 19, [29])).toBe(true);
+  });
+
+  it('день вплотную к уже отмеченной менструации её продлевает — вопроса нет', () => {
+    expect(early(Array(6).fill(28), 25, [26])).toBe(false);
+    // И повторная отметка первого дня подтверждённого раннего цикла.
+    expect(early(Array(6).fill(28), 20, [20])).toBe(false);
+  });
+
+  it('исключённые циклы в срок не входят — как и в прогноз на экране', () => {
+    expect(early([26, 40, 41], 28)).toBe(true);
+    expect(early([26, 40, 41], 28, [], [1, 2])).toBe(false);
   });
 });

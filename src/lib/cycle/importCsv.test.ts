@@ -80,6 +80,29 @@ describe('уровень выделений', () => {
   it('температура и вес — не обильность', () => {
     for (const s of ['36.6', '62', '5', '-1', '1.5']) expect(parseFlow(s), s).toBeNull();
     expect(parseFlow('4')).toBe('heavy');
+    expect(['0.0', '1.0', '2,0', '3.0'].map(parseFlow)).toEqual(['none', 'light', 'medium', 'heavy']);
+  });
+
+  it('«нет» про другое — не «выделений нет»', () => {
+    expect(parseFlow('No clots, heavy')).toBe('heavy');
+    expect(parseFlow('Нет сгустков, обильные')).toBe('heavy');
+    expect(parseFlow('No pain, medium flow')).toBe('medium');
+    expect(parseFlow('No data')).toBeNull();
+    expect(parseFlow('Нет выделений')).toBe('none');
+    expect(parseFlow('HKCategoryValueMenstrualFlowNone')).toBe('none');
+  });
+
+  it('отрицание — отдельным словом, а не внутри другого', () => {
+    expect(parseFlow('Крайне обильные')).toBe('heavy');
+    expect(parseFlow('Среднеобильные')).toBe('medium');
+    expect(parseFlow('Не очень обильные')).toBe('light');
+    expect(parseFlow('Не сильные')).toBe('light');
+  });
+
+  it('выделения без уровня не теряют сам день', () => {
+    for (const s of ['Flow', 'Has flow', 'Menstrual flow', 'Unspecified', 'HKCategoryValueMenstrualFlowUnspecified']) {
+      expect(parseFlow(s), s).toBe('medium');
+    }
   });
 
   it('пустое и непонятное — не уровень', () => {
@@ -106,6 +129,13 @@ describe('разбор выгрузки целиком', () => {
     const r = parseCycleCsv(csv);
     expect(r.days).toHaveLength(2);
     expect(r.days[0]).toEqual({ date: '2026-02-01', bleeding: 'heavy' });
+  });
+
+  it('без колонки выделений «нет» из чужой колонки не стирает менструацию', () => {
+    const csv = ['date,pill,sex,level', '2026-03-01,false,no,Heavy', '2026-03-02,false,no,'].join('\n');
+    const r = parseCycleCsv(csv);
+    expect(r.days).toEqual([{ date: '2026-03-01', bleeding: 'heavy' }]);
+    expect(r.skippedNoFlow).toBe(1);
   });
 
   it('повторы по дате: побеждает последняя запись', () => {

@@ -10,7 +10,7 @@
 
 import type { Cycle, CycleDayLog, CycleEpisode, LocalDate } from '../../db/cycleTypes';
 import { addDaysKey } from '../dates';
-import { daysBetween, deriveCycles, overlapsEpisode, SUSPICIOUS_CYCLE_LENGTH } from './derive';
+import { daysBetween, deriveCycles, overlapsEpisode, SUSPICIOUS_CYCLE_LENGTH, type DeriveInput } from './derive';
 
 /** Сколько дней от овуляции до первого дня СЛЕДУЮЩЕЙ менструации.
  *
@@ -405,19 +405,20 @@ const SHORT_CYCLE = 21;
  *  Так выглядят скудные выделения в середине цикла: записанные как «Скудно»,
  *  они закрывали текущий цикл, сбивали счёт дней и прогноз. Отличить их от
  *  ранней менструации по датам нельзя, поэтому ответ — повод спросить, а не
- *  решить за человека. Смотрим только на дни до отметки: вперёд история может
- *  быть уже заполнена. */
+ *  решить за человека. Срок считаем по дням до отметки — вперёд история может
+ *  быть уже заполнена, — а «новый ли это цикл» по всей: если за отметкой сразу
+ *  идут отмеченные дни, она продлевает менструацию, а не начинает другую. */
 export function startsCycleEarly(
-  days: CycleDayLog[],
-  episodes: CycleEpisode[],
+  history: Pick<DeriveInput, 'days' | 'overrides' | 'episodes'>,
   date: LocalDate,
 ): boolean {
-  const before = days.filter((d) => d.date < date);
-  const derive = (list: CycleDayLog[]) => deriveCycles({ days: list, episodes, today: date, now: '' });
-  const cycles = derive(before);
-  const current = cycles[cycles.length - 1];
+  const derive = (days: CycleDayLog[]) => deriveCycles({ ...history, days, today: date, now: '' });
+  const others = history.days.filter((d) => d.date !== date);
   const mark = { date, bleeding: 'light' } as CycleDayLog;
-  if (!current || derive([...before, mark]).length === cycles.length) return false;
-  const { lo80 } = predictNextPeriod({ cycles, episodes, today: date });
+  const cycles = derive(others.filter((d) => d.date < date));
+  const current = cycles[cycles.length - 1];
+  const opened = derive([...others, mark]).find((c) => c.startDate === date);
+  if (!current || opened?.periodEndDate !== date) return false;
+  const { lo80 } = predictNextPeriod({ cycles, episodes: history.episodes, today: date });
   return date < (lo80 ?? addDaysKey(current.startDate, SHORT_CYCLE));
 }
