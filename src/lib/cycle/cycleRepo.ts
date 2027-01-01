@@ -16,17 +16,19 @@
 
 import { db } from '../../db/db';
 import type {
+  AutoTaskMarks,
   Cycle,
   CycleDayLog,
   CycleEpisode,
   CycleOverride,
   CycleSettings,
+  EpisodeKind,
   LocalDate,
   SymptomDef,
   SymptomEntry,
 } from '../../db/cycleTypes';
 import { MENSTRUAL_LEVELS } from '../../db/cycleTypes';
-import { todayKey } from '../dates';
+import { addDaysKey, todayKey } from '../dates';
 import { cycleAllowed } from '../sections';
 import { deriveCycles, overrideFor } from './derive';
 import { builtInSymptoms, cleanLabel, findSymptom } from './symptoms';
@@ -74,7 +76,21 @@ export async function ensureCycleSetup(): Promise<void> {
   if (count === 0) await db.cycleSymptoms.bulkPut(builtInSymptoms(ts));
 }
 
+/** «Задачи по циклу» включили заново: то, что раньше удаляли, снова нужно, а
+ *  перенесённое и выполненное остаётся как есть. */
+async function marksToKeep(marks: AutoTaskMarks = {}): Promise<AutoTaskMarks> {
+  const keep = async (mark: AutoTaskMarks['supplies']) => {
+    const task = mark && (await db.tasks.get(mark.id));
+    return task && (task.completedAt || !task.deletedAt) ? mark : null;
+  };
+  return { supplies: await keep(marks.supplies), checkup: await keep(marks.checkup) };
+}
+
 export async function updateCycleSettings(changes: Partial<CycleSettings>): Promise<void> {
+  const stored = await db.cycleSettings.get('app');
+  // Задачи прежней версии получают пометку до правки: без неё выключенная связка
+  // не отличила бы свои от приехавших с другого устройства.
+  if (stored?.integrations.autoTasks && !stored.autoTaskMarks) await syncAutoTasks().catch(() => 0);
   const current = await db.cycleSettings.get('app');
   const base: CycleSettings = current ?? { ...DEFAULT_CYCLE_SETTINGS, updatedAt: now() };
   await db.cycleSettings.put({
@@ -82,6 +98,9 @@ export async function updateCycleSettings(changes: Partial<CycleSettings>): Prom
     ...changes,
     // integrations вложенный — поверхностный spread затёр бы соседние флаги.
     integrations: { ...base.integrations, ...(changes.integrations ?? {}) },
+    ...(changes.integrations?.autoTasks && !base.integrations.autoTasks
+      ? { autoTaskMarks: await marksToKeep(base.autoTaskMarks) }
+      : {}),
     id: 'app',
     updatedAt: now(),
   });
@@ -150,6 +169,64 @@ export async function putEpisode(
 
 export async function deleteEpisode(id: string): Promise<void> {
   await db.cycleEpisodes.delete(id);
+  await rebuildCycles();
+}
+
+export interface StateChange {
+  /** Что станет с последней записью: сдвинется начало (законченная откроется
+   *  снова), кончится накануне, сотрётся; back — сотрётся, а продолжится та, что
+   *  была вплотную перед ней. Пусто — ничего. */
+  fate?: 'moves' | 'ends' | 'erased' | 'back';
+  /** Запись вплотную перед последней: её конец сдвинется, при back — откроется. */
+  before?: CycleEpisode;
+  /** Прошлая запись, на которую приходится дата: так выбрать нельзя. */
+  blockedBy?: CycleEpisode;
+}
+
+/** Что сделает выбор — шторке, чтобы сказать заранее, и самой записи. Менять
+ *  можно только последний эпизод, поэтому они никогда не пересекаются. */
+export function stateChange(episodes: CycleEpisode[], kind: EpisodeKind | null, from: LocalDate): StateChange {
+  const sorted = [...episodes].sort((a, b) => (a.startDate < b.startDate ? -1 : 1));
+  const last = sorted.pop();
+  const prev = sorted.pop();
+  if (!last) return {};
+  if (prev && from <= prev.endDate!) {
+    const touching = !last.endDate && addDaysKey(prev.endDate!, 1) === last.startDate;
+    const older = sorted.pop();
+    if (touching && kind === last.kind && from > prev.startDate) return { fate: 'moves', before: prev };
+    if (touching && kind === prev.kind && !(older && from <= older.endDate!)) return { fate: 'back', before: prev };
+    return { blockedBy: prev };
+  }
+  const inside = !last.endDate || from <= last.endDate;
+  if (kind === last.kind) return inside ? { fate: 'moves' } : {};
+  if (from > last.startDate) return inside || !kind ? { fate: 'ends' } : {};
+  // Раньше законченной записи новую не поставить: та стала бы внутренней.
+  return kind && last.endDate ? { blockedBy: last } : { fate: 'erased' };
+}
+
+/** Выбор «Обычный цикл / Беременность / После родов / Контрацепция»: с даты from
+ *  идёт kind, null — обычный цикл. */
+export async function setCycleState(kind: EpisodeKind | null, from: LocalDate): Promise<void> {
+  const ts = now();
+  await db.transaction('rw', db.cycleEpisodes, async () => {
+    const all = await db.cycleEpisodes.orderBy('startDate').toArray();
+    const last = all[all.length - 1];
+    const { fate, before, blockedBy } = stateChange(all, kind, from);
+    if (blockedBy) return;
+    if (fate === 'moves' && before) await db.cycleEpisodes.put({ ...before, endDate: addDaysKey(from, -1), updatedAt: ts });
+    if (fate === 'erased' || fate === 'back') await db.cycleEpisodes.delete(last.id);
+    if (fate === 'ends') await db.cycleEpisodes.put({ ...last, endDate: addDaysKey(from, -1), updatedAt: ts });
+    if (kind) {
+      const prev = fate === 'moves' ? last : fate === 'back' ? before : undefined;
+      await db.cycleEpisodes.put({
+        id: prev?.id ?? crypto.randomUUID(),
+        kind,
+        startDate: from,
+        createdAt: prev?.createdAt ?? ts,
+        updatedAt: ts,
+      });
+    }
+  });
   await rebuildCycles();
 }
 
@@ -230,7 +307,17 @@ async function rebuildCyclesOnly(): Promise<Cycle[]> {
  *  устройства не должна, пока это не решено явно.
  *
  *  Возвращает число изменений — удобно в тестах и логах. */
-export async function syncAutoTasks(): Promise<number> {
+export function syncAutoTasks(): Promise<number> {
+  // Транзакция — от двух пересчётов разом: каждый не видел задачу другого, и
+  // «Пополнить запасы» вставала дважды.
+  return db.transaction(
+    'rw',
+    [db.tasks, db.cycleSettings, db.settings, db.cycles, db.cycleEpisodes],
+    applyAutoTasks,
+  );
+}
+
+async function applyAutoTasks(): Promise<number> {
   const [settings, app, cycles, episodes] = await Promise.all([
     db.cycleSettings.get('app'),
     db.settings.get('app'),
@@ -240,20 +327,24 @@ export async function syncAutoTasks(): Promise<number> {
   if (!settings) return 0;
 
   const existing = await db.tasks.where('origin').equals('cycle').toArray();
+  const prediction = predictNextPeriod({ cycles, episodes, today: todayKey() });
   const plan = planAutoTasks({
     settings,
     sectionAvailable: cycleAllowed(app?.gender),
-    prediction: predictNextPeriod({ cycles, episodes, today: todayKey() }),
+    prediction,
     existing,
     today: todayKey(),
   });
 
   const ts = now();
   let changed = 0;
+  const marks: AutoTaskMarks = { supplies: null, checkup: null, ...settings.autoTaskMarks, ...plan.marks };
 
   for (const c of plan.create) {
+    const id = crypto.randomUUID();
+    marks[c.originKey] = { id, due: c.dueDate, cycle: prediction.fromCycleStart };
     await db.tasks.put({
-      id: crypto.randomUUID(),
+      id,
       title: c.title,
       notes: '',
       projectId: null,
@@ -295,6 +386,10 @@ export async function syncAutoTasks(): Promise<number> {
     // достаточно: обмен подхватит задачу по времени правки на ближайшем круге.
     await db.tasks.update(id, { deletedAt: ts, updatedAt: ts });
     changed += 1;
+  }
+  // Мимо updateCycleSettings: та сама зовёт этот пересчёт.
+  if (JSON.stringify(marks) !== JSON.stringify(settings.autoTaskMarks ?? {})) {
+    await db.cycleSettings.update('app', { autoTaskMarks: marks });
   }
   return changed;
 }
@@ -344,6 +439,8 @@ export async function setSymptomEnabled(key: string, enabled: boolean): Promise<
  *  «удалить всё» — данные о цикле относятся к специальной категории, и
  *  возможность бесследно их убрать должна быть явной. */
 export async function wipeCycleData(): Promise<void> {
+  // Сначала — задачи раздела: после стирания настроек узнать свои будет нечем.
+  await updateCycleSettings({ integrations: { autoTasks: false } as CycleSettings['integrations'] });
   await db.transaction(
     'rw',
     [

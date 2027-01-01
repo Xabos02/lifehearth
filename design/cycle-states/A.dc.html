@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>А: строка на карточке (рекомендация)</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0;background:#f6f6fa}
+</style>
+</helmet>
+<div style="width: 866px; height: 2237px; box-sizing: border-box; padding: 32px; background: #f6f6fa; color: #26262f; display: flex; flex-direction: column; gap: 20px; font-family: -apple-system, system-ui, sans-serif">
+<h1 style="margin: 0; font-size: 28px; line-height: 36px; font-weight: 700">А: строка на карточке</h1>
+<div style="display: flex; flex-direction: column; gap: 8px">
+<p style="margin: 0; font-size: 17px; line-height: 25px">Внизу карточки — тихая строка «Что сейчас». Нажатие открывает выбор с датой. Пока беременность идёт, карточка говорит о ней и объясняет, где прогноз.</p>
+<p style="margin: 0; font-size: 17px; line-height: 25px"><b>Минус:</b> одна лишняя строка видна и тем, кому она не нужна годами.</p>
+</div>
+<div style="display: flex; gap: 16px">
+<div style="display: flex; flex-direction: column; gap: 12px"><p style="margin: 0; font-size: 15px; line-height: 20px; color: #5f5f6b">Тёмная</p><p style="margin: 8px 0 0; font-size: 15px; line-height: 20px">Обычный день</p><img src="shots/a-dark-normal.webp" alt="Обычный день" style="display: block; width: 393px; height: 585px; border-radius: 16px"><p style="margin: 8px 0 0; font-size: 15px; line-height: 20px">Выбор</p><img src="shots/a-dark-sheet.webp" alt="Выбор" style="display: block; width: 393px; height: 660px; border-radius: 16px"><p style="margin: 8px 0 0; font-size: 15px; line-height: 20px">Беременность идёт</p><img src="shots/a-dark-preg.webp" alt="Беременность идёт" style="display: block; width: 393px; height: 585px; border-radius: 16px"></div>
+<div style="display: flex; flex-direction: column; gap: 12px"><p style="margin: 0; font-size: 15px; line-height: 20px; color: #5f5f6b">Светлая</p><p style="margin: 8px 0 0; font-size: 15px; line-height: 20px">Обычный день</p><img src="shots/a-light-normal.webp" alt="Обычный день" style="display: block; width: 393px; height: 585px; border-radius: 16px"><p style="margin: 8px 0 0; font-size: 15px; line-height: 20px">Выбор</p><img src="shots/a-light-sheet.webp" alt="Выбор" style="display: block; width: 393px; height: 660px; border-radius: 16px"><p style="margin: 8px 0 0; font-size: 15px; line-height: 20px">Беременность идёт</p><img src="shots/a-light-preg.webp" alt="Беременность идёт" style="display: block; width: 393px; height: 585px; border-radius: 16px"></div>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":866,"height":2237}}'>
+class Component extends DCLogic {
+renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

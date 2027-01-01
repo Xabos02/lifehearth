@@ -28,6 +28,20 @@ const FLOW_KEYS = [
   'выделения', 'менструация', 'кровотечение', 'обильность', 'месячные',
 ];
 
+/** «Period length», «Period day», «Длина менструации» с числом — не обильность. */
+const NOT_FLOW_KEYS = /length|day|duration|number|длин|день|дней|номер/;
+
+/** Колонки выделений нет — ищем по ячейкам. Прямо о выделениях: «Menstrual
+ *  flow: light», строка «Выделения; средние». */
+const ABOUT_FLOW = /flow|period|bleed|menstru|spotting|выделени|менструа|кровотеч|месячн|мазн|мажущ/;
+/** Так говорят только о выделениях — если рядом не сказано, что о другом. */
+const CERTAIN_LEVEL = /heavy|обильн|скудн|spotting|мазн|мажущ/;
+const LEVEL_HEADER = /intensity|level|интенсивн|уровень/;
+/** «Сильная», «normal», «light» бывают и про это. */
+const OTHER = /mood|pain|ache|cramp|sleep|energy|stress|sex|pill|настроени|бол(ь([^ш]|$)|и)|спазм|(^|[^а-яё])сон|энерги|стресс|секс|таблет|аппетит/;
+/** Название чужого показателя целиком: «Настроение», «Головная боль». */
+const OTHER_LABEL = /(mood|pain|ache|cramps?|sleep|energy|stress|настроение|боль|спазмы|сон|энергия|стресс|аппетит)$/;
+
 /** «Выделений не было» — только когда об этом вся запись: «No clots, heavy» и
  *  «Нет сгустков, обильные» тоже начинаются с отрицания, но это менструация. */
 const NO_FLOW =
@@ -139,27 +153,53 @@ function readDate(s: string): LocalDate | null {
   return null;
 }
 
-/** Уровень выделений из произвольной записи. */
-export function parseFlow(raw: string): BleedingLevel | null {
+/** Уровень выделений из произвольной записи. wordsOnly — ячейка не из колонки
+ *  выделений: число там — день цикла или настроение, а «да» — про таблетку. */
+export function parseFlow(raw: string, wordsOnly = false): BleedingLevel | null {
   const s = raw.trim().toLowerCase();
   if (!s) return null;
   if (NO_FLOW.test(s)) return 'none';
   if (NOT_HEAVY.test(s)) return 'light';
   for (const [word, level] of LEVEL_WORDS) if (s.includes(word)) return level;
   if (/(^|[^a-z])low([^a-z]|$)/.test(s)) return 'light';
+  if (FLOW_ONLY.test(s)) return 'medium';
+  if (wordsOnly) return null;
   // Числовые шкалы: 0 — нет, дальше по возрастанию. Встречаются в выгрузках,
-  // где обильность записана цифрой 0..3 или 1..4. Другие числа — не обильность:
-  // без колонки выделений сюда попадают и температура 36.6, и вес.
+  // где обильность записана цифрой 0..3 или 1..4. Другие числа — не обильность.
   const scale: BleedingLevel[] = ['none', 'light', 'medium', 'heavy', 'heavy'];
   if (/^\d([.,]0)?$/.test(s)) return scale[Number(s[0])] ?? null;
   // Отметка «да» без уровня — считаем обычной менструацией: пропустить её
   // значило бы потерять сам факт дня, а это главное, что импортируют.
-  if (['yes', 'true', 'да', 'x', '✓'].includes(s) || FLOW_ONLY.test(s)) return 'medium';
+  if (['yes', 'true', 'да', 'x', '✓'].includes(s)) return 'medium';
   return null;
 }
 
-function findColumn(header: string[], keys: string[]): number {
-  const lower = header.map((h) => h.trim().toLowerCase());
+/** Уровень из строки файла без колонки выделений. «Сильная» и «средняя» сами
+ *  по себе годятся, только когда о выделениях вся строка или колонка. */
+function guessFlow(cells: string[], skip: boolean[], levelColumn: boolean[]): BleedingLevel | null {
+  const lower = cells.map((c, i) => (skip[i] ? '' : c.toLowerCase()));
+  const about = lower.some((c) => ABOUT_FLOW.test(c));
+  const other = lower.some((c) => OTHER_LABEL.test(c.trim()));
+  const parts = lower.flatMap((cell, i) =>
+    cell.split(/[,;|]/).map((part) => part.trim()).filter(
+      (part) =>
+        !OTHER.test(part) &&
+        (ABOUT_FLOW.test(part) ||
+          CERTAIN_LEVEL.test(part) ||
+          ((about || (levelColumn[i] && !other)) && /^((very|очень) )?[a-zа-яё]+$/.test(part))),
+    ),
+  );
+  // «Menstrual flow; light» — уровень важнее названия. «Нет» тут не ответ: оно
+  // может быть про таблетку или секс, а записалось бы «Не было».
+  return (
+    [...parts.filter((p) => !FLOW_ONLY.test(p)), ...parts.filter((p) => FLOW_ONLY.test(p))]
+      .map((p) => parseFlow(p, true))
+      .find((v) => v !== null && v !== 'none') ?? null
+  );
+}
+
+function findColumn(header: string[], keys: string[], skip?: (h: string, i: number) => boolean): number {
+  const lower = header.map((h) => h.trim().toLowerCase()).map((h, i) => (skip?.(h, i) ? '' : h));
   for (const key of keys) {
     const exact = lower.indexOf(key);
     if (exact >= 0) return exact;
@@ -184,27 +224,35 @@ export function parseCycleCsv(text: string, today: LocalDate = todayKey()): Impo
   const sep = detectSeparator(lines[0]);
   const header = parseCsvLine(lines[0], sep);
   const dateIdx = findColumn(header, DATE_KEYS);
-  const flowIdx = findColumn(header, FLOW_KEYS);
   if (dateIdx < 0) return { ...empty, rows: lines.length - 1 };
+
+  const rows = lines.slice(1).map((line) => parseCsvLine(line, sep));
+  const some = (i: number, re: RegExp) => rows.some((cells) => re.test((cells[i] ?? '').toLowerCase()));
+  // «Выделения за день» — про обильность, «Period day» с «yes» — тоже.
+  const flowIdx = findColumn(
+    header,
+    FLOW_KEYS,
+    (h, i) => NOT_FLOW_KEYS.test(h.replace(/за день|per day/, '')) && some(i, /^\d/),
+  );
+  const skip = header.map((h, i) => i === dateIdx || OTHER.test(h.toLowerCase()));
+  const levelColumn = header.map(
+    (h, i) => LEVEL_HEADER.test(h.toLowerCase()) || rows.some((cells) => {
+      const c = (cells[i] ?? '').toLowerCase();
+      return CERTAIN_LEVEL.test(c) && !OTHER.test(c);
+    }),
+  );
 
   const byDate = new Map<LocalDate, BleedingLevel>();
   let skippedNoDate = 0;
   let skippedNoFlow = 0;
   let skippedFuture = 0;
-  for (const line of lines.slice(1)) {
-    const cells = parseCsvLine(line, sep);
+  for (const cells of rows) {
     const date = parseDate(cells[dateIdx] ?? '');
     if (!date) {
       skippedNoDate++;
       continue;
     }
-    // Колонки выделений нет — берём любую ячейку, похожую на уровень: часть
-    // выгрузок кладёт всё в одну колонку «что отмечено за день». «Нет» тут не
-    // ответ: оно может быть про таблетку или секс, а записалось бы «Не было».
-    const flow =
-      flowIdx >= 0
-        ? parseFlow(cells[flowIdx] ?? '')
-        : cells.map(parseFlow).find((v) => v !== null && v !== 'none') ?? null;
+    const flow = flowIdx >= 0 ? parseFlow(cells[flowIdx] ?? '') : guessFlow(cells, skip, levelColumn);
     if (!flow) {
       skippedNoFlow++;
       continue;

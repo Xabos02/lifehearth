@@ -1,6 +1,6 @@
 import { useRef, useState, useSyncExternalStore } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { Link } from 'react-router';
+import { Link, useNavigate } from 'react-router';
 import { GFaCheck, GFaChevronRight, GFaFileLines } from '../../components/ui/glyphs';
 import { Screen } from '../../components/layout/Screen';
 import { Button } from '../../components/ui/Button';
@@ -19,6 +19,7 @@ import {
   renameSymptom,
   setSymptomEnabled,
   updateCycleSettings,
+  wipeCycleData,
 } from '../../lib/cycle/cycleRepo';
 import { findSymptom, SYMPTOM_LABEL_MAX } from '../../lib/cycle/symptoms';
 import { parseCycleCsv, type ImportReport } from '../../lib/cycle/importCsv';
@@ -384,6 +385,7 @@ function SymptomSheet({
 }
 
 export function CycleSettingsPage() {
+  const navigate = useNavigate();
   const row = useLiveQuery(() => db.cycleSettings.get('app'), []);
   const s: CycleSettings = row ?? { ...DEFAULT_CYCLE_SETTINGS, updatedAt: '' };
   // Тот же замок, что у остальных экранов раздела: настройки открывались по
@@ -393,6 +395,19 @@ export function CycleSettingsPage() {
 
   const setIntegration = (key: keyof CycleSettings['integrations'], value: boolean) =>
     void updateCycleSettings({ integrations: { ...s.integrations, [key]: value } });
+
+  async function wipe() {
+    const ok = await confirmAction({
+      title: t('Стереть все записи раздела?'),
+      message: t(
+        'Уйдут отметки дней, симптомы, заметки, записи «Что сейчас», настройки и код доступа. Задачи раздела, которые вы не меняли, — в «Корзину», остальные останутся в списке. Вернуть записи можно будет только из резервной копии. В уже сохранённых копиях они останутся: облачную замените в «Резервных копиях», файлы удалите сами.',
+      ),
+      confirmLabel: t('Стереть'),
+    });
+    if (!ok) return;
+    await wipeCycleData();
+    navigate('/more/cycle', { replace: true });
+  }
 
   if (locked) {
     return (
@@ -450,7 +465,7 @@ export function CycleSettingsPage() {
             />
             <ToggleRow
               label={t('Отметки в календаре')}
-              hint={t('Дни менструации и диапазон прогноза в общем календаре приложения.')}
+              hint={t('Отмеченные дни менструации в общем календаре приложения. Прогноза там нет.')}
               checked={s.integrations.calendarMarks}
               onChange={(v) => setIntegration('calendarMarks', v)}
             />
@@ -542,6 +557,9 @@ export function CycleSettingsPage() {
               onChange={(v) => void updateCycleSettings({ includeInGeneralBackup: v })}
             />
           </div>
+          <Button variant="danger" className="mt-3 w-full" onClick={() => void wipe()}>
+            {t('Стереть раздел')}
+          </Button>
         </section>
 
         <ImportSection />

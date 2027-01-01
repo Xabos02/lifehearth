@@ -1,7 +1,7 @@
 import { useMemo } from 'react';
 import { GFaChevronLeft, GFaChevronRight } from '../../components/ui/glyphs';
 import { HIT_SLOP_44 } from '../../components/ui/Checkbox';
-import { addDaysKey, todayKey, WEEKDAY_LABELS } from '../../lib/dates';
+import { addDaysKey, WEEKDAY_LABELS } from '../../lib/dates';
 import { getLang, t } from '../../lib/i18n';
 import type { CycleData } from './useCycleData';
 import type { FertileLevel } from '../../lib/cycle/predict';
@@ -71,7 +71,7 @@ function shiftMonth(month: string, delta: number): string {
 }
 
 export function CycleCalendar({ data, month, onMonth, onPick }: Props) {
-  const today = todayKey();
+  const { today } = data;
 
   const grid = useMemo(() => {
     const first = new Date(month + 'T00:00:00Z');
@@ -216,7 +216,7 @@ export function CycleCalendar({ data, month, onMonth, onPick }: Props) {
         <span className="flex items-center gap-1">
           <span className="size-1.5 rounded-full border border-cycle-period" /> {t('мазня')}
         </span>
-        {settings.predictionsEnabled && (
+        {settings.predictionsEnabled && !data.episode && (
           <span className="flex items-center gap-1">
             <span className="size-2.5 rounded border border-dashed border-cycle-period" /> {t('ожидается')}
           </span>
@@ -232,7 +232,8 @@ export function CycleCalendar({ data, month, onMonth, onPick }: Props) {
           </span>
         )}
       </div>
-      {data.showFertile && (
+      {/* Причину, общую с прогнозом, уже назвала карточка выше. */}
+      {data.showFertile && !data.noForecast && (
         <p className="mt-2 text-xs leading-snug text-lh-text-secondary">{fertileNote(data)}</p>
       )}
     </div>

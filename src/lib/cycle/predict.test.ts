@@ -4,6 +4,7 @@ import {
   estimateOvulation,
   fertileDays,
   fertilityMap,
+  missedPeriodCycle,
   poolForPrediction,
   predictNextPeriod,
   startsCycleEarly,
@@ -73,17 +74,19 @@ describe('poolForPrediction', () => {
   it('исключение убирает из пула только сам цикл, а остальные не трогает', () => {
     // Широкий фильтр или узкий, решали уже без исключённых: из 28, 31 и 50
     // убрали 31 — и 50, которые выбросом и были, входили в прогноз.
-    const lens = (lengths: number[], excluded: number[]) => {
+    // confirmed — про этот длинный ответили «её не было»: такие у неё бывают.
+    const lens = (lengths: number[], excluded: number[], confirmed?: number) => {
       const cycles = chain('2026-01-01', lengths);
       for (const i of excluded) cycles[i].excluded = 1;
+      if (confirmed !== undefined) cycles[confirmed].startConfirmed = 1;
       return poolForPrediction(cycles).pool.map((c) => c.lengthDays);
     };
     expect(lens([28, 31, 50], [1])).toEqual([28]);
-    expect(lens([28, 29, 50, 52], [2])).toEqual([28, 29, 52]);
+    expect(lens([28, 29, 50, 52, 51, 53], [2], 3)).toEqual([28, 29, 52, 51, 53]);
     // Не считать все прежние, а циклы теперь длинные: прогноз — по ним, а не «нет».
-    expect(lens([28, 28, 28, 50, 52], [0, 1, 2])).toEqual([50, 52]);
+    expect(lens([28, 28, 28, 50, 52], [0, 1, 2], 3)).toEqual([50, 52]);
     // И один оставшийся прежний их не перевешивает: длинных среди учтённых больше.
-    expect(lens([28, 28, 28, 28, 50, 52, 51], [0, 1, 2])).toEqual([28, 50, 52, 51]);
+    expect(lens([28, 28, 28, 28, 50, 52, 51], [0, 1, 2], 4)).toEqual([28, 50, 52, 51]);
   });
 
   it('подтверждённый пользователем цикл с пропусками остаётся в пуле', () => {
@@ -125,9 +128,98 @@ describe('poolForPrediction', () => {
       },
     ];
     const { pool } = poolForPrediction(cycles, episodes);
-    // Выпадает только средний цикл (01-29…02-25) — он накрывает эпизод.
-    // Первый кончился до его начала, третий начался после его конца.
-    expect(pool.map((c) => c.startDate)).toEqual(['2026-01-01', '2026-02-26']);
+    // Средний цикл (01-29…02-25) накрывает эпизод, первый был до него. Какими
+    // циклы станут после беременности, прежние не говорят: счёт начат заново.
+    expect(pool.map((c) => c.startDate)).toEqual(['2026-02-26']);
+    // Пока эпизод идёт, прежние циклы остаются: статистика о них верна.
+    const ongoing = [{ ...episodes[0], endDate: undefined }];
+    expect(poolForPrediction(cycles, ongoing).pool.map((c) => c.startDate)).toEqual(['2026-01-01']);
+  });
+});
+
+describe('забытая менструация в начале учёта', () => {
+  const lens = (lengths: number[], confirmed: number[] = []) => {
+    const cycles = chain('2026-01-01', lengths);
+    for (const i of confirmed) cycles[i].startConfirmed = 1;
+    return poolForPrediction(cycles).pool.map((c) => c.lengthDays);
+  };
+  const asked = (lengths: number[], patch: (c: Cycle[]) => void = () => undefined) => {
+    const cycles = chain('2026-01-01', lengths);
+    patch(cycles);
+    return missedPeriodCycle(cycles)?.lengthDays;
+  };
+
+  it('56 дней рядом с 28 среднюю не раздувают: было «в среднем 42»', () => {
+    expect(lens([28, 56])).toEqual([28]);
+    expect(lens([56, 28])).toEqual([28]);
+    expect(lens([28, 28, 56, 56])).toEqual([28, 28]);
+    expect(lens([56])).toEqual([]);
+  });
+
+  it('пока циклов один-два, спрашивает о длинном, а не молчит', () => {
+    expect(asked([28, 56])).toBe(56);
+    expect(asked([56])).toBe(56);
+    // Больше 60 дней в расчёт не шло и раньше — но и причины никто не называл.
+    expect(asked([65], (c) => { c[0].hasDataGaps = 1; })).toBe(65);
+    expect(asked([28, 28, 56])).toBeUndefined();
+    expect(asked([28, 40])).toBeUndefined();
+  });
+
+  it('«цикл правда такой» — считает его и больше не спрашивает', () => {
+    expect(lens([56], [0])).toEqual([56]);
+    expect(lens([28, 56], [1])).toEqual([28, 56]);
+    expect(lens([95], [0])).toEqual([95]);
+    expect(asked([56], (c) => { c[0].startConfirmed = 1; })).toBeUndefined();
+  });
+
+  it('и в длинной истории: было «в среднем 46,7» без единого вопроса', () => {
+    expect([lens([56, 28, 56]), asked([56, 28, 56])]).toEqual([[28], 56]);
+    expect([lens([28, 56, 57]), asked([28, 56, 57])]).toEqual([[28], 57]);
+    // Все длиннее 60: в расчёт не шли, а спросить было некому.
+    expect(asked([65, 66, 67], (cs) => { for (const c of cs) c.hasDataGaps = 1; })).toBe(67);
+    // Один ответ «её не было» — и про остальные такие же.
+    expect(lens([28, 56, 57], [2])).toEqual([28, 56, 57]);
+    // Обычных большинство — ответ ничего не меняет, и вопроса нет.
+    expect([lens([28, 28, 56]), asked([28, 28, 56])]).toEqual([[28, 28], undefined]);
+  });
+
+  it('один ответ «её не было» не отключает защиту насовсем', () => {
+    expect(lens([28, 50, 28, 56], [1])).toEqual([28, 28]);
+    const cycles = chain('2026-01-01', [30, 48, 30, 85]);
+    cycles[1].startConfirmed = 1;
+    cycles[3].hasDataGaps = 1;
+    expect(poolForPrediction(cycles).pool.map((c) => c.lengthDays)).toEqual([30, 30]);
+  });
+
+  it('длинных явное большинство — они её, и один обычный этого не меняет', () => {
+    for (const own of [[45, 47, 46, 48, 47, 46], [44, 50, 49, 51, 52, 48], [28, 50, 50, 50, 50]]) {
+      expect(asked(own)).toBeUndefined();
+      expect(lens(own).length).toBeGreaterThanOrEqual(own.length - 1);
+    }
+    // 46 рядом с 44 — не «вдвое длиннее».
+    expect([lens([44, 46]), asked([44, 46])]).toEqual([[44, 46], undefined]);
+  });
+
+  it('две забытые уже признаны — третью такую же нормой не считает', () => {
+    const forgot = (cs: Cycle[]) => { for (const c of cs.slice(0, 2)) { c.excluded = 1; c.excludeReason = 'missed_period'; } };
+    expect(asked([56, 56, 56], forgot)).toBe(56);
+  });
+
+  it('о давнем цикле, который на прогноз не влияет, не спрашивает', () => {
+    expect(asked([...Array(13).fill(50), ...Array(12).fill(28)])).toBeUndefined();
+  });
+
+  it('исключённый вручную и беременность — не повод спрашивать', () => {
+    expect(asked([56], (c) => { c[0].excluded = 1; })).toBeUndefined();
+    const cycles = chain('2026-01-01', [300]);
+    const episodes: CycleEpisode[] = [
+      { id: 'e1', kind: 'pregnancy', startDate: '2026-02-01', endDate: '2026-10-20', createdAt: NOW, updatedAt: NOW },
+    ];
+    expect(missedPeriodCycle(cycles, episodes)).toBeUndefined();
+  });
+
+  it('длинные циклы подряд остаются её циклами', () => {
+    expect(lens([50, 52, 49])).toEqual([50, 52, 49]);
   });
 });
 
@@ -229,14 +321,18 @@ describe('predictNextPeriod', () => {
     expect(r.predictedStart).toBeUndefined();
   });
 
-  it('считает превышение прогноза, но не называет его задержкой', () => {
+  it('счёт «больше ожидаемого» начинается, когда прошёл весь обещанный срок', () => {
+    // Было: от середины прогноза. «Между 17 и 29 июля» — и 25-го же «прошло на
+    // 2 дня больше ожидаемого».
     const cycles = chain('2026-01-01', [28, 28, 28, 28]);
     const last = cycles[cycles.length - 1].startDate;
-    const r = predictNextPeriod({ cycles, today: addDaysKey(last, 33) });
-    expect(r.daysPastPrediction).toBe(5);
-    // До прогнозной даты счётчик остаётся нулевым, а не отрицательным.
-    const early = predictNextPeriod({ cycles, today: addDaysKey(last, 20) });
-    expect(early.daysPastPrediction).toBe(0);
+    const { hi80 } = predictNextPeriod({ cycles, today: last });
+    const past = (today: LocalDate) => predictNextPeriod({ cycles, today }).daysPastPrediction;
+    expect(past(addDaysKey(last, 20))).toBe(0);
+    expect(past(addDaysKey(last, 33))).toBe(0);
+    expect(past(hi80!)).toBe(0);
+    expect(past(addDaysKey(hi80!, 1))).toBe(1);
+    expect(past(addDaysKey(hi80!, 20))).toBe(20);
   });
 });
 
@@ -366,8 +462,8 @@ describe('fertileDays: две ступени из одного расчёта', 
 describe('startsCycleEarly: «Скудно» в середине цикла', () => {
   /** Менструации по пять дней через lengths; отметка — на день day последнего
    *  цикла, later — с какого дня отмечено после неё, excluded — какие циклы
-   *  (по порядку) человек не считает. */
-  function early(lengths: number[], day: number, later: number[] = [], excluded: number[] = []) {
+   *  (по порядку) человек не считает, pregnantFrom — с какого дня беременность. */
+  function early(lengths: number[], day: number, later: number[] = [], excluded: number[] = [], pregnantFrom?: number) {
     const starts = ['2026-01-01'];
     for (const len of lengths) starts.push(addDaysKey(starts[starts.length - 1], len));
     const last = starts[starts.length - 1];
@@ -375,7 +471,10 @@ describe('startsCycleEarly: «Скудно» в середине цикла', ()
       [0, 1, 2, 3, 4].map((i) => ({ date: addDaysKey(s, i), bleeding: 'medium' }) as CycleDayLog),
     );
     const overrides = excluded.map((i) => ({ startDate: starts[i], excluded: 1 }) as CycleOverride);
-    return startsCycleEarly({ days, overrides, episodes: [] }, addDaysKey(last, day - 1));
+    const episodes = pregnantFrom
+      ? [{ id: 'e1', kind: 'pregnancy', startDate: addDaysKey(last, pregnantFrom - 1) } as CycleEpisode]
+      : [];
+    return startsCycleEarly({ days, overrides, episodes }, addDaysKey(last, day - 1));
   }
 
   it('спрашивает до нижней границы прогноза, в срок — нет', () => {
@@ -405,6 +504,11 @@ describe('startsCycleEarly: «Скудно» в середине цикла', ()
     expect(early(Array(6).fill(28), 25, [26])).toBe(false);
     // И повторная отметка первого дня подтверждённого раннего цикла.
     expect(early(Array(6).fill(28), 20, [20])).toBe(false);
+  });
+
+  it('во время беременности и на контрацепции о начале менструации не спрашивает', () => {
+    expect(early([28, 28, 28], 19)).toBe(true);
+    expect(early([28, 28, 28], 19, [], [], 10)).toBe(false);
   });
 
   it('исключённые циклы в срок не входят — как и в прогноз на экране', () => {

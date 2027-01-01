@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>Б: в настройках раздела</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0;background:#f6f6fa}
+</style>
+</helmet>
+<div style="width: 866px; height: 1525px; box-sizing: border-box; padding: 32px; background: #f6f6fa; color: #26262f; display: flex; flex-direction: column; gap: 20px; font-family: -apple-system, system-ui, sans-serif">
+<h1 style="margin: 0; font-size: 28px; line-height: 36px; font-weight: 700">Б: в настройках раздела</h1>
+<div style="display: flex; flex-direction: column; gap: 8px">
+<p style="margin: 0; font-size: 17px; line-height: 25px">Карточка в обычные дни чистая. Выбор стоит первым в настройках раздела; на карточке строка появляется, только когда что-то уже выбрано.</p>
+<p style="margin: 0; font-size: 17px; line-height: 25px"><b>Минус:</b> найти трудно: прогноз уже врёт, а где его остановить, не видно.</p>
+</div>
+<div style="display: flex; gap: 16px">
+<div style="display: flex; flex-direction: column; gap: 12px"><p style="margin: 0; font-size: 15px; line-height: 20px; color: #5f5f6b">Тёмная</p><p style="margin: 8px 0 0; font-size: 15px; line-height: 20px">Обычный день</p><img src="shots/b-dark-normal.webp" alt="Обычный день" style="display: block; width: 393px; height: 585px; border-radius: 16px"><p style="margin: 8px 0 0; font-size: 15px; line-height: 20px">Настройки раздела</p><img src="shots/b-dark-settings.webp" alt="Настройки раздела" style="display: block; width: 393px; height: 585px; border-radius: 16px"></div>
+<div style="display: flex; flex-direction: column; gap: 12px"><p style="margin: 0; font-size: 15px; line-height: 20px; color: #5f5f6b">Светлая</p><p style="margin: 8px 0 0; font-size: 15px; line-height: 20px">Обычный день</p><img src="shots/b-light-normal.webp" alt="Обычный день" style="display: block; width: 393px; height: 585px; border-radius: 16px"><p style="margin: 8px 0 0; font-size: 15px; line-height: 20px">Настройки раздела</p><img src="shots/b-light-settings.webp" alt="Настройки раздела" style="display: block; width: 393px; height: 585px; border-radius: 16px"></div>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":866,"height":1525}}'>
+class Component extends DCLogic {
+renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

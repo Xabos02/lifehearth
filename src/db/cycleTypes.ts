@@ -151,11 +151,14 @@ export type CycleStatus = 'current' | 'complete' | 'needs_confirmation';
 export type CycleExcludeReason =
   | 'user'
   | 'pregnancy'
+  | 'postpartum'
   | 'loss'
   | 'emergency_contraception'
   | 'hormonal_method'
   | 'illness'
   | 'data_gaps'
+  /** «Была, не помню когда»: в силе, пока цикл длинный, — дни могут найтись. */
+  | 'missed_period'
   | 'imported_uncertain';
 
 /** Цикл — производная сущность, детерминированный кэш над дневными записями.
@@ -303,10 +306,21 @@ export interface CycleSettings {
     planningHints: boolean;
   };
 
+  /** Что раздел сам поставил в «Задачи». Лежит здесь, а не на задаче: задачи
+   *  синхронизируются, а дата начала цикла уезжать с устройства не должна. */
+  autoTaskMarks?: AutoTaskMarks;
+
   onboardedAt?: Instant;
   disclaimerAcceptedAt?: Instant;
   updatedAt: Instant;
 }
+
+/** id задачи, срок, который дал ей раздел, и цикл, для которого она поставлена.
+ *  Срок разошёлся с нынешним — его перенёс человек; задача пропала — человек её
+ *  удалил. null — убрало само приложение, и поставить её можно снова. */
+export type AutoTaskMarks = Partial<
+  Record<'supplies' | 'checkup', { id: string; due: LocalDate; cycle?: LocalDate } | null>
+>;
 
 /** Запись прогноза — нужна, чтобы потом сверить его с реальностью.
  *

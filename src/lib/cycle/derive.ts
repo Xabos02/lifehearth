@@ -43,6 +43,9 @@ const MIN_CYCLE_LENGTH = 15;
  *  двух видов пропусков длину цикла искажает только этот. */
 export const SUSPICIOUS_CYCLE_LENGTH = 60;
 
+/** Длиннее обычного: один такой цикл может быть двумя с забытой менструацией. */
+export const LONG_CYCLE_LENGTH = 45;
+
 const isMenstrual = (d: CycleDayLog): boolean =>
   d.bleeding !== undefined && MENSTRUAL_LEVELS.includes(d.bleeding);
 
@@ -221,18 +224,21 @@ export function deriveCycles(input: DeriveInput): Cycle[] {
     // целиком внутри цикла, не задев ни начала, ни конца.
     const episode = overlapsEpisode(run.start, endDate, episodes);
 
-    const o = overrideFor(run.start, overrides);
+    const found = overrideFor(run.start, overrides);
+    // Забытую менструацию отметили — цикл снова обычный, и отвечать уже не на что.
+    const o =
+      found?.excludeReason === 'missed_period' && lengthDays !== undefined && lengthDays <= LONG_CYCLE_LENGTH
+        ? undefined
+        : found;
     const excluded: 0 | 1 = o?.excluded ?? (episode ? 1 : 0);
     const excludeReason =
       o?.excludeReason ??
       (episode
-        ? episode.kind === 'pregnancy'
-          ? 'pregnancy'
-          : episode.kind === 'loss'
-            ? 'loss'
-            : episode.kind === 'hormonal_suppression'
-              ? 'hormonal_method'
-              : 'user'
+        ? episode.kind === 'pregnancy' || episode.kind === 'postpartum' || episode.kind === 'loss'
+          ? episode.kind
+          : episode.kind === 'hormonal_suppression'
+            ? 'hormonal_method'
+            : 'user'
         : undefined);
 
     const status: Cycle['status'] = isLast
@@ -270,19 +276,19 @@ export function deriveCycles(input: DeriveInput): Cycle[] {
 }
 
 /** День цикла для даты: 1 — первый день менструации.
- *  undefined, если дата вне известных циклов (раньше первой записи или внутри
- *  эпизода, где понятие дня цикла не имеет смысла). */
+ *  undefined, если дата вне известных циклов: раньше первой записи, внутри
+ *  эпизода или после него, пока новой менструации не было — иначе на следующий
+ *  день после беременности стоял бы «День цикла 300». */
 export function cycleDayFor(
   date: LocalDate,
   cycles: Cycle[],
   episodes: CycleEpisode[] = [],
 ): number | undefined {
-  if (inEpisode(date, episodes)) return undefined;
   for (let i = cycles.length - 1; i >= 0; i--) {
     const c = cycles[i];
     if (date < c.startDate) continue;
     if (c.endDate !== undefined && date > c.endDate) continue;
-    return daysBetween(c.startDate, date) + 1;
+    return overlapsEpisode(c.startDate, date, episodes) ? undefined : daysBetween(c.startDate, date) + 1;
   }
   return undefined;
 }

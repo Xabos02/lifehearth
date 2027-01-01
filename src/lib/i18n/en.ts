@@ -568,11 +568,10 @@ export const EN: Record<string, string> = {
   'гормональный метод контрацепции': 'hormonal contraception',
   'болезнь': 'illness',
   'пропуски в данных': 'gaps in the data',
+  'менструация не отмечена': 'a period wasn’t logged',
   'перенесено из другого приложения, дата неточна': 'imported from another app, date approximate',
   'Беременность': 'Pregnancy',
-  'Послеродовой период': 'Postpartum',
   'Лактационная аменорея': 'Lactational amenorrhea',
-  'Гормональное подавление цикла': 'Hormonal cycle suppression',
   'Потеря беременности': 'Pregnancy loss',
   'Другая медицинская причина': 'Other medical reason',
   'Мазня': 'Spotting',
@@ -657,8 +656,9 @@ export const EN: Record<string, string> = {
     'Your recent cycles differ noticeably in length from earlier ones, so the range is wide.',
   'Скорее всего {range}': 'Most likely {range}',
   'Примерно в четырёх случаях из пяти — между {range}.': 'About four times out of five — between {range}.',
-  'Прошло на {n} больше ожидаемого. У циклов бывает разброс — это само по себе ни о чём не говорит.':
-    "{n} more than expected. Cycles naturally vary — this alone doesn't mean anything.",
+  'Прошло на {n} больше ожидаемого.': '{n} more than expected.',
+  'У циклов бывает разброс — это само по себе ни о чём не говорит.':
+    "Cycles naturally vary — this alone doesn't mean anything.",
   'Это наблюдения по вашим отметкам, а не диагноз. Приложение ничего не измеряет — только считает то, что вы отметили.':
     "These are observations based on your entries, not a diagnosis. The app doesn't measure anything — it only counts what you've logged.",
   'Циклов учтено': 'Cycles counted',
@@ -673,6 +673,77 @@ export const EN: Record<string, string> = {
   'Точность прогноза считается по вашим циклам: обещанный диапазон против факта. Разброс — биологический, а не ошибка программы.':
     'Forecast accuracy is calculated from your cycles: the predicted range compared to what actually happened. The variation is biological, not a bug.',
   'Отметить сегодня': 'Log today',
+  'Ожидается {dates}': 'Expected {dates}',
+  'Пока не отмечена': 'Not logged yet',
+  'со дня на день': 'any day now',
+  'Сегодня последний из ожидаемых дней.': 'Today is the last of the expected days.',
+  'Срок уже идёт: может начаться в любой из этих дней.':
+    'The window is open: it can start on any of these days.',
+  'С {date}': 'Since {date}',
+  'Что сейчас': 'Right now',
+  'Обычный цикл': 'Regular cycle',
+  'После родов': 'After childbirth',
+  'после родов': 'after childbirth',
+  'Гормональная контрацепция': 'Hormonal birth control',
+  'Пока цикл не вернулся': 'Until your cycle returns',
+  'Таблетки, пластырь, кольцо, имплант, гормональная спираль': 'Pill, patch, ring, implant, hormonal IUD',
+  'Прогноз и фертильные дни скрыты: во время беременности менструаций нет.':
+    'The forecast and fertile days are hidden: there are no periods during pregnancy.',
+  'Прогноз и фертильные дни скрыты: когда вернётся цикл, по прежним датам не посчитать.':
+    'The forecast and fertile days are hidden: past dates can’t tell when your cycle will return.',
+  'Прогноз и фертильные дни скрыты: на гормональной контрацепции кровотечения зависят от препарата, а не от цикла.':
+    'The forecast and fertile days are hidden: on hormonal birth control, bleeding follows the medication, not your cycle.',
+  'Прогноз и фертильные дни скрыты: сейчас не обычный цикл.':
+    'The forecast and fertile days are hidden: this isn’t a regular cycle right now.',
+  'Прогноз вернётся после первого полного цикла после беременности: от одной менструации до следующей.':
+    'The forecast returns after your first full cycle following the pregnancy — from one period to the next.',
+  'Прогноз вернётся после первого полного цикла без гормонов: от одной менструации до следующей.':
+    'The forecast returns after your first full cycle without hormones — from one period to the next.',
+  'Прогноз вернётся после первого полного цикла: от одной менструации до следующей.':
+    'The forecast returns after your first full cycle — from one period to the next.',
+  'С какого дня — можно примерно': 'Since what day — a rough date is fine',
+  'Эта дата не позже начала записи «{state}» — запись сотрётся.':
+    'This date is not after the start of “{state}” — that record will be erased.',
+  'Есть запись «{state}» по {date}. Выберите день после неё.':
+    'There’s a “{state}” record through {date}. Choose a day after it.',
+  'Запись «{state}» — по {date}, дальше счёт циклов начнётся заново.':
+    'The “{state}” record runs through {date}; after that the cycle count starts over.',
+  'Если менструация уже пришла, поставьте её первый день.': 'If your period has already come, set its first day.',
+  'Записали по ошибке — поставьте {start}: запись сотрётся.':
+    'Recorded by mistake? Set {start} and the record will be erased.',
+  'Запись «{state}» сотрётся, а «{before}» продолжится — с {date}.':
+    'The “{state}” record will be erased and “{before}” will continue, starting {date}.',
+  'длина под вопросом': 'length in question',
+  'Пока не считается: возможно, посреди этого цикла не отмечена менструация. Ответить можно в «Женских днях».':
+    'Not counted for now: a period may be missing in the middle of this cycle. You can answer in “Cycle”.',
+  'Запись «{state}» закончится {date}.': 'The “{state}” record will end on {date}.',
+  'Запись «{state}» откроется снова, с {date}.': 'The “{state}” record will be reopened, starting {date}.',
+  'Прогноз появится, когда ответите, не пропущена ли менструация.':
+    'The forecast will appear once you answer whether a period is missing.',
+  'Прогноз появится после первого полного цикла, который учитывается.':
+    'The forecast will appear after the first full cycle that is counted.',
+  'Прогноз считается по отмеченным менструациям.': 'The forecast is based on the periods you log.',
+  'Прогноз и фертильные дни скроются, пока не вернёте «Обычный цикл». Отметки останутся на месте. Выбор виден только в этом разделе и в «Отчёте для врача».':
+    'The forecast and fertile days stay hidden until you switch back to “Regular cycle”. Your entries stay in place. This choice is visible only in this section and in the “Doctor’s report”.',
+  'Похоже, одна менструация не отмечена': 'Looks like one period wasn’t logged',
+  'От менструации {from} до следующей, {to}, — {n}. Если между ними была ещё одна, отметьте её дни в календаре. До ответа такие длинные циклы не учитываются.':
+    '{n} from the period on {from} to the next one on {to}. If there was another period in between, log its days in the calendar. Until you answer, cycles this long aren’t counted.',
+  'Была, не помню когда': 'There was, not sure when',
+  'Её не было': 'There wasn’t one',
+  'Отметить вчера': 'Log yesterday',
+  'не учитывается — счёт начат заново после записи «{state}»':
+    'not counted — counting restarted after “{state}”',
+  'Прогноз и «Статистика» его и так не берут: после записи «{state}» счёт начат заново. Можно убрать его и из средних чисел «Отчёта для врача».':
+    'The forecast and “Statistics” already skip it: counting restarted after “{state}”. You can also leave it out of the averages in the “Doctor’s report”.',
+  'Если дата неверна, поправьте её в «Женских днях», строка «Что сейчас».':
+    'If the date is wrong, change it in “Cycle”, in the “Right now” row.',
+  'Отмеченные дни менструации в общем календаре приложения. Прогноза там нет.':
+    'Logged period days in the app’s shared calendar. The forecast isn’t shown there.',
+  'Стереть раздел': 'Erase section',
+  'Стереть все записи раздела?': 'Erase everything in this section?',
+  'Стереть': 'Erase',
+  'Уйдут отметки дней, симптомы, заметки, записи «Что сейчас», настройки и код доступа. Задачи раздела, которые вы не меняли, — в «Корзину», остальные останутся в списке. Вернуть записи можно будет только из резервной копии. В уже сохранённых копиях они останутся: облачную замените в «Резервных копиях», файлы удалите сами.':
+    'Day entries, symptoms, notes, “Right now” records, settings and the passcode will be gone. The section’s tasks you haven’t edited go to “Trash”, the rest stay in your list. The only way to get the records back is a backup. Backups you already saved still contain them: replace the cloud one in “Backups” and delete the files yourself.',
   'Убрать код? Раздел будет открываться без него.':
     'Remove the code? The section will open without it.',
   'Раздел закрыт кодом. Он спрашивается при каждом открытии приложения.':
@@ -726,8 +797,6 @@ export const EN: Record<string, string> = {
   'День цикла и, если включён прогноз, ожидаемые даты.':
     'Cycle day and, if the forecast is on, the expected dates.',
   'Отметки в календаре': 'Calendar marks',
-  'Дни менструации и диапазон прогноза в общем календаре приложения.':
-    "Period days and the forecast range in the app's shared calendar.",
   'Силы по дням цикла': 'Energy by cycle day',
   'Средняя отметка сил в дни менструации, перед ней и в остальные дни. Только ваши числа, без выводов и советов.':
     'Average energy on period days, just before them, and on other days. Just your numbers, no conclusions or advice.',
@@ -790,6 +859,8 @@ export const EN: Record<string, string> = {
   'Отмечены в {n} циклах за полгода, вне дней менструации.':
     'Recorded in {n} cycles over six months, outside period days.',
   'Менструации нет три месяца': 'No period for three months',
+  'Запись «{state}» закончилась {days} назад, и менструация с тех пор не отмечена. Если беременность исключена, это повод показаться врачу.':
+    "The “{state}” record ended {days} ago, and no period has been logged since. If pregnancy is ruled out, it's worth seeing a doctor.",
   'Последнее начало — {days} назад. Если беременность исключена, это повод показаться врачу.':
     "Last period started {days} ago. If pregnancy is ruled out, it's worth seeing a doctor.",
   'Обильные менструации': 'Heavy periods',
@@ -937,6 +1008,8 @@ export const EN: Record<string, string> = {
   'Составлено {date}': 'Generated {date}',
   'За выбранный период отметок нет.': 'No entries for the selected period.',
   'Менструация: {days}': 'Period: {days}',
+  'Длина под вопросом: возможно, одна менструация не отмечена':
+    'Length in question: one period may not have been logged',
   'Исключён из статистики{reason}': 'Excluded from statistics{reason}',
   'Статистика периода': 'Period statistics',
   'Завершённых циклов': 'Completed cycles',

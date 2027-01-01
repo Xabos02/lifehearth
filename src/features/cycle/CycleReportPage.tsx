@@ -173,6 +173,11 @@ export function CycleReportPage() {
                             })}
                           </p>
                         )}
+                        {c.doubtful && (
+                          <p className="mt-0.5 text-xs text-lh-text-secondary">
+                            {t('Длина под вопросом: возможно, одна менструация не отмечена')}
+                          </p>
+                        )}
                       </div>
                     ))}
                   </div>
