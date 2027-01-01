@@ -6,7 +6,9 @@ const styles: Record<Variant, string> = {
   primary: 'bg-lh-accent text-lh-bg active:opacity-90',
   secondary: 'bg-lh-surface-2 text-lh-text-primary border border-lh-border active:opacity-80',
   ghost: 'bg-transparent border border-lh-accent text-lh-accent active:opacity-60',
-  danger: 'bg-danger/15 text-danger active:opacity-80',
+  // Светлая — серая, как secondary: красная подложка на белом розовеет. Линия
+  // внутрь, а не border: размер кнопки в обеих темах один.
+  danger: 'bg-danger/15 text-danger active:opacity-80 light:bg-lh-surface-2 light:inset-ring light:inset-ring-lh-border',
 };
 
 interface Props extends ButtonHTMLAttributes<HTMLButtonElement> {

@@ -1,15 +1,15 @@
 import { db } from '../db/db';
 import { alive } from '../db/repo';
-import type { Habit, Task } from '../db/types';
+import type { Task } from '../db/types';
 import { formatKm, kindLabel } from '../features/health/workoutText';
 import { shownWorkouts } from '../features/health/workoutRepo';
 import { byType, sessionCount, totals } from '../features/health/workoutStats';
 import { formatMeasure, measureAverage, MEASURES, measureTitle, measureTrend, measureUnit, ownMeasures, type MeasureDef } from '../features/health/measures';
-import { formatDayRange, formatRu, todayKey, toKey } from './dates';
+import { formatDayRange, formatRu, todayKey } from './dates';
 import { formatDuration } from './duration';
 import { averageOver, formatAvg, levelByDate, windowDates } from './energy';
 import { financeSummary, formatRub } from './finance';
-import { doneDates, isActiveOn } from './habits';
+import { countDays, doneDates } from './habits';
 import { goalProgress, goalProgressLabel } from './progress';
 import { goalSaved } from './savings';
 import { t, tPlur, tPlural } from './i18n';
@@ -33,14 +33,6 @@ const STATUS_RU: Record<string, string> = {
   done: 'завершено',
   dropped: 'брошено',
 };
-
-/** Дни окна, когда привычка была в плане, и сколько из них отмечено. День до
- *  её появления и ещё не отмеченное сегодня — не пропуск. */
-function habitDays(habit: Habit, done: Set<string>, window: string[], today: string) {
-  const since = [...done, toKey(new Date(habit.createdAt))].reduce((a, b) => (a < b ? a : b));
-  const planned = window.filter((d) => d >= since && isActiveOn(habit, d) && (d !== today || done.has(d)));
-  return { planned: planned.length, done: planned.filter((d) => done.has(d)).length };
-}
 
 export interface Report {
   text: string;
@@ -117,7 +109,7 @@ export async function buildReport(): Promise<Report> {
   if (habits.length) {
     L.push(`## ${t('Привычки (за 30 дней)')}`);
     for (const h of habits) {
-      const days = habitDays(h, doneDates(h, habitLogs.filter((l) => l.habitId === h.id)), window, today);
+      const days = countDays(h, doneDates(h, habitLogs.filter((l) => l.habitId === h.id)), window, today);
       const frozen = h.frozenRanges?.find((r) => r.to === undefined);
       const parts = [
         days.planned > 0 &&

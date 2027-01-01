@@ -1,4 +1,4 @@
-import { test, expect, openApp, openFamilyCard, seedFamilyChats, openFoldersDrawer, seedMeasures, openNoteFolder, folderRow, seedLiveWorkout, seedPast, TRAINING_A_ITEMS } from './fixtures';
+import { test, expect, openApp, openFamilyCard, seedFamilyChats, seedReminder, openFoldersDrawer, seedMeasures, openNoteFolder, folderRow, seedLiveWorkout, seedPast, TRAINING_A_ITEMS } from './fixtures';
 import type { Page } from '@playwright/test';
 
 // Зона касания меньше 44×44 — самый частый дефект мобильной вёрстки и
@@ -877,6 +877,10 @@ test('список чатов семьи и «Новый чат»: не мень
   await page.locator('[class*="overscroll-contain"]').evaluate((el) => (el.scrollTop = 0));
   await expect(page.getByRole('button', { name: 'К последним сообщениям' })).toBeVisible();
   await check('лента с цитатой');
+  // Полоса задач: раскрытая лежит поверх ленты, поэтому меряется сама.
+  await page.getByTestId('task-strip').locator('[aria-expanded]').click();
+  await expect(page.getByTestId('task-strip').getByRole('listitem')).toHaveCount(3);
+  await check('полоса задач', '[data-testid="task-strip"]');
   expect(bad, `мелких зон и перекрытий: ${bad.length}`).toEqual([]);
 });
 
@@ -1117,6 +1121,19 @@ test('цели, проект, привычка: формы с кружками �
   await check('форма проекта', SHEET);
 
   expect(bad, `мелких зон и перекрытий: ${bad.length}`).toEqual([]);
+});
+
+// Карточка напоминания — самая частая встреча с приложением на ходу, одной
+// рукой: на узком экране четыре кнопки стоят вплотную.
+test('карточка напоминания на 320px: не меньше 44 и не налезают', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  await seedReminder(page);
+  await page.goto('/?remind=r1');
+  await expect(page.getByRole('dialog')).toBeVisible();
+  expect([...(await small(page, SHEET)), ...(await overlapsOn(page, SHEET))]).toEqual([]);
+  // Подписи — в одну строку: кнопки ряда одной высоты и без переноса «Через / час».
+  const label = page.locator(SHEET).getByRole('button', { name: /^Через час/ });
+  expect((await label.boundingBox())!.height).toBeLessThan(80); // с переносом — 94
 });
 
 // История замеров (telo-9): нажимается вся карточка, а «+ замер» лежит поверх

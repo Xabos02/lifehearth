@@ -39,11 +39,16 @@ export function ToastProvider({ children }: { children: ReactNode }) {
           без живого региона незрячий пользователь не узнаёт о нём вообще.
           Регион висит в DOM всегда, меняется только текст: вставленный вместе с
           сообщением, он озвучивается не во всех связках браузер-скринридер.
-          Одна клетка на всех: уходящая плашка и новая не толкают друг друга. */}
+          Одна клетка на всех: уходящая плашка и новая не толкают друг друга.
+          Карточка напоминания — единственное окно, которое встаёт само, пока
+          плашка от прежней ещё висит: «Вернуть» ложилось ровно на её кнопки, и
+          палец снимал отметку с чужой задачи. Поэтому плашка с кнопкой — под ней.
+          Плашка без кнопки касаний не ловит, а «Не удалось отложить» должно быть
+          видно, — она остаётся сверху. */}
       <div
         role="status"
         aria-live="polite"
-        className="pointer-events-none fixed inset-x-0 bottom-[calc(env(safe-area-inset-bottom)+73px)] z-[60] mx-auto grid max-w-lg items-end justify-items-center px-4 *:[grid-area:1/1]"
+        className="pointer-events-none fixed inset-x-0 bottom-[calc(env(safe-area-inset-bottom)+73px)] z-[60] [body:has([data-over-toast])_&:has(button)]:z-40 mx-auto grid max-w-lg items-end justify-items-center px-4 *:[grid-area:1/1]"
       >
         {toast && (
           // Макет «Корзина»: плашка на холсте, r12, иконка · текст · глагол.

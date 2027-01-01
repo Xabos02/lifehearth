@@ -84,7 +84,7 @@ export function CyclePage() {
 
   // Полоса фаз строится по средней длине цикла: менструация — по факту
   // текущего цикла (среднее дорисовывает только её продолжение, phases.ts),
-  // фертильные дни — по той же карте вероятностей, что и календарь. Без
+  // фертильные дни — те же, что в календаре (fertileDays). Без
   // среднего полосу не рисуем: «где я в цикле» без длины цикла — выдумка.
   const cycleLen = stats.averageLength !== undefined ? Math.round(stats.averageLength) : undefined;
   const start = currentDay !== undefined ? addDaysKey(todayKey(), 1 - currentDay) : undefined;
@@ -93,7 +93,8 @@ export function CyclePage() {
       ? buildPhases(
           cycleLen,
           data.cycles.find((c) => c.startDate === start)?.periodLengthDays ?? 0,
-          Math.round(stats.averagePeriodLength ?? 5),
+          // Продолжение менструации вперёд — тоже прогноз: выключен — не рисуем.
+          settings.predictionsEnabled ? Math.round(stats.averagePeriodLength ?? 5) : 0,
           start,
           data.fertile,
           currentDay,
@@ -159,11 +160,17 @@ export function CyclePage() {
                     {phases.runs.map((r, i) => (
                       <i
                         key={i}
-                        className={`h-full ${
-                          r.kind === 'period' ? 'bg-danger/60' : r.kind === 'fertile' ? 'bg-success/45' : 'bg-lh-surface-2'
+                        data-phase={r.kind}
+                        className={`flex h-full items-center ${
+                          r.kind === 'period' ? 'bg-cycle-period' : r.kind === 'likely' ? 'bg-cycle-fertile' : 'bg-lh-surface-2'
                         }`}
                         style={{ width: `${(r.days / phases.total) * 100}%` }}
-                      />
+                      >
+                        {/* «Возможно» — пунктиром, как в календаре ниже. */}
+                        {r.kind === 'possible' && (
+                          <b className="w-full border-t-[3px] border-dotted border-cycle-fertile" />
+                        )}
+                      </i>
                     ))}
                   </div>
                   <div className="relative h-3">

@@ -42,24 +42,26 @@ interface Props {
   onClose: () => void;
   task: FamilyTask | null;
   members: FamilyMember[];
+  /** Кому новая задача, пока не выбрали: собеседник личного чата. */
+  assignTo?: string;
 }
 
-export function FamilyTaskSheet({ familyId, open, onClose, task, members }: Props) {
+export function FamilyTaskSheet({ familyId, open, onClose, task, members, assignTo }: Props) {
   return (
     <Sheet open={open} onClose={onClose} title={task ? t('Задача') : t('Новая задача')}>
-      <FamilyTaskForm key={task?.id ?? 'new'} familyId={familyId} task={task} members={members} onClose={onClose} />
+      <FamilyTaskForm key={task?.id ?? 'new'} familyId={familyId} task={task} members={members} assignTo={assignTo} onClose={onClose} />
     </Sheet>
   );
 }
 
-function FamilyTaskForm({ familyId, task, members, onClose }: { familyId: string; task: FamilyTask | null; members: FamilyMember[]; onClose: () => void }) {
+function FamilyTaskForm({ familyId, task, members, assignTo, onClose }: Omit<Props, 'open'>) {
   const [title, setTitle] = useState(task?.title ?? '');
   const [notes, setNotes] = useState(task?.notes ?? '');
   const [priority, setPriority] = useState<PStr>(String(task?.priority ?? 0) as PStr);
   const [dueDate, setDueDate] = useState(task?.dueDate ?? '');
   const [remindBefore, setRemindBefore] = useState<number | null>(task?.remindBefore ?? null);
   const [color, setColor] = useState<string | null>(task?.color ?? null);
-  const [assigneeId, setAssigneeId] = useState<string | null>(task?.assigneeId ?? null);
+  const [assigneeId, setAssigneeId] = useState<string | null>(task ? task.assigneeId : (assignTo ?? null));
   useUnsaved([title, notes, priority, dueDate, remindBefore, color, assigneeId]);
   const alive = members.filter((m) => !m.leftAt);
   const tomorrow = addDaysKey(todayKey(), 1);

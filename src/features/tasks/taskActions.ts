@@ -218,6 +218,40 @@ export async function skipTask(task: Task): Promise<void> {
   void scheduleReminder({ ...task, dueDate: nextDue });
 }
 
+/** Повторяется по расписанию. «Вручную» сюда не входит: без расписания это разовая задача. */
+export const repeatsByRule = (task: Task): boolean => Boolean(task.recurrence && task.recurrence.type !== 'manual');
+
+/**
+ * Перенести просроченные на сегодня разом (канва design/today-overdue, А).
+ * Повторяющиеся по расписанию не трогаем: их срок ведёт правило. Пропуском
+ * перенос не считается, окно «с — по», как и в skipTask, уже прожито.
+ * Возвращает отмену для «Вернуть»: прежние сроки, окна и напоминания.
+ */
+export async function moveToToday(tasks: Task[]): Promise<() => Promise<void>> {
+  const before = tasks.filter((t) => !repeatsByRule(t));
+  // По очереди: на медленной сети снятие от «Вернуть» обгоняло бы постановку, и
+  // отменённое напоминание оставалось на сервере. Уходит то, что в базе сейчас:
+  // пока очередь шла, дело успевают перенести ещё раз, отметить или удалить.
+  // Дела без напоминания на сервер не ходят.
+  let sent: Promise<unknown> = Promise.resolve();
+  const send = async ({ id }: Task) => {
+    const t = await db.tasks.get(id);
+    const waits = t && !t.deletedAt && !t.completedAt && !t.frozenAt;
+    await (waits ? scheduleReminder(t) : cancelReminder(id));
+  };
+  const write = async (rows: Task[]) => {
+    await updateMany(db.tasks, rows.map(({ id, dueDate, startDate }) => ({ id, changes: { dueDate, startDate } })));
+    sent = sent.then(() => Promise.all(rows.filter((t) => t.remindBefore != null).map(send)));
+  };
+  const today = todayKey();
+  await write(before.map((t) => ({ ...t, dueDate: today, startDate: null })));
+  return async () => {
+    // Срок с тех пор поменяли — это уже решение человека, его не трогаем.
+    const now = await db.tasks.bulkGet(before.map((t) => t.id));
+    await write(before.filter((_, i) => now[i]?.dueDate === today && !now[i].startDate));
+  };
+}
+
 /**
  * Заморозка: ставим задачи на паузу (frozenAt = сейчас) и снимаем их напоминания.
  * Замороженная задача исключена из Today/статистики/активного списка и не
