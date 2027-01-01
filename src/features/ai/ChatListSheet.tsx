@@ -78,7 +78,8 @@ export function ChatListSheet({ open, chats, activeId, onClose, onPick, onNew }:
               }`}
             >
               <button className="min-w-0 flex-1 text-left active:opacity-60" onClick={() => onPick(c.id)}>
-                <span className="block truncate font-medium">
+                {/* В поиске название переносится: найденное слово не прячется за обрезкой. */}
+                <span className={`block font-medium ${q ? 'break-words' : 'truncate'}`}>
                   <Highlight text={chatTitle(c)} q={q} />
                 </span>
                 {/* У открытого чата подписи основным: серый на золотой подложке

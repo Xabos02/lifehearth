@@ -165,7 +165,8 @@ export function matchLevel(doc: SearchDoc, q: string): number {
     // Последнее слово ещё печатают: «интернет о» — уже «Оплатить интернет».
     if (indexOfWord(doc.hay, word, 0, word !== words.at(-1)) >= 0) continue;
     doc.words ??= [...new Set(doc.hay.match(WORD))];
-    let best = 0;
+    // Сокращение из двух букв — похожее: «ул садовая» — «Улица Садовая».
+    let best = /^\p{L}{2}$/u.test(word) && indexOfWord(doc.hay, word) >= 0 ? 1 : 0;
     for (const w of doc.words) {
       best = Math.max(best, similarity(word, w));
       if (best === 2) break;
@@ -198,13 +199,10 @@ export function matchRanges(text: string, q: string): [number, number][] {
   for (let at = hay.indexOf(q); at >= 0; at = hay.indexOf(q, at + q.length)) found.push([at, at + q.length]);
   if (!found.length)
     for (const word of queryWords(q)) {
-      let at = indexOfWord(hay, word);
+      let at = indexOfWord(hay, word, 0, true);
       if (at < 0)
         for (const m of hay.matchAll(WORD)) if (similarity(word, m[0])) found.push([m.index, m.index + m[0].length]);
-      for (; at >= 0; at = indexOfWord(hay, word, at + word.length)) {
-        const end = at + word.length;
-        if (word.length >= 3 || !LETTER.test(hay[end] ?? '')) found.push([at, end]);
-      }
+      for (; at >= 0; at = indexOfWord(hay, word, at + word.length, true)) found.push([at, at + word.length]);
     }
 
   const merged: [number, number][] = [];

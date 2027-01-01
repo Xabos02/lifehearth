@@ -220,13 +220,13 @@ test.describe('написали иначе: порядок слов, оконч�
       ] as never[]);
       await db.placeItems.bulkPut([
         place('p1', 'Рынок цветов', 2),
-        { ...place('p2', 'Один цветок', 1), source: 'Сосед', location: 'Казань', tags: ['подарок'] },
+        { ...place('p2', 'Один цветок', 1), source: 'Сосед', location: 'Набережные Челны, Казанский проспект', tags: ['подарок'] },
       ] as never[]);
       const chat = (i: number, title: string, lastMessageText = '') => ({
         ...base, id: `ch${i}`, title, model: 'echo', systemPrompt: '', lastMessageAt: ts, lastMessageText,
       });
       await db.llmChats.bulkPut([
-        chat(1, 'Полить цветы'), chat(2, 'Какой цветок подарить'), chat(3, 'Связь', `${'слово '.repeat(20)}интернет`),
+        chat(1, 'Полить на даче все комнатные растения и цветы'), chat(2, 'Какой цветок подарить'), chat(3, 'Связь', `${'слово '.repeat(20)}интернет`),
         chat(4, 'Ужин'), chat(5, 'Отпуск'), chat(6, 'Кот'), chat(7, 'Ремонт'),
       ] as never[]);
     });
@@ -323,16 +323,21 @@ test.describe('написали иначе: порядок слов, оконч�
     await expect(places.locator('mark')).toHaveText(['цветок', 'цветов']);
     await between(places);
     // Город, «от кого» и метка подсвечены там, где нашлось.
-    for (const [q, mark] of [['казани', 'Казань'], ['соседу', 'Сосед'], ['подарки', 'подарок']]) {
+    for (const [q, mark] of [['казанская', 'Казанский'], ['соседу', 'Сосед'], ['подарки', 'подарок']]) {
       await page.getByPlaceholder('Название, город или от кого').fill(q);
       await expect(places.locator('mark')).toHaveText(mark);
+      await expect(places.locator('mark')).toBeInViewport({ ratio: 0.99 });
     }
 
     await page.goto('/more/ai');
     await page.getByRole('button', { name: 'Список чатов' }).click();
     const chats = page.getByRole('dialog').locator('button .font-medium');
     await page.getByPlaceholder('Поиск по чатам').fill('цветок');
-    await expect(chats).toHaveText(['Какой цветок подарить', 'Полить цветы']);
+    await expect(chats).toHaveText(['Какой цветок подарить', 'Полить на даче все комнатные растения и цветы']);
+    await expect(chats.locator('mark')).toHaveText(['цветок', 'цветы']);
+    await expect(chats.locator('mark').last()).toBeInViewport({ ratio: 0.99 });
+    // Пока шторка едет, два замера подряд — из разных мест.
+    await page.waitForFunction(() => !document.getAnimations().some((a) => (a as CSSAnimation).animationName === 'sheet-up'));
     await between(chats);
     await page.getByPlaceholder('Поиск по чатам').fill('интренет');
     await expect(chats).toHaveText(['Связь']);

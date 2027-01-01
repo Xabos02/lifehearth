@@ -138,7 +138,9 @@ function PlaceCard({ item, q, onOpen }: { item: PlaceItem; q: string; onOpen: ()
       {t('От кого')}: <Highlight text={item.source} q={q} />
     </>
   );
-  const location = item.location && <Highlight text={snippet(item.location, q, 12, 60)} q={q} />;
+  const location = item.location && <Highlight text={item.location} q={q} />;
+  // В поиске адрес переносится: найденное слово не прячется за обрезкой.
+  const oneLine = q ? 'break-words' : 'truncate';
   const title = <Highlight text={item.title || ''} q={q} />;
   const description = item.description && <Highlight text={snippet(item.description, q)} q={q} />;
 
@@ -159,7 +161,7 @@ function PlaceCard({ item, q, onOpen }: { item: PlaceItem; q: string; onOpen: ()
               <StatusBadge item={item} />
             </div>
             {description && <p className="mt-1 line-clamp-2 text-sm text-lh-text-secondary">{description}</p>}
-            {item.location && <p className="mt-1 truncate text-xs text-lh-text-secondary">{location}</p>}
+            {location && <p className={`mt-1 text-xs text-lh-text-secondary ${oneLine}`}>{location}</p>}
           </div>
           <Tags tags={item.tags} q={q} />
           {(from || item.location || item.link) && (
@@ -181,7 +183,7 @@ function PlaceCard({ item, q, onOpen }: { item: PlaceItem; q: string; onOpen: ()
         </span>
         <div className="min-w-0 flex-1">
           <div className="flex items-start gap-2">
-            <p className="min-w-0 flex-1 truncate text-xs text-lh-text-secondary">
+            <p className={`min-w-0 flex-1 text-xs text-lh-text-secondary ${oneLine}`}>
               {kind}
               {location && <> · {location}</>}
             </p>
