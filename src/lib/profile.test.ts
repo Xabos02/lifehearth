@@ -4,8 +4,8 @@ import { ageFrom, bmiFrom, initials, yearsLabel } from './profile';
 describe('возраст', () => {
   it('считается по полным годам, а не по разнице лет', () => {
     // День рождения ещё впереди — год не засчитан.
-    expect(ageFrom('1990-03-14', new Date('2026-03-13T12:00:00'))).toBe(35);
-    expect(ageFrom('1990-03-14', new Date('2026-03-14T00:01:00'))).toBe(36);
+    expect(ageFrom('1991-05-20', new Date('2026-05-19T12:00:00'))).toBe(34);
+    expect(ageFrom('1991-05-20', new Date('2026-05-20T00:01:00'))).toBe(35);
     expect(ageFrom('1998-12-31', new Date('2026-01-01T12:00:00'))).toBe(27);
   });
 
@@ -50,7 +50,7 @@ describe('индекс массы тела', () => {
 
 describe('инициалы', () => {
   it('эмодзи в начале имени остаётся целым', () => {
-    expect(initials(' владислав  Ковалёв младший')).toBe('ВК');
+    expect(initials(' иван  Петров младший')).toBe('ИП');
     expect(initials('🌸 Аня')).toBe('🌸А');
     expect(initials('🌸 Аня', 1)).toBe('🌸');
     expect(initials('')).toBe('');

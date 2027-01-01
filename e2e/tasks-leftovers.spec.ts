@@ -103,7 +103,7 @@ test('на чистом приложении есть «Новый проект�
   await expect(page.getByText('Пока нет задач')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Новый проект' })).toBeVisible();
 
-  // Три уровня: Бизнес → Поставщики → Китай; задача в «Китае».
+  // Три уровня: Бизнес → Поставщики → Доставка; задача в «Доставке».
   await page.evaluate(async () => {
     const { db } = await import('/src/db/db.ts');
     const now = new Date().toISOString();
@@ -111,7 +111,7 @@ test('на чистом приложении есть «Новый проект�
     await db.projects.bulkPut([
       { ...base('a'), name: 'Бизнес', color: '#5b7cfa', emoji: '💼', sortOrder: 1000, archivedAt: null, parentId: null },
       { ...base('b'), name: 'Поставщики', color: '#5b7cfa', emoji: '📦', sortOrder: 1000, archivedAt: null, parentId: 'a' },
-      { ...base('c'), name: 'Китай', color: '#5b7cfa', emoji: '🇨🇳', sortOrder: 1000, archivedAt: null, parentId: 'b' },
+      { ...base('c'), name: 'Доставка', color: '#5b7cfa', emoji: '🚚', sortOrder: 1000, archivedAt: null, parentId: 'b' },
     ]);
     await db.tasks.put({
       ...base('t'), title: 'Запросить КП', notes: '', projectId: 'c', goalId: null, priority: 0,
@@ -121,7 +121,7 @@ test('на чистом приложении есть «Новый проект�
   });
   await page.reload();
   await page.getByText('Запросить КП', { exact: true }).click();
-  const select = page.locator('select').filter({ has: page.locator('option', { hasText: 'Китай' }) });
+  const select = page.locator('select').filter({ has: page.locator('option', { hasText: 'Доставка' }) });
   await expect(select).toHaveValue('c');
 });
 
@@ -169,7 +169,7 @@ test('пункт чеклиста без Enter сохраняется, замо�
     await db.projects.bulkPut([
       { ...base('a'), name: 'Бизнес', color: '#5b7cfa', emoji: '💼', sortOrder: 1000, archivedAt: null, parentId: null },
       { ...base('b'), name: 'Поставщики', color: '#5b7cfa', emoji: '📦', sortOrder: 1000, archivedAt: null, parentId: 'a' },
-      { ...base('c'), name: 'Китай', color: '#5b7cfa', emoji: '🇨🇳', sortOrder: 1000, archivedAt: null, parentId: 'b' },
+      { ...base('c'), name: 'Доставка', color: '#5b7cfa', emoji: '🚚', sortOrder: 1000, archivedAt: null, parentId: 'b' },
     ]);
     await db.tasks.put({
       ...base('t'), title: 'Запросить КП', notes: '', projectId: 'c', goalId: null, priority: 0,
@@ -189,6 +189,6 @@ test('пункт чеклиста без Enter сохраняется, замо�
   ).toEqual(['Позвонить Ли']);
 
   await page.getByRole('button', { name: 'Заморозить задачи' }).click();
-  await expect(page.getByText('Китай', { exact: true }).last()).toBeVisible();
+  await expect(page.getByText('Доставка', { exact: true }).last()).toBeVisible();
   await expect(page.getByText('Запросить КП', { exact: true }).last()).toBeVisible();
 });

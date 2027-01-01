@@ -13,18 +13,18 @@ import { editSession, logSession } from './session';
 
 async function seedItem(): Promise<LearningItem> {
   return create(db.learningItems, {
-    title: 'МВА',
+    title: 'Курс',
     author: '',
     kind: 'course',
     status: 'inProgress',
     goalId: null,
     progressUnit: 'hours',
-    progressTarget: 350,
+    progressTarget: 200,
     progressCurrent: 12,
     notes: '',
     startedAt: null,
     finishedAt: null,
-    dueDate: '2027-03-05',
+    dueDate: '2027-06-01',
   });
 }
 

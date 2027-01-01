@@ -51,19 +51,19 @@ describe('упражнения внутри вида', () => {
     expect(exerciseSuggestions(custom, { type: 'custom', customLabel: 'Пилатес' }, [])).toEqual([]);
   });
 
-  // Программа владельца (15.11.2026): диапазон, секунды и метры, вес, отдых,
-  // пометка — и ни одного лишнего ключа у упражнения «3 × 15».
+  // Не только «3 × 15» (15.11.2026): диапазон, секунды и метры, вес, отдых,
+  // пометка — и ни одного лишнего ключа у такого упражнения.
   it('диапазон, единицы, вес, отдых и пометка сохраняются; пустых ключей нет', () => {
     expect(
       cleanExercises([
-        { name: 'Подтягивания с поясом', sets: '4', reps: '6', repsTo: '8', unit: null, weight: ' +10–15 кг ', rest: '2 мин', note: ' Разминка 1×5–6 ' },
-        { name: 'Изометрия на шею', sets: '2', reps: '12', repsTo: '15', unit: 'sec', rest: '30 сек' },
+        { name: 'Приседания со штангой', sets: '4', reps: '6', repsTo: '8', unit: null, weight: ' +20–25 кг ', rest: '2 мин', note: ' Разминка 1×5–6 ' },
+        { name: 'Планка на локтях', sets: '2', reps: '12', repsTo: '15', unit: 'sec', rest: '30 сек' },
         { name: 'Сани', sets: '4', reps: '20', unit: 'm', weight: '', rest: '  ', note: '' },
         { name: 'Отжимания', sets: '3', reps: '15', repsTo: '', unit: null, weight: '', rest: '', note: '' },
       ]),
     ).toStrictEqual([
-      { name: 'Подтягивания с поясом', sets: 4, reps: 6, repsTo: 8, weight: '+10–15 кг', rest: '2 мин', note: 'Разминка 1×5–6' },
-      { name: 'Изометрия на шею', sets: 2, reps: 12, repsTo: 15, unit: 'sec', rest: '30 сек' },
+      { name: 'Приседания со штангой', sets: 4, reps: 6, repsTo: 8, weight: '+20–25 кг', rest: '2 мин', note: 'Разминка 1×5–6' },
+      { name: 'Планка на локтях', sets: 2, reps: 12, repsTo: 15, unit: 'sec', rest: '30 сек' },
       { name: 'Сани', sets: 4, reps: 20, unit: 'm' },
       { name: 'Отжимания', sets: 3, reps: 15 },
     ]);
@@ -86,7 +86,7 @@ describe('упражнения внутри вида', () => {
     expect(formatAmount({ name: 'x', sets: 3, reps: null })).toBe('3 подх.');
     expect(formatAmount({ name: 'x', sets: null, reps: null })).toBe('');
     // В строке списка вес виден, отдых и пометка — нет.
-    expect(formatExercises([{ name: 'Брусья', sets: 4, reps: 8, repsTo: 10, weight: '+17,5 кг', rest: '2 мин', note: 'локти' }])).toBe('Брусья 4×8–10, +17,5 кг');
+    expect(formatExercises([{ name: 'Брусья', sets: 4, reps: 8, repsTo: 10, weight: '+32,5 кг', rest: '2 мин', note: 'локти' }])).toBe('Брусья 4×8–10, +32,5 кг');
   });
 
   it('вид шаблона проходит через форму без потерь и без лишних ключей', () => {
@@ -97,7 +97,7 @@ describe('упражнения внутри вида', () => {
       minutes: 45,
       distanceKm: null,
       exercises: [
-        { name: 'Подтягивания с поясом', sets: 4, reps: 6, repsTo: 8, weight: '+10–15 кг', rest: '2 мин', note: 'Разминка 1×5–6' },
+        { name: 'Приседания со штангой', sets: 4, reps: 6, repsTo: 8, weight: '+20–25 кг', rest: '2 мин', note: 'Разминка 1×5–6' },
         { name: 'Раунд 1', sets: null, reps: 3, unit: 'min' as const, rest: '1 мин' },
         { name: 'Отжимания', sets: 3, reps: 15 },
       ],
@@ -110,7 +110,7 @@ describe('упражнения внутри вида', () => {
     expect(exerciseRow().open).toBe(true);
   });
 
-  // Находка 23.12.2026: «4×6–8, +10–15 кг» из шаблона ложилось в журнал так,
+  // Находка 23.12.2026: «4×6–8, +20–25 кг» из шаблона ложилось в журнал так,
   // будто столько и подняли.
   it('метка плана: только у диапазона из шаблона, держится до правки повторов, границы, единицы или веса', () => {
     const tpl = {
@@ -118,7 +118,7 @@ describe('упражнения внутри вида', () => {
       exercises: [
         { name: 'Подтягивания', sets: 4, reps: 6, repsTo: 8 },
         { name: 'Тяга', sets: 4, reps: 8, weight: '60-65 кг' },
-        { name: 'Жим', sets: 4, reps: 8, weight: '+12,5 кг' },
+        { name: 'Жим', sets: 4, reps: 8, weight: '+22,5 кг' },
         { name: 'Отжимания', sets: 3, reps: 15 },
       ],
     };
@@ -127,25 +127,25 @@ describe('упражнения внутри вида', () => {
     expect(saved.exercises!.map((e) => e.plan)).toEqual([true, true, undefined, undefined]);
     // Сколько вышло — уже факт; раскрыл, назвал иначе, поправил отдых — ещё план.
     const plan = (patch: Partial<ExerciseRow>) => cleanExercises([{ ...form.exercises[0], ...patch }])[0].plan;
-    for (const patch of [{ open: true }, { sets: '3' }, { rest: '3 мин' }, { note: 'легко' }, { name: 'Подтягивания с поясом' }]) expect(plan(patch)).toBe(true);
-    for (const patch of [{ reps: '7' }, { repsTo: '' }, { unit: 'sec' as const }, { weight: '+10 кг' }]) expect(plan(patch)).toBeUndefined();
+    for (const patch of [{ open: true }, { sets: '3' }, { rest: '3 мин' }, { note: 'легко' }, { name: 'Приседания со штангой' }]) expect(plan(patch)).toBe(true);
+    for (const patch of [{ reps: '7' }, { repsTo: '' }, { unit: 'sec' as const }, { weight: '+20 кг' }]) expect(plan(patch)).toBeUndefined();
     // Запись с меткой открыли и сохранили как есть — метка цела; без метки — не появляется.
     expect(savedFromItem(itemFromSaved(saved))).toStrictEqual(saved);
     expect(savedFromItem(itemFromSaved(tpl))).toStrictEqual(tpl);
-    expect(saved.exercises!.map(pastText)).toEqual(['4×6–8 (по плану)', '4×8, 60-65 кг (по плану)', '4×8, +12,5 кг', '3×15']);
+    expect(saved.exercises!.map(pastText)).toEqual(['4×6–8 (по плану)', '4×8, 60-65 кг (по плану)', '4×8, +22,5 кг', '3×15']);
     // Строка списка («Недавние», карточка дня, ассистент) — с той же пометкой.
     expect(formatExercises(saved.exercises)).toBe(
-      'Подтягивания 4×6–8 (по плану) · Тяга 4×8, 60-65 кг (по плану) · Жим 4×8, +12,5 кг · Отжимания 3×15',
+      'Подтягивания 4×6–8 (по плану) · Тяга 4×8, 60-65 кг (по плану) · Жим 4×8, +22,5 кг · Отжимания 3×15',
     );
   });
 
   it.each([
-    ['+10–15 кг', true],
+    ['+20–25 кг', true],
     ['10 кг – 15 кг', true],
     ['от 10 до 15 кг', true],
     ['от 10 кг до 15 кг', true],
     ['+10 – +15 кг', true],
-    ['+12,5 кг', undefined],
+    ['+22,5 кг', undefined],
     ['до 15 кг', undefined],
     ['2 гири 24 кг', undefined],
   ])('вес «%s» — диапазон: %s', (weight, plan) => {

@@ -34,8 +34,8 @@ const N = (id: string, folderId: string | null): Note => ({
   deletedAt: null,
 });
 
-// Работа › Проекты › RTE; Дом — отдельно в корне.
-const TREE = [F('work', null, 1), F('home', null, 2), F('proj', 'work'), F('rte', 'proj')];
+// Работа › Проекты › Отчёт; Дом — отдельно в корне.
+const TREE = [F('work', null, 1), F('home', null, 2), F('proj', 'work'), F('report', 'proj')];
 
 describe('заметки уровня', () => {
   const notes = [N('loose', null), N('inWork', 'work'), N('orphan', 'gone')];
@@ -56,16 +56,16 @@ describe('дерево папок', () => {
     const by = childrenByParent(TREE);
     expect(by.get('')!.map((f) => f.id)).toEqual(['work', 'home']);
     expect(by.get('work')!.map((f) => f.id)).toEqual(['proj']);
-    expect(by.get('rte')).toBeUndefined();
+    expect(by.get('report')).toBeUndefined();
   });
 
   it('потомки собираются на всю глубину', () => {
-    expect([...withDescendants(TREE, 'work')].sort()).toEqual(['proj', 'rte', 'work']);
+    expect([...withDescendants(TREE, 'work')].sort()).toEqual(['proj', 'report', 'work']);
     expect([...withDescendants(TREE, 'home')]).toEqual(['home']);
   });
 
   it('счётчик считает заметки вместе с вложенными папками', () => {
-    const notes = [N('a', 'work'), N('b', 'rte'), N('c', 'home'), N('d', null)];
+    const notes = [N('a', 'work'), N('b', 'report'), N('c', 'home'), N('d', null)];
     expect(countNotesDeep(notes, TREE, 'work')).toBe(2); // своя + в глубине
     expect(countNotesDeep(notes, TREE, 'proj')).toBe(1);
     expect(countNotesDeep(notes, TREE, 'home')).toBe(1);
@@ -75,7 +75,7 @@ describe('дерево папок', () => {
     expect(flattenTree(TREE).map((x) => `${x.folder.id}:${x.depth}`)).toEqual([
       'work:0',
       'proj:1',
-      'rte:2',
+      'report:2',
       'home:0',
     ]);
   });
@@ -94,10 +94,10 @@ describe('дерево папок', () => {
   });
 
   it('цели переноса папки — без неё самой и её потомков', () => {
-    // 'work' нельзя ни в себя, ни в 'proj'/'rte' (свои потомки) — только 'home'.
+    // 'work' нельзя ни в себя, ни в 'proj'/'report' (свои потомки) — только 'home'.
     expect(folderMoveTargets(TREE, 'work').map((x) => x.folder.id)).toEqual(['home']);
-    // Листовой 'rte' можно куда угодно, кроме себя; порядок — как в дереве.
-    expect(folderMoveTargets(TREE, 'rte').map((x) => x.folder.id)).toEqual([
+    // Листовой 'report' можно куда угодно, кроме себя; порядок — как в дереве.
+    expect(folderMoveTargets(TREE, 'report').map((x) => x.folder.id)).toEqual([
       'work',
       'proj',
       'home',

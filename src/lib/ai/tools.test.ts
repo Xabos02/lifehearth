@@ -115,8 +115,8 @@ describe('заметки', () => {
       {
         ...base,
         id: 'n1',
-        title: 'Поставщик RTE',
-        content: '<p>Контакт: Иван, отгрузка со склада в Люберцах</p>',
+        title: 'Поставщик ткани',
+        content: '<p>Контакт: Иван, отгрузка со склада у вокзала</p>',
         tags: [],
         pinned: false,
       },
@@ -125,12 +125,12 @@ describe('заметки', () => {
   });
 
   it('search_notes ищет по тексту внутри HTML и отдаёт фрагмент', async () => {
-    const r = JSON.parse((await runTool('search_notes', '{"query":"люберц"}')).text) as {
+    const r = JSON.parse((await runTool('search_notes', '{"query":"вокзал"}')).text) as {
       notes: { title: string; snippet: string }[];
     };
     expect(r.notes).toHaveLength(1);
-    expect(r.notes[0].title).toBe('Поставщик RTE');
-    expect(r.notes[0].snippet).toContain('Люберцах');
+    expect(r.notes[0].title).toBe('Поставщик ткани');
+    expect(r.notes[0].snippet).toContain('вокзала');
   });
 
   it('read_note находит по части заголовка и отдаёт текст без тегов', async () => {
@@ -138,8 +138,8 @@ describe('заметки', () => {
       title: string;
       text: string;
     };
-    expect(r.title).toBe('Поставщик RTE');
-    expect(r.text).toBe('Контакт: Иван, отгрузка со склада в Люберцах');
+    expect(r.title).toBe('Поставщик ткани');
+    expect(r.text).toBe('Контакт: Иван, отгрузка со склада у вокзала');
   });
 });
 

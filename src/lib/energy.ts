@@ -104,7 +104,7 @@ export interface WeekdayAverage extends Average {
 }
 
 /** Средняя энергия по дням недели за окно. Смысл — увидеть провалы,
- *  привязанные к расписанию (у ночных смен они именно такие), а не к настроению. */
+ *  привязанные к расписанию, а не к настроению. */
 export function byWeekday(
   byDate: Map<string, EnergyLevel>,
   today: string = todayKey(),

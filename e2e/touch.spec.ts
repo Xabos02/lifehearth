@@ -776,30 +776,30 @@ test('шаблоны тренировок: карточка дня, список
     const { addTemplate } = await import('/src/features/health/templateRepo.ts');
     const kind = (type: string, minutes: number, exercises: object[]) => ({ type, customLabel: null, customColor: null, minutes, distanceKm: null, exercises });
     await addTemplate({
-      name: 'Тренировка А — сила и удар',
+      name: 'Тренировка А — сила и темп',
       totalMinutes: 70,
       note: 'Запас 1–2 повтора',
       items: [
         kind('strength', 45, [
-          { name: 'Подтягивания с поясом', sets: 4, reps: 6, repsTo: 8, weight: '+10–15 кг', rest: '2 мин', note: 'Разминка 1×5–6' },
-          { name: 'Брусья с поясом', sets: 4, reps: 8, repsTo: 10, weight: '+15–20 кг', rest: '2 мин' },
-          { name: 'Face Pulls', sets: 3, reps: 15 },
+          { name: 'Приседания со штангой', sets: 4, reps: 6, repsTo: 8, weight: '+20–25 кг', rest: '2 мин', note: 'Разминка 1×5–6' },
+          { name: 'Жим над головой', sets: 4, reps: 8, repsTo: 10, weight: '+30–35 кг', rest: '2 мин' },
+          { name: 'Махи в стороны', sets: 3, reps: 15 },
         ]),
         kind('boxing', 11, [{ name: 'Раунд 1', sets: null, reps: 3, unit: 'min', rest: '1 мин' }]),
       ],
     } as never);
-    for (const name of ['Тренировка Б — взрыв и серийность', 'Контрольный день']) {
+    for (const name of ['Тренировка Б — спина и гибкость', 'Короткий день']) {
       await addTemplate({ name, items: [kind('strength', 0, [])] } as never);
     }
   });
-  await expect(page.getByRole('button', { name: 'По шаблону: Контрольный день' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'По шаблону: Короткий день' })).toBeVisible();
   await check('карточка дня с шаблонами');
 
   await page.getByTestId('day-templates').getByRole('button', { name: 'Шаблоны', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Изменить шаблон «Контрольный день»' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Изменить шаблон «Короткий день»' })).toBeVisible();
   await check('список шаблонов', SHEET);
 
-  await page.getByRole('button', { name: 'Изменить шаблон «Тренировка А — сила и удар»' }).click();
+  await page.getByRole('button', { name: 'Изменить шаблон «Тренировка А — сила и темп»' }).click();
   await expect(page.getByTestId('exercise-row')).toHaveCount(4);
   await check('редактор шаблона, свёрнут', SHEET);
   await page.getByRole('button', { name: /^Общее время/ }).click();
@@ -1014,7 +1014,7 @@ test('живая тренировка: экран, отдых, итог, што�
   const main = page.getByTestId('live-main-button');
 
   // Прошлая запись — с ней на экране строка «В прошлый раз».
-  await seedPast(page, ['Подтягивания с поясом'], true);
+  await seedPast(page, ['Приседания со штангой'], true);
   await seedLiveWorkout(page);
   await page.goto('/more/health');
   await expect(main).toHaveText('Подход 2 из 4 — готово');
@@ -1031,7 +1031,7 @@ test('живая тренировка: экран, отдых, итог, што�
   await page.getByRole('button', { name: 'Заметка' }).click();
   await expect(page.locator(SHEET)).toContainText('Уже записано · 1');
   await check('заметка', SHEET);
-  await page.locator(SHEET).getByRole('button', { name: /Пояс натирает/ }).click();
+  await page.locator(SHEET).getByRole('button', { name: /Носок натирает/ }).click();
   await expect(page.locator(SHEET).getByRole('button', { name: 'Удалить' })).toBeVisible();
   await check('правка заметки', SHEET);
   await page.locator(SHEET).getByRole('button', { name: 'Закрыть' }).click();

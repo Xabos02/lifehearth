@@ -17,7 +17,7 @@ const LIVE: WorkoutLive = {
   notes: [{ at: 60_000, text: 'колено', where: 'Бег' }],
 };
 const draft = (type: Workout['type'], p: Partial<WorkoutDraft> = {}): WorkoutDraft => ({
-  date: '2026-12-22', type, minutes: 20, distanceKm: null, effort: 2, note: 'после смены', source: 'manual',
+  date: '2026-12-22', type, minutes: 20, distanceKm: null, effort: 2, note: 'после отпуска', source: 'manual',
   groupId: null, customLabel: null, customColor: null, ...p,
 });
 /** Живое занятие: бег (с ходом), силовая, бокс. */
@@ -50,7 +50,7 @@ describe('ход живой тренировки', () => {
     expect('live' in moved).toBe(false);
     expect([strength.live, boxing.live]).toEqual([LIVE, undefined]);
     // Заметка ушедшего вида — уже не про это занятие.
-    expect([strength.note, boxing.note]).toEqual(['после смены', 'после смены']);
+    expect([strength.note, boxing.note]).toEqual(['после отпуска', 'после отпуска']);
 
     await updateWithMates(strength, edit(strength, { date: '2026-12-21' }), await sessionMates(strength), true);
     expect((await stored()).map((w) => [w.date, !!w.live])).toEqual([['2026-12-20', false], ['2026-12-21', true], ['2026-12-21', false]]);

@@ -45,8 +45,8 @@ export function SportTodayLine() {
   const all = useMemo(() => sessions(workouts), [workouts]);
   const goal = settings.workoutWeeklyGoal ?? DEFAULT_WEEKLY_GOAL;
   const advice = todayAdvice(workouts, today, goal);
-  // Последнее занятие целиком: три вида подряд — одна тренировка на 68 минут,
-  // а не бокс на одиннадцать.
+  // Последнее занятие целиком: три вида подряд — одна тренировка на час,
+  // а не последний вид на десять минут.
   const last = all.find((s) => s.date <= today);
   const week = weekProgress(workouts, today, goal);
 

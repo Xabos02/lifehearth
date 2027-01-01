@@ -65,16 +65,16 @@ const rowTops = (page: Page) =>
 
 test('перенос удержанием: порядок общий для списка и чипов карточки дня, список под пальцем не сдвигается', async ({ page }) => {
   await openApp(page, '/more/health');
-  await seedOld(page, ['Тренировка Б', 'Контрольный день', 'Тренировка А']);
+  await seedOld(page, ['Тренировка Б', 'Короткий день', 'Тренировка А']);
   // Старые шаблоны после обновления стоят, как стояли, — по алфавиту.
-  await expect.poll(() => chips(page)).toEqual(['Контрольный день', 'Тренировка А', 'Тренировка Б']);
+  await expect.poll(() => chips(page)).toEqual(['Короткий день', 'Тренировка А', 'Тренировка Б']);
 
   await openList(page);
   await expect(page.getByText('Удерживайте шаблон, чтобы переставить.', { exact: false })).toBeVisible();
-  expect(await rowNames(page)).toEqual(['Контрольный день', 'Тренировка А', 'Тренировка Б']);
+  expect(await rowNames(page)).toEqual(['Короткий день', 'Тренировка А', 'Тренировка Б']);
   const before = await rowTops(page);
 
-  const from = await hold(page, 'Контрольный день');
+  const from = await hold(page, 'Короткий день');
   const last = (await page.locator('[data-template-id]').last().boundingBox())!;
   await page.mouse.move(from.x, last.y + last.height - 4, { steps: 10 });
   // Линия — у нижнего края последней строки, строка на старом месте погашена,
@@ -87,18 +87,18 @@ test('перенос удержанием: порядок общий для сп
 
   await expect(page.getByTestId('template-ghost')).toHaveCount(0);
   await expect(line).toHaveCount(0);
-  await expect.poll(() => rowNames(page)).toEqual(['Тренировка А', 'Тренировка Б', 'Контрольный день']);
+  await expect.poll(() => rowNames(page)).toEqual(['Тренировка А', 'Тренировка Б', 'Короткий день']);
   // Первый перенос нумерует весь список ровным шагом.
   await expect.poll(() => stored(page)).toEqual([
     ['Тренировка А', 1000],
     ['Тренировка Б', 2000],
-    ['Контрольный день', 3000],
+    ['Короткий день', 3000],
   ]);
   // Прокрутка страницы после жеста снова разрешена.
   expect(await page.evaluate(() => document.body.style.touchAction)).toBe('');
 
   await page.locator('body > div.fixed.inset-0.z-50').getByRole('button', { name: 'Закрыть' }).click();
-  await expect.poll(() => chips(page)).toEqual(['Тренировка А', 'Тренировка Б', 'Контрольный день']);
+  await expect.poll(() => chips(page)).toEqual(['Тренировка А', 'Тренировка Б', 'Короткий день']);
 });
 
 test('удержание без движения ничего не меняет и не выбирает шаблон; тап выбирает', async ({ page }) => {

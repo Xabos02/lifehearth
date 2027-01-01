@@ -58,8 +58,8 @@ test('«Недавние» — по занятиям: имя шаблона ил
   await openApp(page, '/more/health');
   await seed(page, [
     ...sessionA('2026-12-19'),
-    { id: 'g1', date: '2026-12-17', type: 'strength', minutes: 40, groupId: 'x', effort: 3, note: 'после смены' },
-    { id: 'g2', date: '2026-12-17', type: 'boxing', minutes: 17, groupId: 'x', effort: 3, note: 'после смены' },
+    { id: 'g1', date: '2026-12-17', type: 'strength', minutes: 40, groupId: 'x', effort: 3, note: 'после отпуска' },
+    { id: 'g2', date: '2026-12-17', type: 'boxing', minutes: 17, groupId: 'x', effort: 3, note: 'после отпуска' },
     { id: 'solo', date: '2026-12-15', minutes: 30, distanceKm: 5, note: 'в парке' },
     ...Array.from({ length: 15 }, (_, i) => ({ id: `old${i}`, date: `2026-11-${10 + i}`, type: 'walk' })),
   ]);
@@ -71,7 +71,7 @@ test('«Недавние» — по занятиям: имя шаблона ил
   await expect(rows.nth(0)).toContainText('2 км');
   // Несколько видов без шаблона: виды — заголовком, в подписи без повторов.
   await expect(rows.nth(1)).toContainText('Силовая, Бокс');
-  await expect(rows.nth(1)).toContainText(/чт, 17 декабря\s·\sтяжело\s·\sпосле смены57 мин/);
+  await expect(rows.nth(1)).toContainText(/чт, 17 декабря\s·\sтяжело\s·\sпосле отпуска57 мин/);
   await expect(rows.nth(2)).toContainText(/вт, 15 декабря\s·\s6:00/);
   await expect(rows.nth(2)).toContainText('в парке');
 
@@ -97,7 +97,7 @@ test('занятие целиком: из карточки дня, упражн�
     ...sessionA('2026-12-19', { effort: 2, note: 'раньше' }),
     ...sessionA('2026-12-23', {
       effort: 3,
-      note: 'после смены',
+      note: 'после отпуска',
       live: { startedAt: '2026-12-23T07:00:00.000Z', endedAt: '2026-12-23T08:08:00.000Z', feelBefore: 4, feelAfter: 3, waterMl: 750, setsDone: 12, setsTotal: 12, notes: [] },
     }),
   ]);
@@ -114,11 +114,11 @@ test('занятие целиком: из карточки дня, упражн�
   await expect(sheet.getByRole('heading', { name: 'Тренировка А', exact: true })).toBeVisible();
   await expect(sheet.getByText(/^среда, 23 декабря · 1\sч\s8\sмин · тяжело$/)).toBeVisible();
   await expect(session.getByText(/^12\sмин · 2\sкм · 6:00 \/км$/)).toBeVisible();
-  const pull = session.getByRole('button', { name: /^Подтягивания с поясом/ });
-  await expect(pull).toContainText('4×6–8, +10–15 кг');
+  const pull = session.getByRole('button', { name: /^Приседания со штангой/ });
+  await expect(pull).toContainText('4×6–8, +20–25 кг');
   await expect(pull).toContainText('Разминка 1×5–6');
   // Заметка общая у всех видов — один раз.
-  await expect(session.getByText('после смены')).toHaveCount(1);
+  await expect(session.getByText('после отпуска')).toHaveCount(1);
   await expect(session.getByText('Как шла тренировка')).toBeVisible();
   for (const b of await session.getByRole('button').all()) {
     const box = (await b.boundingBox())!;

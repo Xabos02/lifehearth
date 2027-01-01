@@ -26,16 +26,16 @@ beforeEach(async () => {
 it('без порядка — по алфавиту и после пронумерованных; не число — как без поля', () => {
   const list = [
     tpl('b', 'Тренировка Б'),
-    tpl('k', 'Контрольный день'),
+    tpl('k', 'Короткий день'),
     tpl('x', 'Битая', 'abc' as unknown as number),
     tpl('a', 'Тренировка А', 2000),
     tpl('v', 'Тренировка В', -5),
   ].sort(byTemplateOrder);
-  expect(names(list)).toEqual(['Тренировка В', 'Тренировка А', 'Битая', 'Контрольный день', 'Тренировка Б']);
+  expect(names(list)).toEqual(['Тренировка В', 'Тренировка А', 'Битая', 'Короткий день', 'Тренировка Б']);
 });
 
 it('первый перенос нумерует весь список; отпустил там же — ничего', () => {
-  const list = [tpl('k', 'Контрольный день'), tpl('a', 'Тренировка А'), tpl('b', 'Тренировка Б')];
+  const list = [tpl('k', 'Короткий день'), tpl('a', 'Тренировка А'), tpl('b', 'Тренировка Б')];
   // Над своей строкой и под ней — то же место.
   expect(templateOrderChanges(list, 'k', 0)).toEqual([]);
   expect(templateOrderChanges(list, 'k', 1)).toEqual([]);
@@ -45,17 +45,17 @@ it('первый перенос нумерует весь список; отпу
     { id: 'b', sortOrder: 2000 },
     { id: 'k', sortOrder: 3000 },
   ]);
-  expect(names(withTemplateOrder(list, changes))).toEqual(['Тренировка А', 'Тренировка Б', 'Контрольный день']);
+  expect(names(withTemplateOrder(list, changes))).toEqual(['Тренировка А', 'Тренировка Б', 'Короткий день']);
 });
 
 it('следующий перенос пишет только то, что сдвинулось', () => {
-  const list = [tpl('a', 'Тренировка А', 1000), tpl('b', 'Тренировка Б', 2000), tpl('k', 'Контрольный день', 3000)];
+  const list = [tpl('a', 'Тренировка А', 1000), tpl('b', 'Тренировка Б', 2000), tpl('k', 'Короткий день', 3000)];
   const changes = templateOrderChanges(list, 'b', 0);
   expect(changes).toEqual([
     { id: 'b', sortOrder: 1000 },
     { id: 'a', sortOrder: 2000 },
   ]);
-  expect(names(withTemplateOrder(list, changes))).toEqual(['Тренировка Б', 'Тренировка А', 'Контрольный день']);
+  expect(names(withTemplateOrder(list, changes))).toEqual(['Тренировка Б', 'Тренировка А', 'Короткий день']);
 });
 
 it('новый шаблон — первым, и над переставленными, и над старыми без порядка', async () => {

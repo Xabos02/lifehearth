@@ -599,7 +599,7 @@ describe('запись, которую сервер не примет, не ве
     const t = new Date().toISOString();
     // Задача с «фотографиями»: одна строка заведомо больше лимита.
     await db.tasks.put({
-      id: 'heavy', title: 'Товар для РТЭ', photos: ['x'.repeat(2_500_000)],
+      id: 'heavy', title: 'Тяжёлая задача', photos: ['x'.repeat(2_500_000)],
       createdAt: t, updatedAt: t, deletedAt: null,
     } as never);
     await db.tasks.put({
@@ -667,7 +667,7 @@ describe('запись, которую сервер не примет, не ве
     expect(await marked()).toEqual(['tasks:heavy']);
 
     // Поправили название — всё ещё тяжёлая; запись одна, а не две.
-    await put({ title: 'Товар для РТЭ' });
+    await put({ title: 'Тяжёлая задача' });
     await runSync();
     expect(await marked()).toEqual(['tasks:heavy']);
 

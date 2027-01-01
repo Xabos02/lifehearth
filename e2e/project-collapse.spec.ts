@@ -21,7 +21,7 @@ async function seed(page: Page) {
     await db.projects.bulkPut([
       { ...base('p1'), name: 'Бизнес', color: '#5b7cfa', emoji: '💼', sortOrder: 1000, archivedAt: null },
       { ...base('s1'), name: 'Поставщики', color: '#e0803a', emoji: '📦', sortOrder: 1100, archivedAt: null, parentId: 'p1' },
-      { ...base('ss1'), name: 'Китай', color: '#d94f70', emoji: '🚢', sortOrder: 1110, archivedAt: null, parentId: 's1' },
+      { ...base('ss1'), name: 'Доставка', color: '#d94f70', emoji: '🚢', sortOrder: 1110, archivedAt: null, parentId: 's1' },
     ] as never[]);
     const task = (id: string, title: string, projectId: string) => ({
       ...base(id), title, notes: '', projectId, goalId: null, priority: 0,
@@ -69,7 +69,7 @@ test('свернул проект — внутри ничего не видно,
   await p1.click();
   await expect(p1).toHaveAttribute('aria-expanded', 'false');
   // Число — всё, что спрятано: иначе проект, где задачи лежат только в
-  // подпроектах, выглядел бы пустым («Распорядок 0» у Влада при 24 задачах).
+  // подпроектах, выглядел бы пустым («Бизнес 0» при 24 задачах).
   await expect(p1).toHaveAccessibleName('Бизнес 3');
   await expect(page.locator('[data-task-id="t1"]')).toHaveCount(0);
   await expect(page.locator('[data-drop-key="s1"]')).toHaveCount(0);

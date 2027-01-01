@@ -3,8 +3,8 @@ import type { Locator, Page } from '@playwright/test';
 
 // Шаблоны тренировок: добавление и правка (15.11.2026, канва
 // design/sport-templates — вариант Б, чипы в карточке дня, барабан времени).
-// Программа владельца — диапазон «6–8», секунды и минуты, вес, отдых,
-// пометки — должна ложиться в шаблон целиком и возвращаться без потерь.
+// Программа с диапазоном «6–8», секундами и минутами, весом, отдыхом и
+// пометками должна ложиться в шаблон целиком и возвращаться без потерь.
 
 const SHEET = 'body > div.fixed.inset-0.z-50';
 
@@ -22,13 +22,13 @@ const TEMPLATE_A = {
   totalMinutes: 70,
   note: 'Запас 1–2 повтора до отказа',
   items: [
-    item('run', 12, 2, [{ name: 'Дорожка', sets: null, reps: null, note: '10,5–11,5 км/ч, уклон 1,5–2%' }]),
+    item('run', 12, 2, [{ name: 'Дорожка', sets: null, reps: null, note: '7,5–8,5 км/ч, уклон 0,5–1%' }]),
     item('strength', 45, null, [
-      { name: 'Подтягивания с поясом', sets: 4, reps: 6, repsTo: 8, weight: '+10–15 кг', rest: '2 мин', note: 'Разминка 1×5–6' },
-      { name: 'Брусья с поясом', sets: 4, reps: 8, repsTo: 10, weight: '+15–20 кг', rest: '2 мин' },
-      { name: 'Изометрия на шею', sets: 2, reps: 12, repsTo: 15, unit: 'sec', rest: '30 сек' },
+      { name: 'Приседания со штангой', sets: 4, reps: 6, repsTo: 8, weight: '+20–25 кг', rest: '2 мин', note: 'Разминка 1×5–6' },
+      { name: 'Жим над головой', sets: 4, reps: 8, repsTo: 10, weight: '+30–35 кг', rest: '2 мин' },
+      { name: 'Планка на локтях', sets: 2, reps: 12, repsTo: 15, unit: 'sec', rest: '30 сек' },
     ]),
-    item('boxing', 11, null, [{ name: 'Раунд 1', sets: null, reps: 3, unit: 'min', rest: '1 мин', note: 'Джеб с шагом, сайд-степ' }]),
+    item('boxing', 11, null, [{ name: 'Раунд 1', sets: null, reps: 3, unit: 'min', rest: '1 мин', note: 'Двойка, уход в сторону' }]),
   ],
 };
 
@@ -97,7 +97,7 @@ test('шаблон с нуля: диапазон, секунды, вес, отд
   // Без названия строка не упражнение: свернуть её нельзя.
   await expect(page.getByRole('button', { name: 'Готово' })).toBeDisabled();
   await expect(page.getByLabel('Название упражнения')).toBeFocused();
-  await page.getByLabel('Название упражнения').fill('Подтягивания с поясом');
+  await page.getByLabel('Название упражнения').fill('Приседания со штангой');
   await page.getByLabel('Подходы').fill('4');
   // Границы перепутаны — в строке и в базе встают по порядку.
   await page.getByLabel('Повторы', { exact: true }).fill('8');
@@ -105,7 +105,7 @@ test('шаблон с нуля: диапазон, секунды, вес, отд
   // Вес, отдых, заметка и единицы — по «Подробнее»: сначала главное.
   await expect(page.getByLabel('Вес')).toHaveCount(0);
   await page.getByRole('button', { name: /^Подробнее/ }).click();
-  await page.getByLabel('Вес').fill('+10–15 кг');
+  await page.getByLabel('Вес').fill('+20–25 кг');
   await page.getByLabel('Отдых').fill('2 мин');
   await editor.getByLabel('Заметка').fill('Разминка 1×5–6 со своим весом');
 
@@ -114,12 +114,12 @@ test('шаблон с нуля: диапазон, секунды, вес, отд
   await expect(editor).toHaveCount(1);
   const rows = page.getByTestId('exercise-row');
   await expect(rows).toHaveCount(1);
-  await expect(rows.first()).toContainText('Подтягивания с поясом');
+  await expect(rows.first()).toContainText('Приседания со штангой');
   await expect(rows.first()).toContainText('4 × 6–8');
-  await expect(rows.first()).toContainText('+10–15 кг · отдых 2 мин');
+  await expect(rows.first()).toContainText('+20–25 кг · отдых 2 мин');
   await expect(rows.first()).toContainText('Разминка 1×5–6 со своим весом');
 
-  await page.getByLabel('Название упражнения').fill('Изометрия на шею');
+  await page.getByLabel('Название упражнения').fill('Планка на локтях');
   await page.getByLabel('Подходы').fill('2');
   await page.getByLabel('Повторы', { exact: true }).fill('12');
   await page.getByLabel('Повторы, до').fill('15');
@@ -152,8 +152,8 @@ test('шаблон с нуля: диапазон, секунды, вес, отд
     {
       type: 'strength', customLabel: null, customColor: null, minutes: 0, distanceKm: null,
       exercises: [
-        { name: 'Подтягивания с поясом', sets: 4, reps: 6, repsTo: 8, weight: '+10–15 кг', rest: '2 мин', note: 'Разминка 1×5–6 со своим весом' },
-        { name: 'Изометрия на шею', sets: 2, reps: 12, repsTo: 15, unit: 'sec', rest: '30 сек' },
+        { name: 'Приседания со штангой', sets: 4, reps: 6, repsTo: 8, weight: '+20–25 кг', rest: '2 мин', note: 'Разминка 1×5–6 со своим весом' },
+        { name: 'Планка на локтях', sets: 2, reps: 12, repsTo: 15, unit: 'sec', rest: '30 сек' },
         { name: 'Раунд 1', sets: null, reps: 3, unit: 'min' },
       ],
     },
@@ -183,19 +183,19 @@ test('правка шаблона: название, вес, порядок, у�
   await expect(page.getByRole('button', { name: 'Гири', exact: true })).toHaveCount(0);
   const rows = page.getByTestId('exercise-row');
   await expect(rows).toHaveCount(5);
-  await expect(rows.nth(1)).toContainText('Подтягивания с поясом');
-  await expect(rows.nth(4)).toContainText('Джеб с шагом, сайд-степ');
+  await expect(rows.nth(1)).toContainText('Приседания со штангой');
+  await expect(rows.nth(4)).toContainText('Двойка, уход в сторону');
 
   await page.getByLabel('Название шаблона').fill('Тренировка А, недели 5–8');
   // Вес на следующую ступень и упражнение — на строку ниже.
   await rows.nth(1).click();
-  await page.getByLabel('Вес').fill('+12,5–17,5 кг');
+  await page.getByLabel('Вес').fill('+22,5–27,5 кг');
   await expect(page.getByRole('button', { name: 'Поднять упражнение' })).toBeDisabled();
   await page.getByRole('button', { name: 'Опустить упражнение' }).click();
   await page.getByRole('button', { name: 'Готово' }).click();
-  await expect(rows.nth(1)).toContainText('Брусья с поясом');
-  await expect(rows.nth(2)).toContainText('+12,5–17,5 кг');
-  // Изометрию убираем, мешок — тоже, бегу ставим 15 минут.
+  await expect(rows.nth(1)).toContainText('Жим над головой');
+  await expect(rows.nth(2)).toContainText('+22,5–27,5 кг');
+  // Планку убираем, бокс — тоже, бегу ставим 15 минут.
   await rows.nth(3).click();
   await expect(page.getByRole('button', { name: 'Опустить упражнение' })).toBeDisabled();
   await page.getByRole('button', { name: 'Убрать упражнение' }).click();
@@ -218,10 +218,10 @@ test('правка шаблона: название, вес, порядок, у�
   expect(after[0].createdAt).toBe(before.createdAt);
   expect(after[0].totalMinutes).toBe(70);
   expect(after[0].items).toStrictEqual([
-    item('run', 15, 2, [{ name: 'Дорожка', sets: null, reps: null, note: '10,5–11,5 км/ч, уклон 1,5–2%' }]),
+    item('run', 15, 2, [{ name: 'Дорожка', sets: null, reps: null, note: '7,5–8,5 км/ч, уклон 0,5–1%' }]),
     item('strength', 45, null, [
-      { name: 'Брусья с поясом', sets: 4, reps: 8, repsTo: 10, weight: '+15–20 кг', rest: '2 мин' },
-      { name: 'Подтягивания с поясом', sets: 4, reps: 6, repsTo: 8, weight: '+12,5–17,5 кг', rest: '2 мин', note: 'Разминка 1×5–6' },
+      { name: 'Жим над головой', sets: 4, reps: 8, repsTo: 10, weight: '+30–35 кг', rest: '2 мин' },
+      { name: 'Приседания со штангой', sets: 4, reps: 6, repsTo: 8, weight: '+22,5–27,5 кг', rest: '2 мин', note: 'Разминка 1×5–6' },
     ]),
   ]);
 });
@@ -246,13 +246,13 @@ test('чип в карточке дня: тренировка по шаблон�
 
   // Сегодня взял больше — правится запись, не шаблон.
   await rows.nth(1).click();
-  await page.getByLabel('Вес').fill('+12,5 кг');
+  await page.getByLabel('Вес').fill('+22,5 кг');
   await page.getByRole('button', { name: 'Готово' }).click();
   await page.getByRole('button', { name: 'Сохранить', exact: true }).click();
   await expect(page.locator(SHEET)).toHaveCount(0);
 
   const day = page.locator('section', { has: page.getByRole('heading', { name: '14 ноября, суббота' }) });
-  await expect(day.getByRole('button', { name: /^Силовая/ })).toContainText('Подтягивания с поясом 4×6–8, +12,5 кг');
+  await expect(day.getByRole('button', { name: /^Силовая/ })).toContainText('Приседания со штангой 4×6–8, +22,5 кг');
   await expect(day.getByRole('button', { name: /^Бег/ })).toContainText('12 мин');
   await expect(day.getByRole('button', { name: /^Бокс/ })).toContainText('Раунд 1 3 мин');
   const saved = await workouts(page);
@@ -263,9 +263,9 @@ test('чип в карточке дня: тренировка по шаблон�
   expect(saved[0].groupId).not.toBeNull();
   const strength = saved.find((w) => w.type === 'strength')!;
   expect(strength.exercises![0]).toStrictEqual({
-    name: 'Подтягивания с поясом', sets: 4, reps: 6, repsTo: 8, weight: '+12,5 кг', rest: '2 мин', note: 'Разминка 1×5–6',
+    name: 'Приседания со штангой', sets: 4, reps: 6, repsTo: 8, weight: '+22,5 кг', rest: '2 мин', note: 'Разминка 1×5–6',
   });
-  expect((await templates(page))[0].items[1].exercises![0].weight).toBe('+10–15 кг');
+  expect((await templates(page))[0].items[1].exercises![0].weight).toBe('+20–25 кг');
   // «Тренировок за месяц» — одна, часы — по минутам видов: 12 + 45 + 11.
   await expect(page.getByText('тренировок за месяц').locator('..')).toContainText('1');
   await expect(page.getByText('часов за месяц').locator('..')).toContainText('1,1 ч');
@@ -324,7 +324,7 @@ test('шторка по шаблону: «Из шаблона» в открыт�
   await expect(sheet).toHaveCount(0);
 
   // Имя без пробелов (до 60 знаков) рвётся, крестик остаётся в панели.
-  const solid = 'Верх_тела_подтягивания_брусья_шея_пресс_и_заминка_по_кругу';
+  const solid = 'Верх_тела_приседания_жим_планка_пресс_и_заминка_по_кругу';
   await seedTemplate(page, { ...TEMPLATE_A, name: solid });
   await page.getByRole('button', { name: `По шаблону: ${solid}` }).click();
   await expect(sheet.getByRole('heading', { name: solid })).toBeVisible();
@@ -480,8 +480,8 @@ test('английский интерфейс: в редакторе шабло�
     items: [
       item('run', 12, 2, []),
       item('strength', 45, null, [
-        { name: 'Weighted pull-ups', sets: 4, reps: 6, repsTo: 8, weight: '+10–15 kg', rest: '2 min', note: 'Warm-up 1×5–6' },
-        { name: 'Neck isometrics', sets: 2, reps: 12, repsTo: 15, unit: 'sec', rest: '30 sec' },
+        { name: 'Barbell squats', sets: 4, reps: 6, repsTo: 8, weight: '+20–25 kg', rest: '2 min', note: 'Warm-up 1×5–6' },
+        { name: 'Forearm plank', sets: 2, reps: 12, repsTo: 15, unit: 'sec', rest: '30 sec' },
       ]),
     ],
   });
@@ -512,7 +512,7 @@ test('экран 320: карточка дня, список и редактор 
   await page.setViewportSize({ width: 320, height: 640 });
   await openApp(page, '/more/health');
   await seedTemplate(page, TEMPLATE_A);
-  await seedTemplate(page, { name: 'Контрольный день — очень длинное название шаблона для проверки переноса', items: [item('strength', 0, null, [])] });
+  await seedTemplate(page, { name: 'Короткий день — очень длинное название шаблона для проверки переноса', items: [item('strength', 0, null, [])] });
   // Меряем внутри своего корня: барабан дней на вкладке — лента шире экрана
   // по замыслу, его дни за краем сюда попадать не должны.
   const fits = async (where: string, root: string) => {
@@ -652,7 +652,7 @@ test('стрелка порядка, упёршаяся в край, остаё�
   await seedTemplate(page, TEMPLATE_A);
   await openTemplates(page);
   await page.getByRole('button', { name: 'Изменить шаблон «Тренировка А»' }).click();
-  // «Брусья» — второе в силовой: одна стрелка вверх — и оно первое.
+  // «Жим» — второе в силовой: одна стрелка вверх — и оно первое.
   await page.getByTestId('exercise-row').nth(2).click();
   const up = page.getByRole('button', { name: 'Поднять упражнение' });
   await up.focus();
@@ -662,7 +662,7 @@ test('стрелка порядка, упёршаяся в край, остаё�
   // Упёрлась — дальше не двигает и ничего не ломает.
   await page.keyboard.press('Enter');
   await page.getByRole('button', { name: 'Готово' }).click();
-  await expect(page.getByTestId('exercise-row').nth(1)).toContainText('Брусья с поясом');
+  await expect(page.getByTestId('exercise-row').nth(1)).toContainText('Жим над головой');
 });
 
 test('подсказка упражнения берёт подходы с последней из двух тренировок одного дня', async ({ page }) => {
@@ -797,21 +797,21 @@ test('шаблон по шагам: блоки 1 → 2 → 3, вид и подр
   const editor = page.getByTestId('exercise-editor');
   await expect(editor.locator('input, textarea')).toHaveCount(4);
   await expect(editor.getByRole('button')).toHaveCount(3);
-  await page.getByLabel('Название упражнения').fill('Подтягивания с поясом');
+  await page.getByLabel('Название упражнения').fill('Приседания со штангой');
   await page.getByLabel('Подходы').fill('4');
   await page.getByLabel('Повторы', { exact: true }).fill('6');
   const more = editor.getByRole('button', { name: /^Подробнее/ });
   await more.click();
   await expect(more).toHaveAttribute('aria-expanded', 'true');
-  await page.getByLabel('Вес').fill('+10 кг');
+  await page.getByLabel('Вес').fill('+20 кг');
   await more.click();
   await expect(page.getByLabel('Вес')).toHaveCount(0);
   await page.getByRole('button', { name: 'Готово' }).click();
   const row = page.getByTestId('exercise-row');
-  await expect(row).toContainText('+10 кг');
+  await expect(row).toContainText('+20 кг');
   // Заполненное раскрыто само: вес не прячется за «Подробнее».
   await row.click();
-  await expect(page.getByLabel('Вес')).toHaveValue('+10 кг');
+  await expect(page.getByLabel('Вес')).toHaveValue('+20 кг');
   await page.getByRole('button', { name: 'Готово' }).click();
 
   // Второй вид приходит раскрытым: выбрать вид — первое, что с ним делают.
@@ -824,7 +824,7 @@ test('шаблон по шагам: блоки 1 → 2 → 3, вид и подр
   await expect(page.getByRole('button', { name: /^Тренировка А/ })).toBeVisible();
   const [tpl] = await templates(page);
   expect(tpl.items.map((i) => i.type)).toEqual(['strength', 'run']);
-  expect(tpl.items[0].exercises).toStrictEqual([{ name: 'Подтягивания с поясом', sets: 4, reps: 6, weight: '+10 кг' }]);
+  expect(tpl.items[0].exercises).toStrictEqual([{ name: 'Приседания со штангой', sets: 4, reps: 6, weight: '+20 кг' }]);
 });
 
 test('«Шаблоны» в шапке «Спорта»: на первом экране 375×812 и при прокрутке, на «Замерах» нет', async ({ page }) => {

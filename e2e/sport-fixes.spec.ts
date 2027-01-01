@@ -23,10 +23,10 @@ async function seedSession(page: Page, date: string, extra: Row = {}) {
       const { addWorkoutSession } = await import('/src/features/health/workoutRepo.ts');
       const live = {
         startedAt: `${date}T07:00:00.000Z`, endedAt: `${date}T08:08:00.000Z`, setsDone: 12, setsTotal: 12,
-        notes: [{ at: 270_000, text: 'Пояс натирает', where: 'Дорожка' }],
+        notes: [{ at: 270_000, text: 'Носок натирает', where: 'Дорожка' }],
       };
       await addWorkoutSession(
-        items.map((it, i) => ({ ...it, date, effort: 3, note: 'после смены', source: 'manual', groupId: null, templateName: 'Тренировка А', ...extra, ...(i === 0 ? { live } : {}) })) as never,
+        items.map((it, i) => ({ ...it, date, effort: 3, note: 'после отпуска', source: 'manual', groupId: null, templateName: 'Тренировка А', ...extra, ...(i === 0 ? { live } : {}) })) as never,
       );
     },
     { items: TRAINING_A_ITEMS, date, extra },
@@ -98,7 +98,7 @@ test('заметки живой — из любого вида; заметка �
   const day = page.locator('section', { has: page.getByRole('heading', { name: 'Сегодня', exact: true }) });
   const sheet = page.locator(SHEET);
   await day.getByRole('button', { name: /^Бокс/ }).click();
-  await expect(sheet.getByText('Пояс натирает')).toBeVisible();
+  await expect(sheet.getByText('Носок натирает')).toBeVisible();
   await sheet.getByPlaceholder('Что делали, как самочувствие…').fill('легко зашло');
   await sheet.getByRole('button', { name: 'Легко', exact: true }).click();
   await save(page);
@@ -116,7 +116,7 @@ test('заметки живой — из любого вида; заметка �
   await ask.getByRole('button', { name: 'Только этот вид' }).click();
   await expect(sheet).toHaveCount(0);
   await day.getByRole('button', { name: /^Бокс/ }).click();
-  await expect(sheet.getByText('Пояс натирает')).toBeVisible();
+  await expect(sheet.getByText('Носок натирает')).toBeVisible();
 });
 
 test('упражнение с числами без названия: ни запись, ни старт, ни шаблон его не теряют', async ({ page }) => {
@@ -154,7 +154,7 @@ test('упражнение подсказкой: диапазон — ещё п�
       date: '2026-12-21', type: 'strength', minutes: 45, distanceKm: null, effort: null, note: '', source: 'manual', groupId: null, customLabel: null, customColor: null,
       exercises: [
         { name: 'Подтягивания', sets: 4, reps: 6, repsTo: 8 },
-        { name: 'Брусья', sets: 4, reps: 8, weight: '+10–15 кг' },
+        { name: 'Брусья', sets: 4, reps: 8, weight: '+20–25 кг' },
         { name: 'Отжимания', sets: 3, reps: 15 },
       ],
     });
@@ -172,7 +172,7 @@ test('упражнение подсказкой: диапазон — ещё п�
   await add();
   // Поправленное — уже факт.
   await sheet.getByTestId('exercise-row').filter({ hasText: 'Брусья' }).click();
-  await sheet.getByRole('textbox', { name: 'Вес' }).fill('+12,5 кг');
+  await sheet.getByRole('textbox', { name: 'Вес' }).fill('+22,5 кг');
   await save(page);
   await expect(sheet).toHaveCount(0);
   const saved = (await rows(page, 'workouts')).find((w) => w.date === '2026-12-23')!;

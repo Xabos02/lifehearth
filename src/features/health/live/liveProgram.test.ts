@@ -21,7 +21,7 @@ import {
   whereLabel,
 } from './liveProgram';
 
-// «Тренировка А» владельца — та же, что в e2e/sport-templates.spec.ts (TEMPLATE_A).
+// Выдуманная «Тренировка А» — та же, что в e2e/sport-templates.spec.ts (TEMPLATE_A).
 const item = (type: WorkoutTemplateItem['type'], minutes: number, distanceKm: number | null, exercises: WorkoutExercise[]) => ({
   type,
   customLabel: null,
@@ -33,13 +33,13 @@ const item = (type: WorkoutTemplateItem['type'], minutes: number, distanceKm: nu
 const ex = (e: Partial<WorkoutExercise> & { name: string }): WorkoutExercise => ({ sets: null, reps: null, ...e });
 
 const TEMPLATE_A: WorkoutTemplateItem[] = [
-  item('run', 12, 2, [ex({ name: 'Дорожка', note: '10,5–11,5 км/ч, уклон 1,5–2%' })]),
+  item('run', 12, 2, [ex({ name: 'Дорожка', note: '7,5–8,5 км/ч, уклон 0,5–1%' })]),
   item('strength', 45, null, [
-    ex({ name: 'Подтягивания с поясом', sets: 4, reps: 6, repsTo: 8, weight: '+10–15 кг', rest: '2 мин', note: 'Разминка 1×5–6' }),
-    ex({ name: 'Брусья с поясом', sets: 4, reps: 8, repsTo: 10, weight: '+15–20 кг', rest: '2 мин' }),
-    ex({ name: 'Изометрия на шею', sets: 2, reps: 12, repsTo: 15, unit: 'sec', rest: '30 сек' }),
+    ex({ name: 'Приседания со штангой', sets: 4, reps: 6, repsTo: 8, weight: '+20–25 кг', rest: '2 мин', note: 'Разминка 1×5–6' }),
+    ex({ name: 'Жим над головой', sets: 4, reps: 8, repsTo: 10, weight: '+30–35 кг', rest: '2 мин' }),
+    ex({ name: 'Планка на локтях', sets: 2, reps: 12, repsTo: 15, unit: 'sec', rest: '30 сек' }),
   ]),
-  item('boxing', 11, null, [ex({ name: 'Раунд 1', reps: 3, unit: 'min', rest: '1 мин', note: 'Джеб с шагом, сайд-степ' })]),
+  item('boxing', 11, null, [ex({ name: 'Раунд 1', reps: 3, unit: 'min', rest: '1 мин', note: 'Двойка, уход в сторону' })]),
 ];
 
 const NB = '\u00A0';
@@ -55,13 +55,13 @@ describe('flattenSets — «Тренировка А»', () => {
       '1.2.0', '1.2.1',
       '2.0.0',
     ]);
-    expect(sets[2]).toMatchObject({ ki: 1, ei: 0, s: 1, n: 4, name: 'Подтягивания с поясом', kindLabel: 'Силовая' });
+    expect(sets[2]).toMatchObject({ ki: 1, ei: 0, s: 1, n: 4, name: 'Приседания со штангой', kindLabel: 'Силовая' });
   });
 
   it('чипы: объём, вес, отдых; у дорожки без повторов — план вида', () => {
     expect(sets[0].chips).toEqual([`12${NB}мин`, `2${NB}км`]);
-    expect(sets[0].note).toBe('10,5–11,5 км/ч, уклон 1,5–2%');
-    expect(sets[1].chips).toEqual([`6–8${NB}повторов`, '+10–15 кг', 'отдых 2 мин']);
+    expect(sets[0].note).toBe('7,5–8,5 км/ч, уклон 0,5–1%');
+    expect(sets[1].chips).toEqual([`6–8${NB}повторов`, '+20–25 кг', 'отдых 2 мин']);
     expect(sets[9].chips).toEqual([`12–15${NB}сек`, 'отдых 30 сек']);
     expect(sets[11].chips).toEqual([`3${NB}мин`, 'отдых 1 мин']);
     expect(sets[1].restSec).toBe(120);
@@ -76,9 +76,9 @@ describe('flattenSets — «Тренировка А»', () => {
   it('отдых — только перед подходом того же вида', () => {
     // Отмечено всё по порядку до i включительно — как главной кнопкой.
     const upTo = (i: number) => Object.fromEntries(sets.slice(0, i + 1).map((x) => [x.key, 1]));
-    expect(restAfter(sets, 4, upTo(4))).toBe(120); // подтягивания 4 → брусья
-    expect(restAfter(sets, 1, upTo(1))).toBe(120); // подтягивания 1 → 2
-    expect(restAfter(sets, 10, upTo(10))).toBeNull(); // шея 2 → бокс
+    expect(restAfter(sets, 4, upTo(4))).toBe(120); // приседания 4 → жим
+    expect(restAfter(sets, 1, upTo(1))).toBe(120); // приседания 1 → 2
+    expect(restAfter(sets, 10, upTo(10))).toBeNull(); // планка 2 → бокс
     expect(restAfter(sets, 0, upTo(0))).toBeNull(); // бег → силовая
     expect(restAfter(sets, 11, upTo(11))).toBeNull(); // последний
     // Шея 2 отмечена из «Вся программа» заранее — после шеи 1 дальше бокс, отдыха нет.
@@ -96,7 +96,7 @@ describe('flattenSets — «Тренировка А»', () => {
   });
 
   it('где был: подход у многоподходного, имя у одиночного', () => {
-    expect(whereLabel(sets[2])).toBe('Подтягивания с поясом · подход 2');
+    expect(whereLabel(sets[2])).toBe('Приседания со штангой · подход 2');
     expect(whereLabel(sets[0])).toBe('Дорожка');
     // В отдыхе заметка цепляется к только что сделанному, а не к следующему.
     const done = { '0.0.0': 100, '1.0.0': 200 };
@@ -305,7 +305,7 @@ describe('keptKinds', () => {
 
 describe('doneItem — в запись идёт сделанное, а не план', () => {
   const sets = flattenSets(TEMPLATE_A);
-  it('отмечены 2 подхода подтягиваний из 4 — в записи 2, брусьев и шеи нет', () => {
+  it('отмечены 2 подхода приседаний из 4 — в записи 2, жима и планки нет', () => {
     const got = doneItem(TEMPLATE_A[1], 1, sets, { '1.0.0': 1, '1.0.1': 2 });
     expect(got.exercises).toEqual([{ ...TEMPLATE_A[1].exercises![0], sets: 2 }]);
   });
@@ -322,8 +322,8 @@ describe('doneItem — в запись идёт сделанное, а не пл
 describe('patchExercise — «Вес и повторы» по ходу', () => {
   it('правит одно упражнение: границы по порядку, программа и остальные поля целы', () => {
     const before = structuredClone(TEMPLATE_A);
-    const got = patchExercise(TEMPLATE_A, 1, 0, { reps: 8, repsTo: 6, weight: ' +12,5 кг ' });
-    expect(got[1].exercises![0]).toEqual({ ...TEMPLATE_A[1].exercises![0], reps: 6, repsTo: 8, weight: '+12,5 кг' });
+    const got = patchExercise(TEMPLATE_A, 1, 0, { reps: 8, repsTo: 6, weight: ' +22,5 кг ' });
+    expect(got[1].exercises![0]).toEqual({ ...TEMPLATE_A[1].exercises![0], reps: 6, repsTo: 8, weight: '+22,5 кг' });
     expect(got[1].exercises!.slice(1)).toEqual(TEMPLATE_A[1].exercises!.slice(1));
     expect([got[0], got[2]]).toEqual([TEMPLATE_A[0], TEMPLATE_A[2]]);
     expect(flattenSets(got).map((x) => x.key)).toEqual(flattenSets(TEMPLATE_A).map((x) => x.key));
@@ -331,10 +331,10 @@ describe('patchExercise — «Вес и повторы» по ходу', () => {
   });
   it('пустой вес и верхняя граница убираются из записи, единица остаётся', () => {
     expect(patchExercise(TEMPLATE_A, 1, 0, { reps: 6, repsTo: undefined, weight: '' })[1].exercises![0]).toStrictEqual({
-      name: 'Подтягивания с поясом', sets: 4, reps: 6, rest: '2 мин', note: 'Разминка 1×5–6',
+      name: 'Приседания со штангой', sets: 4, reps: 6, rest: '2 мин', note: 'Разминка 1×5–6',
     });
     expect(patchExercise(TEMPLATE_A, 1, 2, { reps: 20, repsTo: undefined })[1].exercises![2]).toStrictEqual({
-      name: 'Изометрия на шею', sets: 2, reps: 20, unit: 'sec', rest: '30 сек',
+      name: 'Планка на локтях', sets: 2, reps: 20, unit: 'sec', rest: '30 сек',
     });
   });
 });
@@ -343,8 +343,8 @@ describe('patchExercise — метка плана и единица', () => {
   const one = (e: WorkoutExercise, patch: Parameters<typeof patchExercise>[3]) =>
     patchExercise([item('strength', 0, null, [e])], 0, 0, patch)[0].exercises![0];
   it('«Готово» снимает метку и без изменений', () => {
-    const e = ex({ name: 'Подтягивания', sets: 4, reps: 6, repsTo: 8, weight: '+10–15 кг' });
-    expect(one({ ...e, plan: true }, { reps: 6, repsTo: 8, weight: '+10–15 кг' })).toStrictEqual(e);
+    const e = ex({ name: 'Подтягивания', sets: 4, reps: 6, repsTo: 8, weight: '+20–25 кг' });
+    expect(one({ ...e, plan: true }, { reps: 6, repsTo: 8, weight: '+20–25 кг' })).toStrictEqual(e);
   });
   it('стёр секунды — единица остаётся, и вписанное потом — снова секунды', () => {
     const empty = one(ex({ name: 'Планка', sets: 3, reps: 60, unit: 'sec' }), { reps: null, repsTo: undefined, weight: '' });

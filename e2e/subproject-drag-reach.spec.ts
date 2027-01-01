@@ -158,18 +158,18 @@ test('проект с подпроектом вкладывается в дру�
 test('отказ вложить объяснён словами: глубже трёх уровней не поместится', async ({ page }) => {
   await openApp(page, '/tasks');
   await seed(page);
-  // Дорастим «Бизнес» до трёх уровней: Поставщики → Китай. Тогда его высота 3,
+  // Дорастим «Бизнес» до трёх уровней: Поставщики → Доставка. Тогда его высота 3,
   // и внутрь кого бы то ни было он уже не влезает.
   await page.evaluate(async () => {
     const { db } = await import('/src/db/db.ts');
     const now = new Date().toISOString();
     await db.projects.put({
-      id: 'p4', name: 'Китай', color: '#ef4444', emoji: '🇨🇳', sortOrder: 1000, archivedAt: null,
+      id: 'p4', name: 'Доставка', color: '#ef4444', emoji: '🚚', sortOrder: 1000, archivedAt: null,
       parentId: 'p3', createdAt: now, updatedAt: now, deletedAt: null,
     } as never);
   });
   await page.goto('/tasks');
-  await expect(page.getByText('Китай')).toBeVisible();
+  await expect(page.getByText('Доставка')).toBeVisible();
   const from = await grab(page, 'Бизнес', 4);
   // Координаты цели — ПОСЛЕ старта жеста: плашка и приглушение источника
   // уже отрисованы, раскладка окончательная.

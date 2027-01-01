@@ -24,7 +24,7 @@ export function yearsLabel(age: number): string {
   return t('{n} лет', { n: age });
 }
 
-/** Инициалы для круга без фото: «Владислав Ковалёв» → «ВК». По кодовой точке,
+/** Инициалы для круга без фото: «Иван Петров» → «ИП». По кодовой точке,
  *  а не w[0]: у «🌸 Аня» w[0] — половина эмодзи, и в круге стоял битый знак. */
 export function initials(name: string, max = 2): string {
   return name

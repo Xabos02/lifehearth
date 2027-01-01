@@ -203,23 +203,23 @@ const kind = (type: string, minutes: number, distanceKm: number | null, exercise
   exercises,
 });
 
-/** Программа «Тренировки А» владельца: дорожка, подтягивания и брусья с
- *  поясом, изометрия на шею, раунд бокса — 12 отметок (1 + 4 + 4 + 2 + 1). */
+/** Выдуманная «Тренировка А»: дорожка, приседания, жим, планка, раунд
+ *  бокса — 12 отметок (1 + 4 + 4 + 2 + 1). */
 export const TRAINING_A_ITEMS = [
-  kind('run', 12, 2, [{ name: 'Дорожка', sets: null, reps: null, note: '10,5–11,5 км/ч, уклон 1,5–2%' }]),
+  kind('run', 12, 2, [{ name: 'Дорожка', sets: null, reps: null, note: '7,5–8,5 км/ч, уклон 0,5–1%' }]),
   kind('strength', 45, null, [
-    { name: 'Подтягивания с поясом', sets: 4, reps: 6, repsTo: 8, weight: '+10–15 кг', rest: '2 мин', note: 'Разминка 1×5–6' },
-    { name: 'Брусья с поясом', sets: 4, reps: 8, repsTo: 10, weight: '+15–20 кг', rest: '2 мин' },
-    { name: 'Изометрия на шею', sets: 2, reps: 12, repsTo: 15, unit: 'sec', rest: '30 сек' },
+    { name: 'Приседания со штангой', sets: 4, reps: 6, repsTo: 8, weight: '+20–25 кг', rest: '2 мин', note: 'Разминка 1×5–6' },
+    { name: 'Жим над головой', sets: 4, reps: 8, repsTo: 10, weight: '+30–35 кг', rest: '2 мин' },
+    { name: 'Планка на локтях', sets: 2, reps: 12, repsTo: 15, unit: 'sec', rest: '30 сек' },
   ]),
-  kind('boxing', 11, null, [{ name: 'Раунд 1', sets: null, reps: 3, unit: 'min', rest: '1 мин', note: 'Джеб с шагом, сайд-степ' }]),
+  kind('boxing', 11, null, [{ name: 'Раунд 1', sets: null, reps: 3, unit: 'min', rest: '1 мин', note: 'Двойка, уход в сторону' }]),
 ];
 
 /** Все 12 подходов «Тренировки А» по порядку — ключи отметок живого режима. */
 export const TRAINING_A_SETS = ['0.0.0', '1.0.0', '1.0.1', '1.0.2', '1.0.3', '1.1.0', '1.1.1', '1.1.2', '1.1.3', '1.2.0', '1.2.1', '2.0.0'];
 
 /** Идущая тренировка «Тренировка А» на устройстве (живой режим, PROTOCOL §21):
- *  18 минут от старта, дорожка и первый подход подтягиваний отмечены, одна
+ *  18 минут от старта, дорожка и первый подход приседаний отмечены, одна
  *  заметка. restMs — идёт отдых, столько осталось из 2 минут. done — свои
  *  отмеченные подходы (ключи TRAINING_A_SETS), каждый минуту назад. plan —
  *  упражнения с диапазоном помечены планом, как после старта из шаблона;
@@ -249,7 +249,7 @@ export async function seedLiveWorkout(
           rest: restMs == null ? null : { until: now + restMs, total: Math.max(restMs, 120_000) },
           feelBefore: 4,
           waterMl: 750,
-          notes: [{ at: 270_000, text: 'Пояс натирает', where: 'Дорожка' }],
+          notes: [{ at: 270_000, text: 'Носок натирает', where: 'Дорожка' }],
           view,
         }),
       );
@@ -258,13 +258,13 @@ export async function seedLiveWorkout(
   );
 }
 
-/** Прошлые силовые с этими упражнениями: 16 декабря «+10 кг», 19-го
- *  «+12,5 кг», оба по 4×6–8. plan — числа из шаблона никто не подтвердил. */
+/** Прошлые силовые с этими упражнениями: 16 декабря «+20 кг», 19-го
+ *  «+22,5 кг», оба по 4×6–8. plan — числа из шаблона никто не подтвердил. */
 export async function seedPast(page: Page, names: string[], plan = false) {
   await page.evaluate(
     async ({ names, plan }) => {
       const { addWorkout } = await import('/src/features/health/workoutRepo.ts');
-      for (const [date, weight] of [['2026-12-16', '+10 кг'], ['2026-12-19', '+12,5 кг']])
+      for (const [date, weight] of [['2026-12-16', '+20 кг'], ['2026-12-19', '+22,5 кг']])
         await addWorkout({
           date,
           type: 'strength',

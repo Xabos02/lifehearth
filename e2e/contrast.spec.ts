@@ -1105,7 +1105,7 @@ test('живая тренировка: подход, отдых, итог, «П�
   const bad: string[] = [];
 
   // Прошлая запись — с ней на экране и в шторке веса строка «В прошлый раз».
-  await seedPast(page, ['Подтягивания с поясом'], true);
+  await seedPast(page, ['Приседания со штангой'], true);
   await seedLiveWorkout(page);
   await page.goto('/more/health');
   await expect(main).toHaveText('Подход 2 из 4 — готово');
@@ -1123,7 +1123,7 @@ test('живая тренировка: подход, отдых, итог, «П�
   await screen.getByRole('button', { name: 'Заметка' }).click();
   await expect(sheet).toContainText('Уже записано · 1');
   bad.push(...(await scanThemes(page, 'заметка', sheet)));
-  await sheet.getByRole('button', { name: /Пояс натирает/ }).click();
+  await sheet.getByRole('button', { name: /Носок натирает/ }).click();
   await expect(sheet.getByRole('button', { name: 'Удалить' })).toBeVisible();
   bad.push(...(await scanThemes(page, 'правка заметки', sheet)));
   await sheet.getByRole('button', { name: 'Закрыть' }).click();

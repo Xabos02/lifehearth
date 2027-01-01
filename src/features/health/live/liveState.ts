@@ -17,7 +17,7 @@ export interface LiveNote {
   /** мс от старта. */
   at: number;
   text: string;
-  /** «Подтягивания с поясом · подход 2». */
+  /** «Приседания со штангой · подход 2». */
   where: string;
 }
 

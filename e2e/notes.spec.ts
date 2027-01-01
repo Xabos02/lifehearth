@@ -409,7 +409,7 @@ test.describe('редактор', () => {
 
   test('автозаглавную можно отменить — «iPhone» пишется как надо', async ({ page }) => {
     // Без отмены строку НЕЛЬЗЯ начать со строчной вообще: «iPhone» → «IPhone»,
-    // почта → «Vasya@example.com», «sso-mil.ru» → «Sso-mil.ru». Стереть и
+    // почта → «Vasya@example.com», «example.ru» → «Example.ru». Стереть и
     // набрать заново не помогало — поднимало снова. iOS так не делает: она
     // запоминает отказ.
     await newNote(page);
@@ -727,14 +727,14 @@ test.describe('вложенные папки', () => {
     // Заметка, созданная из подпапки, попадает в подпапку.
     await page.getByRole('button', { name: 'Добавить' }).click();
     await page.locator('.note-editor').click(); // дождаться редактор и фокус
-    await page.keyboard.type('План RTE');
+    await page.keyboard.type('План дня');
     await page.waitForTimeout(900); // автосохранение
     await page.getByRole('link', { name: /Назад/ }).click(); // назад из редактора
-    await expect(page.getByText('План RTE')).toBeVisible();
+    await expect(page.getByText('План дня')).toBeVisible();
 
     // Назад — по уровням: из «Проекты» в «Работа», оттуда в корень.
     await page.getByRole('button', { name: /Работа/ }).click();
-    await expect(page.getByText('План RTE')).toHaveCount(0);
+    await expect(page.getByText('План дня')).toHaveCount(0);
     await page.getByRole('button', { name: /Все заметки/ }).click();
     // В шторке — всё дерево: подпапка под родителем, счётчик родителя
     // считает заметку в глубине.
@@ -745,7 +745,7 @@ test.describe('вложенные папки', () => {
     // Структура переживает перезагрузку.
     await page.reload();
     await openNoteFolder(page, 'Проекты');
-    await expect(page.getByText('План RTE')).toBeVisible();
+    await expect(page.getByText('План дня')).toBeVisible();
   });
 
   test('удаление папки поднимает заметки и подпапки на уровень выше', async ({ page }) => {

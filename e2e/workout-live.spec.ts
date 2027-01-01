@@ -102,9 +102,9 @@ test('живая тренировка: старт из шаблона, отды�
   expect(await doneCount(page)).toBe(1);
   expect((await taps(page)) - taps0).toBe(1);
   await page.clock.runFor(700);
-  await expect(card).toContainText('Подтягивания с поясом');
+  await expect(card).toContainText('Приседания со штангой');
   await expect(card).toContainText('6–8 повторов');
-  await expect(card).toContainText('+10–15 кг');
+  await expect(card).toContainText('+20–25 кг');
   await expect(card.getByText('Отдых', { exact: true })).toHaveCount(0);
 
   await tap('Подход 1 из 4 — готово');
@@ -112,8 +112,8 @@ test('живая тренировка: старт из шаблона, отды�
   await expect(card.getByText('Отдых', { exact: true })).toBeVisible();
   await expect(main).toHaveText('Пропустить отдых');
   expect((await liveState(page))?.rest?.total).toBe(120_000);
-  await expect(card).toContainText('Подтягивания с поясом · подход 2 из 4');
-  await expect(card).toContainText('+10–15 кг');
+  await expect(card).toContainText('Приседания со штангой · подход 2 из 4');
+  await expect(card).toContainText('+20–25 кг');
 
   await tap('Пропустить отдых');
   await expect(main).toHaveText('Подход 2 из 4 — готово');
@@ -167,10 +167,10 @@ test('живая тренировка: старт из шаблона, отды�
   const program = page.locator(SHEET);
   await expect(program.getByRole('heading', { name: 'Программа' })).toBeVisible();
   await expect(program.locator('button[aria-pressed="true"]')).toHaveCount(3);
-  await program.getByRole('button', { name: 'Снять отметку: Подтягивания с поясом, подход 2' }).click();
+  await program.getByRole('button', { name: 'Снять отметку: Приседания со штангой, подход 2' }).click();
   await expect(progress).toHaveAttribute('aria-valuenow', '2');
   await expect(main).toHaveText('Подход 2 из 4 — готово');
-  await program.getByRole('button', { name: 'Отметить: Подтягивания с поясом, подход 2' }).click();
+  await program.getByRole('button', { name: 'Отметить: Приседания со штангой, подход 2' }).click();
   await expect(progress).toHaveAttribute('aria-valuenow', '3');
   await program.getByRole('button', { name: 'Закрыть' }).click();
   await expect(program).toHaveCount(0);
@@ -180,7 +180,7 @@ test('живая тренировка: старт из шаблона, отды�
   await screen.getByRole('button', { name: 'Свернуть' }).click();
   const mini = page.getByTestId('live-mini');
   await expect(screen).toHaveCount(0);
-  await expect(mini).toContainText('Подтягивания с поясом · подход 3 из 4');
+  await expect(mini).toContainText('Приседания со штангой · подход 3 из 4');
   await mini.click({ position: { x: 24, y: 20 } });
   await expect(screen).toBeVisible();
   await screen.getByRole('button', { name: 'Свернуть' }).click();
@@ -216,10 +216,10 @@ test('живая тренировка: старт из шаблона, отды�
   // Заметка во время отдыха цепляется к только что сделанному подходу.
   await screen.getByRole('button', { name: 'Заметка' }).click();
   const note = page.locator(SHEET);
-  await note.getByLabel('Текст заметки').fill('Пояс натирает');
+  await note.getByLabel('Текст заметки').fill('Носок натирает');
   await note.getByRole('button', { name: 'Добавить' }).click();
   await expect(note).toContainText('Уже записано · 1');
-  await expect(note).toContainText('Подтягивания с поясом · подход 3');
+  await expect(note).toContainText('Приседания со штангой · подход 3');
   await expect(note.getByLabel('Текст заметки')).toHaveValue('');
   await note.getByRole('button', { name: 'Закрыть' }).click();
   await expect(note).toHaveCount(0);
@@ -269,7 +269,7 @@ test('живая тренировка: старт из шаблона, отды�
   // Конец — «Закончить», а не «Сохранить»: две минуты на итоге в тренировку не вошли.
   expect((await page.evaluate(() => Date.now())) - Date.parse(live.endedAt)).toBeGreaterThanOrEqual(130_000);
   expect(live.notes).toHaveLength(1);
-  expect(live.notes![0]).toMatchObject({ text: 'Пояс натирает', where: 'Подтягивания с поясом · подход 3' });
+  expect(live.notes![0]).toMatchObject({ text: 'Носок натирает', where: 'Приседания со штангой · подход 3' });
   // Бокс не отмечали — его не делали, записи нет; дорожка — минуты по отметкам.
   expect(saved.map((w) => w.type).sort()).toEqual(['run', 'strength']);
   expect(saved.find((w) => w.type === 'run')!.minutes).toBe(1);
@@ -285,7 +285,7 @@ test('живая тренировка: старт из шаблона, отды�
   await expect(form).toContainText('Самочувствие: Хорошо → Рабочий режим');
   await expect(form).toContainText(/Воды с собой: 0,75\sл/);
   await expect(form).toContainText('Подходов: 4 из 12');
-  await expect(form).toContainText('Пояс натирает');
+  await expect(form).toContainText('Носок натирает');
 });
 
 test('прошедший день и правка записи — без «Начать тренировку», «Сохранить» основной', async ({ page }) => {
@@ -344,7 +344,7 @@ test('восстановление: свёрнутая строка и итог 
 
   await seedLiveWorkout(page, { view: 'mini' });
   await page.goto('/more/health');
-  await expect(page.getByTestId('live-mini')).toContainText('Подтягивания с поясом · подход 2 из 4');
+  await expect(page.getByTestId('live-mini')).toContainText('Приседания со штангой · подход 2 из 4');
   await expect(screen).toHaveCount(0);
   // Номер подхода виден целиком: режется имя, а не «подход 2 из 4» — ни в
   // строке над таб-баром, ни на «Сегодня».
@@ -356,7 +356,7 @@ test('восстановление: свёрнутая строка и итог 
   await seedLiveWorkout(page, { view: 'finish' });
   await page.goto('/more/health');
   await expect(page.getByTestId('live-finish')).toContainText('2 из 12');
-  await expect(page.getByTestId('live-finish')).toContainText('Пояс натирает');
+  await expect(page.getByTestId('live-finish')).toContainText('Носок натирает');
 
   // Отдых кончился, пока приложение было закрыто, — сразу следующий подход.
   await seedLiveWorkout(page, { restMs: -5_000 });
@@ -384,15 +384,15 @@ test('восстановление: свёрнутая строка и итог 
   expect(await page.evaluate((k) => localStorage.getItem(k), LIVE_KEY)).toBeNull();
 });
 
-test('отдых — только внутри вида: после изометрии раунд бокса начинается сразу', async ({ page }) => {
+test('отдых — только внутри вида: после планки раунд бокса начинается сразу', async ({ page }) => {
   await openApp(page, '/more/health');
-  // Отмечено всё до первого подхода изометрии включительно.
+  // Отмечено всё до первого подхода планки включительно.
   await seedLiveWorkout(page, { done: TRAINING_A_SETS.slice(0, TRAINING_A_SETS.indexOf('1.2.0') + 1) });
   await page.goto('/more/health');
   const main = page.getByTestId('live-main-button');
   await expect(main).toHaveText('Подход 2 из 2 — готово');
   await main.click();
-  // У изометрии «отдых 30 сек», но дальше другой вид — отдыха нет.
+  // У планки «отдых 30 сек», но дальше другой вид — отдыха нет.
   await expect(main).toHaveText('Раунд 1 — готово');
   await expect(page.getByTestId('live-card').getByText('Отдых', { exact: true })).toHaveCount(0);
   expect((await liveState(page))?.rest).toBeNull();
@@ -475,7 +475,7 @@ test('вторая вкладка: сохранённую в одной трен
   expect(await other.evaluate((k) => localStorage.getItem(k), LIVE_KEY)).toBeNull();
 });
 
-test('в запись — только сделанное: 2 подхода из 4, без брусьев, минуты — по часам, имя шаблона — на всех', async ({ page }) => {
+test('в запись — только сделанное: 2 подхода из 4, без жима, минуты — по часам, имя шаблона — на всех', async ({ page }) => {
   await openApp(page, '/more/health');
   // Засев — состояние прежней версии: ни endedAt, ни feelAfter в нём нет.
   await seedLiveWorkout(page);
@@ -495,8 +495,8 @@ test('в запись — только сделанное: 2 подхода из
   const saved = await workouts(page);
   const run = saved.find((w) => w.type === 'run')!;
   const strength = saved.find((w) => w.type === 'strength')!;
-  // Плана здесь 4 подхода подтягиваний, брусья и изометрия.
-  expect(strength.exercises!.map((e) => [e.name, e.sets])).toEqual([['Подтягивания с поясом', 2]]);
+  // Плана здесь 4 подхода приседаний, жим и планка.
+  expect(strength.exercises!.map((e) => [e.name, e.sets])).toEqual([['Приседания со штангой', 2]]);
   expect(run.exercises!.map((e) => e.name)).toEqual(['Дорожка']);
   // Минуты: столько же, сколько на итоге, и в сумме не больше прошедшего (план — 12 + 45).
   expect(shown).toEqual([String(run.minutes), String(strength.minutes)]);
@@ -516,16 +516,16 @@ test('«В прошлый раз» и «Вес и повторы»: истори
   await page.clock.setFixedTime(new Date('2026-12-23T19:02:00'));
   await openApp(page, '/more/health');
   await seedTemplate(page);
-  await seedPast(page, ['Подтягивания с поясом']);
+  await seedPast(page, ['Приседания со штангой']);
   await seedLiveWorkout(page);
   await page.goto('/more/health');
   const card = page.getByTestId('live-card');
   const sheet = page.locator(SHEET);
 
-  const past = card.getByRole('button', { name: /^В прошлый раз, 19 дек\.?: 4×6–8, \+12,5 кг$/ });
+  const past = card.getByRole('button', { name: /^В прошлый раз, 19 дек\.?: 4×6–8, \+22,5 кг$/ });
   await past.click();
-  await expect(sheet.getByRole('heading', { name: 'Подтягивания с поясом' })).toBeVisible();
-  await expect(sheet.getByTestId('exercise-history')).toContainText(/19 дек\.?\s*4×6–8, \+12,5 кг\s*16 дек\.?\s*4×6–8, \+10 кг/);
+  await expect(sheet.getByRole('heading', { name: 'Приседания со штангой' })).toBeVisible();
+  await expect(sheet.getByTestId('exercise-history')).toContainText(/19 дек\.?\s*4×6–8, \+22,5 кг\s*16 дек\.?\s*4×6–8, \+20 кг/);
   await sheet.getByRole('button', { name: 'Закрыть' }).click();
   await expect(sheet).toHaveCount(0);
 
@@ -534,24 +534,24 @@ test('«В прошлый раз» и «Вес и повторы»: истори
   const reps = sheet.getByRole('textbox', { name: 'Повторы', exact: true });
   const repsTo = sheet.getByRole('textbox', { name: 'Повторы, до' });
   const weight = sheet.getByRole('textbox', { name: 'Вес' });
-  await expect(sheet.getByRole('heading', { name: 'Подтягивания с поясом' })).toBeVisible();
+  await expect(sheet.getByRole('heading', { name: 'Приседания со штангой' })).toBeVisible();
   await expect(reps).toHaveValue('6');
   await expect(repsTo).toHaveValue('8');
-  await expect(weight).toHaveValue('+10–15 кг');
-  await expect(sheet.getByText('В прошлый раз: 4×6–8, +12,5 кг')).toBeVisible();
+  await expect(weight).toHaveValue('+20–25 кг');
+  await expect(sheet.getByText('В прошлый раз: 4×6–8, +22,5 кг')).toBeVisible();
   await expect(sheet.getByText('Запишется в эту тренировку. Шаблон не изменится.')).toBeVisible();
 
   // Набранное крестик не выбрасывает молча (§5.5); границы встают по порядку.
-  await weight.fill('+12,5 кг');
+  await weight.fill('+22,5 кг');
   await reps.fill('7');
   await repsTo.fill('5');
   await sheet.getByRole('button', { name: 'Закрыть' }).click();
   expect(await answerConfirm(page, false)).toContain('Закрыть без сохранения?');
-  await expect(weight).toHaveValue('+12,5 кг');
+  await expect(weight).toHaveValue('+22,5 кг');
   await sheet.getByRole('button', { name: 'Готово' }).click();
   await expect(sheet).toHaveCount(0);
   await expect(card).toContainText('5–7 повторов');
-  await expect(card).not.toContainText('+10–15 кг');
+  await expect(card).not.toContainText('+20–25 кг');
 
   // Правка — в состоянии на устройстве: перезагрузку переживает.
   await page.goto('/more/health');
@@ -561,7 +561,7 @@ test('«В прошлый раз» и «Вес и повторы»: истори
   await expect.poll(async () => (await workouts(page)).filter((w) => w.date === '2026-12-23').length).toBe(2);
   const strength = (await workouts(page)).find((w) => w.date === '2026-12-23' && w.type === 'strength')!;
   expect(strength.exercises).toEqual([
-    { name: 'Подтягивания с поясом', sets: 1, reps: 5, repsTo: 7, weight: '+12,5 кг', rest: '2 мин', note: 'Разминка 1×5–6' },
+    { name: 'Приседания со штангой', sets: 1, reps: 5, repsTo: 7, weight: '+22,5 кг', rest: '2 мин', note: 'Разминка 1×5–6' },
   ]);
   const template = await page.evaluate(async () => (await (await import('/src/db/db.ts')).db.workoutTemplates.toArray())[0].items);
   expect(template).toEqual(TRAINING_A_ITEMS);
@@ -610,20 +610,20 @@ test('план не уходит под видом сделанного: кар�
   await sheet.getByRole('button', { name: 'Начать тренировку' }).click();
   await page.getByTestId('live-start-sheet').getByRole('button', { name: 'Старт' }).click();
 
-  // «Вся программа»: по подходу подтягиваний, брусьев и изометрии; карандаш
+  // «Вся программа»: по подходу приседаний, жима и планки; карандаш
   // правит взятое поверх программы, отметки на месте.
   await screen.getByRole('button', { name: 'Вся программа' }).click();
-  for (const name of ['Подтягивания с поясом', 'Брусья с поясом', 'Изометрия на шею'])
+  for (const name of ['Приседания со штангой', 'Жим над головой', 'Планка на локтях'])
     await sheet.getByRole('button', { name: `Отметить: ${name}, подход 1` }).click();
-  await sheet.getByRole('button', { name: 'Изменить: Подтягивания с поясом' }).click();
+  await sheet.getByRole('button', { name: 'Изменить: Приседания со штангой' }).click();
   const edit = sheet.last();
   await edit.getByRole('textbox', { name: 'Повторы', exact: true }).fill('7');
   await edit.getByRole('textbox', { name: 'Повторы, до' }).fill('');
-  await edit.getByRole('textbox', { name: 'Вес' }).fill('+12,5 кг');
+  await edit.getByRole('textbox', { name: 'Вес' }).fill('+22,5 кг');
   await edit.getByRole('button', { name: 'Готово' }).click();
   await expect(sheet).toHaveCount(1);
   await expect(sheet.getByRole('heading', { name: 'Программа' })).toBeVisible();
-  await expect(sheet).toContainText('4×7 · +12,5 кг');
+  await expect(sheet).toContainText('4×7 · +22,5 кг');
   await expect(sheet.locator('button[aria-pressed="true"]')).toHaveCount(3);
   await sheet.getByRole('button', { name: 'Закрыть' }).click();
   await screen.getByRole('button', { name: 'Закончить', exact: true }).click();
@@ -631,24 +631,24 @@ test('план не уходит под видом сделанного: кар�
   // Итог: сделанное списком; неподтверждённый диапазон — «по плану».
   const row = (name: string) => made.getByRole('button', { name });
   await expect(made.getByRole('button')).toHaveCount(3);
-  await expect(row('Подтягивания с поясом')).toHaveText(/1×7, \+12,5\sкг$/);
-  await expect(row('Брусья с поясом')).toHaveText(/1×8–10, \+15–20\sкг\s*по плану$/);
-  await expect(row('Изометрия на шею')).toHaveText(/1×12–15\sсек\s*по плану$/);
+  await expect(row('Приседания со штангой')).toHaveText(/1×7, \+22,5\sкг$/);
+  await expect(row('Жим над головой')).toHaveText(/1×8–10, \+15–20\sкг\s*по плану$/);
+  await expect(row('Планка на локтях')).toHaveText(/1×12–15\sсек\s*по плану$/);
   await expect(hint).toBeVisible();
   // «Готово» без правки — подтвердил: метки нет.
-  await row('Изометрия на шею').click();
+  await row('Планка на локтях').click();
   await expect(sheet.getByRole('textbox', { name: 'Секунды', exact: true })).toHaveValue('12');
   await sheet.getByRole('button', { name: 'Готово' }).click();
   await expect(sheet).toHaveCount(0);
-  await expect(row('Изометрия на шею')).toHaveText(/1×12–15\sсек$/);
+  await expect(row('Планка на локтях')).toHaveText(/1×12–15\sсек$/);
   await expect(hint).toBeVisible();
   await finish.getByRole('button', { name: 'Сохранить тренировку' }).click();
 
   await expect.poll(async () => (await workouts(page)).length).toBe(1);
   expect((await workouts(page))[0].exercises!.map((e) => [e.name, e.reps, e.repsTo, e.weight, e.plan])).toEqual([
-    ['Подтягивания с поясом', 7, undefined, '+12,5 кг', undefined],
-    ['Брусья с поясом', 8, 10, '+15–20 кг', true],
-    ['Изометрия на шею', 12, 15, undefined, undefined],
+    ['Приседания со штангой', 7, undefined, '+22,5 кг', undefined],
+    ['Жим над головой', 8, 10, '+30–35 кг', true],
+    ['Планка на локтях', 12, 15, undefined, undefined],
   ]);
   const template = await page.evaluate(async () => (await (await import('/src/db/db.ts')).db.workoutTemplates.toArray())[0].items);
   expect(template).toEqual(TRAINING_A_ITEMS);
@@ -658,16 +658,16 @@ test('план не уходит под видом сделанного: кар�
   await recent.getByRole('button', { name: /^Тренировка А/ }).click();
   const session = page.getByTestId('workout-session');
   await expect(session.getByText('по плану')).toHaveCount(1);
-  await session.getByRole('button', { name: /^Брусья с поясом/ }).click();
+  await session.getByRole('button', { name: /^Жим над головой/ }).click();
   await expect(page.getByTestId('exercise-history')).toHaveText(/1×8–10, \+15–20\sкг\s*по плану/);
 
   // Следующая живая: «В прошлый раз» — тоже план, на экране и в шторке.
   await seedLiveWorkout(page, { done: TRAINING_A_SETS.slice(0, 5) });
   await page.goto('/more/health');
   const card = page.getByTestId('live-card');
-  await expect(card.getByRole('button', { name: /^В прошлый раз, 23 дек\.?: 1×8–10, \+15–20 кг \(по плану\)$/ })).toBeVisible();
+  await expect(card.getByRole('button', { name: /^В прошлый раз, 23 дек\.?: 1×8–10, \+30–35 кг \(по плану\)$/ })).toBeVisible();
   await card.getByRole('button', { name: 'Вес и повторы' }).click();
-  await expect(sheet.getByText('В прошлый раз: 1×8–10, +15–20 кг (по плану)')).toBeVisible();
+  await expect(sheet.getByText('В прошлый раз: 1×8–10, +30–35 кг (по плану)')).toBeVisible();
 });
 
 test('минуты на итоге: правка переживает возврат и перезагрузку, пустое — посчитанное, в запись — своё', async ({ page }) => {
@@ -768,7 +768,7 @@ test('вернулся с итога и отметил ещё подход — �
   await back();
   await screen.getByRole('button', { name: 'Вся программа' }).click();
   const program = page.locator(SHEET);
-  await program.getByRole('button', { name: 'Снять отметку: Подтягивания с поясом, подход 2' }).click();
+  await program.getByRole('button', { name: 'Снять отметку: Приседания со штангой, подход 2' }).click();
   await program.getByRole('button', { name: 'Закрыть' }).click();
   await expect(program).toHaveCount(0);
   await finish();
@@ -917,14 +917,14 @@ test('заметку по ходу можно исправить, удалить
   // Набранное и не добавленное ждёт, пока правят старую.
   await text.fill('Новая мысль');
   await old.click();
-  await expect(text).toHaveValue('Пояс натирает');
-  await text.fill('Пояс натирает слева');
+  await expect(text).toHaveValue('Носок натирает');
+  await text.fill('Носок натирает слева');
   // Крестик набранное не выбрасывает молча (§5.5).
   await sheet.getByRole('button', { name: 'Закрыть' }).click();
   expect(await answerConfirm(page, false)).toContain('Закрыть без сохранения?');
   await sheet.getByRole('button', { name: 'Сохранить' }).click();
   await expect(sheet).toContainText('Уже записано · 1');
-  await expect(old).toContainText('Пояс натирает слева');
+  await expect(old).toContainText('Носок натирает слева');
   await expect(text).toHaveValue('Новая мысль');
   await sheet.getByRole('button', { name: 'Добавить' }).click();
   await expect(sheet).toContainText('Уже записано · 2');
@@ -936,7 +936,7 @@ test('заметку по ходу можно исправить, удалить
   expect((await notes()).map((n) => n.text)).toEqual(['Новая мысль']);
   await page.getByRole('status').getByRole('button', { name: 'Вернуть' }).click();
   await expect(sheet).toContainText('Уже записано · 2');
-  expect(await notes()).toMatchObject([{ at: 270_000, text: 'Пояс натирает слева', where: 'Дорожка' }, { text: 'Новая мысль' }]);
+  expect(await notes()).toMatchObject([{ at: 270_000, text: 'Носок натирает слева', where: 'Дорожка' }, { text: 'Новая мысль' }]);
   await sheet.getByRole('button', { name: 'Закрыть' }).click();
   await expect(sheet).toHaveCount(0);
 
@@ -966,13 +966,13 @@ test('320 px: отдых от 10 минут — «+30 сек» внутри ка
   expect(b!.x + b!.width).toBeLessThanOrEqual(c!.x + c!.width - 16);
 });
 
-test('320 px: на итоге «4×6–8, +10–15 кг» не наезжает на карандаш и не рвётся по тире', async ({ page }) => {
+test('320 px: на итоге «4×6–8, +20–25 кг» не наезжает на карандаш и не рвётся по тире', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 660 });
   await openApp(page, '/more/health');
   await seedLiveWorkout(page, { view: 'finish', plan: true, done: TRAINING_A_SETS });
   await page.goto('/more/health');
-  const row = page.getByTestId('live-made').getByRole('button', { name: 'Подтягивания с поясом' });
-  const weight = row.getByText(/^\+10–15\sкг$/);
+  const row = page.getByTestId('live-made').getByRole('button', { name: 'Приседания со штангой' });
+  const weight = row.getByText(/^\+20–25\sкг$/);
   const [w, pen] = await Promise.all([weight.boundingBox(), row.locator('svg').boundingBox()]);
   expect(w!.x + w!.width).toBeLessThanOrEqual(pen!.x);
   expect(w!.height).toBeLessThan(30);

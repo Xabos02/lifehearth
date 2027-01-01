@@ -113,7 +113,7 @@ async function seedCore(page: Page) {
       const prev = (await db.settings.get('app')) ?? { id: 'app' };
       await db.settings.put({
         ...prev,
-        profile: { name: 'Anna', birthDate: '1990-03-14', heightCm: 170, weightKg: 60 },
+        profile: { name: 'Anna', birthDate: '1991-05-20', heightCm: 170, weightKg: 60 },
       });
     },
     {

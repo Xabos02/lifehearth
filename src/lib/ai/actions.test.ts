@@ -125,7 +125,7 @@ describe('задачи', () => {
       notes: '', projectId: 'p1', goalId: null, priority: 0, dueDate: null, dueTime: null, duration: null, remindBefore: null,
       completedAt: null, checklist: [], recurrence: null, tags: [], createdAt: ts, updatedAt: ts, deletedAt: null,
     };
-    await db.projects.add({ id: 'p1', name: 'Распорядок', color: '#fff', emoji: '📁', sortOrder: 1, archivedAt: null, createdAt: ts, updatedAt: ts, deletedAt: null });
+    await db.projects.add({ id: 'p1', name: 'Уборка', color: '#fff', emoji: '📁', sortOrder: 1, archivedAt: null, createdAt: ts, updatedAt: ts, deletedAt: null });
     await db.tasks.bulkAdd([
       // Больше 20: потолок записей за ответ копию проекта не режет.
       ...Array.from({ length: 22 }, (_, i) => ({ ...base, id: `t${i}`, title: `Дело ${i}`, sortOrder: 1000 + i })),
@@ -141,7 +141,7 @@ describe('задачи', () => {
     ] as never[]);
     await db.taskFiles.add({ id: 'f', taskId: 'full', fileId: 'f1', createdAt: ts, updatedAt: ts, deletedAt: null } as never);
 
-    const r = await run('copy_tasks', { from: 'распорядок', to: 'Отпуск' });
+    const r = await run('copy_tasks', { from: 'уборка', to: 'Отпуск' });
     expect(r.json).toMatchObject({ ok: true, copied: 24 });
     expect(String(r.json.note)).toContain('файлы');
     expect(r.actions!.map((a) => [`${a.op}.${a.kind}`, a.ids.length, a.title])).toEqual([
