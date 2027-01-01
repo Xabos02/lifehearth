@@ -12,39 +12,52 @@ import { unlinkDeadProjects } from './projectTree';
  *  сразу, а не где-то в конце. Им же поднимает задачу выбор высокого
  *  приоритета. Отрицательное число меньше любого порядка, что раздают
  *  перенос ((i+1)*1000) и прежнее создание (Date.now()), а из нескольких
- *  выше стоит то, что добавили или подняли позже. Ставится один раз: дальше
- *  задачу или проект можно утащить куда угодно, и следующее сохранение их
- *  не вернёт наверх. */
-export const newSortOrder = (): number => -Date.now();
+ *  выше стоит то, что добавили или подняли позже — и в ту же миллисекунду.
+ *  Ставится один раз: дальше задачу или проект можно утащить куда угодно, и
+ *  следующее сохранение их не вернёт наверх. */
+export const newSortOrder = (): number => (lastOrder = Math.min(-Date.now(), lastOrder - 1));
+let lastOrder = 0;
 
 /** Порядок новой задачи в её списке «Задач»: важная — на самый верх,
  *  обычная — сразу под важными во главе списка (orderUnderHigh). Список — как
  *  на экране (activeByProject в TasksPage): активные того же проекта, задачи
  *  удалённых проектов — в «Без проекта», а временные при группировке — своей
- *  группой отдельно от обычных. */
-export async function newTaskSortOrder(projectId: string | null, priority: Priority, temporary = false): Promise<number> {
+ *  группой отдельно от обычных. list — когда создают несколько подряд: читать
+ *  все дела на каждое — секунды; созданное добавляет в него тот, кто создаёт. */
+export async function newTaskSortOrder(
+  projectId: string | null,
+  priority: Priority,
+  temporary = false,
+  list?: Task[],
+): Promise<number> {
   if (priority === 3) return newSortOrder();
+  const top = newSortOrder();
+  list = (list ?? (await tasksOf(projectId, temporary))).sort((a, b) => a.sortOrder - b.sortOrder);
+  const order = orderUnderHigh(list, top);
+  if (order !== null) return order;
+  const fresh = renumberUnderHigh(list);
+  await updateMany(db.tasks, fresh.writes.map(({ id, sortOrder }) => ({ id, changes: { sortOrder } })));
+  const moved = new Map(fresh.writes.map((w) => [w.id, w.sortOrder]));
+  for (const task of list) task.sortOrder = moved.get(task.id) ?? task.sortOrder;
+  return fresh.order;
+}
+
+/** Активные задачи одного списка «Задач». */
+export async function tasksOf(projectId: string | null, temporary = false): Promise<Task[]> {
   const [tasks, projects, settings] = await Promise.all([
     db.tasks.toArray(),
     db.projects.toArray(),
     db.settings.get('app'),
   ]);
   const grouped = settings?.groupTemporary !== false;
-  const list = unlinkDeadProjects(tasks, projects)
-    .filter(
-      (t) =>
-        !t.deletedAt &&
-        !t.frozenAt &&
-        (!t.completedAt || isSleeping(t)) &&
-        (t.projectId ?? null) === projectId &&
-        (!grouped || Boolean(t.temporary) === temporary),
-    )
-    .sort((a, b) => a.sortOrder - b.sortOrder);
-  const order = orderUnderHigh(list, newSortOrder());
-  if (order !== null) return order;
-  const fresh = renumberUnderHigh(list);
-  await updateMany(db.tasks, fresh.writes.map(({ id, sortOrder }) => ({ id, changes: { sortOrder } })));
-  return fresh.order;
+  return unlinkDeadProjects(tasks, projects).filter(
+    (t) =>
+      !t.deletedAt &&
+      !t.frozenAt &&
+      (!t.completedAt || isSleeping(t)) &&
+      (t.projectId ?? null) === projectId &&
+      (!grouped || Boolean(t.temporary) === temporary),
+  );
 }
 
 /**

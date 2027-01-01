@@ -900,7 +900,6 @@ export const EN: Record<string, string> = {
   'Буфер обмена пуст': 'Clipboard is empty',
   'Не удалось прочитать буфер обмена. Вставьте текст вручную':
     "Couldn't read the clipboard. Paste the text manually",
-  'Задача создана': 'Task created',
   'Задача добавлена на сегодня': 'Task added for today',
   'Задача добавлена: {when}': 'Task added: {when}',
   'Заметка создана': 'Note created',
@@ -1892,6 +1891,15 @@ export const EN: Record<string, string> = {
   'Вставить из буфера': 'Paste from clipboard',
   'В задачи': 'To Tasks',
   'В заметки': 'To Notes',
+  'Одно дело': 'One task',
+  'Править текст': 'Edit text',
+  'Остальное — в заметки дела': 'The rest goes to the task notes',
+  'Остальные {lines} — в заметки дела': 'The other {lines} go to the task notes',
+  'Повтор: {when}': 'Repeats: {when}',
+  'Создано': 'Created',
+  'Создано {tasks}': 'Created {tasks}',
+  'Не удалось сохранить. Текст на экране цел — попробуйте ещё раз': "Couldn't save. Your text is still here — try again",
+  'Не удалось вернуть. Попробуйте ещё раз': "Couldn't undo. Try again",
   // Цели
   'Просрочена': 'Overdue',
   // Цикл

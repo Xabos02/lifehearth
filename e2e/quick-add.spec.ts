@@ -77,7 +77,7 @@ test('«каждый понедельник» — повтор виден до �
   await page.goto('/share?text=' + encodeURIComponent('каждый понедельник полить цветы'));
   await expect(page.getByText(/, пн · каждую неделю$/)).toBeVisible();
   await page.getByRole('button', { name: 'В задачи' }).click();
-  await expect(page).toHaveURL(/\/tasks$/);
+  await expect(page.getByText('Создано', { exact: true })).toBeVisible();
   expect(await tasks()).toContainEqual({ title: 'полить цветы', due: first.due, done: false, recurrence: weekly });
 });
 
@@ -98,7 +98,7 @@ test('недописанное в «Задачах» и в «Захвате» п
   await page.goto('/share?text=' + encodeURIComponent('Ссылка'));
   await expect(capture).toHaveValue('Ссылка');
   await page.getByRole('button', { name: 'В задачи' }).click();
-  await expect(page).toHaveURL(/\/tasks$/);
+  await expect(capture).toHaveValue('');
   await page.goto('/share');
   await expect(capture).toHaveValue('');
   await page.goto('/tasks');

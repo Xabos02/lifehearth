@@ -1351,7 +1351,8 @@ const FULL: Record<string, Record<string, unknown>> = {
 /** Запись строкой, без её собственных id и меток времени: «20:31» бывает на
  *  часах, а «2031» — в случайном id. Любая другая метка или id остаётся. */
 const bare = (row: BaseEntity) => {
-  const own: unknown[] = [row.id, row.createdAt, row.updatedAt, row.deletedAt, row.purgedAt, row.prior?.at, row.prior?.was];
+  const own: unknown[] = [row.id, row.createdAt, row.updatedAt, row.deletedAt, row.purgedAt, row.prior?.at, row.prior?.was]
+    .filter((v) => v === row.id || /^\d{4}-\d\d-\d\dT[\d:.]+Z$/.test(String(v)));
   return JSON.stringify(row, (_, v: unknown) => (own.includes(v) ? '' : v));
 };
 

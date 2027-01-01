@@ -28,7 +28,7 @@ export interface ParsedTask {
   tags: string[];
 }
 
-const WEEKDAYS: Record<string, number> = {
+export const WEEKDAYS: Record<string, number> = {
   понедельник: 1, пн: 1,
   вторник: 2, вт: 2,
   среда: 3, среду: 3, ср: 3,
@@ -40,7 +40,7 @@ const WEEKDAYS: Record<string, number> = {
 
 // «К пятнице», «до пятницы»: косвенные формы — только после «к»/«до», иначе
 // «меню пятницы» потеряло бы слово.
-const WEEKDAYS_BY: Record<string, number> = {
+export const WEEKDAYS_BY: Record<string, number> = {
   понедельнику: 1, понедельника: 1,
   вторнику: 2, вторника: 2,
   среде: 3, среды: 3,
@@ -794,7 +794,7 @@ function parseQuickTaskRu(raw: string, nested = false): ParsedTask {
 //  — части дня только предложные («in the morning», «at night», «tonight»):
 //    голое «morning» — обычное существительное, «morning run» потерял бы слово.
 
-const WEEKDAYS_EN: Record<string, number> = {
+export const WEEKDAYS_EN: Record<string, number> = {
   monday: 1, mon: 1,
   tuesday: 2, tues: 2, tue: 2,
   wednesday: 3, wed: 3,
@@ -1192,7 +1192,10 @@ export function describeParsed(p: ParsedTask): string | null {
     if (p.dueTime) parts.push(t('в {time}', { time: p.dueTime }));
   }
   // «17 августа, пн · каждую неделю», «… · каждую неделю по Вт, Чт», «… · каждый месяц 10-го числа».
-  if (p.recurrence?.type === 'weekly' && p.recurrence.weekdays.length === 1) parts.push(t('каждую неделю'));
+  // Дни повтора — словами, когда по дате их не видно: их несколько или первый раз
+  // перенесли на другой день.
+  const own = p.dueDate && p.recurrence?.type === 'weekly' && p.recurrence.weekdays.join() === String(isoWeekday(p.dueDate));
+  if (own) parts.push(t('каждую неделю'));
   else if (p.recurrence)
     parts.push(`${p.recurrence.type === 'weekly' ? t('каждую неделю') : t('каждый месяц')} ${lowerFirst(describeRecurrence(p.recurrence))}`);
   if (p.priority > 0) parts.push(t(PRIORITY_HINT[p.priority]));

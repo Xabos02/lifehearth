@@ -11,7 +11,7 @@ import { db } from '../../db/db';
 import { create } from '../../db/repo';
 import { cancelReminder, scheduleReminder } from '../../lib/push';
 import type { Task } from '../../db/types';
-import { isSleeping, launchTasks, moveToToday, newTaskSortOrder, skipTask, toggleTask } from './taskActions';
+import { isSleeping, launchTasks, moveToToday, newSortOrder, newTaskSortOrder, skipTask, tasksOf, toggleTask } from './taskActions';
 import { addDaysKey, todayKey } from '../../lib/dates';
 
 const { reminderFireAt } = await vi.importActual<typeof import('../../lib/push')>('../../lib/push');
@@ -298,6 +298,13 @@ describe('ручной повтор: отметка усыпляет, запус
 // Место новой задачи считается по тому же списку, что на экране: при
 // выключенной группировке временные стоят вперемешку с обычными, а задачи
 // удалённого проекта — в «Без проекта». Иначе новая вставала над важной.
+describe('newSortOrder', () => {
+  it('в одну миллисекунду — всё равно разный: позже созданное выше', () => {
+    const [a, b, c] = [newSortOrder(), newSortOrder(), newSortOrder()];
+    expect(a > b && b > c).toBe(true);
+  });
+});
+
 describe('newTaskSortOrder: список как на экране', () => {
   const row = (id: string, priority: 0 | 3, sortOrder: number, extra: Partial<Task> = {}) => ({
     id, title: id, notes: '', projectId: null, goalId: null, priority, dueDate: null, dueTime: null,
@@ -316,6 +323,17 @@ describe('newTaskSortOrder: список как на экране', () => {
     const order = await newTaskSortOrder(null, 0, false);
     expect(order).toBeGreaterThan(1000);
     expect(order).toBeLessThan(2000);
+  });
+
+  it('несколько подряд по одному списку: зазора под важной нет — перенумеровали, и порядок верный', async () => {
+    await db.tasks.bulkPut([row('h', 3, 1), row('n', 0, 1 + Number.EPSILON)] as never[]);
+    const list = await tasksOf(null);
+    for (const id of ['c', 'b', 'a']) {
+      const task = row(id, 0, await newTaskSortOrder(null, 0, false, list)) as unknown as Task;
+      await db.tasks.put(task);
+      list.push(task);
+    }
+    expect((await db.tasks.toCollection().sortBy('sortOrder')).map((x) => x.id)).toEqual(['h', 'a', 'b', 'c', 'n']);
   });
 
   it('задача удалённого проекта стоит в «Без проекта» — и учитывается', async () => {
