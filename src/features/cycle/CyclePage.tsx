@@ -334,7 +334,7 @@ export function CyclePage() {
             {!data.loading && !data.dayByDate.has(yesterday) && (
               <Button
                 variant="secondary"
-                className="h-[52px]"
+                className="h-[52px] !px-3"
                 aria-label={t('Отметить вчера')}
                 onClick={() => setPickedDate(yesterday)}
               >

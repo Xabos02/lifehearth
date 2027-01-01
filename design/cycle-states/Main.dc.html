@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>Общее во всех вариантах</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0;background:#f6f6fa}
+</style>
+</helmet>
+<div style="width: 802px; height: 1452px; box-sizing: border-box; padding: 32px; background: #f6f6fa; color: #26262f; display: flex; flex-direction: column; gap: 20px; font-family: -apple-system, system-ui, sans-serif">
+<h1 style="margin: 0; font-size: 28px; line-height: 36px; font-weight: 700">Общее во всех вариантах</h1>
+<div style="display: flex; flex-direction: column; gap: 8px">
+<p style="margin: 0; font-size: 17px; line-height: 25px">Прошедших дат на карточке нет: срок идёт — стоит только его конец, срок кончился — «Пока не отмечена».</p>
+<p style="margin: 0; font-size: 17px; line-height: 25px">Длинный цикл в начале учёта — вопрос, а не «в среднем 42». Вчерашний день — отдельной кнопкой.</p>
+</div>
+<div style="display: flex; gap: 16px">
+<div style="display: flex; flex-direction: column; gap: 12px"><p style="margin: 0; font-size: 15px; line-height: 20px; color: #5f5f6b">Тёмная</p><p style="margin: 8px 0 0; font-size: 15px; line-height: 20px">Срок уже идёт</p><img src="shots/all-dark-open.webp" alt="Срок уже идёт" style="display: block; width: 361px; height: 303px; border-radius: 16px"><p style="margin: 8px 0 0; font-size: 15px; line-height: 20px">Срок кончился</p><img src="shots/all-dark-late.webp" alt="Срок кончился" style="display: block; width: 361px; height: 321px; border-radius: 16px"><p style="margin: 8px 0 0; font-size: 15px; line-height: 20px">Похоже, забыли отметить</p><img src="shots/all-dark-missed.webp" alt="Похоже, забыли отметить" style="display: block; width: 361px; height: 291px; border-radius: 16px"><p style="margin: 8px 0 0; font-size: 15px; line-height: 20px">Кнопки внизу</p><img src="shots/all-dark-yesterday.webp" alt="Кнопки внизу" style="display: block; width: 361px; height: 53px; border-radius: 16px"></div>
+<div style="display: flex; flex-direction: column; gap: 12px"><p style="margin: 0; font-size: 15px; line-height: 20px; color: #5f5f6b">Светлая</p><p style="margin: 8px 0 0; font-size: 15px; line-height: 20px">Срок уже идёт</p><img src="shots/all-light-open.webp" alt="Срок уже идёт" style="display: block; width: 361px; height: 303px; border-radius: 16px"><p style="margin: 8px 0 0; font-size: 15px; line-height: 20px">Срок кончился</p><img src="shots/all-light-late.webp" alt="Срок кончился" style="display: block; width: 361px; height: 321px; border-radius: 16px"><p style="margin: 8px 0 0; font-size: 15px; line-height: 20px">Похоже, забыли отметить</p><img src="shots/all-light-missed.webp" alt="Похоже, забыли отметить" style="display: block; width: 361px; height: 291px; border-radius: 16px"><p style="margin: 8px 0 0; font-size: 15px; line-height: 20px">Кнопки внизу</p><img src="shots/all-light-yesterday.webp" alt="Кнопки внизу" style="display: block; width: 361px; height: 53px; border-radius: 16px"></div>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":802,"height":1452}}'>
+class Component extends DCLogic {
+renderVals() { return {}; }
+}
+</script>
+</body>
+</html>
