@@ -271,7 +271,7 @@ export function SyncSection() {
               {t('Этот ID должен совпадать на всех ваших устройствах: разный ID — разные аккаунты, и данные между ними не ходят. Хранить ID не нужно — он лежит внутри ключа восстановления.')}
             </p>
             <button
-              className="min-h-11 w-full text-sm text-danger active:opacity-60"
+              className="min-h-11 w-full text-sm text-danger active:opacity-60 light:active:opacity-80"
               onClick={() => void handleDisable()}
             >
               {t('Отключить синхронизацию')}

@@ -323,10 +323,12 @@ test('EN: цикл — онбординг, экран, настройки, го�
   await shot(page, '39-cycle-report', { full: true });
 });
 
-test('EN: первый запуск — гейт пола и онбординг', async ({ page }) => {
+test('EN: первый запуск — установка, гейт пола и онбординг', async ({ page }) => {
   // Чистый заход: headless-браузер en-US, языка в настройках нет — гейт на EN.
   await page.goto('/');
   await expect(page.locator('#root')).not.toBeEmpty();
+  await shot(page, '40-install-first', { full: true });
+  await page.getByRole('button', { name: 'Just look around' }).click();
   await shot(page, '40-gender-gate', { full: true });
 
   // Онбординг-оверлей: пол выбран, тур не пройден.
@@ -336,7 +338,10 @@ test('EN: первый запуск — гейт пола и онбординг'
     const prev = (await db.settings.get('app')) ?? { id: 'app' };
     await db.settings.put({ ...prev, onboardingDone: null });
   });
+  await page.addInitScript(() => Object.defineProperty(navigator, 'standalone', { value: true }));
   await page.goto('/');
   await page.waitForLoadState('networkidle').catch(() => {});
   await shot(page, '41-onboarding-overlay', { full: true });
+  await page.getByRole('button', { name: 'Skip' }).click();
+  await shot(page, '41-first-task', { full: true });
 });
