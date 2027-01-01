@@ -45,8 +45,18 @@ export function doneFill(color: string): CSSProperties {
   return vanishes ? { ...toneVars(color), background: 'var(--tone)' } : toneFill(color);
 }
 
+/** Лента серии — 20% цвета: на 25% снежинка чёрной привычки уже ниже 3:1.
+ *  Красный сквозь белое — розовый, а розового в оформлении нет (PROTOCOL.md
+ *  §1.3): у красных и розовых, от 325° до 12° по кругу, в светлой она серая. */
+export function bandClass(color: string): string {
+  const [r, g, b] = [1, 3, 5].map((i) => parseInt(color.slice(i, i + 2), 16));
+  const min = Math.min(g, b);
+  const turn = (g - b) / (r - min); // доля от 60°: 0 — чистый красный
+  return `bg-(--tone) opacity-20 ${r > min && r >= Math.max(g, b) && turn > -0.58 && turn < 0.2 ? 'light:bg-lh-text-secondary' : ''}`;
+}
+
 /** Кружок дня: сделано — заливка цветом привычки, нет отметки — серое кольцо
- *  (сегодня — цветом привычки), меньше цели — часть кольца. */
+ *  (сегодня у галочки — цветом привычки), меньше цели — часть кольца. */
 export function dayCircle(habit: Habit, state: DayState): { className: string; style: CSSProperties } {
   const tone = toneVars(habit.color) as CSSProperties;
   const base = 'user-tone flex items-center justify-center rounded-full tabular-nums';
