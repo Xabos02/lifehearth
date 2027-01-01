@@ -165,8 +165,10 @@ export function matchLevel(doc: SearchDoc, q: string): number {
     // Последнее слово ещё печатают: «интернет о» — уже «Оплатить интернет».
     if (indexOfWord(doc.hay, word, 0, word !== words.at(-1)) >= 0) continue;
     doc.words ??= [...new Set(doc.hay.match(WORD))];
-    // Сокращение из двух букв — похожее: «ул садовая» — «Улица Садовая».
-    let best = /^\p{L}{2}$/u.test(word) && indexOfWord(doc.hay, word) >= 0 ? 1 : 0;
+    // Сокращение из двух букв — похожее: «ул садовая» — «Улица Садовая». Рядом нужно
+    // слово подлиннее или число: «до п» по дороге к «до пятницы» нашло бы полбазы.
+    const short = /^\p{L}{2}$/u.test(word) && words.some((w) => w.length > 2 || /\d/.test(w));
+    let best = short && indexOfWord(doc.hay, word) >= 0 ? 1 : 0;
     for (const w of doc.words) {
       best = Math.max(best, similarity(word, w));
       if (best === 2) break;

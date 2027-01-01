@@ -14,7 +14,7 @@ import { PlaceSheet } from './PlaceSheet';
 import { t } from '../../lib/i18n';
 import { ICON } from '../../components/ui/icons';
 import { APPLE_MAPS_URL } from '../../lib/consent';
-import { findMatches, searchDoc, searchQuery, snippet } from '../../lib/searchText';
+import { findMatches, matchRanges, searchDoc, searchQuery, snippet } from '../../lib/searchText';
 import { Highlight } from '../search/Highlight';
 import { SimilarHeading } from '../search/SimilarHeading';
 import {
@@ -139,8 +139,8 @@ function PlaceCard({ item, q, onOpen }: { item: PlaceItem; q: string; onOpen: ()
     </>
   );
   const location = item.location && <Highlight text={item.location} q={q} />;
-  // В поиске адрес переносится: найденное слово не прячется за обрезкой.
-  const oneLine = q ? 'break-words' : 'truncate';
+  // Нашлось по адресу — он переносится: слово не прячется за обрезкой.
+  const oneLine = matchRanges(item.location || '', q).length > 0 ? 'break-words' : 'truncate';
   const title = <Highlight text={item.title || ''} q={q} />;
   const description = item.description && <Highlight text={snippet(item.description, q)} q={q} />;
 
