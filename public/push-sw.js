@@ -120,10 +120,15 @@ function withTimeout(p, ms) {
   return Promise.race([p, new Promise((r) => setTimeout(() => r(null), ms))]);
 }
 
-// Куда ведёт тап по пушу семьи: чат группы, а у задачи — её «Общие задачи»
-// (вид события сервер кладёт в тег: family-task:…, family-task-done:…).
-function familyUrl(data) {
-  if (!data.family) return appBase();
+// Куда ведёт тап. Напоминание о задаче — на карточку этой задачи (SwNavBridge);
+// у таймеров «Фокуса» id с двоеточием, и карточки у них нет. Пуш семьи — чат
+// группы, а у задачи — её «Общие задачи» (вид события сервер кладёт в тег:
+// family-task:…, family-task-done:…).
+function targetUrl(data) {
+  if (!data.family) {
+    const id = typeof data.taskId === 'string' && data.taskId.indexOf(':') < 0 ? data.taskId : '';
+    return appBase() + (id ? '?remind=' + encodeURIComponent(id) : '');
+  }
   const base = appBase() + 'more/family';
   if (!data.familyId) return base;
   const tasks = typeof data.tag === 'string' && data.tag.indexOf('family-task') === 0;
@@ -178,7 +183,7 @@ self.addEventListener('push', (event) => {
         renotify: (isCall || (!!data.family && !isMissed)) && !!tag, // renotify без tag — TypeError, уведомление не показалось бы вовсе
         requireInteraction: isCall,
         data: {
-          url: familyUrl(data),
+          url: targetUrl(data),
           missed: isMissed,
         },
       });

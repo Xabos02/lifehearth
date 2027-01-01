@@ -51,7 +51,7 @@ export function SyncRunner() {
         // молча выпадало из очереди.
         const rows = [...(await db.tasks.bulkGet(ids)), ...(await db.familyTasks.bulkGet(ids))];
         return rows
-          .filter((t): t is NonNullable<typeof t> => Boolean(t) && !t!.deletedAt && !t!.completedAt)
+          .filter((t): t is NonNullable<typeof t> => Boolean(t) && !t!.deletedAt && !t!.completedAt && !('frozenAt' in t! && t.frozenAt))
           .map((t) => ({
             id: t.id,
             title: t.title,

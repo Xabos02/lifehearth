@@ -167,3 +167,16 @@ test('«Фокус»: свечение под «Старт» не розовое
   expect(await start.locator('span').first().evaluate((el) => getComputedStyle(el).boxShadow)).not.toBe('none');
   await expect.poll(() => pinks(page.locator('#root'))).toEqual([]);
 });
+
+test('задачу с высоким приоритетом тащат — красная полоска не розовеет', async ({ page }) => {
+  await openApp(page, '/tasks', { theme: 'light' });
+  await put(page, { tasks: [{ ...TASK, priority: 3 }] });
+  await page.getByText('Забрать заказ').first().hover();
+  await page.mouse.down();
+  // Строка под пальцем гаснет до 40%: красное сквозь белое.
+  const dim = page.locator('.opacity-40', { hasText: 'Забрать заказ' });
+  await expect(dim).toBeVisible();
+  await expect.poll(() => dim.evaluate((el) => getComputedStyle(el).opacity)).toBe('0.4');
+  expect(await pinks(page.locator('#root'))).toEqual([]);
+  await page.mouse.up();
+});

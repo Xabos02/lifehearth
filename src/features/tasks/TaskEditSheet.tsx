@@ -37,6 +37,7 @@ import { alive, create, remove, restore, uid, update } from '../../db/repo';
 import type { ChecklistItem, Priority, Project, Recurrence, Task } from '../../db/types';
 import { MAX_DEPTH } from './dragTuning';
 import { Sheet } from '../../components/ui/Sheet';
+import { PhotoViewer } from '../../components/ui/PhotoViewer';
 import { Button } from '../../components/ui/Button';
 import { Field, Input, Select } from '../../components/ui/Input';
 import { Hint } from '../../components/ui/Hint';
@@ -290,8 +291,8 @@ function TaskEditForm({ onClose, onCreated, task, defaults }: TaskEditProps) {
   );
   const [newItem, setNewItem] = useState('');
   const [photos, setPhotos] = useState<string[]>(task?.photos ? [...task.photos] : []);
-  // Просмотр фото на весь экран (null — закрыт).
-  const [viewPhoto, setViewPhoto] = useState<string | null>(null);
+  // Номер фото, открытого на весь экран (null — закрыто).
+  const [viewerAt, setViewerAt] = useState<number | null>(null);
   const photoInputRef = useRef<HTMLInputElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   // Файлы любого формата — чанками в taskFiles (lib/taskFiles). Прикреплённые
@@ -913,7 +914,7 @@ function TaskEditForm({ onClose, onCreated, task, defaults }: TaskEditProps) {
             <div className="flex flex-wrap gap-4 pt-1.5">
               {photos.map((src, i) => (
                 <div key={i} className="relative">
-                  <button type="button" onClick={() => setViewPhoto(src)} aria-label={t('Открыть фото')}>
+                  <button type="button" onClick={() => setViewerAt(i)} aria-label={t('Открыть фото')}>
                     <img src={src} alt="" className="size-20 rounded-xl border border-lh-border object-cover" />
                   </button>
                   <button
@@ -1488,15 +1489,7 @@ function TaskEditForm({ onClose, onCreated, task, defaults }: TaskEditProps) {
         </div>
       </div>
 
-      {/* Просмотр фото на весь экран — поверх шита, закрытие тапом. */}
-      {viewPhoto && (
-        <div
-          className="fixed inset-0 z-[70] flex items-center justify-center bg-black/90 p-4"
-          onClick={() => setViewPhoto(null)}
-        >
-          <img src={viewPhoto} alt="" className="max-h-full max-w-full rounded-xl object-contain" />
-        </div>
-      )}
+      {viewerAt !== null && <PhotoViewer photos={photos} index={viewerAt} onClose={() => setViewerAt(null)} />}
     </Sheet>
   );
 }

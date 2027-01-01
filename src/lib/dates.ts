@@ -150,3 +150,10 @@ export function formatDueDate(key: string): string {
   if (key === addDaysKey(today, -1)) return t('Вчера');
   return formatRu(key);
 }
+
+/** То же в середине фразы: «Повторится завтра», «Отложено · завтра в 09:00».
+ *  Слово — со строчной; дата остаётся как есть (по-английски она с месяца). */
+export function dayInPhrase(key: string): string {
+  const d = formatDueDate(key);
+  return d === formatRu(key) ? d : d.toLowerCase();
+}
