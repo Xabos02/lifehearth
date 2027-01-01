@@ -144,3 +144,91 @@ test('снимок из прокрученной формы задачи — н�
   await expect(form).toBeVisible();
   expect(await form.evaluate((el) => el.scrollTop)).toBe(scrolled);
 });
+
+// Мышью после перетаскивания приходит ещё и click, а сдвиг к этому моменту уже
+// сброшен — просмотр принимал его за тап и закрывался вместо листания. Пальцем
+// такого клика нет, поэтому на телефоне листалось (01.01.2027).
+//
+// Окно широкое, как на компьютере: там же видно и порог листания — четверть
+// ширины была бы 360px. Снимок большой: тянуть надо за него, а не за фон.
+async function openWide(page: Page, count: number) {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await openApp(page, '/tasks');
+  const big = await page.evaluate(() => {
+    const c = document.createElement('canvas');
+    c.width = c.height = 800;
+    c.getContext('2d')!.fillRect(0, 0, 800, 800);
+    return c.toDataURL('image/png');
+  });
+  await seed(page, Array(count).fill(big));
+  await page.getByRole('button', { name: 'Открыть фото' }).first().click();
+  const viewer = page.getByTestId('photo-viewer');
+  await expect(viewer).toBeVisible();
+  expect((await viewer.locator('img').boundingBox())!.width).toBe(800);
+  return viewer;
+}
+
+async function drag(page: Page, fromX: number, ...to: number[]) {
+  await page.mouse.move(fromX, 400);
+  await page.mouse.down();
+  for (const x of to) await page.mouse.move(x, 400, { steps: 6 });
+  await page.mouse.up();
+}
+
+test('мышью снимки листаются, а клик закрывает', async ({ page }) => {
+  const viewer = await openWide(page, 3);
+  await drag(page, 800, 650);
+  await expect(viewer).toContainText('2 / 3');
+  await drag(page, 650, 800);
+  await expect(viewer).toContainText('1 / 3');
+  // Передумали: сдвинули и вернули на место — тот же снимок, просмотр открыт.
+  await drag(page, 800, 650, 800);
+  await expect(viewer).toContainText('1 / 3');
+  await page.mouse.click(720, 400);
+  await expect(viewer).toHaveCount(0);
+});
+
+test('пальцем снимки листаются, а касание закрывает', async ({ page }) => {
+  await openApp(page, '/tasks');
+  await seed(page, [PNG, PNG, PNG]);
+  await page.getByRole('button', { name: 'Открыть фото' }).click();
+  const viewer = page.getByTestId('photo-viewer');
+  const cdp = await page.context().newCDPSession(page);
+  const touch = (type: string, ...x: number[]) =>
+    cdp.send('Input.dispatchTouchEvent', { type, touchPoints: x.map((v) => ({ x: v, y: 400, id: 1 })) } as never);
+  const swipe = async (fromX: number, toX: number) => {
+    await touch('touchStart', fromX);
+    for (let k = 1; k <= 6; k++) await touch('touchMove', fromX + ((toX - fromX) * k) / 6);
+    await touch('touchEnd');
+  };
+  await swipe(320, 120);
+  await expect(viewer).toContainText('2 / 3');
+  await swipe(120, 320);
+  await expect(viewer).toContainText('1 / 3');
+  await touch('touchStart', 200);
+  await touch('touchEnd');
+  await expect(viewer).toHaveCount(0);
+});
+
+test('мышью: единственный снимок потянули — просмотр не закрывается', async ({ page }) => {
+  const viewer = await openWide(page, 1);
+  await drag(page, 800, 650);
+  await expect(viewer).toBeVisible();
+  await page.mouse.click(720, 400);
+  await expect(viewer).toHaveCount(0);
+});
+
+test('мышью: кнопку отпустили за краем окна — снимок не едет за курсором', async ({ page }) => {
+  const viewer = await openWide(page, 3);
+  // Так это выглядит для страницы: нажатие было, а отпускания нет.
+  await page.evaluate(() => {
+    for (const type of ['pointerup', 'click'])
+      window.addEventListener(type, (e) => e.stopImmediatePropagation(), { capture: true, once: true });
+  });
+  await drag(page, 800, 650);
+  await page.mouse.move(600, 400);
+  await expect(viewer).toContainText('2 / 3');
+  await page.mouse.move(900, 400, { steps: 6 });
+  await expect(viewer.locator('img')).not.toHaveAttribute('style', /translateX/);
+  await expect(viewer).toContainText('2 / 3');
+});
