@@ -64,10 +64,10 @@ export function CycleYearPage() {
                 тому, кто открыл экран впервые. */}
             <div className="mt-4 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-2xs text-lh-text-secondary">
               <span className="flex items-center gap-1">
-                <span className="h-3 w-1.5 rounded-[2px] bg-danger" /> {t('менструация')}
+                <span className="h-3 w-1.5 rounded-[2px] bg-cycle-period" /> {t('менструация')}
               </span>
               <span className="flex items-center gap-1">
-                <span className="size-1.5 rounded-full border border-danger" /> {t('мазня')}
+                <span className="size-1.5 rounded-full border border-cycle-period" /> {t('мазня')}
               </span>
               <span className="flex items-center gap-1">
                 <span className="size-2.5 rounded-[2px] ring-1 ring-inset ring-lh-accent" />{' '}
@@ -267,11 +267,11 @@ function DayCell({ cell }: { cell: YearDayCell }) {
       } ${cell.isCycleStart ? 'ring-1 ring-inset ring-lh-accent' : ''}`}
     >
       {heightClass && (
-        <span aria-hidden className={`absolute inset-x-0 bottom-0 w-full rounded-t-[1px] bg-danger ${heightClass}`} />
+        <span aria-hidden className={`absolute inset-x-0 bottom-0 w-full rounded-t-[1px] bg-cycle-period ${heightClass}`} />
       )}
       {isSpotting && (
         <span aria-hidden className="absolute inset-0 flex items-center justify-center">
-          <span className="size-1 rounded-full border border-danger" />
+          <span className="size-1 rounded-full border border-cycle-period" />
         </span>
       )}
     </div>
