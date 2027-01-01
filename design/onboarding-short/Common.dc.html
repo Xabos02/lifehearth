@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>Одинаково в любом варианте</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0;background:#f6f6fa}
+</style>
+</helmet>
+<div style="width: 1612px; height: 1954px; box-sizing: border-box; padding: 32px; background: #f6f6fa; color: #26262f; display: flex; flex-direction: column; gap: 20px; font-family: -apple-system, system-ui, sans-serif">
+<h1 style="margin: 0; font-size: 28px; line-height: 34px; font-weight: 700">Одинаково в любом варианте</h1>
+<div style="display: flex; flex-direction: column; gap: 8px">
+<p style="margin: 0; font-size: 17px; line-height: 25px"><b>На практике:</b> после первого дела идут порядок разделов и согласие, как сейчас; дело ждёт на «Сегодня». Не Safari — просьба открыть ссылку в нём.</p>
+<p style="margin: 0; font-size: 17px; line-height: 25px"><b>Важно:</b> полоса Safari и клавиатура на снимках нарисованы, это не приложение.</p>
+</div>
+<div style="display: flex; gap: 16px">
+<div style="display: flex; flex-direction: column; gap: 8px"><p style="margin: 0; font-size: 15px; line-height: 20px; color: #5f5f6b">Открыли не в Safari</p><img src="shots/install-other-dark.webp" alt="Открыли не в Safari" style="display: block; width: 375px; height: 812px; border-radius: 24px"></div>
+<div style="display: flex; flex-direction: column; gap: 8px"><p style="margin: 0; font-size: 15px; line-height: 20px; color: #5f5f6b">После дела: порядок разделов</p><img src="shots/order-dark.webp" alt="После дела: порядок разделов" style="display: block; width: 375px; height: 812px; border-radius: 24px"></div>
+<div style="display: flex; flex-direction: column; gap: 8px"><p style="margin: 0; font-size: 15px; line-height: 20px; color: #5f5f6b">Согласие</p><img src="shots/consent-dark.webp" alt="Согласие" style="display: block; width: 375px; height: 812px; border-radius: 24px"></div>
+<div style="display: flex; flex-direction: column; gap: 8px"><p style="margin: 0; font-size: 15px; line-height: 20px; color: #5f5f6b">Дело ждёт на «Сегодня»</p><img src="shots/today-dark.webp" alt="Дело ждёт на «Сегодня»" style="display: block; width: 375px; height: 812px; border-radius: 24px"></div>
+</div>
+<div style="display: flex; gap: 16px">
+<div style="display: flex; flex-direction: column; gap: 8px"><p style="margin: 0; font-size: 15px; line-height: 20px; color: #5f5f6b">Открыли не в Safari</p><img src="shots/install-other-light.webp" alt="Открыли не в Safari" style="display: block; width: 375px; height: 812px; border-radius: 24px"></div>
+<div style="display: flex; flex-direction: column; gap: 8px"><p style="margin: 0; font-size: 15px; line-height: 20px; color: #5f5f6b">После дела: порядок разделов</p><img src="shots/order-light.webp" alt="После дела: порядок разделов" style="display: block; width: 375px; height: 812px; border-radius: 24px"></div>
+<div style="display: flex; flex-direction: column; gap: 8px"><p style="margin: 0; font-size: 15px; line-height: 20px; color: #5f5f6b">Согласие</p><img src="shots/consent-light.webp" alt="Согласие" style="display: block; width: 375px; height: 812px; border-radius: 24px"></div>
+<div style="display: flex; flex-direction: column; gap: 8px"><p style="margin: 0; font-size: 15px; line-height: 20px; color: #5f5f6b">Дело ждёт на «Сегодня»</p><img src="shots/today-light.webp" alt="Дело ждёт на «Сегодня»" style="display: block; width: 375px; height: 812px; border-radius: 24px"></div>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1612,"height":1954}}'>
+class Component extends DCLogic {
+renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

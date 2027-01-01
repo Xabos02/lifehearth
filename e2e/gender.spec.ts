@@ -11,7 +11,9 @@ import { test, expect, openApp } from './fixtures';
 test.use({ locale: 'ru-RU' });
 
 test('первый запуск закрыт выбором пола, выбор открывает приложение', async ({ page }) => {
-  // Нарочно НЕ openApp: гейт проверяется именно на чистом первом запуске.
+  // Нарочно НЕ openApp: гейт проверяется именно на чистом первом запуске. Открыто
+  // значком: во вкладке Safari раньше него идёт установка (onboarding-short.spec).
+  await page.addInitScript(() => Object.defineProperty(navigator, 'standalone', { value: true }));
   await page.goto('/');
   await expect(page.getByRole('heading', { name: 'Ваш пол' })).toBeVisible();
 
@@ -66,6 +68,7 @@ test('выбор женского пола включает раздел сам 
 // Просьба Влада 24.12.2026: на первом экране только вопрос, одна строка и два
 // слова — без «например, „Женские дни“» и без подписей под вариантами.
 test('экран «Ваш пол»: одна строка сверху, у вариантов — только название', async ({ page }) => {
+  await page.addInitScript(() => Object.defineProperty(navigator, 'standalone', { value: true }));
   await page.goto('/');
   await expect(page.getByText('От ответа зависит набор разделов.', { exact: true })).toBeVisible();
   await expect(page.getByRole('radio', { name: 'Женский', exact: true })).toBeVisible();

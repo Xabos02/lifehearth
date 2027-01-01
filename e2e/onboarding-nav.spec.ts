@@ -57,16 +57,17 @@ test('свайп листает слайды в обе стороны', async ({
   await expect(overlay(page).locator('h2')).toHaveText(first);
 });
 
-test('«восстановить» видно на первом экране — переезжающему не надо листать', async ({ page }) => {
+test('«восстановить» видно на каждом слайде — переезжающему не надо листать', async ({ page }) => {
   await openFresh(page);
   const restore = page.getByRole('button', { name: 'У меня уже были данные — восстановить' });
   await expect(restore).toBeVisible();
-  // На среднем слайде строка спрятана, чтобы не сбивать знакомство.
   await page.getByRole('button', { name: 'Далее' }).click();
-  await expect(restore).not.toBeVisible();
+  await restore.click();
+  await expect(page).toHaveURL(/\/more\/settings\/backup$/);
+  await expect(overlay(page)).toHaveCount(0);
 });
 
-test('на первом слайде иконка приложения крупно, дальше — своя картинка на каждом', async ({ page }) => {
+test('на первом слайде иконка приложения крупно, на втором — своя картинка', async ({ page }) => {
   await openFresh(page);
   // Иконка — та, что человек только что поставил на «Домой», и не плитка 80px.
   const icon = overlay(page).locator('img.onb-app-icon');
@@ -75,13 +76,6 @@ test('на первом слайде иконка приложения круп�
   expect(box.width).toBeGreaterThanOrEqual(150);
   await expect(icon).toHaveJSProperty('naturalWidth', 192);
 
-  // Каждый следующий слайд — свой рисунок, а не одна плитка на всех.
-  const seen = new Set<string>();
-  for (let i = 0; i < 7; i++) {
-    await page.getByRole('button', { name: 'Далее' }).click();
-    const illo = overlay(page).locator('svg.onb-illo');
-    await expect(illo).toBeVisible();
-    seen.add(await illo.innerHTML());
-  }
-  expect(seen.size).toBe(7);
+  await page.getByRole('button', { name: 'Далее' }).click();
+  await expect(overlay(page).locator('svg.onb-illo')).toBeVisible();
 });
