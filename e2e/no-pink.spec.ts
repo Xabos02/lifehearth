@@ -4,7 +4,7 @@ import type { Locator, Page } from '@playwright/test';
 // Розового в оформлении нет (решение 01.01.2027, канва design/delete-buttons).
 // Появлялся он сам: красный сквозь белое — подложка /15, рамка /30, надпись под
 // opacity-40. Классы этого не говорят, поэтому меряем цвет, который выходит на
-// экране: фон, рамку и текст — поверх того, что под ними, с учётом opacity.
+// экране: фон, рамку, текст и тень — поверх того, что под ними, с учётом opacity.
 
 /** Розовые пары в светлой теме: «что — часть — цвет». */
 async function pinks(root: Locator): Promise<string[]> {
@@ -50,6 +50,9 @@ async function pinks(root: Locator): Promise<string[]> {
       const parts: [string, number[]][] = [['фон', bg]];
       if (parseFloat(cs.borderTopWidth) > 0) parts.push(['рамка', over(px(cs.borderTopColor), bg, k)]);
       if (ownText || el.tagName === 'svg') parts.push(['текст', over(px(cs.color), bg, k)]);
+      // Тень — по самому густому месту: размытая она только бледнее. Цвет в ней
+      // браузер отдаёт первым: «oklab(… / 0.45) 0px 10px 30px -10px».
+      for (const [css] of cs.boxShadow.matchAll(/[a-z]+\([^()]+\)/g)) parts.push(['тень', over(px(css), ground(el.parentElement).bg, k)]);
       for (const [part, c] of parts) {
         if (pink(c)) out.push(`${(el.getAttribute('aria-label') ?? el.textContent ?? '').trim().slice(0, 30) || el.tagName} — ${part} — ${c.map((v) => Math.round(v * 255))}`);
       }
@@ -116,7 +119,8 @@ test('ассистент: удаление ждёт ответа и ответ �
   await expect(page.getByRole('button', { name: 'Удалить', exact: true })).toBeVisible();
   const again = page.getByRole('button', { name: 'Повторить' });
   await expect(again).toBeVisible();
-  expect(await pinks(page.locator('#root'))).toEqual([]);
+  // Ответ проявляется от прозрачного: пока он виден наполовину, красный бледнеет.
+  await expect.poll(() => pinks(page.locator('#root'))).toEqual([]);
   // Пока идёт другой ответ, «Повторить» погашена — красный под 40% розовел.
   await again.evaluate((el) => el.setAttribute('disabled', ''));
   await expect.poll(() => pinks(again)).toEqual([]);
@@ -149,4 +153,12 @@ test('микрофон во время диктовки не розовеет н
   // Пульс гасит кнопку до половины: красный сквозь белое — снова розовый.
   expect(await stop.evaluate((el) => getComputedStyle(el).animationName)).toBe('none');
   await expect.poll(() => pinks(stop)).toEqual([]);
+});
+
+test('«Фокус»: свечение под «Старт» не розовое', async ({ page }) => {
+  await openApp(page, '/more/focus', { theme: 'light' });
+  const start = page.getByRole('button', { name: 'Старт' });
+  await expect(start).toBeVisible();
+  expect(await start.locator('span').first().evaluate((el) => getComputedStyle(el).boxShadow)).not.toBe('none');
+  await expect.poll(() => pinks(page.locator('#root'))).toEqual([]);
 });

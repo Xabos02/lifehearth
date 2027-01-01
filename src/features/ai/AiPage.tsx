@@ -444,8 +444,8 @@ function AssistantBlock({
             <GFaCircleExclamation size={ICON.action} className="mt-0.5 shrink-0 text-danger" />
             <span className="min-w-0">{message.error}</span>
           </p>
-          {/* Обводка, а не своя подложка: подложка поверх красной карточки
-              темнее одной, и красный текст на ней шёл на 3.45. */}
+          {/* Обводка, а не своя подложка: в тёмной теме подложка поверх красной
+              карточки темнее одной, и красный текст на ней шёл на 3.45. */}
           {onRetry && (
             <button
               className="mt-2 inline-flex h-11 items-center gap-1.5 rounded-[8px] border border-danger/30 light:border-lh-border-strong px-3 text-sm font-medium text-danger active:opacity-70 disabled:opacity-40 light:disabled:text-lh-text-secondary"

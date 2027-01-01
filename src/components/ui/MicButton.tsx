@@ -60,7 +60,7 @@ export function MicButton({ onText, className = '' }: Props) {
       onClick={listening ? stop : listen}
       tone={listening ? 'danger' : 'muted'}
       className={`transition-transform active:scale-90 ${
-        listening ? 'animate-pulse bg-danger/20 light:animate-none light:bg-lh-surface-2' : ''
+        listening ? 'animate-pulse bg-danger/20 light:animate-none light:bg-lh-surface-2 light:inset-ring-2 light:inset-ring-danger' : ''
       } ${className}`}
     />
   );
