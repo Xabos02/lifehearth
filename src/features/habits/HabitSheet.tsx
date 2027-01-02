@@ -282,8 +282,8 @@ function HabitForm({ item, onClose }: { item: Habit | null; onClose: () => void 
           ) : here && !push.on ? (
             <PushOff onEnable={push.enable} className="px-1" />
           ) : (
-            <div className="flex items-center justify-between gap-3 px-1">
-              <span className="py-2 text-xs text-lh-text-secondary">
+            <div className="flex flex-wrap items-center gap-x-3 px-1">
+              <span className="min-w-40 flex-1 py-2 text-xs text-lh-text-secondary">
                 {!here
                   ? t('На этом устройстве не\u00A0напомню.')
                   : frozen || item?.archivedAt
@@ -300,7 +300,7 @@ function HabitForm({ item, onClose }: { item: Habit | null; onClose: () => void 
                     setHere(!here);
                     if (!here && !push.on) void push.enable();
                   }}
-                  className="flex h-11 shrink-0 items-center px-1 text-sm font-semibold text-lh-accent active:opacity-60"
+                  className="flex h-11 shrink-0 items-center text-sm font-semibold text-lh-accent active:opacity-60"
                 >
                   {here ? t('Не напоминать здесь') : t('Напоминать здесь')}
                 </button>
