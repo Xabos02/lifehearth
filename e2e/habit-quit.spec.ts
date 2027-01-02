@@ -154,3 +154,42 @@ test('обычную привычку в «Бросаю» не перевест�
   await expect(page.getByRole('dialog').getByRole('button', { name: 'Счётчик', exact: true })).toBeVisible();
   await expect(quit).toHaveCount(0);
 });
+
+test('срыв сегодня виден и в списке: счёт с нуля, кружок с крестиком', async ({ page }) => {
+  await seed(page);
+  await row(page).getByRole('link').click();
+  await page.getByRole('button', { name: 'Сорвалась' }).click();
+  await expect(page.getByRole('button', { name: 'Убрать сегодняшний срыв' })).toBeVisible();
+  await page.goto('/more/habits');
+  await expect(row(page)).toContainText('0 дней без срыва · рекорд 17');
+  await expect(row(page).getByRole('img', { name: 'Курение, Сегодня, Срыв' }).locator('svg')).toHaveCount(1);
+});
+
+test('экран открыт с вечера — наутро счётчик прибавил день сам', async ({ page }) => {
+  await seed(page);
+  await page.clock.setFixedTime(at('2027-01-28'));
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await expect(row(page)).toContainText('18 дней без срыва · рекорд 18');
+});
+
+test('в прежней версии ей выбрали дни — дальше она обычная, а день срыва отмечается с первого касания', async ({ page }) => {
+  await seed(page);
+  await row(page).getByRole('button', { name: 'Курение, Вчера, Отметить срыв' }).click();
+  await expect(row(page)).toContainText('0 дней без срыва');
+  await page.evaluate(async () => void (await (await import('/src/db/db.ts')).db.habits.update('q', { schedule: { type: 'daily' }, target: null })));
+  await expect(row(page)).not.toContainText('без срыва');
+  await row(page).getByRole('button', { name: 'Курение, Вчера, Выполнить' }).click();
+  await expect(row(page).getByRole('button', { name: 'Курение, Вчера, Снять отметку' })).toBeVisible();
+  expect((await stored(page)).logs).toEqual([['2027-01-26', null]]);
+});
+
+test('перед возвратом из архива форма говорит, что дни в нём засчитаются без срыва', async ({ page }) => {
+  await seed(page);
+  await page.evaluate(async () => void (await (await import('/src/db/db.ts')).db.habits.update('q', { archivedAt: new Date().toISOString() })));
+  await page.clock.setFixedTime(at('2027-03-01'));
+  await page.goto('/more/habits?id=q');
+  await page.getByRole('button', { name: 'Изменить', exact: true }).click();
+  await expect(page.getByRole('dialog')).toContainText('Вернёте из архива — дни в нём засчитаются без срыва');
+  await page.getByRole('dialog').getByRole('button', { name: 'Вернуть из архива' }).click();
+  await expect(page.locator('#root')).toContainText('50дней без срыва');
+});

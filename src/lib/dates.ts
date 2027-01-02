@@ -34,8 +34,13 @@ export function todayKey(): string {
   return toKey(new Date());
 }
 
+/** Без date-fns: «Бросаю» идёт по всем дням с начала, за годы их тысячи на
+ *  каждую отрисовку раздела. Строка из одной даты читается как полночь UTC,
+ *  поэтому ни пояс, ни перевод часов на сдвиг не влияют. */
 export function addDaysKey(key: string, days: number): string {
-  return toKey(addDays(fromKey(key), days));
+  const d = new Date(key);
+  d.setUTCDate(d.getUTCDate() + days);
+  return d.toISOString().slice(0, 10);
 }
 
 /** Понедельник недели, в которую входит дата. */

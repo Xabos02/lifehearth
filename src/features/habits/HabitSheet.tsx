@@ -164,7 +164,11 @@ function HabitForm({ item, onClose }: { item: Habit | null; onClose: () => void 
           <Field label={t('С какого дня')}>
             <Input type="date" value={quitSince} min={QUIT_MIN} max={todayKey()} onChange={(e: ChangeEvent<HTMLInputElement>) => setQuitSince(e.target.value)} />
           </Field>
-          <p className="mt-2 px-1 text-xs text-lh-text-secondary">{t('Дни без срыва считаются сами. Был срыв — откройте привычку и отметьте его.')}</p>
+          <p className="mt-2 px-1 text-xs text-lh-text-secondary">
+            {item?.archivedAt
+              ? t('Вернёте из архива — дни в нём засчитаются без срыва. Был срыв — отметьте его или поправьте день начала.')
+              : t('Дни без срыва считаются сами. Был срыв — откройте привычку и отметьте его.')}
+          </p>
         </div>
       )}
 

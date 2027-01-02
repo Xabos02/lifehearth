@@ -438,6 +438,8 @@ export const EN: Record<string, string> = {
   'Счётчик': 'Counter',
   'Бросаю': 'Quit',
   'С какого дня': 'Starting from',
+  'Вернёте из архива — дни в нём засчитаются без срыва. Был срыв — отметьте его или поправьте день начала.':
+    'Once restored, the archived days count as slip-free. If you slipped, mark it or move the start day.',
   'Дни без срыва считаются сами. Был срыв — откройте привычку и отметьте его.':
     'Days without a slip count by themselves. If you slip, open the habit and mark it.',
   'Цель за день': 'Daily target',

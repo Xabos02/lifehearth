@@ -393,6 +393,8 @@ async function runListHabits(): Promise<ToolResult> {
     .filter((h) => !h.archivedAt)
     .map((h) => {
       const mine = logs.filter((l) => l.habitId === h.id);
+      // Ноль — срыв бывшей «бросаю», а не отметка.
+      const made = mine.filter((l) => l.value !== 0);
       if (isQuit(h)) {
         const { habit, marks, done } = quitView(h, new Map(mine.map((l) => [l.date, l.value])), todayKey());
         const { current, best } = habitStats(habit, done, todayKey(), marks.get(todayKey()));
@@ -404,8 +406,8 @@ async function runListHabits(): Promise<ToolResult> {
         name: h.name,
         schedule: scheduleLabel(h.schedule),
         target: h.target ? `${h.target} ${h.unit}`.trim() : undefined,
-        done7: mine.filter((l) => l.date >= week).length,
-        done28: mine.filter((l) => l.date >= month).length,
+        done7: made.filter((l) => l.date >= week).length,
+        done28: made.filter((l) => l.date >= month).length,
         doneThisWeek: h.schedule.type === 'timesPerWeek' ? weekMarks(doneDates(h, mine), todayKey(), todayKey()).length : undefined,
         frozen: frozenNow || undefined,
       };

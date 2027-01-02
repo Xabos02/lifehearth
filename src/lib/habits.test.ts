@@ -353,6 +353,13 @@ describe('привычка «бросаю»', () => {
     const done = new Set(['2027-01-21', '2027-01-26']);
     expect(habitSince(plain, done)).toBe('2027-01-20');
     expect(countDays(plain, done, ['2027-01-20', '2027-01-21', '2027-01-26'], TODAY)).toEqual({ done: 2, planned: 3 });
+    // Дни недели выбраны — тоже обычная.
+    expect(isQuit(smoke({ schedule: { type: 'weekdays', weekdays: [1, 3] } }))).toBe(false);
+    // Раздел показывает её без quitSince: ноль — просто день без отметки, сегодня ещё можно успеть.
+    const shown = { ...plain, quitSince: undefined };
+    expect(habitStats(shown, done, TODAY, 0).current).toBe(1);
+    expect(countDays(shown, done, ['2027-01-26', TODAY], TODAY, 0)).toEqual({ done: 1, planned: 1 });
+    expect(dayState(shown, '2027-01-25', 0, '2027-01-20', TODAY)).toBe('miss');
   });
 
   it('архив останавливает счёт: дни после него не прибавляются', () => {
