@@ -65,12 +65,20 @@ async function loadOrCreateKey(): Promise<CryptoKey> {
 // завели бы два ключа, и одно из них потом не расшифровалось бы.
 let keyPromise: Promise<CryptoKey> | null = null;
 
-export async function sealReminderText(title: string, body: string): Promise<string> {
+/** Для напоминаний не о деле: куда ведёт тап и заголовок на случай, когда
+ *  уведомление дошло уже не в свой день. Серверу не видно и это. */
+export interface SealedMore {
+  url: string;
+  day: string;
+  late: string;
+}
+
+export async function sealReminderText(title: string, body: string, more?: SealedMore): Promise<string> {
   keyPromise ??= loadOrCreateKey().catch((e) => {
     keyPromise = null;
     throw e;
   });
-  return SEALED_PREFIX + (await encryptJSON(await keyPromise, { t: title, b: body }));
+  return SEALED_PREFIX + (await encryptJSON(await keyPromise, { t: title, b: body, ...more }));
 }
 
 /** Только для тестов: забыть ключ, закешированный в памяти страницы. */

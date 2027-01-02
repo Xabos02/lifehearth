@@ -2,7 +2,7 @@
 // на Worker. Реальные пуши приходят только в установленном PWA на iOS 16.4+.
 
 import { differenceInCalendarDays } from 'date-fns';
-import { sealReminderText } from './reminderSeal';
+import { sealReminderText, type SealedMore } from './reminderSeal';
 import type { Task } from '../db/types';
 import { addDaysKey, fromKey, toKey } from './dates';
 // Алиас: в этом файле t — общепринятое имя задачи в параметрах.
@@ -130,6 +130,10 @@ export async function enablePush(): Promise<{ ok: boolean; reason?: string }> {
     void import('../db/db')
       .then(({ db }) => db.tasks.toArray())
       .then((all) => scheduleReminders(all.filter((t) => !t.deletedAt && !t.completedAt && !t.frozenAt)))
+      .catch(() => {})
+      // После дел: предел постановок на сервере у них общий.
+      .then(() => import('./habitReminders'))
+      .then((m) => m.syncHabitReminders())
       .catch(() => {});
     // И во все группы «Семьи» — из любого места, где включили (настройки,
     // «Фокус», баннер в «Семье»). Раньше это делал только баннер, а при живом
@@ -270,18 +274,22 @@ function startRequest(id: string): symbol {
 /** Единственная дверь в /schedule. Текст — только шифротекстом (reminderSeal.ts):
  *  сервер хранит его до срока и видеть не должен. Не вышло зашифровать — уходит
  *  пустым (уведомление придёт нейтральным «Напоминание», но не открытым), и
- *  sealed=false: напоминание задачи остаётся в очереди повтора. */
-async function postSchedule(
+ *  sealed=false: напоминание задачи остаётся в очереди повтора. more — что ещё
+ *  прочтёт push-sw.js, тоже закрытым. */
+export async function postSchedule(
   id: string,
   fireAt: number,
   title: string,
   body: string,
+  more?: SealedMore,
+  signal?: AbortSignal,
 ): Promise<{ res: Response; sealed: boolean }> {
-  const text = await sealReminderText(title, body).catch(() => '');
+  const text = await sealReminderText(title, body, more).catch(() => '');
   const res = await fetch(`${WORKER_URL}/schedule`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ taskId: id, fireAt, title: '', body: text, subscription: storedSub() }),
+    signal,
   });
   return { res, sealed: text !== '' };
 }

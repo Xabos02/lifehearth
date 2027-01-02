@@ -120,6 +120,12 @@ function withTimeout(p, ms) {
   return Promise.race([p, new Promise((r) => setTimeout(() => r(null), ms))]);
 }
 
+// День телефона, 'ГГГГ-ММ-ДД'.
+function dayKey() {
+  const now = new Date();
+  return new Date(now - now.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+}
+
 // Куда ведёт тап. Напоминание о задаче — на карточку этой задачи (SwNavBridge);
 // у таймеров «Фокуса» id с двоеточием, и карточки у них нет. Пуш семьи — чат
 // группы, а у задачи — её «Общие задачи» (вид события сервер кладёт в тег:
@@ -150,13 +156,17 @@ self.addEventListener('push', (event) => {
   const isCall = !!data.call;
   const isMissed = !!data.missed;
   const tag = data.taskId || data.tag || undefined;
+  let url = targetUrl(data);
   event.waitUntil(
     (async () => {
       if (body.startsWith(SEALED_PREFIX)) {
         const open = await unseal(body);
         if (open) {
-          title = open.t || title;
+          // Телефон был без сети до утра: «Осталось: зарядка» — уже про вчера.
+          title = (open.day && open.day !== dayKey() && open.late) || open.t || title;
           body = open.b || '';
+          // Напоминание о привычках — не дело, карточки у него нет.
+          if (open.url) url = appBase() + open.url;
         } else {
           body = 'Откройте приложение, чтобы увидеть, о чём оно';
         }
@@ -183,7 +193,7 @@ self.addEventListener('push', (event) => {
         renotify: (isCall || (!!data.family && !isMissed)) && !!tag, // renotify без tag — TypeError, уведомление не показалось бы вовсе
         requireInteraction: isCall,
         data: {
-          url: targetUrl(data),
+          url: url,
           missed: isMissed,
         },
       });
