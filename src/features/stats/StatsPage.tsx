@@ -24,6 +24,7 @@ import { t } from '../../lib/i18n';
 import { GFaArrowUpFromBracket, GFaChevronDown, GFaFileLines } from '../../components/ui/glyphs';
 import { SECTION_BY_ID } from '../../lib/sections';
 import { efficiency } from './efficiency';
+import { WeekLine } from './WeekLine';
 
 const StatsIcon = SECTION_BY_ID.get('stats')!.icon;
 
@@ -171,17 +172,23 @@ function StatTile({ value, label, color }: { value: ReactNode; label: string; co
 /** Столбики по дням недели, значение подписано над столбиком. Прошлые дни —
  *  вторичный серый на 75%: графика держит 3:1 (3.43 в тёмной, 3.25 в светлой),
  *  а сегодняшнее золото остаётся ярче. Пустой день — тонкая черта. */
-function WeekBars({
+export function WeekBars({
   days,
   max,
   format,
+  className = 'mt-4 h-28',
 }: {
   days: { label: string; value: number; isToday: boolean }[];
   max: number;
   format: (v: number) => string;
+  className?: string;
 }) {
   return (
-    <div className="mt-4 flex h-28 items-stretch gap-2.5">
+    <div
+      role="img"
+      aria-label={days.map((d) => `${t(d.label)}\u00A0— ${format(d.value) || 0}`).join(', ')}
+      className={`flex items-stretch gap-2.5 ${className}`}
+    >
       {days.map((d, i) => (
         <div key={i} className="flex h-full min-w-0 flex-1 flex-col items-center gap-1.5">
           <span className="h-4 text-2xs tabular-nums text-lh-text-secondary">{format(d.value)}</span>
@@ -201,7 +208,7 @@ function WeekBars({
 }
 
 /** Плитка-ссылка на раздел: подпись, крупное число, пояснение. */
-function SectionTile({
+export function SectionTile({
   to,
   title,
   value,
@@ -239,7 +246,7 @@ export function StatsPage() {
   // Этого на экране нет, но есть в отчёте: без проверки тот, кто ведёт только
   // привычки или заметки, видел бы «нет данных» и до отчёта не доходил.
   const hasOther = useLiveQuery(async () => {
-    const tables = [db.habits, db.workouts, db.metricLogs, db.notes, db.savingsGoals, db.placeItems] as Table<BaseEntity>[];
+    const tables = [db.habits, db.workouts, db.metricLogs, db.notes, db.savingsGoals, db.placeItems, db.familyTasks] as Table<BaseEntity>[];
     const rows = await Promise.all(tables.map((table) => table.filter((r) => !r.deletedAt).first()));
     return rows.some(Boolean);
   }, []);
@@ -418,6 +425,8 @@ export function StatsPage() {
       }
     >
       <div className="flex flex-col gap-6">
+        <WeekLine hint={t('Что сделано и что осталось')} />
+
         {/* Эффективность — кольцо, полоса статусов, легенда и раскрывашка */}
         <section className="card p-5" aria-labelledby="stats-eff">
           <div className="flex items-center gap-5">

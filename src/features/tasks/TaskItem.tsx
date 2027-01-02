@@ -9,7 +9,7 @@ import { db } from '../../db/db';
 import { remove, restore, update } from '../../db/repo';
 import { cancelReminder, scheduleReminder } from '../../lib/push';
 import { dayInPhrase, formatDueDate, formatRu, toKey, todayKey } from '../../lib/dates';
-import { addMinutesToTime, formatDueRange, toTomorrow } from '../../lib/taskDates';
+import { addMinutesToTime, formatDueRange, toTomorrow, withMove } from '../../lib/taskDates';
 import { describeRecurrence, nextOccurrence } from '../../lib/recurrence';
 import { getLang, t, tPlur } from '../../lib/i18n';
 import { isSleeping, launchTasks, skipTask, toggleTask } from './taskActions';
@@ -71,6 +71,7 @@ export const TaskItem = memo(function TaskItem({
   hideProject = false,
   launchable = false,
   inDay = false,
+  skippable = true,
 }: {
   task: Task;
   project?: Project | null;
@@ -97,6 +98,9 @@ export const TaskItem = memo(function TaskItem({
    *  списком — в мете только время, без «Сегодня» золотом в каждой строке
    *  (макет Abacus 01). Просрочка и срок-период пишутся как везде. */
   inDay?: boolean;
+  /** Кнопка «пропущено» у просроченной. В «Итоге недели» её нет: она ставит
+   *  дело на сегодня и спорила бы с «Перенести всё». */
+  skippable?: boolean;
 }) {
   const toast = useToast();
   // Строка в memo: перерисовка списка её не задевает, поэтому на смену суток
@@ -184,7 +188,7 @@ export const TaskItem = memo(function TaskItem({
   const handleTomorrow = () => {
     setDx(0);
     const dates = toTomorrow(task);
-    void update(db.tasks, task.id, dates);
+    void update(db.tasks, task.id, withMove(task, dates));
     // Переносим и пуш-напоминание (иначе оно осталось бы на сегодня, а завтра
     // не сработало бы). scheduleReminder сам снимет пуш, если времени нет.
     // Отмеченной — никакого: спящая ручная задача стоит в живом списке, и
@@ -505,7 +509,7 @@ export const TaskItem = memo(function TaskItem({
             // «Пропустить» не слева от чекбокса: там она сдвигала строку
             // вправо и её зона ложилась на зону чекбокса.
             <span className="float-right mt-px ml-1 flex gap-[22px]">
-              {overdue && (
+              {overdue && skippable && (
                 <button
                   onClick={(e) => {
                     e.stopPropagation();

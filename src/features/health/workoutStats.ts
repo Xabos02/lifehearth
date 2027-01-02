@@ -93,7 +93,7 @@ export function withGoalChange(history: GoalHistory | undefined, weekStart: stri
 }
 
 /** Цель, действовавшая на неделе weekStart; без истории — нынешняя. */
-function goalOn(history: GoalHistory | undefined, weekStart: string, current: number): number {
+export function goalOn(history: GoalHistory | undefined, weekStart: string, current: number): number {
   let goal = current;
   for (const h of history ?? []) if (h.from <= weekStart) goal = h.goal;
   return goal;
