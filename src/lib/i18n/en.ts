@@ -425,7 +425,7 @@ export const EN: Record<string, string> = {
 
   // === Привычки: расписание ===
   'Не задано': 'Not set',
-  '{n}× в неделю': '{n}× a week',
+  '{times} в неделю': '{times} a week',
 
   // === Сегодня и привычки ===
   'Привычка': 'Habit',
@@ -441,6 +441,10 @@ export const EN: Record<string, string> = {
   'Единица': 'Unit',
   'раз, км, л, мин…': 'times, km, l, min…',
   'По дням недели': 'Specific days',
+  'N раз в неделю': 'N times a week',
+  'Сколько раз в неделю': 'How many times a week',
+  'Дни любые, с понедельника по воскресенье. Серия считается неделями.':
+    'Any days, Monday to Sunday. The streak counts weeks.',
   'Разморозить': 'Unfreeze',
   'Вернуть из архива': 'Restore from archive',
   'В архив': 'Archive',
@@ -478,6 +482,8 @@ export const EN: Record<string, string> = {
   'Нет отметки': 'No entry',
   'Заморозка': 'Frozen',
   'Серия': 'Streak',
+  'Неделя закрыта': 'Week completed',
+  '{done} из {n} на этой неделе': '{done} of {n} this week',
   'Не по плану': 'Not scheduled',
   'Без кружка — не по плану': 'No circle — not scheduled',
   'Привычки ещё не было': 'Before this habit started',
@@ -827,6 +833,7 @@ export const EN: Record<string, string> = {
   '{done} из {n} {days}': '{done} of {n} {days}',
   'заморожена с {date}': 'frozen since {date}',
   'считать пока нечего': 'nothing to count yet',
+  'норма {plan}': 'target {plan}',
   'Тренировки (за 30 дней)': 'Workouts (last 30 days)',
   'Всего': 'Total',
   'в среднем за 30 дней {v}': '30-day average {v}',

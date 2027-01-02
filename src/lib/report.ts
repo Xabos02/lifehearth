@@ -9,7 +9,7 @@ import { formatDayRange, formatRu, todayKey } from './dates';
 import { formatDuration } from './duration';
 import { averageOver, formatAvg, levelByDate, windowDates } from './energy';
 import { financeSummary, formatRub } from './finance';
-import { countDays, doneDates } from './habits';
+import { countDays, doneDates, scheduleLabel } from './habits';
 import { goalProgress, goalProgressLabel } from './progress';
 import { goalSaved } from './savings';
 import { t, tPlur, tPlural } from './i18n';
@@ -109,10 +109,15 @@ export async function buildReport(): Promise<Report> {
   if (habits.length) {
     L.push(`## ${t('Привычки (за 30 дней)')}`);
     for (const h of habits) {
-      const days = countDays(h, doneDates(h, habitLogs.filter((l) => l.habitId === h.id)), window, today);
+      const done = doneDates(h, habitLogs.filter((l) => l.habitId === h.id));
+      const days = countDays(h, done, window, today);
+      const weekly = h.schedule.type === 'timesPerWeek';
       const frozen = h.frozenRanges?.find((r) => r.to === undefined);
       const parts = [
-        days.planned > 0 &&
+        // Тридцать дней — не целые недели: «N раз в неделю» — сколько раз и норма.
+        weekly && tPlur(window.filter((d) => done.has(d)).length, ['раз', 'раза', 'раз']),
+        weekly && t('норма {plan}', { plan: scheduleLabel(h.schedule) }),
+        !weekly && days.planned > 0 &&
           t('{done} из {n} {days}', { done: days.done, n: days.planned, days: tPlural(days.planned, ['дня', 'дней', 'дней']) }),
         frozen && t('заморожена с {date}', { date: formatRu(frozen.from) }),
       ].filter(Boolean);

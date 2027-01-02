@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { db } from '../../db/db';
 import { alive } from '../../db/repo';
 import { todayKey } from '../../lib/dates';
-import { isActiveOn, isLogDone } from '../../lib/habits';
+import { todayHabits } from '../../lib/habits';
 
 /**
  * Что было сделано на момент ОТКРЫТИЯ экрана «Сегодня».
@@ -31,21 +31,9 @@ export function useDayOpenSnapshot(): {
     void Promise.all([db.habits.toArray(), db.habitLogs.toArray()]).then(
       ([habits, habitLogs]) => {
         if (!live) return;
-        const due = alive(habits).filter((h) => !h.archivedAt && isActiveOn(h, today));
-        const byHabit = new Map(
-          alive(habitLogs)
-            .filter((l) => l.date === today)
-            .map((l) => [l.habitId, l]),
-        );
-        setSnap({
-          // Пустой список не «закрыт»: сворачивать нечего и показывать нечего.
-          habitsClosed:
-            due.length > 0 &&
-            due.every((h) => {
-              const log = byHabit.get(h.id);
-              return log ? isLogDone(h, log.value) : false;
-            }),
-        });
+        const due = todayHabits(alive(habits), alive(habitLogs), today);
+        // Пустой список не «закрыт»: сворачивать нечего и показывать нечего.
+        setSnap({ habitsClosed: due.length > 0 && due.every((h) => h.done) });
       },
     );
     return () => {

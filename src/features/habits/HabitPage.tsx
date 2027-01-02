@@ -10,7 +10,7 @@ import { addDaysKey, dateLocale, formatHeaderDate, formatRu, fromKey, monthGridK
 import { canMark, countDays, dayState, habitSince, habitStats, isFrozenNow, scheduleLabel, streakDays } from '../../lib/habits';
 import { t, tPlur, tPlural } from '../../lib/i18n';
 import { decimal } from '../health/workoutText';
-import { bandClass, dayCircle, dayLabel, doneFill, shortValue, type Marks } from './dayCircle';
+import { bandClass, dayCircle, dayLabel, doneFill, shortValue, WEEKS, type Marks } from './dayCircle';
 import { Arc } from './HabitWeek';
 
 interface Props {
@@ -49,7 +49,7 @@ export function HabitPage({ habit, marks, done, today, onMark, onEdit }: Props) 
         <Stat
           label={
             <>
-              {t('{days} подряд', { days: tPlural(stats.current, ['день', 'дня', 'дней']) })}
+              {t('{days} подряд', { days: tPlural(stats.current, habit.schedule.type === 'timesPerWeek' ? WEEKS : ['день', 'дня', 'дней']) })}
               {stats.frozenInCurrent > 0 && (
                 <span className="block text-2xs">
                   {t('в серии заморозка')} {tPlur(stats.frozenInCurrent, ['день', 'дня', 'дней'])}
@@ -83,7 +83,11 @@ function Month({ habit, marks, done, today, onMark }: Omit<Props, 'onEdit'>) {
   const since = habitSince(habit, done);
   const band = useMemo(() => streakDays(habit, done, since, today), [habit, done, since, today]);
   const days = monthGridKeys(anchor);
-  const count = countDays(habit, done, days.filter((d) => d.inMonth).map((d) => d.key), today);
+  const own = days.filter((d) => d.inMonth).map((d) => d.key);
+  const count = countDays(habit, done, own, today);
+  const weekly = habit.schedule.type === 'timesPerWeek';
+  // Норма закрыта: строка недели — лентой, и отметки больше никто не просит.
+  const closed = weekly && band.has(today);
   const title = format(fromKey(anchor), 'LLLL yyyy', { locale: dateLocale() });
   const shift = (dir: -1 | 1) => setAnchor(toKey(addMonths(startOfMonth(fromKey(anchor)), dir)));
   const arrow = 'flex size-11 shrink-0 items-center justify-center rounded-lg text-lh-text-secondary active:opacity-60 disabled:invisible';
@@ -97,9 +101,11 @@ function Month({ habit, marks, done, today, onMark }: Omit<Props, 'onEdit'>) {
         <div className="min-w-0 text-center">
           <h2 className="font-semibold">{title.charAt(0).toUpperCase() + title.slice(1)}</h2>
           <p className="text-xs text-lh-text-secondary tabular-nums">
-            {count.planned > 0
+            {/* Неделя на стыке месяцев ничья, поэтому у «N раз в неделю» — просто сколько раз. */}
+            {weekly && tPlur(own.filter((d) => d <= today && done.has(d)).length, ['раз', 'раза', 'раз'])}
+            {!weekly && (count.planned > 0
               ? t('{done} из {n} {days}', { done: count.done, n: count.planned, days: tPlural(count.planned, ['дня', 'дней', 'дней']) })
-              : t('считать пока нечего')}
+              : t('считать пока нечего'))}
           </p>
         </div>
         <button type="button" aria-label={t('Следующий месяц')} disabled={anchor.slice(0, 7) >= today.slice(0, 7)} onClick={() => shift(1)} className={arrow}>
@@ -115,12 +121,15 @@ function Month({ habit, marks, done, today, onMark }: Omit<Props, 'onEdit'>) {
         {days.map(({ key, inMonth }) => {
           if (!inMonth) return <span key={key} />;
           const value = marks.get(key) ?? 0;
-          const state = dayState(habit, key, marks.get(key), since, today);
+          const state = dayState(habit, key, marks.get(key), since, today, !closed);
           const can = canMark(habit, key, since, today);
           const now = key === today && !habit.archivedAt;
-          const { className, style } = dayCircle(habit, state);
-          const left = band.has(key) && band.has(addDaysKey(key, -1));
-          const right = band.has(key) && band.has(addDaysKey(key, 1));
+          // В закрытой неделе день без отметки — просто число: серое кольцо на ленте сливается.
+          // Дуга «меньше цели» — тоже: своим цветом на своей ленте ей не хватает контраста, значение есть под днём.
+          const bare = weekly && band.has(key) && state !== 'done';
+          const { className, style } = dayCircle(habit, bare ? 'off' : state);
+          const left = band.has(key) && (weekly || band.has(addDaysKey(key, -1)));
+          const right = band.has(key) && (weekly || band.has(addDaysKey(key, 1)));
           const plain = state === 'off' || state === 'before' || state === 'future';
           const label = [now && t('Сегодня'), formatHeaderDate(fromKey(key)), dayLabel(habit, state, value, can)].filter(Boolean).join(', ');
           const number = format(fromKey(key), 'd');
@@ -129,8 +138,8 @@ function Month({ habit, marks, done, today, onMark }: Omit<Props, 'onEdit'>) {
             <>
               {(left || right) && <span className={`absolute top-1 h-9 ${bandClass(habit.color)} ${left ? 'left-0' : 'left-1/2'} ${right ? 'right-0' : 'right-1/2'}`} />}
               <span className={`relative size-9 ${className} ${state === 'frozen' ? 'flex-col text-2xs' : 'text-sm'} ${plain && !left && !right ? 'text-lh-text-secondary' : ''}`} style={style}>
-                {state === 'part' && <Arc part={value / habit.target!} />}
-                <span className={state === 'frozen' ? 'leading-none' : now && counted && state !== 'done' ? 'font-semibold text-lh-accent' : ''}>{number}</span>
+                {state === 'part' && !bare && <Arc part={value / habit.target!} />}
+                <span className={state === 'frozen' ? 'leading-none' : now && (counted || closed) && state !== 'done' ? `font-semibold ${closed ? '' : 'text-lh-accent'}` : ''}>{number}</span>
                 {state === 'frozen' && <GFaSnowflake size={ICON.inline} className="mt-0.5 text-frost" />}
               </span>
               {counted && <span className="relative mt-0.5 h-4 text-xs text-lh-text-secondary tabular-nums max-[359px]:text-2xs">{shortValue(value)}</span>}
@@ -162,7 +171,7 @@ function Legend({ habit }: { habit: Habit }) {
   ];
   if (habit.target != null) items.splice(1, 0, [t('Меньше цели'), <span className={`${dot} border border-lh-text-secondary`}><Arc part={0.6} width={6} /></span>]);
   if (habit.frozenRanges?.length) items.push([t('Заморозка'), <GFaSnowflake size={ICON.inline} className="text-frost" />]);
-  items.push([t('Серия'), <span className={`h-3 w-5 ${bandClass(habit.color)}`} />]);
+  items.push([habit.schedule.type === 'timesPerWeek' ? t('Неделя закрыта') : t('Серия'), <span className={`h-3 w-5 ${bandClass(habit.color)}`} />]);
   return (
     <div className="user-tone mt-2 flex flex-wrap items-center gap-x-4 gap-y-1.5 border-t border-lh-border px-2 pt-3 text-2xs text-lh-text-secondary" style={toneVars(habit.color) as CSSProperties}>
       {items.map(([label, mark]) => (

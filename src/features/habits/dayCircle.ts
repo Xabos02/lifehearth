@@ -30,6 +30,12 @@ export function dayLabel(habit: Habit, state: DayState, value: number, can: bool
   return [amount, word].filter(Boolean).join(', ');
 }
 
+/** Серия привычки «N раз в неделю» считается неделями. */
+export const WEEKS = ['неделя', 'недели', 'недель'] as const;
+
+/** «2 из 3 на этой неделе» у привычки «N раз в неделю». */
+export const weekText = (done: number, times: number) => t('{done} из {n} на этой неделе', { done, n: times });
+
 /** Число в кружок и под день. Вниз, а не по правилам: 7,96 из 8 — ещё не 8.
  *  От ста — целыми, иначе шире ячейки месяца; точное — в подписи и в окне. */
 export function shortValue(value: number): string {

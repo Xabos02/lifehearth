@@ -167,6 +167,114 @@ test('неизвестный адрес, архив и удаление: арх�
   await expect(row(page, 'Отжимания')).toHaveCount(0);
 });
 
+// «Три раза в неделю, когда получится»: 27 января — среда, неделя с 25-го.
+const GYM = { id: 'h1', name: 'Зал', schedule: { type: 'timesPerWeek', times: 3 } };
+const gymWeeks = { from: '2027-01-11', to: '2027-01-26', skip: ['2027-01-12', '2027-01-14', '2027-01-16', '2027-01-17', '2027-01-19', '2027-01-21', '2027-01-23', '2027-01-24'] };
+
+test('«N раз в неделю» заводится из формы и не сбрасывается при правке', async ({ page }) => {
+  await open(page, []);
+  await page.getByRole('button', { name: 'Добавить', exact: true }).click();
+  const sheet = page.getByRole('dialog');
+  await sheet.getByPlaceholder('Например, «Отжимания»').fill('Зал');
+  await sheet.getByRole('button', { name: 'N раз в неделю', exact: true }).click();
+  await sheet.getByRole('group', { name: 'Сколько раз в неделю' }).getByRole('button', { name: '4' }).click();
+  await sheet.getByRole('button', { name: 'Сохранить', exact: true }).click();
+  await expect(sheet).toHaveCount(0);
+  await expect(row(page, 'Зал')).toContainText('0 из 4 на этой неделе');
+
+  await row(page, 'Зал').getByRole('link').click();
+  await expect(page.locator('#root')).toContainText('4 раза в неделю');
+  await page.getByRole('button', { name: 'Изменить', exact: true }).click();
+  await expect(sheet.getByRole('group', { name: 'Сколько раз в неделю' }).getByRole('button', { name: '4' })).toHaveAttribute('aria-pressed', 'true');
+  await sheet.getByPlaceholder('Например, «Отжимания»').fill('Бассейн');
+  await sheet.getByRole('button', { name: 'Сохранить', exact: true }).click();
+  await expect(sheet).toHaveCount(0);
+  expect(await page.evaluate(async () => (await (await import('/src/db/db.ts')).db.habits.toArray()).map((h) => [h.name, h.schedule]))).toEqual([['Бассейн', { type: 'timesPerWeek', times: 4 }]]);
+});
+
+test('«Сегодня»: «2 из 3 на этой неделе», закрытая норма до понедельника не просится', async ({ page }) => {
+  await open(page, [{ ...GYM, marks: gymWeeks }], '/');
+  await expect(page.getByText('2 из 3 на этой неделе')).toBeVisible();
+  await page.getByRole('button', { name: 'Выполнить' }).click();
+  // Закрыли только что — строка на месте, отметку можно снять.
+  await expect(page.getByText('3 из 3 на этой неделе')).toBeVisible();
+  await page.getByRole('button', { name: 'Снять отметку' }).click();
+  await expect(page.getByText('2 из 3 на этой неделе')).toBeVisible();
+  await page.getByRole('button', { name: 'Выполнить' }).click();
+  await expect.poll(() => marksFrom(page, 'h1', '2027-01-25')).toEqual([['2027-01-25', null], ['2027-01-26', null], ['2027-01-27', null]]);
+
+  for (const [day, shown] of [['2027-01-28', false], ['2027-01-31', false], ['2027-02-01', true]] as const) {
+    await page.clock.setFixedTime(new Date(`${day}T09:12:00`));
+    await page.reload();
+    await expect(page.getByText('На сегодня задач нет')).toBeVisible();
+    await expect(page.getByText('0 из 3 на этой неделе')).toHaveCount(shown ? 1 : 0);
+    await expect(page.getByText('Зал', { exact: true })).toHaveCount(shown ? 1 : 0);
+  }
+});
+
+test('«Сегодня»: окно счётчика держит набранное, хотя привычка со списка уже ушла', async ({ page }) => {
+  await open(page, [{ id: 'h1', name: 'Вода', target: 8, schedule: { type: 'timesPerWeek', times: 2 }, marks: { from: '2027-01-25', to: '2027-01-25', value: 8 } }], '/');
+  await page.getByRole('button', { name: 'Ввести значение' }).click();
+  const field = page.getByRole('dialog').getByRole('textbox');
+  await field.fill('12');
+  // С другого телефона пришёл вторник: норму закрыли прежние дни, строки больше нет.
+  await page.evaluate(async () => {
+    const { db } = await import('/src/db/db.ts');
+    const at = '2027-01-26T09:00:00.000Z';
+    await db.habitLogs.put({ id: 'far', createdAt: at, updatedAt: at, deletedAt: null, habitId: 'h1', date: '2027-01-26', value: 8 } as never);
+  });
+  await expect(page.getByText('2 из 2 на этой неделе')).toHaveCount(0);
+  await expect(page.getByText('1 из 2 на этой неделе')).toHaveCount(0);
+  await expect(field).toHaveValue('12');
+  // Полночь: окно пишет в день, в который его открыли.
+  await page.clock.setFixedTime(new Date('2027-01-28T00:00:30'));
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await expect(page.getByRole('dialog')).toContainText('27 января');
+  await expect(field).toHaveValue('12');
+  await page.getByRole('dialog').getByRole('button', { name: 'Сохранить', exact: true }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  expect(await marksFrom(page, 'h1', '2027-01-27')).toEqual([['2027-01-27', 12]]);
+});
+
+test('закрытая неделя счётчика: день «меньше цели» — число и значение, без дуги на ленте', async ({ page }) => {
+  await open(page, [{ id: 'h1', name: 'Бег', target: 5, unit: 'км', schedule: { type: 'timesPerWeek', times: 2 }, marks: { from: '2027-01-18', to: '2027-01-19', value: 5 } }], '/more/habits?id=h1');
+  await expect(month(page)).toBeVisible();
+  await page.evaluate(async () => {
+    const { db } = await import('/src/db/db.ts');
+    const at = '2027-01-26T09:00:00.000Z';
+    for (const date of ['2027-01-21', '2027-01-26']) await db.habitLogs.put({ id: date, createdAt: at, updatedAt: at, deletedAt: null, habitId: 'h1', date, value: 3 } as never);
+  });
+  const day = (name: string) => month(page).getByRole('button', { name });
+  await expect(day('Вторник, 26 января, 3 из 5 км').locator('svg')).toHaveCount(1);
+  await expect(day('Четверг, 21 января, 3 из 5 км')).toContainText('3');
+  await expect(day('Четверг, 21 января, 3 из 5 км').locator('svg')).toHaveCount(0);
+});
+
+test('список и месяц: серия неделями, лента под закрытыми неделями, счёт — сколько раз', async ({ page }) => {
+  await open(page, [{ ...GYM, marks: gymWeeks }]);
+  const habit = row(page, 'Зал');
+  await expect(habit).toContainText('2 из 3 на этой неделе · 2 недели · рекорд 2');
+  await habit.getByRole('button', { name: 'Зал, Сегодня, Выполнить' }).click();
+  await expect(habit).toContainText('3 из 3 на этой неделе · 3 недели · рекорд 3');
+  await habit.getByRole('link').click();
+  await expect(page.locator('#root')).toContainText('3недели подряд');
+  await expect(month(page)).toContainText('9 раз');
+  await expect(month(page)).toContainText('Неделя закрыта');
+
+  const striped = (name: string) => month(page).locator(`[aria-label*=", ${name}"] > span.absolute`);
+  for (const day of ['11 января', '17 января', '24 января', '31 января']) await expect(striped(day)).toHaveCount(1);
+  for (const day of ['4 января', '10 января']) await expect(striped(day)).toHaveCount(0);
+  // В закрытой неделе день без отметки — число без кольца, но отметить его можно.
+  const ring = (name: string) => month(page).getByRole('button', { name }).locator('.border');
+  await expect(ring('Вторник, 12 января, Выполнить')).toHaveCount(0);
+  await expect(ring('Вторник, 5 января, Выполнить')).toHaveCount(1);
+  // Сняли среду прошлой недели — неделя открылась, серия началась заново.
+  await month(page).getByRole('button', { name: 'Среда, 20 января, Снять отметку' }).click();
+  await expect(striped('24 января')).toHaveCount(0);
+  await expect(page.locator('#root')).toContainText('1неделя подряд');
+  await expect(month(page)).toContainText('8 раз');
+});
+
 const MANY = Array.from({ length: 9 }, (_, i): Seed => ({ id: `h${i}`, name: `Привычка ${i}`, marks: { from: '2027-01-21', to: '2027-01-24' } }));
 
 // Раздел в нижнем меню — корень: шапка без «Назад» и ниже ростом.

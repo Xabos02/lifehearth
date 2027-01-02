@@ -292,6 +292,15 @@ describe('заметки, привычки, цели', () => {
       name: 'Растяжка', schedule: { type: 'weekdays', weekdays: [1, 3, 5] }, target: 10, unit: 'мин', archivedAt: null,
     });
 
+    // «Три раза в неделю, дни любые»; семь — это каждый день, названные дни главнее,
+    // но все семь рядом с числом — те же «любые».
+    const schedules = [];
+    for (const [i, args] of [{ times_per_week: 3 }, { times_per_week: 7 }, { times_per_week: 2, days: [2] }, { times_per_week: 4, days: [1, 2, 3, 4, 5, 6, 7] }].entries()) {
+      await run('create_habit', { name: `Зал ${i}`, ...args });
+      schedules.push((await db.habits.toArray()).find((h) => h.name === `Зал ${i}`)!.schedule);
+    }
+    expect(schedules).toEqual([{ type: 'timesPerWeek', times: 3 }, { type: 'daily' }, { type: 'weekdays', weekdays: [2] }, { type: 'timesPerWeek', times: 4 }]);
+
     await run('create_goal', { title: '12 книг', target: 12, unit: 'книг', due: '2026-12-31' });
     expect((await db.goals.toArray())[0]).toMatchObject({
       title: '12 книг', progressMode: 'numeric', targetValue: 12, currentValue: 0, status: 'active', targetDate: '2026-12-31',

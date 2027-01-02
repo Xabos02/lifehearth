@@ -1,6 +1,6 @@
 import { useRef, useState, type ChangeEvent } from 'react';
 import { Button } from '../../components/ui/Button';
-import { AutoGrowTextarea, Field, Input } from '../../components/ui/Input';
+import { AutoGrowTextarea, Field, FIELD_CAPTION, Input } from '../../components/ui/Input';
 import { SegmentedControl } from '../../components/ui/SegmentedControl';
 import { Sheet } from '../../components/ui/Sheet';
 import { db } from '../../db/db';
@@ -19,7 +19,7 @@ import { useToast } from '../../components/ui/toastContext';
 import { Haptic } from '../../components/ui/Haptic';
 import { useUnsaved } from '../../components/ui/unsaved';
 
-type SchedType = 'daily' | 'weekdays';
+type SchedType = HabitSchedule['type'];
 type Mode = 'check' | 'count';
 
 interface Props {
@@ -43,16 +43,15 @@ function HabitForm({ item, onClose }: { item: Habit | null; onClose: () => void 
   const [name, setName] = useState(item?.name ?? '');
   const [emoji, setEmoji] = useState(item?.emoji ?? '✅');
   const [color, setColor] = useState(item?.color ?? PRESET_COLORS[0]);
-  const [schedType, setSchedType] = useState<SchedType>(
-    item?.schedule.type === 'weekdays' ? 'weekdays' : 'daily',
-  );
+  const [schedType, setSchedType] = useState<SchedType>(item?.schedule.type ?? 'daily');
   const [weekdays, setWeekdays] = useState<number[]>(
     item?.schedule.type === 'weekdays' ? item.schedule.weekdays : [1, 2, 3, 4, 5, 6, 7],
   );
+  const [times, setTimes] = useState(item?.schedule.type === 'timesPerWeek' ? item.schedule.times : 3);
   const [mode, setMode] = useState<Mode>(item?.target != null ? 'count' : 'check');
   const [targetRaw, setTargetRaw] = useState(item?.target != null ? decimal(item.target, 3) : '');
   const [unit, setUnit] = useState(item?.unit ?? '');
-  useUnsaved([name, emoji, color, schedType, weekdays, mode, targetRaw, unit]);
+  useUnsaved([name, emoji, color, schedType, weekdays, times, mode, targetRaw, unit]);
 
   const toggleDay = (d: number) =>
     setWeekdays((w) =>
@@ -62,7 +61,7 @@ function HabitForm({ item, onClose }: { item: Habit | null; onClose: () => void 
   const targetNum = parseDecimal(targetRaw) || 0;
   const valid =
     Boolean(name.trim()) &&
-    (schedType === 'daily' || weekdays.length > 0) &&
+    (schedType !== 'weekdays' || weekdays.length > 0) &&
     (mode === 'check' || targetNum > 0);
 
   const savingRef = useRef(false);
@@ -72,7 +71,7 @@ function HabitForm({ item, onClose }: { item: Habit | null; onClose: () => void 
     savingRef.current = true;
     try {
       const schedule: HabitSchedule =
-        schedType === 'daily' ? { type: 'daily' } : { type: 'weekdays', weekdays };
+        schedType === 'weekdays' ? { type: 'weekdays', weekdays } : schedType === 'timesPerWeek' ? { type: 'timesPerWeek', times } : { type: 'daily' };
       const base = {
         name: name.trim(),
         emoji: emoji.trim() || '✅',
@@ -173,9 +172,11 @@ function HabitForm({ item, onClose }: { item: Habit | null; onClose: () => void 
 
       <Field label={t('Как часто')}>
         <SegmentedControl<SchedType>
+          columns={2}
           options={[
             { value: 'daily', label: t('Каждый день') },
             { value: 'weekdays', label: t('По дням недели') },
+            { value: 'timesPerWeek', label: t('N раз в неделю') },
           ]}
           value={schedType}
           onChange={setSchedType}
@@ -204,6 +205,18 @@ function HabitForm({ item, onClose }: { item: Habit | null; onClose: () => void 
               </button>
             );
           })}
+        </div>
+      )}
+
+      {schedType === 'timesPerWeek' && (
+        <div role="group" aria-label={t('Сколько раз в неделю')}>
+          <span className={FIELD_CAPTION}>{t('Сколько раз в неделю')}</span>
+          <SegmentedControl
+            options={['1', '2', '3', '4', '5', '6'].map((n) => ({ value: n, label: n }))}
+            value={String(times)}
+            onChange={(n) => setTimes(Number(n))}
+          />
+          <p className="mt-2 px-1 text-xs text-lh-text-secondary">{t('Дни любые, с понедельника по воскресенье. Серия считается неделями.')}</p>
         </div>
       )}
 
