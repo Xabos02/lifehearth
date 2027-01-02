@@ -7,9 +7,9 @@ import { db } from '../../db/db';
 import { create, now, remove, restore, update } from '../../db/repo';
 import { ColorSwatches } from '../../components/ui/ColorSwatches';
 import { PRESET_COLORS } from '../../lib/colors';
-import { WEEKDAY_LABELS } from '../../lib/dates';
+import { todayKey, WEEKDAY_LABELS } from '../../lib/dates';
 import { parseDecimal } from '../../lib/decimal';
-import { isFrozenNow } from '../../lib/habits';
+import { isFrozenNow, isQuit, isQuitDate, QUIT_MIN } from '../../lib/habits';
 import { t } from '../../lib/i18n';
 import { decimal } from '../health/workoutText';
 import { freezeHabit, unfreezeHabit } from './habitRepo';
@@ -20,7 +20,7 @@ import { Haptic } from '../../components/ui/Haptic';
 import { useUnsaved } from '../../components/ui/unsaved';
 
 type SchedType = HabitSchedule['type'];
-type Mode = 'check' | 'count';
+type Mode = 'check' | 'count' | 'quit';
 
 interface Props {
   open: boolean;
@@ -48,10 +48,12 @@ function HabitForm({ item, onClose }: { item: Habit | null; onClose: () => void 
     item?.schedule.type === 'weekdays' ? item.schedule.weekdays : [1, 2, 3, 4, 5, 6, 7],
   );
   const [times, setTimes] = useState(item?.schedule.type === 'timesPerWeek' ? item.schedule.times : 3);
-  const [mode, setMode] = useState<Mode>(item?.target != null ? 'count' : 'check');
-  const [targetRaw, setTargetRaw] = useState(item?.target != null ? decimal(item.target, 3) : '');
+  const quit = item != null && isQuit(item);
+  const [mode, setMode] = useState<Mode>(quit ? 'quit' : item?.target != null ? 'count' : 'check');
+  const [quitSince, setQuitSince] = useState(item?.quitSince ?? todayKey());
+  const [targetRaw, setTargetRaw] = useState(item?.target != null && !quit ? decimal(item.target, 3) : '');
   const [unit, setUnit] = useState(item?.unit ?? '');
-  useUnsaved([name, emoji, color, schedType, weekdays, times, mode, targetRaw, unit]);
+  useUnsaved([name, emoji, color, schedType, weekdays, times, mode, quitSince, targetRaw, unit]);
 
   const toggleDay = (d: number) =>
     setWeekdays((w) =>
@@ -61,8 +63,9 @@ function HabitForm({ item, onClose }: { item: Habit | null; onClose: () => void 
   const targetNum = parseDecimal(targetRaw) || 0;
   const valid =
     Boolean(name.trim()) &&
-    (schedType !== 'weekdays' || weekdays.length > 0) &&
-    (mode === 'check' || targetNum > 0);
+    (mode === 'quit'
+      ? isQuitDate(quitSince) && quitSince <= todayKey()
+      : (schedType !== 'weekdays' || weekdays.length > 0) && (mode === 'check' || targetNum > 0));
 
   const savingRef = useRef(false);
   const handleSave = async () => {
@@ -76,9 +79,9 @@ function HabitForm({ item, onClose }: { item: Habit | null; onClose: () => void 
         name: name.trim(),
         emoji: emoji.trim() || '✅',
         color,
-        schedule,
-        target: mode === 'count' ? targetNum : null,
-        unit: mode === 'count' ? unit.trim() : '',
+        ...(mode === 'quit'
+          ? { schedule: { type: 'weekdays' as const, weekdays: [] }, target: 1, unit: '', quitSince }
+          : { schedule, target: mode === 'count' ? targetNum : null, unit: mode === 'count' ? unit.trim() : '' }),
       };
       if (item) {
         await update(db.habits, item.id, base);
@@ -139,16 +142,31 @@ function HabitForm({ item, onClose }: { item: Habit | null; onClose: () => void 
         />
       </Field>
 
-      <Field label={t('Как отмечать')}>
-        <SegmentedControl<Mode>
-          options={[
-            { value: 'check', label: t('Галочка') },
-            { value: 'count', label: t('Счётчик') },
-          ]}
-          value={mode}
-          onChange={setMode}
-        />
-      </Field>
+      {/* В «Бросаю» и обратно не переводим: пропуски стали бы днями без срыва, а
+          прежние отметки и цель пропали бы из вида. Кроме той, что уже была «бросаю»
+          и стала обычной в прежней версии. */}
+      {!quit && (
+        <Field label={t('Как отмечать')}>
+          <SegmentedControl<Mode>
+            options={[
+              { value: 'check', label: t('Галочка') },
+              { value: 'count', label: t('Счётчик') },
+              ...(!item || item.quitSince ? [{ value: 'quit' as const, label: t('Бросаю') }] : []),
+            ]}
+            value={mode}
+            onChange={setMode}
+          />
+        </Field>
+      )}
+
+      {mode === 'quit' && (
+        <div>
+          <Field label={t('С какого дня')}>
+            <Input type="date" value={quitSince} min={QUIT_MIN} max={todayKey()} onChange={(e: ChangeEvent<HTMLInputElement>) => setQuitSince(e.target.value)} />
+          </Field>
+          <p className="mt-2 px-1 text-xs text-lh-text-secondary">{t('Дни без срыва считаются сами. Был срыв — откройте привычку и отметьте его.')}</p>
+        </div>
+      )}
 
       {mode === 'count' && (
         <>
@@ -170,20 +188,22 @@ function HabitForm({ item, onClose }: { item: Habit | null; onClose: () => void 
         </>
       )}
 
-      <Field label={t('Как часто')}>
-        <SegmentedControl<SchedType>
-          columns={2}
-          options={[
-            { value: 'daily', label: t('Каждый день') },
-            { value: 'weekdays', label: t('По дням недели') },
-            { value: 'timesPerWeek', label: t('N раз в неделю') },
-          ]}
-          value={schedType}
-          onChange={setSchedType}
-        />
-      </Field>
+      {mode !== 'quit' && (
+        <Field label={t('Как часто')}>
+          <SegmentedControl<SchedType>
+            columns={2}
+            options={[
+              { value: 'daily', label: t('Каждый день') },
+              { value: 'weekdays', label: t('По дням недели') },
+              { value: 'timesPerWeek', label: t('N раз в неделю') },
+            ]}
+            value={schedType}
+            onChange={setSchedType}
+          />
+        </Field>
+      )}
 
-      {schedType === 'weekdays' && (
+      {mode !== 'quit' && schedType === 'weekdays' && (
         <div className="flex flex-wrap gap-2">
           {WEEKDAY_LABELS.map((label, i) => {
             const d = i + 1; // 1=Пн … 7=Вс
@@ -208,7 +228,7 @@ function HabitForm({ item, onClose }: { item: Habit | null; onClose: () => void 
         </div>
       )}
 
-      {schedType === 'timesPerWeek' && (
+      {mode !== 'quit' && schedType === 'timesPerWeek' && (
         <div role="group" aria-label={t('Сколько раз в неделю')}>
           <span className={FIELD_CAPTION}>{t('Сколько раз в неделю')}</span>
           <SegmentedControl
@@ -227,9 +247,12 @@ function HabitForm({ item, onClose }: { item: Habit | null; onClose: () => void 
 
       {item && (
         <div className="flex gap-2">
-          <Button variant="secondary" className="flex-1" onClick={() => void handleFreeze()}>
-            {frozen ? t('Разморозить') : t('Заморозить')}
-          </Button>
+          {/* Счётчик дней без срыва идёт по календарю, замораживать нечего. */}
+          {!quit && (
+            <Button variant="secondary" className="flex-1" onClick={() => void handleFreeze()}>
+              {frozen ? t('Разморозить') : t('Заморозить')}
+            </Button>
+          )}
           <Button variant="secondary" className="flex-1" onClick={() => void handleArchive()}>
             {item.archivedAt ? t('Вернуть из архива') : t('В архив')}
           </Button>

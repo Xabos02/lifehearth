@@ -11,10 +11,10 @@ import { db } from '../../db/db';
 import { alive } from '../../db/repo';
 import type { Habit } from '../../db/types';
 import { formatRu } from '../../lib/dates';
-import { habitStats, isFrozenNow, isLogDone, isPlannedOn, scheduleLabel, weekMarks } from '../../lib/habits';
+import { habitStats, isFrozenNow, isLogDone, isPlannedOn, isQuit, planLabel, quitView, weekMarks } from '../../lib/habits';
 import { t, tPlur } from '../../lib/i18n';
 import { decimal } from '../health/workoutText';
-import { toggleHabitDone } from './habitRepo';
+import { setSlip, toggleHabitDone } from './habitRepo';
 import { WEEKS, weekText, type Marks } from './dayCircle';
 import { HabitPage } from './HabitPage';
 import { HabitSheet } from './HabitSheet';
@@ -41,10 +41,8 @@ export function HabitsPage() {
   const habitsRaw = useLiveQuery(() => db.habits.toArray(), []);
   const logsRaw = useLiveQuery(() => db.habitLogs.toArray(), []);
   const loaded = useLoaded(habitsRaw, logsRaw);
-  // До прихода отметок дни показались бы пропусками.
-  const habits = loaded ? alive(habitsRaw ?? []) : [];
-
   // habitId → привычка с отметками: дата и значение, и отдельно сделанные дни.
+  // «Бросаю» — уже в виде для показа (quitView), правка берёт запись из базы.
   const byHabit = useMemo(() => {
     const m = new Map<string, { habit: Habit; marks: Marks; done: Set<string> }>();
     for (const habit of alive(habitsRaw ?? [])) m.set(habit.id, { habit, marks: new Map(), done: new Set() });
@@ -54,8 +52,14 @@ export function HabitsPage() {
       own.marks.set(l.date, l.value);
       if (isLogDone(own.habit, l.value)) own.done.add(l.date);
     }
+    for (const own of m.values()) {
+      if (isQuit(own.habit)) Object.assign(own, quitView(own.habit, own.marks, today));
+      else own.habit = { ...own.habit, quitSince: undefined };
+    }
     return m;
-  }, [habitsRaw, logsRaw]);
+  }, [habitsRaw, logsRaw, today]);
+  // До прихода отметок дни показались бы пропусками.
+  const habits = loaded ? [...byHabit.values()].map((own) => own.habit) : [];
 
   const activeHabits = habits.filter((h) => !h.archivedAt);
   const archivedHabits = habits.filter((h) => h.archivedAt);
@@ -72,14 +76,15 @@ export function HabitsPage() {
     setSheetOpen(true);
   };
   const openEdit = (h: Habit) => {
-    setEditing(h);
+    setEditing(habitsRaw!.find((raw) => raw.id === h.id)!);
     setSheetOpen(true);
   };
 
-  /** Галочка ставится и снимается сразу, счётчик спрашивает число за этот день. */
+  /** Галочка и срыв ставятся и снимаются сразу, счётчик спрашивает число за этот день. */
   const mark = (habit: Habit, date: string) => {
-    if (habit.target != null) setLog({ habit, date });
-    else void toggleHabitDone(habit.id, date, !byHabit.get(habit.id)!.marks.has(date));
+    if (habit.quitSince) void setSlip(habit.id, date, byHabit.get(habit.id)!.marks.get(date) !== 0);
+    else if (habit.target != null) setLog({ habit, date });
+    else void toggleHabitDone(habit.id, date, !byHabit.get(habit.id)!.done.has(date));
   };
 
   // Экран привычки — тот же раздел с ?id=: «Назад» и жест от края ведут в список.
@@ -196,16 +201,18 @@ function HabitMeta({ habit, marks, done, today }: { habit: Habit; marks: Marks; 
   // замороженный день недоступна.
   const frozen = habit.frozenRanges?.find((r) => r.to === undefined);
   if (frozen) return <p className={text}>{t('Заморожена с {date}', { date: formatRu(frozen.from) })}</p>;
-  const { current, best } = habitStats(habit, done, today);
+  const { current, best } = habitStats(habit, done, today, marks.get(today));
   const weekly = habit.schedule.type === 'timesPerWeek' ? habit.schedule.times : 0;
   const parts: ReactNode[] = [];
-  if (habit.archivedAt) parts.push(scheduleLabel(habit.schedule));
+  if (habit.archivedAt) parts.push(planLabel(habit));
   else if (weekly) parts.push(weekText(weekMarks(done, today, today).length, weekly));
   if (habit.target != null) {
     const goal = `${decimal(habit.target, 3)} ${habit.unit}`.trim();
     parts.push(!habit.archivedAt && isPlannedOn(habit.schedule, today) ? t('{a} из {b}', { a: decimal(marks.get(today) ?? 0, 3), b: goal }) : goal);
   }
-  if (current > 0) {
+  if (habit.quitSince && !habit.archivedAt) parts.push(t('{days} без срыва', { days: tPlur(current, ['день', 'дня', 'дней']) }));
+  // Архивную «бросаю» дальше не считают: остаётся рекорд.
+  else if (current > 0 && !habit.quitSince) {
     parts.push(
       <span className="whitespace-nowrap">
         <GFaFire size={ICON.inline} className="inline-block align-[-2px] text-lh-accent" /> {weekly ? tPlur(current, WEEKS) : current}

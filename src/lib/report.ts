@@ -5,11 +5,11 @@ import { formatKm, kindLabel } from '../features/health/workoutText';
 import { shownWorkouts } from '../features/health/workoutRepo';
 import { byType, sessionCount, totals } from '../features/health/workoutStats';
 import { formatMeasure, measureAverage, MEASURES, measureTitle, measureTrend, measureUnit, ownMeasures, type MeasureDef } from '../features/health/measures';
-import { formatDayRange, formatRu, todayKey } from './dates';
+import { formatDayRange, formatFullDate, formatRu, todayKey } from './dates';
 import { formatDuration } from './duration';
 import { averageOver, formatAvg, levelByDate, windowDates } from './energy';
 import { financeSummary, formatRub } from './finance';
-import { countDays, doneDates, scheduleLabel } from './habits';
+import { countDays, doneDates, isQuit, quitView, scheduleLabel } from './habits';
 import { goalProgress, goalProgressLabel } from './progress';
 import { goalSaved } from './savings';
 import { t, tPlur, tPlural } from './i18n';
@@ -109,7 +109,15 @@ export async function buildReport(): Promise<Report> {
   if (habits.length) {
     L.push(`## ${t('Привычки (за 30 дней)')}`);
     for (const h of habits) {
-      const done = doneDates(h, habitLogs.filter((l) => l.habitId === h.id));
+      const logs = habitLogs.filter((l) => l.habitId === h.id);
+      if (isQuit(h)) {
+        const { habit, marks, done } = quitView(h, new Map(logs.map((l) => [l.date, l.value])), today);
+        const { done: clean, planned } = countDays(habit, done, window, today, marks.get(today));
+        const count = planned > 0 && t('{done} из {n} {days} без срыва', { done: clean, n: planned, days: tPlural(planned, ['дня', 'дней', 'дней']) });
+        L.push(`- **${h.name}** — ${[t('бросаю с {date}', { date: formatFullDate(h.quitSince!) }), count].filter(Boolean).join(', ')}`);
+        continue;
+      }
+      const done = doneDates(h, logs);
       const days = countDays(h, done, window, today);
       const weekly = h.schedule.type === 'timesPerWeek';
       const frozen = h.frozenRanges?.find((r) => r.to === undefined);

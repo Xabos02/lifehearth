@@ -134,6 +134,11 @@ export function formatRu(key: string, fmt?: string): string {
   return format(fromKey(key), fmt ?? dayMonthFormat(), { locale: dateLocale() });
 }
 
+/** «11 июня 2026» / «June 11, 2026». */
+export function formatFullDate(key: string): string {
+  return formatRu(key, getLang() === 'ru' ? 'd MMMM yyyy' : 'MMMM d, yyyy');
+}
+
 /** Заголовок «Сегодня»: «Четверг, 12 июня» / «Thursday, June 12». */
 export function formatHeaderDate(d: Date = new Date()): string {
   const s = format(d, getLang() === 'ru' ? 'EEEE, d MMMM' : 'EEEE, MMMM d', { locale: dateLocale() });

@@ -6,6 +6,7 @@
 
 import 'fake-indexeddb/auto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { addDaysKey, todayKey } from '../dates';
 
 const { db } = await import('../../db/db');
 const { runTool, toolsSystemPrompt, noDataSystemPrompt, TOOL_DEFS } = await import('./tools');
@@ -235,5 +236,16 @@ describe('list_habits', () => {
     await db.habitLogs.bulkAdd([['2027-01-15', 30], ['2027-01-17', 30], ['2027-01-18', 30], ['2027-01-19', 5]].map(([date, value]) => ({ ...base, id: `l${date}`, habitId: 'gym', date, value })) as never[]);
     const { habits } = JSON.parse((await runTool('list_habits', '{}')).text) as { habits: { name: string; doneThisWeek?: number }[] };
     expect(Object.fromEntries(habits.map((h) => [h.name, h.doneThisWeek]))).toEqual({ 'Зал': 1, 'Бег': undefined });
+  });
+
+  it('«бросаю» — дни без срыва и рекорд, а не отметки', async () => {
+    const quitSince = addDaysKey(todayKey(), -10);
+    await db.habits.add({
+      ...base, id: 'q', name: 'Курение', emoji: '', color: '#fff', schedule: { type: 'weekdays', weekdays: [] },
+      target: 1, unit: '', goalId: null, archivedAt: null, sortOrder: 0, quitSince,
+    } as never);
+    await db.habitLogs.add({ ...base, id: 'l', habitId: 'q', date: addDaysKey(quitSince, 6), value: 0 } as never);
+    const { habits } = JSON.parse((await runTool('list_habits', '{}')).text);
+    expect(habits).toEqual([{ id: 'q', name: 'Курение', schedule: `бросает с ${quitSince}`, daysWithoutSlip: 3, best: 6 }]);
   });
 });

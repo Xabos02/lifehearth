@@ -145,6 +145,11 @@ export interface Habit extends BaseEntity {
    *  раздела «Привычки» заморозило все привычки разом (при включении раздела
    *  снимаются только эти, ручные остаются). */
   frozenRanges?: Array<{ from: string; to?: string; origin: 'manual' | 'section' }>;
+  /** «Бросаю» с этого дня, 'YYYY-MM-DD'. Привычка наоборот: отмечаются срывы
+   *  (HabitLog.value = 0), дни без срыва считаются сами. Вместе с ним всегда
+   *  пустые дни недели и target = 1: версия до 1.120.0 поля не знает, и так она
+   *  ни о чём не просит, а срыв не показывает зелёной галочкой. */
+  quitSince?: string;
 }
 
 export interface HabitLog extends BaseEntity {

@@ -10,6 +10,7 @@ export type Marks = Map<string, number | null>;
 
 const STATE_WORD: Record<DayState, () => string> = {
   done: () => t('Сделано'),
+  slip: () => t('Срыв'),
   part: () => t('Меньше цели'),
   open: () => t('Нет отметки'),
   miss: () => t('Нет отметки'),
@@ -26,7 +27,11 @@ export function dayLabel(habit: Habit, state: DayState, value: number, can: bool
       ? t('{a} из {b}', { a: decimal(value, 3), b: `${decimal(habit.target, 3)} ${habit.unit}`.trim() })
       : '';
   let word = STATE_WORD[state]();
-  if (can) word = habit.target != null ? t('Ввести значение') : state === 'done' ? t('Снять отметку') : t('Выполнить');
+  if (habit.quitSince) {
+    if (can) word = state === 'slip' ? t('Убрать срыв') : t('Отметить срыв');
+    else if (state === 'done') word = t('Без срыва');
+    else if (state === 'open') word = t('День ещё идёт');
+  } else if (can) word = habit.target != null ? t('Ввести значение') : state === 'done' ? t('Снять отметку') : t('Выполнить');
   return [amount, word].filter(Boolean).join(', ');
 }
 
@@ -62,7 +67,8 @@ export function bandClass(color: string): string {
 }
 
 /** Кружок дня: сделано — заливка цветом привычки, нет отметки — серое кольцо
- *  (сегодня у галочки — цветом привычки), меньше цели — часть кольца. */
+ *  (сегодня у галочки — цветом привычки), меньше цели — часть кольца. У
+ *  «бросаю» сегодня серое: цветное кольцо зовёт нажать, а нажатие — срыв. */
 export function dayCircle(habit: Habit, state: DayState): { className: string; style: CSSProperties } {
   const tone = toneVars(habit.color) as CSSProperties;
   const base = 'user-tone flex items-center justify-center rounded-full tabular-nums';
@@ -70,7 +76,7 @@ export function dayCircle(habit: Habit, state: DayState): { className: string; s
     const color = isLightColor(habit.color) ? ON_COLOR_DARK : '#fff';
     return { className: `${base} font-semibold`, style: { ...doneFill(habit.color), color } };
   }
-  if (state === 'open' && habit.target == null) return { className: `${base} border-2 font-semibold`, style: { ...tone, borderColor: 'var(--tone)' } };
-  if (state === 'miss' || state === 'part' || state === 'open') return { className: `${base} border border-lh-text-secondary`, style: tone };
+  if (state === 'open' && habit.target == null && !habit.quitSince) return { className: `${base} border-2 font-semibold`, style: { ...tone, borderColor: 'var(--tone)' } };
+  if (state === 'miss' || state === 'slip' || state === 'part' || state === 'open') return { className: `${base} border border-lh-text-secondary`, style: tone };
   return { className: base, style: tone };
 }

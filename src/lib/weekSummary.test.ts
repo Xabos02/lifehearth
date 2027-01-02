@@ -88,6 +88,25 @@ describe('числа недели', () => {
     expect((await facts(WEEK, MON)).habits).toEqual({ done: 3, planned: 7 });
   });
 
+  it('«3 раза в неделю»: пропуск — когда уже не успеть, сверх нормы не в счёт, заморозка — не пропуск; «бросаю» не считается', async () => {
+    const schedule = { type: 'timesPerWeek', times: 3 };
+    const mark = (habitId: string, ...dates: string[]) =>
+      db.habitLogs.bulkPut(dates.map((date) => ({ ...base(`${habitId}${date}`), habitId, date, value: null })) as never[]);
+    await db.habits.bulkPut([
+      habit('Зал', { schedule }),
+      habit('Курение', { schedule: { type: 'weekdays', weekdays: [] }, target: 1, quitSince: '2027-01-01' }),
+    ] as never[]);
+    await db.habitLogs.put({ ...base('срыв'), habitId: 'Курение', date: '2027-01-12', value: 0 } as never);
+    await mark('Зал', '2027-01-11', '2027-01-13');
+    expect((await facts(WEEK, SUN)).habits).toEqual({ done: 2, planned: 2 });
+    expect((await facts(WEEK, MON)).habits).toEqual({ done: 2, planned: 3 });
+    await mark('Зал', '2027-01-15', '2027-01-16');
+    expect((await facts(WEEK, MON)).habits).toEqual({ done: 3, planned: 3 });
+    await db.habits.update('Зал', { frozenRanges: [{ from: '2027-01-04', to: '2027-01-08', origin: 'manual' }] } as never);
+    await mark('Зал', '2027-01-04');
+    expect((await facts(PREV, MON)).habits).toEqual({ done: 1, planned: 1 });
+  });
+
   it('спорт: дни, а не записи, и цель той недели, а не нынешняя', async () => {
     await db.settings.update('app', { workoutWeeklyGoal: 5, workoutGoalHistory: [{ from: '', goal: 2 }, { from: WEEK, goal: 5 }] });
     await db.workouts.bulkPut([workout('а', WEEK), workout('б', WEEK), workout('в', '2027-01-13'), workout('г', PREV)] as never[]);

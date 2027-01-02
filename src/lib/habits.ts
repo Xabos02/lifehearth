@@ -1,5 +1,5 @@
 import type { Habit, HabitLog, HabitSchedule } from '../db/types';
-import { addDaysKey, isoWeekday, todayKey, toKey, WEEKDAY_LABELS, weekStartKey } from './dates';
+import { addDaysKey, formatFullDate, fromKey, isDateKey, isoWeekday, todayKey, toKey, WEEKDAY_LABELS, weekStartKey } from './dates';
 import { t, tPlur } from './i18n';
 
 // Логика привычек — чистые функции над множеством дат-отметок (ключи 'YYYY-MM-DD').
@@ -43,6 +43,36 @@ export function isActiveOn(habit: Habit, date: string): boolean {
   return habit.schedule.type !== 'timesPerWeek' && isPlannedOn(habit.schedule, date) && !isFrozenOn(habit, date);
 }
 
+/** Раньше «бросаю» не начинают: год, набранный не до конца («27», «202»), — это
+ *  счёт по дням за две тысячи лет, раздел виснет на десятки секунд. */
+export const QUIT_MIN = '1950-01-01';
+export const isQuitDate = (key: string) => isDateKey(key) && key >= QUIT_MIN;
+
+/** «Бросаю»: день начала и пустое расписание вместе. Дни выбрали в прежней
+ *  версии, где про «бросаю» не знают, — привычка обычная на всех телефонах. */
+export function isQuit(habit: Habit): boolean {
+  return isQuitDate(habit.quitSince ?? '') && habit.schedule.type === 'weekdays' && habit.schedule.weekdays.length === 0;
+}
+
+/** «Бросаю» глазами серии, недели и месяца: обычная ежедневная галочка, у
+ *  которой отмечены все прожитые дни без срыва. Сегодня ещё идёт, поэтому не
+ *  отмечено. В marks остаются и срывы — нулём. Заморозка не действует: счётчик
+ *  идёт по календарю. createdAt — день начала: от него считает habitSince. */
+export function quitView(habit: Habit, marks: Map<string, number | null>, today: string) {
+  const end = habit.archivedAt ? toKey(new Date(habit.archivedAt)) : today;
+  const days = new Map<string, number | null>();
+  const done = new Set<string>();
+  for (let d = habit.quitSince!; d <= end; d = addDaysKey(d, 1)) {
+    if (marks.get(d) === 0) days.set(d, 0);
+    else if (d < end) {
+      days.set(d, null);
+      done.add(d);
+    }
+  }
+  const createdAt = fromKey(habit.quitSince!).toISOString();
+  return { habit: { ...habit, createdAt, schedule: { type: 'daily' }, target: null, frozenRanges: undefined } as Habit, marks: days, done };
+}
+
 /** Семь дней недели (пн — вс), в которую входит день. */
 function weekOf(key: string): string[] {
   const monday = weekStartKey(key);
@@ -82,10 +112,16 @@ export function scheduleLabel(schedule: HabitSchedule): string {
   }
 }
 
+/** Подпись привычки целиком: «бросаю» — с какого дня, у остальных — расписание. */
+export function planLabel(habit: Habit): string {
+  return habit.quitSince ? t('Бросаю с {date}', { date: formatFullDate(habit.quitSince) }) : scheduleLabel(habit.schedule);
+}
+
 /** Выполнена ли привычка в день с этим значением лога. Для простой (target==null)
- *  сам факт живого лога = выполнено; для количественной нужно добрать до цели. */
+ *  сам факт живого лога = выполнено, кроме нуля — это срыв привычки, которая была
+ *  «бросаю»; для количественной нужно добрать до цели. */
 export function isLogDone(habit: Habit, value: number | null): boolean {
-  if (habit.target == null) return true;
+  if (habit.target == null) return value !== 0;
   return (value ?? 0) >= habit.target;
 }
 
@@ -145,12 +181,14 @@ export interface HabitStats {
  * Незапланированные и замороженные дни (isActiveOn=false) серию не рвут и не
  * наращивают — заморозка живёт по той же логике расписаний, что и обычный
  * непланируемый день. Сегодня без отметки серию НЕ обрывает (день ещё не
- * закончился), но и не засчитывается.
+ * закончился), но и не засчитывается — кроме срыва у «бросаю»: value — отметка
+ * за сегодня, ноль обрывает.
  */
 export function habitStats(
   habit: Habit,
   done: Set<string>,
   today: string = todayKey(),
+  value?: number | null,
 ): HabitStats {
   const plannedToday = isPlannedOn(habit.schedule, today);
   const doneToday = done.has(today);
@@ -178,7 +216,7 @@ export function habitStats(
       if (done.has(cursor)) {
         current++;
         streakStart = cursor;
-      } else if (cursor !== today) {
+      } else if (cursor !== today || (habit.quitSince && value === 0)) {
         // Пропущенный активный день в прошлом — серия оборвалась.
         break;
       }
@@ -243,18 +281,21 @@ export function habitSince(habit: Habit, done: Set<string>): string {
 }
 
 /** Можно ли отметить этот день. Раньше начала — нельзя: одно касание далёкого
- *  дня сдвинуло бы начало, и всё между ними стало бы пропусками. */
+ *  дня сдвинуло бы начало, и всё между ними стало бы пропусками. У «бросаю»
+ *  нажатие значит срыв, и сегодня его ставят только кнопкой: пустой кружок
+ *  сегодняшнего дня у остальных привычек просит отметки. */
 export function canMark(habit: Habit, key: string, since: string, today: string): boolean {
-  return !habit.archivedAt && key >= since && key <= today && isPlannedOn(habit.schedule, key) && !isFrozenOn(habit, key);
+  return !habit.archivedAt && key >= since && (key < today || (key === today && !habit.quitSince)) && isPlannedOn(habit.schedule, key) && !isFrozenOn(habit, key);
 }
 
 /** Сделано из запланированного: без заморозки, дней не по плану и дней до
  *  начала привычки. Сегодня входит, только когда отмечено: день не кончился.
+ *  Срыв «бросаю» сегодня — тоже отметка, value, как в habitStats.
  *
  *  У «N раз в неделю» считаются недели, вошедшие в days целиком: сделано — не
  *  больше нормы, пропуск — только то, чего до воскресенья уже не успеть. Неделя
  *  с заморозкой или началом привычки посередине пропусков не даёт. */
-export function countDays(habit: Habit, done: Set<string>, days: string[], today: string) {
+export function countDays(habit: Habit, done: Set<string>, days: string[], today: string, value?: number | null) {
   const since = habitSince(habit, done);
   if (habit.schedule.type === 'timesPerWeek') {
     const count = { planned: 0, done: 0 };
@@ -268,11 +309,11 @@ export function countDays(habit: Habit, done: Set<string>, days: string[], today
     }
     return count;
   }
-  const planned = days.filter((d) => d >= since && d <= today && isActiveOn(habit, d) && (d !== today || done.has(d)));
+  const planned = days.filter((d) => d >= since && d <= today && isActiveOn(habit, d) && (d !== today || done.has(d) || (habit.quitSince && value === 0)));
   return { planned: planned.length, done: planned.filter((d) => done.has(d)).length };
 }
 
-export type DayState = 'done' | 'part' | 'open' | 'miss' | 'off' | 'frozen' | 'before' | 'future';
+export type DayState = 'done' | 'slip' | 'part' | 'open' | 'miss' | 'off' | 'frozen' | 'before' | 'future';
 
 /** Как показать день. value — значение живой отметки, undefined — отметки нет.
  *  Отметка главнее плана: сделанное и потом замороженное остаётся сделанным.
@@ -286,6 +327,7 @@ export function dayState(
   due = true,
 ): DayState {
   if (key > today) return 'future';
+  if (habit.quitSince && value === 0) return 'slip';
   if (value !== undefined && isLogDone(habit, value)) return 'done';
   if (isFrozenOn(habit, key)) return 'frozen';
   if (!isPlannedOn(habit.schedule, key)) return 'off';
