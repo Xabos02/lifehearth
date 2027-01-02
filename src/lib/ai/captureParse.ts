@@ -48,7 +48,7 @@ export function deedsFrom(reply: string, text: string): string[] {
     .map((raw) => {
       const row = raw.trim();
       const marked = MARK.test(row) && !/^[☑✓✔✅]/.test(row); // «✅ Готово!» — не пункт
-      const line = row.replace(MARK, '').replace(/\*+|__|`|^#+\s/g, '').trim();
+      const line = row.replace(MARK, '').replace(/(\d)\*(?=\d)|\*+|__|`|^#+\s/g, (all, n?: string) => (n ? all : '')).trim();
       const name = line.replace(/[\s.;:,]+$/, '');
       // «Завтра:», «Без срока:» — заголовок, а не дело: двоеточие так и скажет «Захвату».
       const head = !marked && (line.endsWith(':') || onlyDue(name) !== null);
