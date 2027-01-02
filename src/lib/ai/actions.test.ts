@@ -119,6 +119,15 @@ describe('задачи', () => {
     expect(back.checklist.map((c) => c.text)).toEqual(['план', 'черновик']);
   });
 
+  it('update_task: срок на более позднюю неделю — дело числится переехавшим, отмена это снимает', async () => {
+    const { json } = await run('create_task', { title: 'Отчёт', due: '2026-11-04' });
+    const r = await run('update_task', { id: json.id, due: '2026-11-11' });
+    expect((await db.tasks.toArray())[0].movedWeeks).toEqual([{ from: '2026-11-02', to: '2026-11-02' }]);
+    await saved(r.actions!);
+    await settleAction('m1', 0, 'undo');
+    expect((await db.tasks.toArray())[0]).toMatchObject({ dueDate: '2026-11-04', movedWeeks: null });
+  });
+
   it('copy_tasks: проект целиком одним действием, со всеми полями и в том же порядке; отмена убирает копии, исходные на месте', async () => {
     const ts = new Date().toISOString();
     const base = {

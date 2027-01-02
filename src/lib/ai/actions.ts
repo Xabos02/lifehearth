@@ -39,6 +39,7 @@ import { builtinKind, workoutKind } from '../../features/health/workouts';
 import { decimal } from '../../features/health/workoutText';
 import { PRESET_COLORS } from '../colors';
 import { isDateKey, todayKey } from '../dates';
+import { withMove } from '../taskDates';
 import { formatRub } from '../finance';
 import { cancelReminder, scheduleReminder } from '../push';
 import { goalSaved } from '../savings';
@@ -263,6 +264,7 @@ async function updateTask(args: Record<string, unknown>): Promise<WriteResult> {
   }
   if (has(args, 'project')) changes.projectId = str(args.project) ? await projectArg(args.project, actions) : null;
 
+  Object.assign(changes, withMove(task, changes));
   const keys = Object.keys(changes) as (keyof Task)[];
   const changed = keys.filter((k) => JSON.stringify(changes[k]) !== JSON.stringify(task[k] ?? null));
   if (!changed.length) return { text: JSON.stringify({ ok: true, note: 'менять нечего' }), count: 0 };

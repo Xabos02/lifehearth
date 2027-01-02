@@ -11,8 +11,8 @@ import { db } from '../../db/db';
 import { create } from '../../db/repo';
 import { cancelReminder, scheduleReminder } from '../../lib/push';
 import type { Task } from '../../db/types';
-import { isSleeping, launchTasks, moveToToday, newSortOrder, newTaskSortOrder, skipTask, tasksOf, toggleTask } from './taskActions';
-import { addDaysKey, todayKey } from '../../lib/dates';
+import { isSleeping, launchTasks, moveToDay, newSortOrder, newTaskSortOrder, skipTask, tasksOf, toggleTask } from './taskActions';
+import { addDaysKey, todayKey, weekStartKey } from '../../lib/dates';
 
 const { reminderFireAt } = await vi.importActual<typeof import('../../lib/push')>('../../lib/push');
 
@@ -347,8 +347,9 @@ describe('newTaskSortOrder: список как на экране', () => {
 
 // «Перенести всё на сегодня» у просроченных: повторяющиеся по расписанию не
 // трогаем, «Вернуть» ставит всё как было — и сроки, и напоминания.
-describe('moveToToday: просроченные — на сегодня и обратно', () => {
-  const today = todayKey();
+describe('moveToDay: просроченные — на сегодня и обратно', () => {
+  // Среда: «пять дней назад» — всегда прошлая неделя, в какой бы день ни гоняли тесты.
+  const today = '2026-12-16';
   const old = addDaysKey(today, -5);
   const row = (id: string, extra: Partial<Task> = {}) => ({
     id, title: id, notes: '', projectId: null, goalId: null, priority: 0, dueDate: old, dueTime: null,
@@ -367,16 +368,19 @@ describe('moveToToday: просроченные — на сегодня и об�
   const reminded = () => vi.mocked(scheduleReminder).mock.calls.map(([t]) => `${t.id} ${t.dueDate} ${t.dueTime}`);
 
   beforeEach(async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date(`${today}T12:00:00`));
     await db.tasks.clear();
     await db.tasks.bulkPut(tasks);
     vi.mocked(scheduleReminder).mockClear();
   });
+  afterEach(() => vi.useRealTimers());
 
   it('разовые и «Вручную» — на сегодня, у повторяющейся срок и счётчик прежние', async () => {
-    await moveToToday(tasks);
+    await moveToDay(tasks);
     const now = await stored();
     // Час остаётся, пропуском перенос не считается.
-    expect(now.get('once')).toEqual({ ...tasks[0], dueDate: today, startDate: null });
+    expect(now.get('once')).toEqual({ ...tasks[0], dueDate: today, startDate: null, movedWeeks: [{ from: '2026-12-07', to: '2026-12-07' }] });
     expect(now.get('period')).toMatchObject({ dueDate: today, startDate: null });
     expect(now.get('manual')).toMatchObject({ dueDate: today });
     expect(await db.tasks.get('daily')).toEqual(daily);
@@ -386,7 +390,7 @@ describe('moveToToday: просроченные — на сегодня и об�
 
   it('«Вернуть» ставит прежние сроки, начало периода и напоминания', async () => {
     const before = await stored();
-    const undo = await moveToToday(tasks);
+    const undo = await moveToDay(tasks);
     await vi.waitFor(() => expect(reminded()).toHaveLength(1));
     await undo();
     expect(await stored()).toEqual(before);
@@ -394,7 +398,7 @@ describe('moveToToday: просроченные — на сегодня и об�
   });
 
   it('«Вернуть» не трогает дело, которому после переноса дали другой срок', async () => {
-    const undo = await moveToToday(tasks);
+    const undo = await moveToDay(tasks);
     const friday = addDaysKey(today, 3);
     await db.tasks.update('once', { dueDate: friday });
     await undo();
@@ -402,12 +406,27 @@ describe('moveToToday: просроченные — на сегодня и об�
     expect((await db.tasks.get('manual'))!.dueDate).toBe(old);
   });
 
+  it('переносит и на заданный день, помнит неделю, с которой дело уехало; «Вернуть» возвращает и её', async () => {
+    const week = weekStartKey(old);
+    const monday = addDaysKey(weekStartKey(today), 7);
+    const before = [{ from: '2026-01-05', to: '2026-01-05' }];
+    await db.tasks.update('manual', { movedWeeks: before });
+    const undo = await moveToDay((await db.tasks.toArray()), monday);
+    const mark = { from: week, to: weekStartKey(today) };
+    expect(await db.tasks.get('once')).toMatchObject({ dueDate: monday, movedWeeks: [mark] });
+    expect(await db.tasks.get('manual')).toMatchObject({ dueDate: monday, movedWeeks: [...before, mark] });
+    expect((await db.tasks.get('daily'))!.movedWeeks).toBeUndefined();
+    await undo();
+    expect(await db.tasks.get('once')).not.toHaveProperty('movedWeeks');
+    expect(await db.tasks.get('manual')).toMatchObject({ dueDate: old, movedWeeks: before });
+  });
+
   // Сервер отвечает медленно: первая постановка ещё в пути, когда нажали «Вернуть».
   async function undoOnSlowNet(meanwhile: Partial<Task>) {
     let done = () => {};
     const slow = new Promise<void>((r) => (done = r));
     vi.mocked(scheduleReminder).mockImplementationOnce(async () => (await slow) as never);
-    const undo = await moveToToday(tasks);
+    const undo = await moveToDay(tasks);
     await vi.waitFor(() => expect(reminded()).toEqual([`once ${today} 10:00`]));
     await undo();
     expect(reminded()).toHaveLength(1);
@@ -431,5 +450,21 @@ describe('moveToToday: просроченные — на сегодня и об�
     await undoOnSlowNet({ completedAt: '2026-10-20T10:00:00.000Z' });
     await vi.waitFor(() => expect(cancelReminder).toHaveBeenCalledWith('once'));
     expect(reminded()).toHaveLength(1);
+  });
+});
+
+describe('«Итог недели» узнаёт, с какой недели дело уехало', () => {
+  it('«Пропустить» у разового и у повторяющегося', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2027-01-13T12:00:00'));
+    await db.tasks.clear();
+    const row = { notes: '', projectId: null, goalId: null, priority: 0, dueTime: null, duration: null, remindBefore: null, completedAt: null, checklist: [], tags: [], sortOrder: 0 } as const;
+    const once = await create(db.tasks, { ...row, checklist: [], tags: [], title: 'разовое', dueDate: '2027-01-05', recurrence: null });
+    const weekly = await create(db.tasks, { ...row, checklist: [], tags: [], title: 'по вторникам', dueDate: '2027-01-12', recurrence: { type: 'weekly', interval: 1, weekdays: [2] } });
+    await skipTask(once);
+    await skipTask(weekly);
+    expect(await db.tasks.get(once.id)).toMatchObject({ dueDate: '2027-01-13', movedWeeks: [{ from: '2027-01-04', to: '2027-01-04' }] });
+    expect(await db.tasks.get(weekly.id)).toMatchObject({ dueDate: '2027-01-19', movedWeeks: [{ from: '2027-01-11', to: '2027-01-11' }] });
+    vi.useRealTimers();
   });
 });

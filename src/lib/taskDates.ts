@@ -3,7 +3,7 @@
 
 import { differenceInCalendarDays } from 'date-fns';
 import type { Task } from '../db/types';
-import { addDaysKey, formatDayRange, formatDueDate, formatRangeToWord, formatRu, fromKey, todayKey } from './dates';
+import { addDaysKey, formatDayRange, formatDueDate, formatRangeToWord, formatRu, fromKey, todayKey, weekStartKey } from './dates';
 
 /** Актуальна ли задача в этот день: точечный срок — ровно в свой день,
  *  период — каждый день окна включительно. Этим предикатом живут «Сегодня»
@@ -49,6 +49,22 @@ export function nextWindowStart(
 export function toTomorrow(t: Pick<Task, 'startDate'>): { dueDate: string; startDate: string | null } {
   const dueDate = addDaysKey(todayKey(), 1);
   return { dueDate, startDate: t.startDate && t.startDate > dueDate ? dueDate : (t.startDate ?? null) };
+}
+
+/** Правка срока вместе с памятью о неделях, с которых дело уехало (Task.movedWeeks).
+ *  Уехало — срок ушёл на более позднюю неделю. Просроченное записывается за
+ *  всеми неделями, где оно стояло незакрытым: от своей до последней перед новой. */
+export function withMove<C extends { dueDate?: string | null }>(
+  task: Pick<Task, 'dueDate' | 'completedAt' | 'frozenAt' | 'movedWeeks'>,
+  changes: C,
+): C & Pick<Task, 'movedWeeks'> {
+  if (!changes.dueDate || !task.dueDate || task.completedAt || task.frozenAt) return changes;
+  const from = weekStartKey(task.dueDate);
+  const last = addDaysKey(weekStartKey(changes.dueDate), -7);
+  if (last < from) return changes;
+  const now = weekStartKey(todayKey());
+  const stood = last < now ? last : now;
+  return { ...changes, movedWeeks: [...(task.movedWeeks ?? []), { from, to: stood > from ? stood : from }] };
 }
 
 /** Прибавляет минуты к 'HH:mm', сворачивая в пределах суток — для конца интервала. */
