@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { ReminderCard } from '../features/tasks/ReminderCard';
+import { hasUnsaved } from './ui/unsaved';
 
 const remindIn = (search: string) => new URLSearchParams(search).get('remind');
 
@@ -43,6 +44,8 @@ export function SwNavBridge() {
             break;
           }
         }
+        // Напоминание о привычках приходит каждый день: начатую форму оно не закрывает.
+        if (path === '/more/habits' && hasUnsaved()) return;
         navigate(path);
       } catch {
         /* битый url — игнорируем */

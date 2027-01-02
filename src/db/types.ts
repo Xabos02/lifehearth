@@ -151,6 +151,9 @@ export interface Habit extends BaseEntity {
    *  ни о чём не просит, а срыв не показывает зелёной галочкой. Проверять через
    *  isQuit: в прежней версии ей могли выбрать дни, и тогда она обычная. */
   quitSince?: string;
+  /** Во сколько напомнить, если ещё не отмечена, 'ЧЧ:ММ'. Звонит только
+   *  устройство, где это включили (habitReminders.ts); поля нет — не напоминать. */
+  remindAt?: string | null;
 }
 
 export interface HabitLog extends BaseEntity {
