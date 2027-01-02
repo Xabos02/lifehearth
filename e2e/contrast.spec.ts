@@ -16,7 +16,7 @@ import type { Locator, Page } from '@playwright/test';
 //    находится фон карточки под ней.
 // Отсюда самопроверка ниже: белое на чёрном обязано дать 21.
 
-const SCREENS = ['/', '/tasks', '/notes', '/calendar', '/goals', '/stats', '/home',
+const SCREENS = ['/', '/tasks', '/notes', '/calendar', '/goals', '/stats', '/stats/week', '/home',
   '/more/finance', '/more/focus', '/more/habits', '/more/learning', '/more/energy',
   '/more/places', '/more/family', '/more/cycle', '/more/settings',
   '/more/health', '/more/ai'];

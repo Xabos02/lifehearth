@@ -8,7 +8,7 @@ import type { Locator } from '@playwright/test';
 // радиусов. Если не проверять машинно, следующая правка вернёт всё обратно
 // ровно тем же путём.
 
-const SCREENS = ['/', '/tasks', '/notes', '/calendar', '/goals', '/stats', '/home',
+const SCREENS = ['/', '/tasks', '/notes', '/calendar', '/goals', '/stats', '/stats/week', '/home',
   '/more/finance', '/more/focus', '/more/habits', '/more/learning', '/more/energy',
   '/more/places', '/more/family', '/more/cycle', '/more/settings',
   '/more/health'];

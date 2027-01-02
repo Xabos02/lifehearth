@@ -31,6 +31,7 @@ const SCREENS = [
   ['/tasks', 'Задачи'],
   ['/notes', 'Заметки'],
   ['/stats', 'Статистика'],
+  ['/stats/week', 'Итог недели'],
   ['/more/finance', 'Финансы'],
   ['/more/habits', 'Привычки'],
   ['/more/energy', 'Энергия'],

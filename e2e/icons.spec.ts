@@ -13,7 +13,7 @@ import { openApp, test } from './fixtures';
  *  отрисовала бы голый каркас — тест прошёл бы, ничего не измерив. Поэтому
  *  openRoute ниже требует заголовок экрана. */
 const ROUTES = [
-  '/', '/tasks', '/home', '/notes', '/goals', '/stats', '/calendar', '/search',
+  '/', '/tasks', '/home', '/notes', '/goals', '/stats', '/stats/week', '/calendar', '/search',
   '/more/finance', '/more/habits', '/more/learning', '/more/energy', '/more/health', '/more/places',
   '/more/focus', '/more/family', '/more/cycle', '/more/trash',
   // Настроек тут сначала не было — и мимо замера прошла иконка, сжатая флексом
