@@ -86,6 +86,15 @@ describe('тяжёлая заметка: фото переезжают в кус
     expect((await db.notes.get('n1'))!.content).toContain(img(bad) + img(icon));
   });
 
+  it('снимок со страницы с процентами в записи остаётся в тексте: прежняя версия его кусок не откроет', async () => {
+    const [head, body] = shot('сайт', 150_001).split(',');
+    const site = `${head},${encodeURIComponent(body)}`;
+    expect(site).toContain('%3D');
+    await put(`Дача${img(site)}${ten.map(img).join('')}`);
+    expect((await lighten())!.photos.map((p) => p.full)).toEqual(ten);
+    expect((await db.notes.get('n1'))!.content).toContain(img(site));
+  });
+
   it('подпись с «>» не сбивает разбор, а уже переведённое второй раз не переезжает', async () => {
     await put(TEN.replace('alt=""', 'alt="а > б"'));
     const first = (await lighten())!;

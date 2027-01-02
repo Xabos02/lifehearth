@@ -25,6 +25,7 @@ import type { SearchDoc } from '../../lib/searchText';
 import { Highlight } from './Highlight';
 import { SimilarHeading } from './SimilarHeading';
 import { t } from '../../lib/i18n';
+import { splitNoteLink } from '../../lib/noteLink';
 import { formatRu, toKey } from '../../lib/dates';
 import { ICON } from '../../components/ui/icons';
 
@@ -167,14 +168,15 @@ export function SearchPage() {
 
     const row = (hit: Hit, text: string) => ({ hit, doc: searchDoc(text) });
 
-    const taskRows = alive(tasks ?? []).map((task) =>
-      row(
+    const taskRows = alive(tasks ?? []).map((task) => {
+      const { text } = splitNoteLink(task.notes ?? '');
+      return row(
         {
           id: task.id,
           to: '/tasks',
           title: task.title,
           done: Boolean(task.completedAt),
-          context: task.notes ?? '',
+          context: text,
           when: () =>
             task.completedAt
               ? t('Выполнено {date}', { date: formatRu(toKey(new Date(task.completedAt))) })
@@ -182,9 +184,9 @@ export function SearchPage() {
                 ? t('до {date}', { date: formatRu(task.dueDate) })
                 : '',
         },
-        `${task.title}\n${task.notes}`,
-      ),
-    );
+        `${task.title}\n${text}`,
+      );
+    });
 
     const noteRows = alive(notes ?? []).map((note) => {
       const text = htmlToText(note.content);

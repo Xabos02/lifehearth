@@ -70,6 +70,20 @@ describe('list_tasks', () => {
     expect(r.tasks.map((t) => t.title)).toEqual(['Купить хлеб']);
   });
 
+  it('ссылка «Из заметки» модели не уходит: ни название заметки, ни номер записи', async () => {
+    const link = 'Из заметки «Смета» https://app.example/notes/0f9d8c7b-1111-4222-8333-444455556666';
+    await db.tasks.bulkAdd([
+      task('a', 'Плитка', { notes: `Взять рулетку\n\n${link}` }),
+      task('b', 'Клей', { notes: link }),
+      // Длинный текст обрезается, и раньше хвостом оставался кусок адреса.
+      task('c', 'Краска', { notes: `${'х'.repeat(110)}\n\n${link}` }),
+    ] as never[]);
+    const r = await runTool('list_tasks', '{}');
+    expect(r.text).not.toMatch(/Из заметки|Смета|http|0f9d8c7b/);
+    const { tasks } = JSON.parse(r.text) as { tasks: { title: string; notes?: string }[] };
+    expect(Object.fromEntries(tasks.map((t) => [t.title, t.notes]))).toEqual({ Плитка: 'Взять рулетку', Клей: undefined, Краска: 'х'.repeat(110) });
+  });
+
   it('проект подписывается именем, приоритет — словом', async () => {
     await db.projects.add({ ...base, id: 'p1', name: 'Работа', color: '#fff', emoji: '', sortOrder: 1, archivedAt: null } as never);
     await db.tasks.add(task('a', 'Отчёт', { projectId: 'p1', priority: 3 }) as never);

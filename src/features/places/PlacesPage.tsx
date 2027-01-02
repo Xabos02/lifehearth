@@ -11,13 +11,16 @@ import { db } from '../../db/db';
 import { alive } from '../../db/repo';
 import type { PlaceItem, PlaceKind, PlaceStatus } from '../../db/types';
 import { PlaceSheet } from './PlaceSheet';
+import { useToast } from '../../components/ui/toastContext';
 import { t } from '../../lib/i18n';
 import { ICON } from '../../components/ui/icons';
 import { APPLE_MAPS_URL } from '../../lib/consent';
+import { dropOwnLinks, photoFiles, shareOut } from '../../lib/share';
 import { findMatches, matchRanges, searchDoc, searchQuery, snippet } from '../../lib/searchText';
 import { Highlight } from '../search/Highlight';
 import { SimilarHeading } from '../search/SimilarHeading';
 import {
+  GFaArrowUpFromBracket,
   GFaArrowUpRightFromSquare,
   GFaBox,
   GFaLightbulb,
@@ -61,17 +64,30 @@ function openMaps(location: string) {
   window.open(`${APPLE_MAPS_URL}?q=${encodeURIComponent(location)}`, '_blank', 'noopener,noreferrer');
 }
 
+/** Сайт без протокола набирают руками — так он открывается и отправляется. */
+const linkUrl = (link: string) => (/^[a-z][a-z0-9+.-]*:/i.test(link) ? link : `https://${link}`);
+
+/** Что уходит по «Поделиться»: само место. От кого оно, метки и «Хочу / Был» —
+ *  записи для себя, их не отправляем. */
+const placeText = (item: PlaceItem) =>
+  [item.title, item.description, item.location, item.link && linkUrl(item.link)]
+    .map((part) => dropOwnLinks(part ?? '').trim())
+    .filter(Boolean)
+    .join('\n');
+
 type KindFilter = 'all' | PlaceKind;
 
-/** Кнопка-действие в карточке: «На карте», «Открыть ссылку». 44px по высоте —
+/** Кнопка-действие в карточке: «На карте», «Открыть ссылку», «Поделиться». 44px по высоте —
  *  палец, а не курсор; клик не всплывает к карточке, иначе открывался бы шит. */
 const ACTION =
   'inline-flex h-11 items-center gap-1.5 rounded-[10px] bg-lh-surface-2 px-3 text-xs font-medium text-lh-accent active:opacity-70';
 
 function PlaceActions({ item }: { item: PlaceItem }) {
-  if (!item.location && !item.link) return null;
+  const toast = useToast();
+  // Рядом с двумя кнопками слово не помещается в строку — остаётся значок. Три в ряд — от 375px.
+  const both = Boolean(item.location && item.link);
   return (
-    <div className="flex flex-wrap gap-2">
+    <div className="flex flex-wrap gap-1.5">
       {item.location && (
         <button
           type="button"
@@ -87,7 +103,7 @@ function PlaceActions({ item }: { item: PlaceItem }) {
       )}
       {item.link && (
         <a
-          href={/^[a-z][a-z0-9+.-]*:/i.test(item.link) ? item.link : `https://${item.link}`}
+          href={linkUrl(item.link)}
           target="_blank"
           rel="noopener noreferrer"
           onClick={(e) => e.stopPropagation()}
@@ -97,6 +113,18 @@ function PlaceActions({ item }: { item: PlaceItem }) {
           {t('Открыть ссылку')}
         </a>
       )}
+      <button
+        type="button"
+        aria-label={t('Поделиться')}
+        onClick={(e) => {
+          e.stopPropagation();
+          void shareOut(placeText(item), photoFiles(item.photo ? [item.photo] : [])).then((said) => said && toast(said));
+        }}
+        className={both ? `${ACTION} w-11 justify-center` : ACTION}
+      >
+        <GFaArrowUpFromBracket size={ICON.inline} className="shrink-0" />
+        {!both && t('Поделиться')}
+      </button>
     </div>
   );
 }
@@ -164,12 +192,10 @@ function PlaceCard({ item, q, onOpen }: { item: PlaceItem; q: string; onOpen: ()
             {location && <p className={`mt-1 text-xs text-lh-text-secondary ${oneLine}`}>{location}</p>}
           </div>
           <Tags tags={item.tags} q={q} />
-          {(from || item.location || item.link) && (
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="min-w-0 text-xs text-lh-text-secondary">{from}</span>
-              <PlaceActions item={item} />
-            </div>
-          )}
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="min-w-0 text-xs text-lh-text-secondary">{from}</span>
+            <PlaceActions item={item} />
+          </div>
         </div>
       </article>
     );

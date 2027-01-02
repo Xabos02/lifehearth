@@ -58,8 +58,9 @@ export async function lightenHtml(noteId: string, html: string): Promise<{ conte
   for (const [tag] of html.matchAll(IMG)) {
     const full = SRC.exec(tag)?.[1];
     if (!full || photoLinks(tag).size || photos.has(full)) continue;
-    // Не открыть или мельче превью — остаётся в тексте как есть.
-    const preview = await compressImage(dataUrlToBlob(full) as File, PREVIEW_PX).catch(() => full);
+    // Не открыть или мельче превью — остаётся в тексте как есть. Не открыть и снимок со
+    // страницы, записанный с процентами («…%3D»): он не должен держать остальные.
+    const preview = await (async () => compressImage(dataUrlToBlob(full) as File, PREVIEW_PX))().catch(() => full);
     if (preview.length >= full.length) continue;
     photos.set(full, { id: `p-${(await sha256hex(`${noteId}\n${full}`)).slice(0, 40)}`, full, preview });
   }

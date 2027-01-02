@@ -2893,4 +2893,23 @@ export const EN: Record<string, string> = {
   'Напомню, только если ещё не отмечено.': "I'll remind you only if it isn't marked yet.",
   'Осталось: {list}': 'Left: {list}',
   'Привычки за вчера': "Yesterday's habits",
+
+  // «Поделиться» у заметки и места, строка заметки — делом (lichnoe-10)
+  'Текст и {photos}': 'Text and {photos}',
+  'Только текст': 'Text only',
+  'без фото': 'no photos',
+  'без файлов': 'no files',
+  'ещё не загрузилось фото: {n}': 'photos still downloading: {n}',
+  'Фото не ушли: это устройство отправляет только текст': "Photos weren't sent: this device shares text only",
+  'Это устройство не умеет отправлять фото': "This device can't share photos",
+  'Фото ещё не загрузились на это устройство. Попробуйте позже': "The photos haven't downloaded to this device yet. Try later",
+  'Не ушло фото: {n}. Они ещё не загрузились на это устройство': "Photos not sent: {n}. They haven't downloaded to this device yet",
+  'Скопирован только текст, без фото': 'Only the text was copied, without photos',
+  'Сделать задачей': 'Turn into a task',
+  'Задача добавлена': 'Task added',
+  'Не удалось создать задачу. Попробуйте ещё раз': "Couldn't create the task. Try again",
+  'Из заметки': 'From note',
+  'удалена': 'deleted',
+  'не найдена': 'not found',
+  'Убрать ссылку на заметку': 'Remove the link to the note',
 };

@@ -45,6 +45,7 @@ import {
   caretAtLineStart,
   caretLineHasText,
   caretOffset,
+  holdRange,
   normalizeEditor,
   rangeAtOffset,
   setCaretAtOffset,
@@ -80,6 +81,8 @@ import { fitsServer } from '../../lib/sync';
 import { getSyncConfig } from '../../lib/syncState';
 import { saveBeforeReload } from '../../lib/updateReload';
 import { noteSearch } from './noteSearch';
+import { NoteOutRows } from './NoteOutRows';
+import { readOut, type NoteOut } from './noteText';
 
 const AUTOSAVE_MS = 600;
 const NO_FILES = { cards: [] as NoteAttachment[], photos: new Map<string, string>() };
@@ -276,7 +279,9 @@ export function NoteEditorPage() {
   const [formatOpen, setFormatOpen] = useState(false);
   // Меню «⋯» шапки: диктовка и удаление (облик Abacus, макет 05, решение Влада
   // 20.11.2026 — корзина и микрофон ушли из шапки сюда).
-  const [menuOpen, setMenuOpen] = useState(false);
+  // Открытое меню держит снимок заметки: «Поделиться» и «Сделать задачей» по
+  // нажатию уже ничего не читают и не ждут.
+  const [menu, setMenu] = useState<NoteOut | null>(null);
   const [history] = useState(() => new NoteHistory());
 
   // Заголовок, приехавший блоком. Заголовок заметки — её первая строка
@@ -1017,6 +1022,8 @@ export function NoteEditorPage() {
   // же автосейв, что и обычный набор (touch → flush). Курсора не было —
   // своей строкой в конец. Фокус не забираем: он поднял бы клавиатуру.
   const blurCaretRef = useRef<Range | null>(null);
+  // Для «Сделать задачей» — выделение целиком, а не одно место.
+  const blurSelectionRef = useRef<Range | null>(null);
   const insertVoice = useCallback(
     (text: string) => {
       const el = editorRef.current;
@@ -1055,13 +1062,22 @@ export function NoteEditorPage() {
   const voice = useSpeechInput({ onResult: insertVoice });
   const canDictate = voice.supported || isIOS();
   const dictate = () => {
-    setMenuOpen(false);
+    setMenu(null);
     if (!voice.supported) {
       toast(t('Для диктовки нажмите 🎤 на клавиатуре iPhone (рядом с пробелом) и говорите — текст появится в поле.'));
       return;
     }
     if (hasConsent()) voice.start();
     else void askConsent('voice').then((ok) => ok && voice.start());
+  };
+
+  const openMenu = () => {
+    const el = editorRef.current;
+    if (!el) return;
+    // iPhone по тапу на «⋯» фокус не снимает — выделение ещё в тексте.
+    const sel = document.getSelection();
+    const live = document.activeElement === el && sel?.rangeCount;
+    setMenu(readOut(el, live ? sel.getRangeAt(0) : blurSelectionRef.current));
   };
 
   /** Выполнить блочную операцию, сохранив позицию каретки.
@@ -1218,7 +1234,7 @@ export function NoteEditorPage() {
               className="animate-pulse bg-danger/20 light:animate-none light:bg-lh-surface-2 light:inset-ring-2 light:inset-ring-danger"
             />
           ) : (
-            <IconButton icon={GFaEllipsis} size={ICON.base} label={t('Ещё')} onClick={() => setMenuOpen(true)} tone="muted" />
+            <IconButton icon={GFaEllipsis} size={ICON.base} label={t('Ещё')} onClick={openMenu} tone="muted" />
           )}
           <button
             onClick={() => void handleDone()}
@@ -1382,11 +1398,14 @@ export function NoteEditorPage() {
           const at = el && caretOffset(el);
           // Диктовке (пункт «⋯», фокус уже не здесь) — место, где был курсор.
           blurCaretRef.current = at === null ? null : document.getSelection()!.getRangeAt(0).cloneRange();
+          const held = el && blurCaretRef.current && holdRange(el, blurCaretRef.current.cloneRange());
+          blurSelectionRef.current = blurCaretRef.current;
           if (el && linkifyIn(el)) {
             editsRef.current += 1;
             dirtyRef.current = true;
             // Обёрнутый в ссылку узел заменён — место снимаем заново.
             if (at !== null) blurCaretRef.current = rangeAtOffset(el, at);
+            if (held) blurSelectionRef.current = held();
           }
           void flush();
         }}
@@ -1612,7 +1631,7 @@ export function NoteEditorPage() {
         </span>
       </div>
 
-      <Sheet open={menuOpen} onClose={() => setMenuOpen(false)} label={t('Меню')}>
+      <Sheet open={menu !== null} onClose={() => setMenu(null)} label={t('Меню')}>
         <div className="card divide-y divide-lh-border">
           {canDictate && (
             <button
@@ -1624,12 +1643,21 @@ export function NoteEditorPage() {
               <span className="min-w-0 flex-1 font-medium">{t('Диктовать')}</span>
             </button>
           )}
+          {menu && (
+            <NoteOutRows
+              out={menu}
+              photos={files.photos}
+              cards={attachments.length}
+              saveNote={ensureNote}
+              onClose={() => setMenu(null)}
+            />
+          )}
           {/* В полосе восьмой кнопке места нет: семь по 44 — уже все 320px. */}
           {history.canRedo && (
             <button
               type="button"
               onClick={() => {
-                setMenuOpen(false);
+                setMenu(null);
                 travel(false);
               }}
               className="flex w-full items-center gap-3 px-4 py-3 text-left active:opacity-80"
@@ -1643,7 +1671,7 @@ export function NoteEditorPage() {
           <button
             type="button"
             onClick={() => {
-              setMenuOpen(false);
+              setMenu(null);
               void handleDelete();
             }}
             className="flex w-full items-center gap-3 px-4 py-3 text-left text-danger active:opacity-80"

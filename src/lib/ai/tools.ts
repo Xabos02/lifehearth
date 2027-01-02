@@ -19,6 +19,7 @@ import { monthlyAmount, roundRub } from '../finance';
 import { doneDates, habitStats, isQuit, quitView, weekMarks } from '../habits';
 import { goalProgress, goalProgressLabel } from '../progress';
 import { goalSaved } from '../savings';
+import { splitNoteLink } from '../noteLink';
 import { searchQuery, searchText } from '../searchText';
 import { SECTIONS } from '../sections';
 import type { AiAction, Habit, LearningItem, Task, WorkoutTemplateItem } from '../../db/types';
@@ -281,7 +282,8 @@ async function runListTasks(args: Record<string, unknown>): Promise<ToolResult> 
       : undefined,
     frozen: t.frozenAt ? true : undefined,
     completedAt: t.completedAt ? toKey(new Date(t.completedAt)) : undefined,
-    notes: t.notes.trim() ? t.notes.slice(0, SNIPPET_CHARS) : undefined,
+    // Ссылка «Из заметки» — внутренняя: название и номер записи модели не нужны.
+    notes: splitNoteLink(t.notes).text.trim().slice(0, SNIPPET_CHARS) || undefined,
   }));
   return {
     text: JSON.stringify({ today: todayKey(), tasks: out, ...(truncated ? { truncated: true } : {}) }),

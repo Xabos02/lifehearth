@@ -41,6 +41,7 @@ import { PRESET_COLORS } from '../colors';
 import { isDateKey, todayKey } from '../dates';
 import { withMove } from '../taskDates';
 import { formatRub } from '../finance';
+import { splitNoteLink, withNoteLink } from '../noteLink';
 import { autoRemind, cancelReminder, pushEnabled, remindsAhead, scheduleReminder, scheduleReminders } from '../push';
 import { goalSaved } from '../savings';
 import { t, tPlur } from '../i18n';
@@ -246,7 +247,8 @@ async function updateTask(args: Record<string, unknown>): Promise<WriteResult> {
     if (!title) throw new ArgError('название не может быть пустым');
     changes.title = title;
   }
-  if (has(args, 'notes')) changes.notes = str(args.notes);
+  // Ссылку на заметку, из которой вышло дело, переписанный текст не уносит.
+  if (has(args, 'notes')) changes.notes = withNoteLink(str(args.notes), splitNoteLink(task.notes).link);
   if (has(args, 'due')) changes.dueDate = dateArg(args.due, 'срок');
   if (has(args, 'start')) changes.startDate = dateArg(args.start, 'начало');
   const due = changes.dueDate !== undefined ? changes.dueDate : task.dueDate;

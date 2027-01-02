@@ -19,7 +19,7 @@ import { useDayRollover } from '../../hooks/useDayRollover';
 import { useKeyboardInset } from '../../hooks/useKeyboardInset';
 import { usePush } from '../../hooks/usePush';
 import { TaskEditSheet } from '../tasks/TaskEditSheet';
-import { newTaskSortOrder, tasksOf } from '../tasks/taskActions';
+import { createTasks } from '../tasks/taskActions';
 import { aiErrorText } from '../../lib/ai/aiClient';
 import { captureParse, MAX_LENGTH } from '../../lib/ai/captureParse';
 import {
@@ -38,11 +38,12 @@ import {
 import { askConsent } from '../../lib/consent';
 import { loadDraft, saveDraft } from '../../lib/family/draft';
 import { describeParsed } from '../../lib/nlDate';
-import { autoRemind, cancelReminders, remindNote, remindsAhead, scheduleReminders } from '../../lib/push';
+import { autoRemind, cancelReminders, remindsAhead, scheduleReminders } from '../../lib/push';
 // Тот же разбор, что у вставки в редакторе заметок: своя копия здесь не знала
 // про переносы Windows (\r\n), табуляцию между колонками и отступы — текст,
 // пойманный на iPhone «Вставить из буфера», приезжал слипшимся.
 import { plainTextToNoteHtml } from '../notes/pasteHtml';
+import { ItemText } from './ItemText';
 import { t, tPlur } from '../../lib/i18n';
 import { addDaysKey, formatDueDate, todayKey, toKey } from '../../lib/dates';
 import { ICON } from '../../components/ui/icons';
@@ -162,37 +163,6 @@ function useStrayTapGuard() {
       document.removeEventListener('pointercancel', scroll, true);
     };
   }, []);
-}
-
-/** Дела — одной транзакцией: все или ни одного. С конца, потому что новая
- *  задача встаёт над прежними, а порядок должен остаться как в списке. */
-async function createTasks(items: CaptureItem[]): Promise<Task[]> {
-  const made: Task[] = [];
-  await db.transaction('rw', db.tasks, db.projects, db.settings, async () => {
-    const list = await tasksOf(null);
-    for (const { title, notes, priority, tags, dueDate, startDate, dueTime, recurrence } of [...items].reverse()) {
-      const task = await create(db.tasks, {
-        title,
-        notes,
-        projectId: null,
-        goalId: null,
-        priority,
-        dueDate,
-        startDate,
-        dueTime,
-        duration: null,
-        remindBefore: autoRemind(dueTime),
-        completedAt: null,
-        checklist: [],
-        recurrence,
-        tags,
-        sortOrder: await newTaskSortOrder(null, priority, false, list),
-      });
-      made.push(task);
-      list.push(task);
-    }
-  });
-  return made;
 }
 
 /**
@@ -665,43 +635,6 @@ export function SharePage() {
       />
       <TaskEditSheet open={opened !== null} onClose={() => setOpened(null)} task={opened} />
     </Screen>
-  );
-}
-
-/** Что получится: название, срок и сколько строк уйдёт в заметки дела. */
-function ItemText({
-  item,
-  reminds,
-  title = true,
-  muted = false,
-  clamp = 'line-clamp-3',
-}: {
-  item: CaptureItem;
-  /** Уведомления включены: дело с часом напомнит само. */
-  reminds: boolean;
-  title?: boolean;
-  muted?: boolean;
-  clamp?: string;
-}) {
-  const when = describeParsed(item, remindNote(item, reminds));
-  const rest = captureLines(item.notes).length;
-  return (
-    <span className="min-w-0 flex-1">
-      {title && (
-        <span className={`${clamp} text-base wrap-anywhere ${muted ? 'text-lh-text-secondary' : ''}`}>{item.title}</span>
-      )}
-      <span className={`block text-xs ${when && !muted ? 'text-lh-accent' : 'text-lh-text-secondary'}`}>
-        {when ?? t('без срока')}
-      </span>
-      {rest > 0 && (
-        <span className="block text-xs text-lh-text-secondary">
-          {/* «Остальные 1 строка» и «21 строка» не согласуются — там без числа. */}
-          {rest % 10 === 1 && rest % 100 !== 11
-            ? t('Остальное — в заметки дела')
-            : t('Остальные {lines} — в заметки дела', { lines: tPlur(rest, ['строка', 'строки', 'строк']) })}
-        </span>
-      )}
-    </span>
   );
 }
 

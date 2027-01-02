@@ -4,7 +4,8 @@ import { create, now, remove, uid, update, updateMany } from '../../db/repo';
 import { nextOccurrence } from '../../lib/recurrence';
 import { nextWindowStart, withMove } from '../../lib/taskDates';
 import { todayKey } from '../../lib/dates';
-import { cancelReminder, scheduleReminder, scheduleReminders } from '../../lib/push';
+import { autoRemind, cancelReminder, scheduleReminder, scheduleReminders } from '../../lib/push';
+import type { CaptureItem } from '../../lib/captureSplit';
 import { orderUnderHigh, renumberUnderHigh } from '../../lib/taskOrder';
 import { unlinkDeadProjects } from './projectTree';
 
@@ -40,6 +41,38 @@ export async function newTaskSortOrder(
   const moved = new Map(fresh.writes.map((w) => [w.id, w.sortOrder]));
   for (const task of list) task.sortOrder = moved.get(task.id) ?? task.sortOrder;
   return fresh.order;
+}
+
+/** Дела из текста («Захват», строка заметки) — одной транзакцией: все или ни
+ *  одного. С конца, потому что новая задача встаёт над прежними, а порядок
+ *  должен остаться как в списке. */
+export async function createTasks(items: CaptureItem[]): Promise<Task[]> {
+  const made: Task[] = [];
+  await db.transaction('rw', db.tasks, db.projects, db.settings, async () => {
+    const list = await tasksOf(null);
+    for (const { title, notes, priority, tags, dueDate, startDate, dueTime, recurrence } of [...items].reverse()) {
+      const task = await create(db.tasks, {
+        title,
+        notes,
+        projectId: null,
+        goalId: null,
+        priority,
+        dueDate,
+        startDate,
+        dueTime,
+        duration: null,
+        remindBefore: autoRemind(dueTime),
+        completedAt: null,
+        checklist: [],
+        recurrence,
+        tags,
+        sortOrder: await newTaskSortOrder(null, priority, false, list),
+      });
+      made.push(task);
+      list.push(task);
+    }
+  });
+  return made;
 }
 
 /** Активные задачи одного списка «Задач». */
