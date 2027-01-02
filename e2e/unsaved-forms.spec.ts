@@ -69,6 +69,10 @@ const FORMS: Form[] = [
   { name: 'общая задача', path: '/more/family?g=f1&t=tasks', seed: seedFamilyChats, open: click('Новая задача') },
 ];
 
+/** Тап по ежедневному напоминанию о привычках: уводит с экрана, только когда терять нечего. */
+const tapHabits = (page: Page) =>
+  page.evaluate(() => navigator.serviceWorker.dispatchEvent(new MessageEvent('message', { data: { type: 'open-url', url: '/more/habits' } })));
+
 for (const f of FORMS) {
   test(`${f.name}: крестик не выбрасывает набранное молча`, async ({ page }) => {
     await openApp(page, f.path);
@@ -88,6 +92,8 @@ for (const f of FORMS) {
     // У замера поле числовое, поэтому набираем то, что примет любое.
     const field = sheet.locator('input[type="text"], input:not([type]), textarea').first();
     await field.fill('77');
+    await tapHabits(page);
+    await expect(field).toHaveValue('77');
     await close.click();
     const ask = page.getByTestId('confirm-sheet');
     await expect(ask).toHaveAttribute('aria-label', 'Закрыть без сохранения?');
@@ -100,6 +106,29 @@ for (const f of FORMS) {
     await expect(page.getByRole('dialog')).toHaveCount(0);
   });
 }
+
+test('тренировка и шаблон: тап по напоминанию о привычках не стирает набранное, закрыли — уводит', async ({ page }) => {
+  await openApp(page, '/more/health');
+  const sheet = page.getByRole('dialog').first();
+  for (const [open, field] of [
+    [async () => click('Отметить тренировку')(page), sheet.locator('label', { hasText: 'Дистанция, км' }).locator('input')],
+    [async () => {
+      await page.getByTestId('day-templates').getByRole('button', { name: 'Шаблоны', exact: true }).click();
+      await click('Новый шаблон')(page);
+    }, sheet.locator('input').first()],
+  ] as const) {
+    await page.goto('/more/health');
+    await open();
+    await field.fill('77');
+    await tapHabits(page);
+    await expect(field).toHaveValue('77');
+    await page.keyboard.press('Escape');
+    await page.getByTestId('confirm-sheet').getByRole('button', { name: 'Закрыть без сохранения' }).click();
+    await expect(field).toHaveCount(0);
+    await tapHabits(page);
+    await expect(page).toHaveURL(/\/more\/habits$/);
+  }
+});
 
 // Тихое обновление ставится само через секунды после открытия — ровно когда
 // заводят задачу. Перезагрузка ждала только курсора в поле: тап по ряду «Срок»
