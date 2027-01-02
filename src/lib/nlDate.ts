@@ -3,6 +3,7 @@ import { formatDueDate, isoWeekday, toKey, todayKey, WEEKDAY_LABELS } from './da
 import { describeRecurrence } from './recurrence';
 import { formatDueRange } from './taskDates';
 import { getLang, t } from './i18n';
+import { spokenNumbers } from './spokenNumbers';
 import type { Priority, Recurrence } from '../db/types';
 
 // Лёгкий разбор естественной даты/времени из текста быстрого ввода задачи.
@@ -176,7 +177,7 @@ const NUMBERED = /^(?:отдел|ряд|квартал|поток|литр|ми�
 // до восьми утра туда не ходят — это счёт и номер, если часть дня не названа.
 const SINGLE = /^(?:миллион|метр|килограмм|экземпляр|пакет|ящик|процент|балл)$/;
 const PLACE = /^(?:отдел|отделение|больницу|поликлинику|школу|гимназию)$/;
-const DATE_WORD = `(?:(?:сегодня|завтра|послезавтра|${[WEEKDAYS, WEEKDAYS_BY, MONTHS].flatMap(Object.keys).join('|')}|числа|\\d{1,2}-?го|выходны[ех]|\\d{1,2}\\.\\d{1,2})(?:[\\s.]\\d{4})?|через\\s(?:\\d+\\s)?(?:день|дня|дней|недел[юиь]|месяц\\S*))`;
+export const DATE_WORD = `(?:(?:сегодня|завтра|послезавтра|${[WEEKDAYS, WEEKDAYS_BY, MONTHS].flatMap(Object.keys).join('|')}|числа|\\d{1,2}-?го|выходны[ех]|\\d{1,2}\\.\\d{1,2})(?:[\\s.]\\d{4})?|через\\s(?:\\d+\\s)?(?:день|дня|дней|недел[юиь]|месяц\\S*))`;
 const HOUR_PLACE = new RegExp(`^\\s*$|\\s${DATE_WORD},?$`, 'i');
 const COUNTED_EN =
   /^(?:percent|km|mph|degrees|years?|times|locations?|places|points|stores?|shops?|flats?|houses?|homes|apartments?|rooms?|sites?|offices?|branches|schools?|hotels?|restaurants?|cafes?|banks?|stations?|addresses|tables?|desks?|minutes|hours|days|weeks|months|people|items|pages|dollars?|euros?|pounds?|bucks|cents|kg|miles?|met(?:er|re)s|units?|pieces|levels?|options|models|products|laptops|phones|cars)$/;
@@ -227,10 +228,10 @@ const NOT_MINUTES = new RegExp(
 const DATIVE = /^\s\S*(?:[аяиы]м|[уюе]|[оеё]й)(?=[\s,.])/i;
 
 // Неопределённая форма выдаёт дело: «купить», «убраться», «отвезти», «испечь».
-const VERB =
+export const VERB =
   /\s(?!(?:мать|кровать|печать|сеть|треть|мечеть|путь|нить|суть|муть|пять|девять|десять|\S+дцать|зять|память|опять|чуть|хоть|части|запчасти|власти|вести|сласти|страсти)[\s,.])\S*(?:[аеиоуыюя]ть(?:ся)?|(?:се|кла|кра|пря|е)сть|(?:[йз]|[еа]с)ти(?:сь)?|(?:пе|ле|же|мо|ри|ере)чь(?:ся)?)(?=[\s,.])/i;
 // Английское дело — глагол в начале части: «buy tickets on thursday», «on friday pack».
-const VERB_EN =
+export const VERB_EN =
   /^\s(?:(?:on\s|by\s|this\s|next\s)?(?:today|tomorrow|tonight|[a-z]+day),?\s)?(?:please\s|don't\s|(?:need\s)?to\s)?(?:buy|get|grab|order|book|reserve|call|phone|text|email|write|send|submit|finish|prepare|prep|pack|clean|cook|bake|make|do|pay|pick|drop|take|bring|return|collect|study|learn|read|review|revise|practi[cs]e|check|confirm|ask|tell|remind|visit|go|wash|fix|print|sign|file|renew|cancel|schedule|wrap|start|find|invite)(?=[\s,.])/i;
 
 interface Deeds {
@@ -306,7 +307,9 @@ function withoutRepeat(text: string, m: RegExpMatchArray, doubt: Doubt, timed = 
 
 /** Единая точка разбора: грамматика выбирается по языку интерфейса. */
 export function parseQuickTask(raw: string): ParsedTask {
-  return getLang() === 'en' ? parseQuickTaskEn(raw) : parseQuickTaskRu(raw);
+  const { text, restore } = spokenNumbers(raw);
+  const p = getLang() === 'en' ? parseQuickTaskEn(text) : parseQuickTaskRu(text);
+  return text === raw ? p : { ...p, title: titleFrom(restore(p.title), raw) };
 }
 
 const DAY_RU = `(?:(?:следующ|эт|ближайш)\\S+\\s)?(?:\\d{1,2}\\s)?${DATE_WORD}(?=[\\s,.])`;
@@ -833,7 +836,7 @@ const DAY_PARTS_EN: Record<string, string> = {
   evening: '19:00',
 };
 
-const DATE_EN = `(?:today|tomorrow|tonight|(?:(?:on|this|next|by|until|till|before|for)\\s)?(?:${WEEKDAY_FULL_ALT})|(?:on|this|next|by|until|till|before|for)\\s(?:${WEEKDAY_ALT})|(?:${MONTH_ALT})\\s\\d{1,2}(?:st|nd|rd|th)?|\\d{1,2}(?:st|nd|rd|th)?\\s(?:of\\s)?(?:${MONTH_ALT}))(?=[\\s,.|]|$)`;
+export const DATE_EN = `(?:today|tomorrow|tonight|(?:(?:on|this|next|by|until|till|before|for)\\s)?(?:${WEEKDAY_FULL_ALT})|(?:on|this|next|by|until|till|before|for)\\s(?:${WEEKDAY_ALT})|(?:${MONTH_ALT})\\s\\d{1,2}(?:st|nd|rd|th)?|\\d{1,2}(?:st|nd|rd|th)?\\s(?:of\\s)?(?:${MONTH_ALT}))(?=[\\s,.|]|$)`;
 const NEAR_EN = '(?:with|at|in|on|for|to|from|by|near)\\s';
 const DEEDS_EN: Deeds = {
   parse: (raw) => parseQuickTaskEn(raw, true),

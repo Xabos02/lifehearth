@@ -1901,6 +1901,13 @@ export const EN: Record<string, string> = {
   'Создано {tasks}': 'Created {tasks}',
   'Не удалось сохранить. Текст на экране цел — попробуйте ещё раз': "Couldn't save. Your text is still here — try again",
   'Не удалось вернуть. Попробуйте ещё раз': "Couldn't undo. Try again",
+  'Разобрать точнее': 'Split more precisely',
+  'Разбираю…': 'Splitting…',
+  'Вернуть мой текст': 'Restore my text',
+  'Текст уйдёт ИИ в Cloudflare': 'Text goes to AI at Cloudflare',
+  'Список от ИИ — проверьте': 'List from AI — check it',
+  'Остался разбор на телефоне': 'Your phone’s own version is still here',
+  'Модель не смогла разобрать текст.': "The model couldn't split this text.",
   // Цели
   'Просрочена': 'Overdue',
   // Цикл
@@ -2530,6 +2537,8 @@ export const EN: Record<string, string> = {
   'Ассистент': 'Assistant',
   'Вопрос — и прочитанные записи, если включены «Данные», — через наш сервер к модели на серверах Cloudflare (США). Cloudflare их не хранит и не учит на них модели.':
     'Your question — and the records it reads, if “Data” is on — goes through our server to a model on Cloudflare servers (USA). Cloudflare does not store it or train models on it.',
+  'Туда же уходит текст «Захвата», если нажать «Разобрать точнее».':
+    'Text from “Capture” goes there too, if you tap “Split more precisely”.',
   '«Женские дни» ассистенту недоступны.': 'The assistant has no access to “Cycle”.',
   'Звонки в семье': 'Family calls',
   'Разговор шифруется. Соединение идёт напрямую или через серверы связи Cloudflare и Metered, запасной — Google: им и собеседнику виден ваш IP-адрес.':

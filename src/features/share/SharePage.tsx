@@ -1,7 +1,7 @@
-import { useEffect, useMemo, useState, type ChangeEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { GFaCalendar, GFaCheck, GFaClipboard, GFaPen } from '../../components/ui/glyphs';
+import { GFaCalendar, GFaCheck, GFaCircleNotch, GFaClipboard, GFaPen, GFaRotateLeft } from '../../components/ui/glyphs';
 import { Screen } from '../../components/layout/Screen';
 import { Button } from '../../components/ui/Button';
 import { Chip } from '../../components/ui/Chip';
@@ -18,17 +18,22 @@ import { useDayRollover } from '../../hooks/useDayRollover';
 import { useKeyboardInset } from '../../hooks/useKeyboardInset';
 import { TaskEditSheet } from '../tasks/TaskEditSheet';
 import { newTaskSortOrder, tasksOf } from '../tasks/taskActions';
+import { aiErrorText } from '../../lib/ai/aiClient';
+import { captureParse, MAX_LENGTH } from '../../lib/ai/captureParse';
 import {
+  captureLines,
   captureMany,
   captureOne,
   captureRows,
   follow,
   headings,
   looksLikeList,
+  MARK,
   type CaptureItem,
   type Due,
   type Mark,
 } from '../../lib/captureSplit';
+import { askConsent } from '../../lib/consent';
 import { loadDraft, saveDraft } from '../../lib/family/draft';
 import { describeParsed } from '../../lib/nlDate';
 // Тот же разбор, что у вставки в редакторе заметок: своя копия здесь не знала
@@ -46,6 +51,7 @@ import { SECTION_BY_ID } from '../../lib/sections';
 const TasksIcon = SECTION_BY_ID.get('tasks')!.icon;
 const TasksActiveIcon = SECTION_BY_ID.get('tasks')!.activeIcon!;
 const NotesIcon = SECTION_BY_ID.get('notes')!.icon;
+const AiIcon = SECTION_BY_ID.get('ai')!.icon;
 
 function firstLine(text: string): string {
   return (text.split('\n').map((s) => s.trim()).find(Boolean) ?? '').slice(0, 300);
@@ -63,6 +69,8 @@ interface Capture {
   many: boolean | null;
   /** Набирают текст: у списка вместо строк с галочками — поле. */
   typing: boolean;
+  /** Каким всё было до «Разобрать точнее» — для «Вернуть мой текст». */
+  before?: Capture;
 }
 const EMPTY: Capture = { text: '', marks: [], one: null, many: null, typing: false };
 const draft = (): Capture => ({ ...EMPTY, ...loadDraft('capture') });
@@ -264,7 +272,37 @@ export function SharePage() {
   }, [covered]);
   const dueItem = dueOf === null ? undefined : items[dueOf];
 
+  // «Разобрать точнее»: запрос, который сейчас идёт.
+  const asking = useRef<AbortController | null>(null);
+  const [asked, setAsked] = useState(false);
+  const stopAi = () => {
+    asking.current?.abort();
+    setAsked(false);
+  };
+  useEffect(() => () => asking.current?.abort(), []);
+  // Короткую мысль и готовый список телефон разбирает и сам.
+  const lines = captureLines(value);
+  const canAsk = value.length <= MAX_LENGTH && value.trim().split(/\s+/).length > 5 && lines.some((l) => !MARK.test(l));
+
+  async function askAi() {
+    if (asked || !(await askConsent('ai'))) return;
+    const ctrl = new AbortController();
+    asking.current = ctrl;
+    setAsked(true);
+    try {
+      const text = await captureParse(value, ctrl.signal);
+      if (ctrl.signal.aborted) return;
+      setDueOf(null);
+      setCapture((c) => (c.text === value ? { ...EMPTY, text, many: text.includes('\n'), before: c } : c));
+    } catch (e) {
+      if (!ctrl.signal.aborted) toast(`${aiErrorText(e).replace(/\.$/, '')}. ${t('Остался разбор на телефоне')}`);
+    } finally {
+      if (asking.current === ctrl) setAsked(false);
+    }
+  }
+
   function edit(text: string) {
+    stopAi();
     setCapture((c) => {
       const moved = follow(c.text, text, c.marks);
       const single = captureRows(text).length === 1;
@@ -274,9 +312,9 @@ export function SharePage() {
         marks: single && moved && !byRow ? [c.one ?? moved[0]] : (moved ?? []),
         one: single ? null : moved && c.one,
         many: moved && c.many,
-        // Вставили несколько строк — показываем, что получится. Набирают руками —
-        // поле остаётся: строки прибавляются по одной.
-        typing: captureRows(text).filter((row) => !c.text.includes(row)).length < 2,
+        // Вставили несколько строк — показываем, что получится. Набирают руками и
+        // диктуют — поле остаётся: строки прибавляются по одной.
+        typing: captureLines(text).filter((row) => !c.text.includes(row)).length < 2,
       };
     });
   }
@@ -317,7 +355,8 @@ export function SharePage() {
         toast(t('Буфер обмена пуст'));
         return;
       }
-      setCapture((c) => ({ ...c, text: c.text.trim() ? `${c.text}\n${text}` : text, typing: false }));
+      stopAi();
+      setCapture((c) => ({ ...c, before: undefined, text: c.text.trim() ? `${c.text}\n${text}` : text, typing: false }));
     } catch {
       toast(t('Не удалось прочитать буфер обмена. Вставьте текст вручную'));
     }
@@ -329,6 +368,7 @@ export function SharePage() {
     try {
       const made = await createTasks(chosen);
       // Набранное, пока дела записывались, не стираем.
+      stopAi();
       change((c) => (c.text === value ? EMPTY : c));
       if (many) {
         toast(t('Создано {tasks}', { tasks: tPlur(made.length, ['дело', 'дела', 'дел']) }), {
@@ -477,11 +517,34 @@ export function SharePage() {
             ) : (
               n > 0 && (
                 <span className="shrink-0 text-2xs tabular-nums text-lh-text-secondary">
-                  {tPlur(n, ['строка', 'строки', 'строк'])}
+                  {tPlur(inList ? n : lines.length, ['строка', 'строки', 'строк'])}
                 </span>
               )
             )}
           </div>
+          {(canAsk || capture.before) && (
+            <div className="flex items-center justify-between gap-3 border-t border-lh-border px-4 py-1.5">
+              <button
+                type="button"
+                disabled={asked}
+                onClick={capture.before ? () => setCapture({ ...capture.before!, typing: false }) : () => void askAi()}
+                className="flex h-11 shrink-0 items-center gap-2 px-1 text-sm text-lh-accent active:opacity-60"
+              >
+                {asked ? (
+                  <GFaCircleNotch size={ICON.inline} className="animate-spin motion-reduce:animate-none" />
+                ) : capture.before ? (
+                  <GFaRotateLeft size={ICON.inline} />
+                ) : (
+                  <AiIcon size={ICON.inline} />
+                )}
+                {asked ? t('Разбираю…') : capture.before ? t('Вернуть мой текст') : t('Разобрать точнее')}
+              </button>
+              {/* Рядом, а не под кнопкой: там подпись уходила под «В задачи». */}
+              <span role="status" className="text-right text-2xs text-lh-text-secondary">
+                {capture.before ? t('Список от ИИ — проверьте') : t('Текст уйдёт ИИ в Cloudflare')}
+              </span>
+            </div>
+          )}
         </section>
 
         {/* Длинный текст уводил кнопки за край — пока есть что сохранять, они
@@ -574,7 +637,7 @@ function ItemText({
   clamp?: string;
 }) {
   const when = describeParsed(item);
-  const rest = captureRows(item.notes).length;
+  const rest = captureLines(item.notes).length;
   return (
     <span className="min-w-0 flex-1">
       {title && (
