@@ -213,3 +213,72 @@ test('ассистент: новое дело с часом — «напомню
   await expect(card).not.toContainText('напомню');
   await expect.poll(() => sent.at(-1)?.path).toBe('/cancel');
 });
+
+const openForm = async (page: Page) => {
+  await page.getByText('Врач', { exact: true }).click();
+  return page.getByRole('dialog');
+};
+const remove = async (page: Page) => (await openForm(page)).getByRole('button', { name: /Удалить/ }).last().click();
+const paths = (sent: Sent[]) => sent.map((s) => s.path);
+
+test('удалили и вернули — напоминание снова стоит: из формы, свайпом и из «Корзины»', async ({ page }) => {
+  const { sent } = await start(page, '/tasks');
+  await add(page, 'Врач завтра в 9');
+  const row = page.locator('[data-task-id]', { hasText: 'Врач' });
+  const back = ['/schedule', '/cancel', '/schedule'];
+  await expect.poll(() => paths(sent)).toEqual(['/schedule']);
+  await remove(page);
+  await page.getByRole('button', { name: 'Вернуть', exact: true }).click();
+  await expect.poll(() => paths(sent)).toEqual(back);
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+
+  const box = (await row.boundingBox())!;
+  const y = box.y + box.height / 2;
+  await page.mouse.move(box.x + 250, y);
+  await page.mouse.down();
+  for (let x = 240; x >= 60; x -= 20) await page.mouse.move(box.x + x, y);
+  await page.mouse.up();
+  await page.getByRole('button', { name: 'Удалить', exact: true }).click();
+  await page.getByRole('button', { name: 'Вернуть', exact: true }).click();
+  await expect.poll(() => paths(sent)).toEqual([...back, '/cancel', '/schedule']);
+
+  await remove(page);
+  await expect.poll(() => tasks(page)).toEqual([]);
+  await page.goto('/more/trash');
+  await page.getByRole('button', { name: 'Восстановить' }).click();
+  await expect.poll(() => paths(sent)).toEqual([...back, '/cancel', '/schedule', '/cancel', '/schedule']);
+  expect(sent.at(-1)!.at).toBe('2027-01-13 09:00');
+});
+
+test('вернули, пока снятие в пути, и сразу отметили — не прозвенит', async ({ page }) => {
+  const { sent } = await start(page, '/tasks');
+  await add(page, 'Врач завтра в 9');
+  await expect.poll(() => paths(sent)).toEqual(['/schedule']);
+  let arrive = () => {};
+  const slow = new Promise<void>((r) => (arrive = r));
+  await page.context().route(/\/cancel$/, async (route) => (await slow, route.fallback()));
+  await remove(page);
+  await page.getByRole('button', { name: 'Вернуть', exact: true }).click();
+  await page.locator('[data-task-id]', { hasText: 'Врач' }).getByRole('button', { name: 'Выполнить' }).click();
+  await expect.poll(() => page.evaluate(async () => (await (await import('/src/db/db.ts')).db.tasks.toArray())[0].completedAt)).toBeTruthy();
+  arrive();
+  await expect.poll(() => paths(sent)).toEqual(['/schedule', '/cancel', '/cancel']);
+  await page.waitForTimeout(300);
+  expect(sent).toHaveLength(3);
+});
+
+test('замороженное дело: «Сохранить» в форме напоминания не ставит, разморозили — встаёт', async ({ page }) => {
+  const { sent } = await start(page, '/tasks');
+  await add(page, 'Врач завтра в 9');
+  await page.getByRole('button', { name: 'Заморозить задачи' }).click();
+  await page.getByRole('dialog').getByText('Врач', { exact: true }).click();
+  await page.getByRole('dialog').getByRole('button', { name: /^Заморозить/ }).click();
+  await expect.poll(() => paths(sent)).toEqual(['/schedule', '/cancel']);
+  await page.getByText('Врач', { exact: true }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Сохранить' }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await page.waitForTimeout(300);
+  expect(sent).toHaveLength(2);
+  await page.getByRole('button', { name: 'Разморозить задачу' }).click();
+  await expect.poll(() => paths(sent)).toEqual(['/schedule', '/cancel', '/schedule']);
+});

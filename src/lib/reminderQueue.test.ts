@@ -322,6 +322,8 @@ describe('напоминания пачке новых дел', () => {
   beforeEach(() => {
     store.clear();
     vi.resetModules();
+    // Настоящее шифрование заканчивает пачку вразнобой, и порядок запросов плавал бы.
+    vi.doMock('./reminderSeal', () => ({ sealReminderText: async () => 'e2e1:x' }));
     vi.useFakeTimers({ toFake: ['Date'], now: new Date('2027-01-12T09:00:10') });
     localStorage.setItem('life-hub-push-sub', JSON.stringify({ endpoint: 'https://push/x' }));
     calls = [];
@@ -340,7 +342,10 @@ describe('напоминания пачке новых дел', () => {
       return res;
     }) as typeof fetch;
   });
-  afterEach(() => void vi.useRealTimers());
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.doUnmock('./reminderSeal');
+  });
 
   it('ближайшие первыми; без часа, без напоминания и прошедшие на сервер не ходят', async () => {
     const { autoRemind, scheduleReminders } = await import('./push');
@@ -413,13 +418,12 @@ describe('напоминания пачке новых дел', () => {
   });
 
   it('«Вернуть» при плохой связи: один ответ пришёл, второй завис, приложение закрыли — снимет повтор', async () => {
-    let n = 0;
-    accept = () => (n++ ? new Promise<Response>(() => {}) : new Response('{}'));
+    accept = () => (calls.at(-1) === '/schedule t1' ? new Response('{}') : new Promise<Response>(() => {}));
     const { cancelReminders, scheduleReminders } = await import('./push');
     const tasks = list(1, 2);
     void cancelReminders(tasks, scheduleReminders(tasks));
-    await new Promise((r) => setTimeout(r, 20));
-    expect([...placed]).toEqual(['t1']);
+    await vi.waitFor(() => expect([...placed]).toEqual(['t1']));
+    await vi.waitFor(() => expect(calls).toContain('/schedule t2'));
     expect(pendingReminderRetries()).toEqual(['t1', 't2']);
 
     vi.resetModules(); // открыли заново: дела уже в «Корзине»
@@ -435,7 +439,7 @@ describe('напоминания пачке новых дел', () => {
     accept = () => slow.then(() => new Response('{}'));
     const { cancelReminder, retryPendingReminders, scheduleReminder } = await import('./push');
     const sent = scheduleReminder(task);
-    await new Promise((r) => setTimeout(r, 20));
+    await vi.waitFor(() => expect(calls).toEqual(['/schedule t1']));
     const off = cancelReminder('t1', true); // отметили, пока постановка в пути
     expect(pendingReminderRetries()).toEqual(['t1']);
     await off;

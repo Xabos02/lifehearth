@@ -12,7 +12,7 @@ import { dayInPhrase, formatDueDate, formatRu, toKey, todayKey } from '../../lib
 import { addMinutesToTime, formatDueRange, toTomorrow, withMove } from '../../lib/taskDates';
 import { describeRecurrence, nextOccurrence } from '../../lib/recurrence';
 import { getLang, t, tPlur } from '../../lib/i18n';
-import { isSleeping, launchTasks, skipTask, toggleTask } from './taskActions';
+import { isSleeping, launchTasks, remindAgain, skipTask, toggleTask } from './taskActions';
 import { taskText } from './taskText';
 import { ICON } from '../../components/ui/icons';
 import { buzz } from '../../lib/feedback';
@@ -211,9 +211,9 @@ export const TaskItem = memo(function TaskItem({
   const handleDelete = () => {
     // Без вопроса: удаление мягкое, и плашка «Вернуть» отменяет его одним
     // касанием (макет: «Удалено · Вернуть» вместо системного confirm).
-    void cancelReminder(task.id, task.remindBefore != null);
+    const gone = cancelReminder(task.id, task.remindBefore != null);
     void remove(db.tasks, task.id);
-    toast(t('Задача удалена'), { action: { label: t('Вернуть'), onClick: () => void restore(db.tasks, task.id) } });
+    toast(t('Задача удалена'), { action: { label: t('Вернуть'), onClick: () => void restore(db.tasks, task.id).then(() => remindAgain(task.id, gone)) } });
   };
 
   const handleCopy = async () => {

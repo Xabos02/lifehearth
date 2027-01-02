@@ -280,7 +280,9 @@ async function updateTask(args: Record<string, unknown>): Promise<WriteResult> {
   // Перенос срока переносит и пуш — как сохранение шторки задачи.
   if (task.remindBefore != null) void rescheduleReminder(task.id);
   actions.push({ op: 'update', kind: 'task', ids: [task.id], title: changes.title ?? task.title, state: 'done', before });
-  return done(actions);
+  // Само напоминает только новое дело. Модель должна это знать, а не обещать.
+  const silent = changed.includes('dueTime') && time && task.remindBefore == null;
+  return done(actions, silent ? { reminder: 'не придёт: у этого дела оно не включено; включают в самой задаче, «Напомнить»' } : {});
 }
 
 /** Копия всех задач проекта на устройстве. 21.12.2026 просьба «сделай копию

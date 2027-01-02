@@ -19,6 +19,7 @@ import type { BaseEntity } from '../../db/types';
 import { t, tPlural } from '../../lib/i18n';
 import { ICON } from '../../components/ui/icons';
 import { confirmAction } from '../../components/ui/confirmStore';
+import { remindAgain } from '../tasks/taskActions';
 
 interface TrashEntry {
   table: Table<BaseEntity, string>;
@@ -102,6 +103,7 @@ export function TrashPage() {
       }
       if (detach) await update(db.tasks, entry.id, { deletedAt: null, projectId: null });
       else await update(entry.table, entry.id, { deletedAt: null });
+      if (entry.tableName === 'tasks') void remindAgain(entry.id);
       toast(t('Восстановлено'));
     } finally {
       busyRef.current = false;
