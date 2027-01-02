@@ -190,6 +190,8 @@ test('перед возвратом из архива форма говорит,
   await page.goto('/more/habits?id=q');
   await page.getByRole('button', { name: 'Изменить', exact: true }).click();
   await expect(page.getByRole('dialog')).toContainText('Вернёте из архива — дни в нём засчитаются без срыва');
+  // На въезде окна нажатия внутри него гасятся (Sheet.tsx).
+  await page.waitForFunction(() => !document.getAnimations().some((a) => (a as CSSAnimation).animationName === 'sheet-up'));
   await page.getByRole('dialog').getByRole('button', { name: 'Вернуть из архива' }).click();
   await expect(page.locator('#root')).toContainText('50дней без срыва');
 });

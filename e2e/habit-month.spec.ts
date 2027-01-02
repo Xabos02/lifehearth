@@ -235,6 +235,8 @@ test('«Сегодня»: окно счётчика держит набранн�
   await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
   await expect(page.getByRole('dialog')).toContainText('27 января');
   await expect(field).toHaveValue('12');
+  // На въезде окна нажатия внутри него гасятся (Sheet.tsx).
+  await page.waitForFunction(() => !document.getAnimations().some((a) => (a as CSSAnimation).animationName === 'sheet-up'));
   await page.getByRole('dialog').getByRole('button', { name: 'Сохранить', exact: true }).click();
   await expect(page.getByRole('dialog')).toHaveCount(0);
   expect(await marksFrom(page, 'h1', '2027-01-27')).toEqual([['2027-01-27', 12]]);
