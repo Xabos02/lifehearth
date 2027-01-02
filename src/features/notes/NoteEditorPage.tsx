@@ -1205,7 +1205,8 @@ export function NoteEditorPage() {
             tone={pinned ? 'accent' : 'muted'}
           />
           {/* Пока идёт диктовка, на месте «⋯» — её остановка, как была у
-              кнопки микрофона: красная и пульсирует. Своё место в шапке ей не
+              кнопки микрофона: красная и пульсирует, в светлой — с красным
+              кольцом вместо пульса (§1.3). Своё место в шапке ей не
               заводим — на 320px четвёртой кнопке не хватило бы ширины. */}
           {voice.listening ? (
             <IconButton
@@ -1214,7 +1215,7 @@ export function NoteEditorPage() {
               label={t('Остановить')}
               onClick={voice.stop}
               tone="danger"
-              className="animate-pulse bg-danger/20"
+              className="animate-pulse bg-danger/20 light:animate-none light:bg-lh-surface-2 light:inset-ring-2 light:inset-ring-danger"
             />
           ) : (
             <IconButton icon={GFaEllipsis} size={ICON.base} label={t('Ещё')} onClick={() => setMenuOpen(true)} tone="muted" />

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { Fragment, useEffect, useMemo, useState } from 'react';
 import { useLocation } from 'react-router';
 import { useLiveQuery } from 'dexie-react-hooks';
 import type { LucideIcon } from 'lucide-react';
@@ -14,7 +14,9 @@ import { PlaceSheet } from './PlaceSheet';
 import { t } from '../../lib/i18n';
 import { ICON } from '../../components/ui/icons';
 import { APPLE_MAPS_URL } from '../../lib/consent';
-import { searchQuery, searchText } from '../../lib/searchText';
+import { findMatches, matchRanges, searchDoc, searchQuery, snippet } from '../../lib/searchText';
+import { Highlight } from '../search/Highlight';
+import { SimilarHeading } from '../search/SimilarHeading';
 import {
   GFaArrowUpRightFromSquare,
   GFaBox,
@@ -112,13 +114,13 @@ function StatusBadge({ item: { status, kind } }: { item: PlaceItem }) {
   );
 }
 
-function Tags({ tags }: { tags: string[] }) {
+function Tags({ tags, q }: { tags: string[]; q: string }) {
   if (tags.length === 0) return null;
   return (
     <div className="flex flex-wrap gap-1.5">
       {tags.map((tag) => (
         <span key={tag} className="rounded-full bg-lh-surface-2 px-2 py-0.5 text-2xs text-lh-text-secondary">
-          {tag}
+          <Highlight text={tag} q={q} />
         </span>
       ))}
     </div>
@@ -127,11 +129,20 @@ function Tags({ tags }: { tags: string[] }) {
 
 /** Карточка места. С фото — обложка с плашкой вида поверх и текст под ней;
  *  без фото — плитка с иконкой вида слева, как в макете. */
-function PlaceCard({ item, onOpen }: { item: PlaceItem; onOpen: () => void }) {
+function PlaceCard({ item, q, onOpen }: { item: PlaceItem; q: string; onOpen: () => void }) {
   const Icon = KIND_ICONS[item.kind];
   const kind = t(KIND_LABELS[item.kind]);
   // Подпись, а не «от …»: имя стоит как набрано, и «от Аня» не склонить.
-  const from = item.source ? `${t('От кого')}: ${item.source}` : '';
+  const from = item.source && (
+    <>
+      {t('От кого')}: <Highlight text={item.source} q={q} />
+    </>
+  );
+  const location = item.location && <Highlight text={item.location} q={q} />;
+  // Нашлось по адресу — он переносится: слово не прячется за обрезкой.
+  const oneLine = matchRanges(item.location || '', q).length > 0 ? 'break-words' : 'truncate';
+  const title = <Highlight text={item.title || ''} q={q} />;
+  const description = item.description && <Highlight text={snippet(item.description, q)} q={q} />;
 
   if (item.photo) {
     return (
@@ -146,15 +157,13 @@ function PlaceCard({ item, onOpen }: { item: PlaceItem; onOpen: () => void }) {
         <div className="flex flex-col gap-3 p-4">
           <div>
             <div className="flex items-start gap-2">
-              <h2 className="min-w-0 flex-1 text-base font-semibold leading-snug">{item.title}</h2>
+              <h2 className="min-w-0 flex-1 text-base font-semibold leading-snug">{title}</h2>
               <StatusBadge item={item} />
             </div>
-            {item.description && (
-              <p className="mt-1 line-clamp-2 text-sm text-lh-text-secondary">{item.description}</p>
-            )}
-            {item.location && <p className="mt-1 truncate text-xs text-lh-text-secondary">{item.location}</p>}
+            {description && <p className="mt-1 line-clamp-2 text-sm text-lh-text-secondary">{description}</p>}
+            {location && <p className={`mt-1 text-xs text-lh-text-secondary ${oneLine}`}>{location}</p>}
           </div>
-          <Tags tags={item.tags} />
+          <Tags tags={item.tags} q={q} />
           {(from || item.location || item.link) && (
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="min-w-0 text-xs text-lh-text-secondary">{from}</span>
@@ -174,15 +183,14 @@ function PlaceCard({ item, onOpen }: { item: PlaceItem; onOpen: () => void }) {
         </span>
         <div className="min-w-0 flex-1">
           <div className="flex items-start gap-2">
-            <p className="min-w-0 flex-1 truncate text-xs text-lh-text-secondary">
-              {item.location ? `${kind} · ${item.location}` : kind}
+            <p className={`min-w-0 flex-1 text-xs text-lh-text-secondary ${oneLine}`}>
+              {kind}
+              {location && <> · {location}</>}
             </p>
             <StatusBadge item={item} />
           </div>
-          <h2 className="mt-0.5 text-base font-semibold leading-snug">{item.title}</h2>
-          {item.description && (
-            <p className="mt-1 line-clamp-2 text-xs text-lh-text-secondary">{item.description}</p>
-          )}
+          <h2 className="mt-0.5 text-base font-semibold leading-snug">{title}</h2>
+          {description && <p className="mt-1 line-clamp-2 text-xs text-lh-text-secondary">{description}</p>}
           {/* «От кого» — своей строкой, как на карточке с фото: в одном абзаце
               с описанием line-clamp уносил его за многоточие. */}
           {from && <p className="mt-1 break-words text-xs text-lh-text-secondary">{from}</p>}
@@ -190,7 +198,7 @@ function PlaceCard({ item, onOpen }: { item: PlaceItem; onOpen: () => void }) {
       </div>
       {/* Метки и действия — на всю ширину карточки: в колонке справа от плитки
           две кнопки не помещались в строку и вставали столбиком. */}
-      <Tags tags={item.tags} />
+      <Tags tags={item.tags} q={q} />
       <PlaceActions item={item} />
     </article>
   );
@@ -220,18 +228,18 @@ export function PlacesPage() {
   }, [hash, rows]);
 
   const q = searchQuery(query);
-  const items = useMemo(
+  const { exact, similar } = useMemo(
     () =>
-      all
-        .filter((i) => (kindFilter === 'all' ? true : i.kind === kindFilter))
-        .filter((i) =>
-          !q
-            ? true
-            : searchText(`${i.title}\n${i.description}\n${i.source}\n${i.location}\n${i.tags.join(' ')}`).includes(q),
-        )
-        .sort((a, b) => b.sortOrder - a.sortOrder),
+      findMatches(
+        all
+          .filter((i) => (kindFilter === 'all' ? true : i.kind === kindFilter))
+          .sort((a, b) => b.sortOrder - a.sortOrder),
+        (i) => searchDoc(`${i.title}\n${i.description}\n${i.source}\n${i.location}\n${i.tags.join(' ')}`),
+        q,
+      ),
     [all, kindFilter, q],
   );
+  const items = [...exact, ...similar];
 
   const openCreate = () => {
     setEditing(null);
@@ -275,7 +283,10 @@ export function PlacesPage() {
           />
         ) : (
           items.map((item) => (
-            <PlaceCard key={item.id} item={item} onOpen={() => openEdit(item)} />
+            <Fragment key={item.id}>
+              {item === similar[0] && <SimilarHeading />}
+              <PlaceCard item={item} q={q} onOpen={() => openEdit(item)} />
+            </Fragment>
           ))
         )}
       </div>

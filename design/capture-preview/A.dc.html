@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>А: список прямо в поле</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0;background:#f6f6fa}
+</style>
+</helmet>
+<div style="width: 2003px; height: 1954px; box-sizing: border-box; padding: 32px; background: #f6f6fa; color: #26262f; display: flex; flex-direction: column; gap: 20px; font-family: -apple-system, system-ui, sans-serif">
+<h1 style="margin: 0; font-size: 28px; line-height: 34px; font-weight: 700">А: список прямо в поле</h1>
+<div style="display: flex; flex-direction: column; gap: 8px">
+<p style="margin: 0; font-size: 17px; line-height: 25px"><b>На практике:</b> под текстом — название и срок будущего дела. Вставленный список сам превращается в дела с галочками, у каждого свой срок.</p>
+<p style="margin: 0; font-size: 17px; line-height: 25px"><b>Минус:</b> текст и список видны по очереди: исправить слова — «Править текст», потом «Готово». Если список набирают руками, сроки видны тоже после «Готово».</p>
+</div>
+<div style="display: flex; gap: 16px">
+<div style="display: flex; flex-direction: column; gap: 8px"><p style="margin: 0; font-size: 15px; line-height: 20px; color: #5f5f6b">Одно дело</p><img src="shots/a-one-dark.webp" alt="Одно дело" style="display: block; width: 375px; height: 812px; border-radius: 24px"></div>
+<div style="display: flex; flex-direction: column; gap: 8px"><p style="margin: 0; font-size: 15px; line-height: 20px; color: #5f5f6b">Письмо из десяти строк</p><img src="shots/a-letter-dark.webp" alt="Письмо из десяти строк" style="display: block; width: 375px; height: 812px; border-radius: 24px"></div>
+<div style="display: flex; flex-direction: column; gap: 8px"><p style="margin: 0; font-size: 15px; line-height: 20px; color: #5f5f6b">Список из пяти строк</p><img src="shots/a-list-dark.webp" alt="Список из пяти строк" style="display: block; width: 375px; height: 812px; border-radius: 24px"></div>
+<div style="display: flex; flex-direction: column; gap: 8px"><p style="margin: 0; font-size: 15px; line-height: 20px; color: #5f5f6b">После «Править текст» или набор руками</p><img src="shots/a-text-dark.webp" alt="После «Править текст» или набор руками" style="display: block; width: 375px; height: 812px; border-radius: 24px"></div>
+<div style="display: flex; flex-direction: column; gap: 8px"><p style="margin: 0; font-size: 15px; line-height: 20px; color: #5f5f6b">Двенадцать строк</p><img src="shots/a-long-dark.webp" alt="Двенадцать строк" style="display: block; width: 375px; height: 812px; border-radius: 24px"></div>
+</div>
+<div style="display: flex; gap: 16px">
+<div style="display: flex; flex-direction: column; gap: 8px"><p style="margin: 0; font-size: 15px; line-height: 20px; color: #5f5f6b">Одно дело</p><img src="shots/a-one-light.webp" alt="Одно дело" style="display: block; width: 375px; height: 812px; border-radius: 24px"></div>
+<div style="display: flex; flex-direction: column; gap: 8px"><p style="margin: 0; font-size: 15px; line-height: 20px; color: #5f5f6b">Письмо из десяти строк</p><img src="shots/a-letter-light.webp" alt="Письмо из десяти строк" style="display: block; width: 375px; height: 812px; border-radius: 24px"></div>
+<div style="display: flex; flex-direction: column; gap: 8px"><p style="margin: 0; font-size: 15px; line-height: 20px; color: #5f5f6b">Список из пяти строк</p><img src="shots/a-list-light.webp" alt="Список из пяти строк" style="display: block; width: 375px; height: 812px; border-radius: 24px"></div>
+<div style="display: flex; flex-direction: column; gap: 8px"><p style="margin: 0; font-size: 15px; line-height: 20px; color: #5f5f6b">После «Править текст» или набор руками</p><img src="shots/a-text-light.webp" alt="После «Править текст» или набор руками" style="display: block; width: 375px; height: 812px; border-radius: 24px"></div>
+<div style="display: flex; flex-direction: column; gap: 8px"><p style="margin: 0; font-size: 15px; line-height: 20px; color: #5f5f6b">Двенадцать строк</p><img src="shots/a-long-light.webp" alt="Двенадцать строк" style="display: block; width: 375px; height: 812px; border-radius: 24px"></div>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":2003,"height":1954}}'>
+class Component extends DCLogic {
+renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

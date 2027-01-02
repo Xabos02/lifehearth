@@ -34,9 +34,10 @@ import type { Note, NoteFolder } from '../../db/types';
 import { toneOnDark } from '../../lib/colors';
 import { toKey, todayKey } from '../../lib/dates';
 import { getLang, t, tPlur } from '../../lib/i18n';
-import { searchQuery, searchText, snippet } from '../../lib/searchText';
+import { findMatches, searchDoc, searchQuery, snippet } from '../../lib/searchText';
 import { previewWhen } from '../family/chats';
 import { Highlight } from '../search/Highlight';
+import { SimilarHeading } from '../search/SimilarHeading';
 import { HIT_SLOP_44 } from '../../components/ui/hitSlop';
 import { FolderSheet } from './FolderSheet';
 import { folderIcon } from './folderIcon';
@@ -544,7 +545,7 @@ export function NotesPage() {
     () =>
       allNotes.map((n) => ({
         note: n,
-        haystack: searchText(`${n.title}\n${htmlToText(n.content)}`.replace(/\s+/g, ' ')),
+        doc: searchDoc(`${n.title}\n${htmlToText(n.content)}`.replace(/\s+/g, ' ')),
       })),
     [allNotes],
   );
@@ -556,19 +557,18 @@ export function NotesPage() {
 
   const q = searchQuery(query);
   const visibleIds = useMemo(() => new Set(notes.map((n) => n.id)), [notes]);
-  const filtered = useMemo(
-    () =>
-      index
-        .filter((x) => (q ? x.haystack.includes(q) : visibleIds.has(x.note.id)))
-        .map((x) => x.note)
-        .sort(
-          (a, b) =>
-            Number(b.pinned) - Number(a.pinned) ||
-            (sort === 'title' ? byTitle(a, b) : 0) ||
-            b.updatedAt.localeCompare(a.updatedAt),
-        ),
-    [index, q, visibleIds, sort],
-  );
+  const { exact: filtered, similar } = useMemo(() => {
+    const sorted = index
+      .filter((x) => q || visibleIds.has(x.note.id))
+      .sort(
+        ({ note: a }, { note: b }) =>
+          Number(b.pinned) - Number(a.pinned) ||
+          (sort === 'title' ? byTitle(a, b) : 0) ||
+          b.updatedAt.localeCompare(a.updatedAt),
+      );
+    const { exact, similar } = findMatches(sorted, (x) => x.doc, q);
+    return { exact: exact.map((x) => x.note), similar: similar.map((x) => x.note) };
+  }, [index, q, visibleIds, sort]);
 
   const pinned = filtered.filter((n) => n.pinned);
   const rest = filtered.filter((n) => !n.pinned);
@@ -680,8 +680,9 @@ export function NotesPage() {
    *
    *  Заголовок «Вне папок» появляется только в корне и только когда папки
    *  вообще есть, — иначе он объясняет разделение, которого человек не видит.
-   *  При поиске заголовков нет вовсе: найденное лежит где угодно, и делить
-   *  результат на «вне папок» и остальное значило бы врать о том, где оно. */
+   *  При поиске его нет: найденное лежит где угодно, и делить результат на
+   *  «вне папок» и остальное значило бы врать о том, где оно. Похожие при
+   *  поиске, закреплённые тоже, — ниже всех точных, под своей чертой. */
   //  Справа над списком — порядок («По дате ⌄»), когда есть что упорядочивать;
   //  без заголовка слева он стоит один.
   const showHeading = pinned.length > 0 || levelFolders.length > 0;
@@ -725,6 +726,12 @@ export function NotesPage() {
             </div>
           )}
           {renderList(rest)}
+        </div>
+      )}
+      {similar.length > 0 && (
+        <div className="mb-6 space-y-4">
+          <SimilarHeading />
+          {renderList(similar)}
         </div>
       )}
     </>
@@ -921,7 +928,7 @@ export function NotesPage() {
           пусто» вместо результата. Ровно то поведение, которое комментарий у
           индекса объявляет худшим, что может сделать раздел заметок. */}
       {q ? (
-        filtered.length === 0 ? (
+        filtered.length + similar.length === 0 ? (
           <EmptyState icon={GFaMagnifyingGlass} title={t('Ничего не найдено')} hint={t('Попробуйте другой запрос')} />
         ) : (
           renderFound()
@@ -980,7 +987,7 @@ export function NotesPage() {
           <button
             disabled={selected.size === 0}
             onClick={() => void deleteSelected()}
-            className="flex flex-1 items-center justify-center gap-2 rounded-lh-btn bg-lh-surface-2 py-3 text-base font-semibold text-danger disabled:opacity-40 active:opacity-80"
+            className="flex flex-1 items-center justify-center gap-2 rounded-lh-btn bg-lh-surface-2 py-3 text-base font-semibold text-danger disabled:opacity-40 light:disabled:text-lh-text-secondary active:opacity-80"
           >
             <GFaTrashCan size={ICON.action} />
             {t('Удалить ({n})', { n: selected.size })}

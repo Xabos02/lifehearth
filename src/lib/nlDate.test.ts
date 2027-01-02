@@ -1354,6 +1354,9 @@ describe('подсказка разбора (describeParsed)', () => {
     expect(describeParsed(parseQuickTask('каждый понедельник вынести мусор'))).toBe('17 августа, пн · каждую неделю');
     expect(describeParsed(parseQuickTask('каждый вторник и четверг в 18 бассейн'))).toBe('завтра, чт · в 18:00 · каждую неделю по Вт, Чт');
     expect(describeParsed(parseQuickTask('каждого 10 числа платить ипотеку'))).toBe('10 сентября · каждый месяц 10-го числа');
+    // Первый раз перенесли на другой день — повтор остаётся по понедельникам, и это видно.
+    const moved = { ...parseQuickTask('каждый понедельник вынести мусор'), dueDate: '2026-08-19' };
+    expect(describeParsed(moved)).toBe('19 августа, ср · каждую неделю по Пн');
     setLang('en');
     expect(describeParsed(parseQuickTask('every monday water plants'))).toBe('August 17, Mon · every week');
     expect(describeParsed(parseQuickTask('pay rent by the 10th of every month'))).toBe('September 10 · every month on day 10');

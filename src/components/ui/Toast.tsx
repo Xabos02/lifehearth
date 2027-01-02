@@ -24,6 +24,8 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
 
   const show = useCallback((message: string, opts?: ToastOptions) => {
+    // «Срок» в «Захвате» закрывает только плашку, что висела до него: новая — сверху.
+    document.querySelector('[data-over-toast="earlier"]')?.removeAttribute('data-over-toast');
     setToast({ message, opts });
     clearTimeout(timer.current);
     timer.current = setTimeout(() => setToast(null), opts?.action ? ACTION_MS : PLAIN_MS);

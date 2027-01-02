@@ -2,7 +2,8 @@ import { useMemo, useState, type ReactNode } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useLoaded } from '../../hooks/useLoaded';
 import { useDayRollover } from '../../hooks/useDayRollover';
-import { GFaMagnifyingGlass } from '../../components/ui/glyphs';
+import { GFaCalendar, GFaChevronRight, GFaMagnifyingGlass } from '../../components/ui/glyphs';
+import { useToast } from '../../components/ui/toastContext';
 import { db } from '../../db/db';
 import { alive } from '../../db/repo';
 import type { Project, Task } from '../../db/types';
@@ -17,6 +18,7 @@ import { CycleTodayLine } from '../cycle/CycleTodayLine';
 import { DRAG_CANCEL_MOVE } from '../tasks/dragTuning';
 import { TaskItem } from '../tasks/TaskItem';
 import { TaskEditSheet } from '../tasks/TaskEditSheet';
+import { moveToToday, repeatsByRule } from '../tasks/taskActions';
 import { DayBand } from './DayBand';
 import { HiddenPlatesRow, TodayPlate } from './TodayPlate';
 import { useDayOpenSnapshot } from './useDayOpenSnapshot';
@@ -75,20 +77,58 @@ function greeting(now = new Date()): string {
 
 /** Список задач в карточке — как в TasksPage. */
 function TaskList({
+  overdue,
   tasks,
   projectById,
   onEdit,
 }: {
+  overdue: Task[];
   tasks: Task[];
   projectById: Map<string, Project>;
   onEdit: (t: Task) => void;
 }) {
+  const toast = useToast();
+  const movable = overdue.filter((task) => !repeatsByRule(task)).length;
+  // Больше трёх просроченных — одной строкой (канва design/today-overdue, А):
+  // шестнадцать старых дел уводили сегодняшние под экран. Свернулись — строка
+  // держится, пока экран открыт: иначе третья отметка подряд распускала бы
+  // список под пальцем.
+  const [fold, setFold] = useState<'none' | 'closed' | 'open'>('none');
+  if (fold === 'none' && overdue.length > 3) setFold('closed');
+  // Пока переносим и ещё 0,6 с карточка нажатий не берёт: под пальцем вместо
+  // кнопки встаёт чужое дело, и второй тап двойного касания его отмечал.
+  const [still, setStill] = useState(false);
+  // Перенесли — сворачиваем, чтобы было видно, куда дела встали. В той же
+  // отрисовке, где они уехали: раньше — карточка на кадр схлопывалась.
+  if (still && fold === 'open' && movable === 0) setFold('closed');
+
+  async function moveAll() {
+    setStill(true);
+    try {
+      const undo = await moveToToday(overdue);
+      toast(t('Перенесено на сегодня: {n}', { n: movable }), {
+        action: { label: t('Вернуть'), onClick: () => void undo() },
+      });
+    } finally {
+      setTimeout(() => setStill(false), 600);
+    }
+  }
+
   // Макет: все задачи дня — в ОДНОЙ карточке через разделители; просроченные
   // сверху (их выделяет красная полоса и подпись срока в самой строке),
   // выполненные — внизу, зачёркнутые.
   return (
-    <div className="card divide-y divide-lh-border px-4">
-      {tasks.map((t) => (
+    <div className={`card divide-y divide-lh-border px-4 ${still ? 'pointer-events-none' : ''}`}>
+      {fold !== 'none' && overdue.length > 0 && (
+        <OverdueHead
+          total={overdue.length}
+          movable={movable}
+          open={fold === 'open'}
+          onToggle={() => setFold(fold === 'open' ? 'closed' : 'open')}
+          onMove={() => void moveAll()}
+        />
+      )}
+      {[...(fold === 'closed' ? [] : overdue), ...tasks].map((t) => (
         <TaskItem
           key={t.id}
           inDay
@@ -98,6 +138,69 @@ function TaskList({
         />
       ))}
     </div>
+  );
+}
+
+/** «Просрочено · N», а в раскрытом — «Перенести всё на сегодня» над списком. */
+function OverdueHead({
+  total,
+  movable,
+  open,
+  onToggle,
+  onMove,
+}: {
+  total: number;
+  /** Сколько из них уедет: все, кроме повторяющихся по расписанию. */
+  movable: number;
+  open: boolean;
+  onToggle: () => void;
+  onMove: () => void;
+}) {
+  return (
+    <>
+      <div className="-mx-4">
+        <button
+          type="button"
+          aria-expanded={open}
+          onClick={onToggle}
+          className="flex w-full items-center gap-3 py-3.5 pr-3 pl-4 text-left leading-snug active:opacity-70"
+        >
+          <span className="flex w-[22px] shrink-0 justify-center text-lh-text-secondary">
+            <GFaChevronRight size={ICON.inline} className={`transition-transform ${open ? 'rotate-90' : ''}`} />
+          </span>
+          <span className="flex-1 whitespace-nowrap tabular-nums text-warning">
+            {t('Просрочено')} · {total}
+          </span>
+          {/* На 320 рядом со счётом не помещается. */}
+          {movable === 0 && (
+            <span className="hidden truncate text-xs text-lh-text-secondary min-[360px]:inline">{t('повторяющиеся')}</span>
+          )}
+        </button>
+      </div>
+      {open && (
+        <div className="-mx-4">
+          {movable > 0 ? (
+            <button
+              type="button"
+              onClick={onMove}
+              className="flex w-full items-start gap-3 py-3 pr-3 pl-4 text-left leading-snug active:opacity-70"
+            >
+              <span className="mt-0.5 flex w-[22px] shrink-0 justify-center text-lh-accent">
+                <GFaCalendar size={ICON.action} />
+              </span>
+              <span>
+                <span className="block font-medium text-lh-accent">{t('Перенести всё на сегодня')}</span>
+                {movable < total && (
+                  <span className="mt-0.5 block text-xs text-lh-text-secondary">{t('Кроме повторяющихся')}</span>
+                )}
+              </span>
+            </button>
+          ) : (
+            <p className="py-3 pr-3 pl-12.5 text-xs text-lh-text-secondary">{t('Отметьте или пропустите каждую')}</p>
+          )}
+        </div>
+      )}
+    </>
   );
 }
 
@@ -202,7 +305,9 @@ export function TodayPage() {
             {t('{done} из {total} готово', { done: todayDone.length, total: totalToday })}
           </span>
         </div>
-        <TaskList tasks={[...overdue, ...todayOpen, ...todayDone]} projectById={projectById} onEdit={openEdit} />
+        {/* key — день: оставленный с вечера экран утром решает заново, иначе одно
+            вчерашнее дело вставало свёрнутой строкой «Просрочено · 1». */}
+        <TaskList key={today} overdue={overdue} tasks={[...todayOpen, ...todayDone]} projectById={projectById} onEdit={openEdit} />
       </section>
     ),
     // Строка раздела «Женские дни». Сама решает, показываться ли: без
