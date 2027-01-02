@@ -6,7 +6,7 @@ import { HIT_SLOP_44 } from '../../components/ui/hitSlop';
 import { ICON } from '../../components/ui/icons';
 import type { Habit } from '../../db/types';
 import { addDaysKey, formatDueDate, fromKey, isoWeekday, WEEKDAY_LABELS } from '../../lib/dates';
-import { canMark, dayState, habitSince } from '../../lib/habits';
+import { canMark, dayState, habitSince, isDueOn } from '../../lib/habits';
 import { t } from '../../lib/i18n';
 import { dayCircle, dayLabel, shortValue, type Marks } from './dayCircle';
 
@@ -55,11 +55,12 @@ export function HabitWeekHead({ today }: { today: string }) {
  *  открывает ввод за этот день. */
 export function HabitWeek({ habit, marks, done, today, onMark }: { habit: Habit; marks: Marks; done: Set<string>; today: string; onMark: (date: string) => void }) {
   const since = habitSince(habit, done);
+  const due = isDueOn(habit, today, done);
   return (
     <div className="grid grid-cols-7">
       {week(today).map((key) => {
         const value = marks.get(key);
-        const state = dayState(habit, key, value, since, today);
+        const state = dayState(habit, key, value, since, today, due);
         const can = canMark(habit, key, since, today);
         const label = [habit.name, formatDueDate(key), dayLabel(habit, state, value ?? 0, can)].join(', ');
         // Число влезает в кружок до трёх знаков; длиннее — целиком в месяце.

@@ -83,6 +83,19 @@ describe('отчёт по всем разделам', () => {
     ]);
   });
 
+  it('привычка «N раз в неделю»: сколько раз за 30 дней и норма, без «пропущенных» дней', async () => {
+    const schedule = { type: 'timesPerWeek', times: 3 };
+    await db.habits.bulkPut([
+      habit('Зал', { schedule }),
+      habit('Бассейн', { schedule, sortOrder: 1, frozenRanges: [{ from: '2026-12-20', origin: 'manual' }] }),
+    ] as never[]);
+    await db.habitLogs.bulkPut(['2026-11-27', '2026-12-21', '2026-12-23', '2026-12-26'].map((d) => habitLog('Зал', d)) as never[]);
+    expect(section((await buildReport()).text, 'Привычки (за 30 дней)')).toEqual([
+      '- **Зал** — 3 раза, норма 3 раза в неделю',
+      '- **Бассейн** — 0 раз, норма 3 раза в неделю, заморожена с 20 декабря',
+    ]);
+  });
+
   it('тренировки: занятий и время за 30 дней, строкой на вид; старые и будущие не в счёт', async () => {
     await db.workouts.bulkPut([
       workout('w1', { distanceKm: 5.2 }),
