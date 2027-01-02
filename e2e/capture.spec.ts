@@ -511,9 +511,11 @@ test('стёрли список и набрали другое — чужие г
   await button(page, 'Править текст').click();
   await field(page).fill('');
   await field(page).pressSequentially('Позвонить врачу');
-  await button(page, /^Позвонить врачу/).click();
-  await page.getByRole('dialog', { name: 'Срок' }).getByLabel('Время начала').fill('15:00');
-  await page.getByRole('dialog', { name: 'Срок' }).getByRole('button', { name: 'Готово' }).click();
+  await button(page, 'без срока').click();
+  const due = page.getByRole('dialog', { name: 'Срок' });
+  await due.getByRole('button', { name: 'Сегодня' }).click();
+  await due.getByLabel('Время начала').fill('15:00');
+  await due.getByRole('button', { name: 'Готово' }).click();
   await field(page).press('End');
   await field(page).pressSequentially(' про анализы\nОплатить парковку');
   await button(page, 'Готово').click();
@@ -556,6 +558,7 @@ test('«Разобрать точнее»: список от ИИ — те же 
   await field(page).pressSequentially(' и шары');
   await button(page, 'Вернуть мой текст').click();
   await expect(field(page)).toHaveValue(text);
+  await page.waitForTimeout(600); // кнопка встала на место прежней: сразу — это случайное второе касание
 
   await button(page, 'Разобрать точнее').click();
   await page.getByRole('checkbox', { name: 'Свечи' }).click();
