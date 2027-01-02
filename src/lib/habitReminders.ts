@@ -94,16 +94,21 @@ async function load(): Promise<[Habit[], HabitLog[]]> {
   return [habits.filter((h) => !h.deletedAt), logs.filter((l) => !l.deletedAt)];
 }
 
-/** Сервер ответил «предел»: до этого времени не ставим, снимать можно. */
+/** Сервер ответил «предел» или текст не зашифровался: до этого времени не ставим,
+ *  снимать можно. Повтор каждую минуту отнимал бы предел у дел. */
 let pausedUntil = 0;
 
 async function pass(): Promise<void> {
   for (;;) {
     const sub = getPushSubscription() as { endpoint?: string } | null;
     const placed = read<Placed>(PLACED_KEY, {});
-    if (!sub || (!read<string[]>(HERE_KEY, []).length && !Object.keys(placed).length)) return;
+    const on = read<string[]>(HERE_KEY, []);
+    if (!sub || (!on.length && !Object.keys(placed).length)) return;
     const [habits, logs] = await load();
     const now = Date.now();
+    // Час убрали, пусть и на другом устройстве: поставят заново — звонить будет то, где
+    // поставили. Список прочитан до базы, а форма пишет в него после: свежее не сотрём.
+    for (const h of habits) if (!h.remindAt && on.includes(h.id)) setRemindsHere(h.id, false);
     const want = plan(habits.filter((h) => remindsHere(h.id)), logs, now);
 
     for (const [key, { id, at }] of Object.entries(placed)) {
@@ -130,7 +135,7 @@ async function pass(): Promise<void> {
         const day = key.slice(0, 10);
         const more = { url: 'more/habits', day, late: t('Привычки за вчера') };
         const answer = await postSchedule(placed[key].id, w.at, t('Привычки'), w.text, more, AbortSignal.timeout?.(TIMEOUT_MS)).catch(() => null);
-        if (answer?.res.status === 429) pausedUntil = now + 5 * 60_000;
+        if (answer && (answer.res.status === 429 || !answer.sealed)) pausedUntil = now + 5 * 60_000;
         const ok = Boolean(answer?.res.ok && answer.sealed);
         if (ok) placed[key].sig = sigOf(w);
         return ok;

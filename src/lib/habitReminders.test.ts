@@ -154,7 +154,6 @@ describe('напоминания о привычках', () => {
       [() => freezeHabit(id), () => unfreezeHabit(id)],
       [() => update(db.habits, id, { archivedAt: new Date().toISOString() }), () => update(db.habits, id, { archivedAt: null })],
       [() => remove(db.habits, id), () => restore(db.habits, id)],
-      [() => update(db.habits, id, { remindAt: null }), () => update(db.habits, id, { remindAt: '20:00' })],
     ]) {
       await open();
       expect(rows()).toHaveLength(14);
@@ -252,6 +251,15 @@ describe('напоминания о привычках', () => {
     setRemindsHere(id, false);
     await open();
     expect(rows()).toEqual([]);
+
+    // Час убрали и поставили на другом устройстве — теперь звонит оно, а не оба.
+    setRemindsHere(id, true);
+    await open();
+    await update(db.habits, id, { remindAt: null });
+    await open();
+    expect(rows()).toEqual([]);
+    await update(db.habits, id, { remindAt: '21:00' });
+    expect(await open()).toEqual([]);
   });
 
   it('нет согласия или уведомлений — на сервер ничего; появились — встаёт всё', async () => {
