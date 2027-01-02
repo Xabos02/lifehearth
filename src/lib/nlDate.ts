@@ -3,6 +3,7 @@ import { formatDueDate, isoWeekday, toKey, todayKey, WEEKDAY_LABELS } from './da
 import { describeRecurrence } from './recurrence';
 import { formatDueRange } from './taskDates';
 import { getLang, t } from './i18n';
+import { spokenNumbers } from './spokenNumbers';
 import type { Priority, Recurrence } from '../db/types';
 
 // Лёгкий разбор естественной даты/времени из текста быстрого ввода задачи.
@@ -168,7 +169,7 @@ function titleFrom(text: string, raw: string): string {
 // Именительный, с которого начинают дело («в 10 приём», «в 9 урок», «в 18
 // зал»), сюда не входит.
 const COUNTED =
-  /^(?:раза?|лет|год[ауы]?|веке?|месяц(?:а|ев)|недел[иью]|км|процент(?:а|ов)|сло(?:я|[её]в)|этап(?:а|е|ов)|ряд(?:а|у|ов)|подход(?:а|ов)|при[её]м(?:а|ов)|круг(?:а|ов)|смен[ыу]|част[иь]|рук[иу]?|подъезде?|кабинете?|кв\.?|квартир[уе]|этаже?|классе?|корпусе?|комнат[уе]|палат[уе]|аудитори[юи]|школ[уе]|больниц[уе]|поликлиник[уе]|групп[уе]|вагоне?|купе|отдел(?:е|ени[ея])|офисе|магазин(?:а|е|ов)|мест(?:а|е)?|доме|зале|терминале?|секци[юи]|глав[уе]|томе?|пункте?|варианте?|строк[уе]|разделе?|модул[ье]|уроке|номере?|гараже?|блоке?|сери[юи]|сезоне?|участ(?:ок|ке)|здани[ие]|районе?|микрорайоне?|касс[уе]|окн[ое]|квартал(?:а|е|ов)|минуты?|секунды?|дн(?:я|ей)|человека?|тысячи?|миллион(?:а|ов)|рубл(?:я|ей)|экземпляр(?:а|е|ов)|банки|банок|штуки?|литр(?:а|ов)|метр(?:а|ов)|кг|килограмм(?:а|ов)|пач(?:ки|ек)|короб(?:ки|ок)|пакет(?:а|ов)|ящик(?:а|ов)|порций|порции|страниц[ые]?|балл(?:а|ов)|уровн[ея]|цвет(?:а|ов)|город(?:а|е|ов)|язык(?:а|ов)|стран[ые]?|поток(?:а|е|ов)|попыт(?:ки|ок)|заход(?:а|ов)|\S*(?:ах|ях))$/;
+  /^(?:раза?|лет|год[ауы]?|веке?|месяц(?:а|ев)|недел[иью]|км|процент(?:а|ов)|сло(?:я|[её]в)|этап(?:а|е|ов)|ряд(?:а|у|ов)|подход(?:а|ов)|при[её]м(?:а|ов)|круг(?:а|ов)|смен[ыу]|част[иь]|рук[иу]?|подъезде?|кабинете?|кв\.?|квартир[уе]|этаже?|классе?|корпусе?|комнат[уе]|палат[уе]|аудитори[юи]|школ[уе]|больниц[уе]|поликлиник[уе]|групп[уе]|вагоне?|купе|отдел(?:е|ени[ея])|офисе|магазин(?:а|е|ов)|мест(?:а|е)?|доме|зале|терминале?|секци[юи]|глав[уе]|томе?|пункте?|варианте?|строк[уе]|разделе?|модул[ье]|уроке|номере?|гараже?|блоке?|сери[юи]|сезоне?|участ(?:ок|ке)|здани[ие]|районе?|микрорайоне?|касс[уе]|окн[ое]|квартал(?:а|е|ов)|минуты?|секунды?|дн(?:я|ей)|человека?|тысячи?|миллион(?:а|ов)|рубл(?:я|ей)|экземпляр(?:а|е|ов)|банки|банок|штуки?|литр(?:а|ов)|метр(?:а|ов)|кг|килограмм(?:а|ов)|пач(?:ки|ек)|короб(?:ки|ок)|пакет(?:а|ов)|ящик(?:а|ов)|порций|порции|страниц[ые]?|балл(?:а|ов)|уровн[ея]|цвет(?:а|ов)|город(?:а|е|ов)|язык(?:а|ов)|стран[ые]?|поток(?:а|е|ов)|попыт(?:ки|ок)|заход(?:а|ов)|клиники?|компани[ий]|фирмы?|вуз(?:а|ов)|банк(?:а|ов)|агентства?|организаци[ий]|чемодан(?:а|ов)|зала|зв[её]зды?|счёта|\S*(?:ах|ях))$/;
 // Единственное число после «в N» — номер («сходить в 5 отдел»), но сразу после
 // даты и в начале фразы это дело: «завтра в 9 отдел кадров».
 const NUMBERED = /^(?:отдел|ряд|квартал|поток|литр|минуту|секунду|тысячу|банку|пачку|коробку|порцию|страницу|страну)$/;
@@ -176,7 +177,7 @@ const NUMBERED = /^(?:отдел|ряд|квартал|поток|литр|ми�
 // до восьми утра туда не ходят — это счёт и номер, если часть дня не названа.
 const SINGLE = /^(?:миллион|метр|килограмм|экземпляр|пакет|ящик|процент|балл)$/;
 const PLACE = /^(?:отдел|отделение|больницу|поликлинику|школу|гимназию)$/;
-const DATE_WORD = `(?:(?:сегодня|завтра|послезавтра|${[WEEKDAYS, WEEKDAYS_BY, MONTHS].flatMap(Object.keys).join('|')}|числа|\\d{1,2}-?го|выходны[ех]|\\d{1,2}\\.\\d{1,2})(?:[\\s.]\\d{4})?|через\\s(?:\\d+\\s)?(?:день|дня|дней|недел[юиь]|месяц\\S*))`;
+export const DATE_WORD = `(?:(?:сегодня|завтра|послезавтра|${[WEEKDAYS, WEEKDAYS_BY, MONTHS].flatMap(Object.keys).join('|')}|числа|\\d{1,2}-?го|выходны[ех]|\\d{1,2}\\.\\d{1,2})(?:[\\s.]\\d{4})?|через\\s(?:\\d+\\s)?(?:день|дня|дней|недел[юиь]|месяц\\S*))`;
 const HOUR_PLACE = new RegExp(`^\\s*$|\\s${DATE_WORD},?$`, 'i');
 const COUNTED_EN =
   /^(?:percent|km|mph|degrees|years?|times|locations?|places|points|stores?|shops?|flats?|houses?|homes|apartments?|rooms?|sites?|offices?|branches|schools?|hotels?|restaurants?|cafes?|banks?|stations?|addresses|tables?|desks?|minutes|hours|days|weeks|months|people|items|pages|dollars?|euros?|pounds?|bucks|cents|kg|miles?|met(?:er|re)s|units?|pieces|levels?|options|models|products|laptops|phones|cars)$/;
@@ -188,7 +189,7 @@ const nextWords = (after: string) =>
 // с числом. Иначе («в 10 банки сдать», «в 14 квартиру смотреть») это само дело.
 const LOCATIVE = /(?:[^и]е|ии|[ая]х|году|ряду)$/;
 const FEW = /(?:[аяыи]|к[мг])$/;
-const MANY = /(?:[оеё]в|ей|к[мг]|раз|лет|недель|смен|мест|человек|тысяч|банок|пачек|коробок|попыток|штук|порций|страниц|минут|секунд|стран)$/;
+const MANY = /(?:[оеё]в|ей|к[мг]|раз|лет|недель|смен|мест|человек|тысяч|банок|пачек|коробок|попыток|штук|порций|страниц|минут|секунд|стран|компаний|фирм|клиник|агентств|организаций|зв[её]зд)$/;
 const LABEL = /^(?:№?\d.*|[a-z])$/; // «кабинет 215», «терминал D»: номер уже назван
 
 /** Слово за числом — счёт или номер; «в 3 разных магазинах» — через прилагательное. */
@@ -198,7 +199,7 @@ function counts(n: number, part: boolean, before: string, after: string): boolea
   const few = n % 10 > 1 && n % 10 < 5 && (n < 12 || n > 14);
   if (noun(b) && (/[ыи]х$/.test(a) || (few && /[ыи]е$/.test(a)))) return true;
   if (COUNTED.test(a)) {
-    if (LOCATIVE.test(a) || (few ? FEW : MANY).test(a)) return true;
+    if ((LOCATIVE.test(a) && !/^(?:компани|организаци)/.test(a)) || (few ? FEW : MANY).test(a)) return true;
     return !LABEL.test(b) && !((part || n > 5) && b && HOUR_PLACE.test(before));
   }
   if (LABEL.test(b)) return false;
@@ -227,10 +228,10 @@ const NOT_MINUTES = new RegExp(
 const DATIVE = /^\s\S*(?:[аяиы]м|[уюе]|[оеё]й)(?=[\s,.])/i;
 
 // Неопределённая форма выдаёт дело: «купить», «убраться», «отвезти», «испечь».
-const VERB =
-  /\s(?!(?:мать|кровать|печать|сеть|треть|мечеть|путь|нить|суть|муть|пять|девять|десять|\S+дцать|зять|память|опять|чуть|хоть|части|запчасти|власти|вести|сласти|страсти)[\s,.])\S*(?:[аеиоуыюя]ть(?:ся)?|(?:се|кла|кра|пря|е)сть|(?:[йз]|[еа]с)ти(?:сь)?|(?:пе|ле|же|мо|ри|ере)чь(?:ся)?)(?=[\s,.])/i;
+export const VERB =
+  /\s(?!(?:мать|кровать|печать|сеть|треть|мечеть|путь|нить|суть|муть|пять|шест[ьи]|есть|девять|десять|\S+дцать|зять|память|опять|чуть|хоть|части|запчасти|власти|вести|сласти|страсти)[\s,.])\S*(?:[аеиоуыюя]ть(?:ся)?|(?:се|кла|кра|пря|е)сть|(?:[йз]|[еа]с)ти(?:сь)?|(?:пе|ле|же|мо|ри|ере)чь(?:ся)?)(?=[\s,.])/i;
 // Английское дело — глагол в начале части: «buy tickets on thursday», «on friday pack».
-const VERB_EN =
+export const VERB_EN =
   /^\s(?:(?:on\s|by\s|this\s|next\s)?(?:today|tomorrow|tonight|[a-z]+day),?\s)?(?:please\s|don't\s|(?:need\s)?to\s)?(?:buy|get|grab|order|book|reserve|call|phone|text|email|write|send|submit|finish|prepare|prep|pack|clean|cook|bake|make|do|pay|pick|drop|take|bring|return|collect|study|learn|read|review|revise|practi[cs]e|check|confirm|ask|tell|remind|visit|go|wash|fix|print|sign|file|renew|cancel|schedule|wrap|start|find|invite)(?=[\s,.])/i;
 
 interface Deeds {
@@ -306,7 +307,9 @@ function withoutRepeat(text: string, m: RegExpMatchArray, doubt: Doubt, timed = 
 
 /** Единая точка разбора: грамматика выбирается по языку интерфейса. */
 export function parseQuickTask(raw: string): ParsedTask {
-  return getLang() === 'en' ? parseQuickTaskEn(raw) : parseQuickTaskRu(raw);
+  const { text, restore } = spokenNumbers(raw, true);
+  const p = getLang() === 'en' ? parseQuickTaskEn(text) : parseQuickTaskRu(text);
+  return text === raw ? p : { ...p, title: titleFrom(restore(p.title), raw) };
 }
 
 const DAY_RU = `(?:(?:следующ|эт|ближайш)\\S+\\s)?(?:\\d{1,2}\\s)?${DATE_WORD}(?=[\\s,.])`;
@@ -429,6 +432,8 @@ function parseQuickTaskRu(raw: string, nested = false): ParsedTask {
       'gi',
     );
     for (const m of text.matchAll(bare)) {
+      // «Раз в 3 дня» — промежуток, «ещё раз в 3 дня» — время.
+      if (/(?:дня|час\S*),?$/i.test(m[0]) && /(?:^|\s(?!(?:ещ[её]|как|этот|\S+[ыио]й)\s)\S+)\sраза?$/i.test(text.slice(0, m.index))) continue;
       const named = / час|(?:утр|дн|веч|ноч)\S*$/i.test(m[0]);
       const before = text.slice(0, m.index);
       const after = text.slice(m.index + m[0].length);
@@ -759,7 +764,7 @@ function parseQuickTaskRu(raw: string, nested = false): ParsedTask {
   // Части дня — как время по умолчанию; без даты означают «сегодня».
   if (!dueTime) {
     for (const [word, time] of Object.entries(DAY_PARTS)) {
-      const at = text.search(new RegExp(`\\s${word}(?=\\s)`, 'i'));
+      const at = text.replace(/\sс\sдн[её]м(?=\s)/gi, (m) => '_'.repeat(m.length)).search(new RegExp(`\\s${word}(?=\\s)`, 'i'));
       // «С днём рождения», «с днём знаний» — праздник, а не время.
       if (at >= 0 && !/\sс$/i.test(text.slice(0, at)) && !/^\s\S+\sрожд/i.test(text.slice(at))) {
         text = text.slice(0, at) + text.slice(at + 1 + word.length);
@@ -833,7 +838,7 @@ const DAY_PARTS_EN: Record<string, string> = {
   evening: '19:00',
 };
 
-const DATE_EN = `(?:today|tomorrow|tonight|(?:(?:on|this|next|by|until|till|before|for)\\s)?(?:${WEEKDAY_FULL_ALT})|(?:on|this|next|by|until|till|before|for)\\s(?:${WEEKDAY_ALT})|(?:${MONTH_ALT})\\s\\d{1,2}(?:st|nd|rd|th)?|\\d{1,2}(?:st|nd|rd|th)?\\s(?:of\\s)?(?:${MONTH_ALT}))(?=[\\s,.|]|$)`;
+export const DATE_EN = `(?:today|tomorrow|tonight|(?:(?:on|this|next|by|until|till|before|for)\\s)?(?:${WEEKDAY_FULL_ALT})|(?:on|this|next|by|until|till|before|for)\\s(?:${WEEKDAY_ALT})|(?:${MONTH_ALT})\\s\\d{1,2}(?:st|nd|rd|th)?|\\d{1,2}(?:st|nd|rd|th)?\\s(?:of\\s)?(?:${MONTH_ALT}))(?=[\\s,.|]|$)`;
 const NEAR_EN = '(?:with|at|in|on|for|to|from|by|near)\\s';
 const DEEDS_EN: Deeds = {
   parse: (raw) => parseQuickTaskEn(raw, true),

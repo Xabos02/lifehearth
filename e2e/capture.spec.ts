@@ -461,3 +461,176 @@ test('английский: те же подписи', async ({ page }) => {
   await button(page, 'To Tasks · 2').click();
   await expect(page.getByText('Created 2 tasks')).toBeVisible();
 });
+
+// Пять дел одной фразой, как её может напечатать микрофон клавиатуры: без запятых.
+const SPEECH =
+  'позвонить маме потом купить лампочки а в пятницу врач в девять ещё оплатить интернет до двадцатого января и завтра в половине седьмого вечера забрать куртку из химчистки';
+const SPOKEN = ['Позвонить маме', 'Купить лампочки', 'Врач', 'Оплатить интернет', 'Забрать куртку из химчистки'];
+
+test('наговорили одной фразой без сети: пять дел со сроками, лишнее снято, остальное сохранено', async ({ page, context }) => {
+  await openCapture(page);
+  await context.setOffline(true);
+  // Слова приходят по одному — поле не исчезает посреди фразы.
+  await field(page).pressSequentially(SPEECH);
+  await expect(field(page)).toBeFocused();
+  await expect(field(page)).toHaveValue(SPEECH);
+  await expect(button(page, '5 отдельных')).toBeVisible();
+  await button(page, 'Готово').click();
+  await expect(page.getByRole('checkbox')).toHaveCount(5);
+  await expect(row(page, 'Врач')).toContainText('15 января · в 09:00');
+  await expect(row(page, 'Забрать куртку из химчистки')).toContainText('завтра · в 18:30');
+
+  await page.getByRole('checkbox', { name: 'Купить лампочки' }).click();
+  await button(page, 'В задачи · 4').click();
+  await expect(page.getByText('Создано 4 дела')).toBeVisible();
+  expect((await tasks(page)).map((x) => [x.title, x.dueDate, x.dueTime])).toEqual([
+    ['Позвонить маме', null, null],
+    ['Врач', '2027-01-15', '09:00'],
+    ['Оплатить интернет', '2027-01-20', null],
+    ['Забрать куртку из химчистки', '2027-01-13', '18:30'],
+  ]);
+});
+
+test('сняли галочку и договорили фразу — снятое не вернулось', async ({ page }) => {
+  await openCapture(page, { clip: 'Позвонить в банк. Оплатить интернет' });
+  await button(page, 'Вставить из буфера').click();
+  await page.getByRole('checkbox', { name: 'Позвонить в банк' }).click();
+  await button(page, 'Править текст').click();
+  await field(page).press('Control+End');
+  await field(page).pressSequentially(' до двадцатого января. В четверг собрание в шесть вечера');
+  await button(page, 'Готово').click();
+  await expect(page.getByRole('checkbox')).toHaveCount(3);
+  await expect(page.getByRole('checkbox', { name: 'Позвонить в банк' })).not.toBeChecked();
+  await expect(row(page, 'Собрание')).toContainText('14 января · в 18:00');
+});
+
+test('стёрли список и набрали другое — чужие галочка и срок не садятся, а срок посреди набора держится', async ({ page }) => {
+  await openCapture(page, { clip: '- Позвонить маме\n- Оплатить интернет завтра' });
+  await button(page, 'Вставить из буфера').click();
+  await page.getByRole('checkbox', { name: 'Позвонить маме' }).click();
+  await button(page, 'Править текст').click();
+  await field(page).fill('');
+  await field(page).pressSequentially('Позвонить врачу');
+  await button(page, 'без срока').click();
+  const due = page.getByRole('dialog', { name: 'Срок' });
+  await due.getByRole('button', { name: 'Сегодня' }).click();
+  await due.getByLabel('Время начала').fill('15:00');
+  await due.getByRole('button', { name: 'Готово' }).click();
+  await field(page).press('End');
+  await field(page).pressSequentially(' про анализы\nОплатить парковку');
+  await button(page, 'Готово').click();
+  await expect(row(page, 'Позвонить врачу про анализы')).toContainText('сегодня · в 15:00');
+  await expect(row(page, 'Оплатить парковку')).toContainText('без срока');
+  await expect(page.getByRole('checkbox', { checked: true })).toHaveCount(2);
+});
+
+test('наговорённое одной строкой можно оставить одним делом', async ({ page }) => {
+  await openCapture(page, { clip: 'забрать посылку потом заехать в аптеку' });
+  await button(page, 'Вставить из буфера').click();
+  await expect(page.getByRole('checkbox')).toHaveCount(2);
+  await button(page, 'Одно дело').click();
+  await button(page, 'В задачи').click();
+  await expect(page.getByText('Создано', { exact: true })).toBeVisible();
+  expect((await tasks(page)).map((x) => x.title)).toEqual(['забрать посылку потом заехать в аптеку']);
+});
+
+/** Кнопка встала на место прежней: нажатие сразу считалось бы случайным вторым касанием. */
+const settle = (page: Page) => page.waitForTimeout(600);
+
+test('«Разобрать точнее»: список от ИИ — те же строки, «Вернуть мой текст» отменяет', async ({ page }) => {
+  const sent: string[] = [];
+  await page.route('**/ai/chat', async (route) => {
+    sent.push((route.request().postDataJSON() as { messages: { content: string }[] }).messages[0].content);
+    await route.fulfill({
+      contentType: 'application/json',
+      json: { content: 'Вот список:\n- Торт\n- Свечи\n- Гости в субботу в 15:00 !!!', model: 'm', usage: { in: 1, out: 1 } },
+    });
+  });
+  const text = 'торт свечи и в субботу гости к трём это важно';
+  await openCapture(page, { shared: text });
+  await expect(page.getByText('Текст уйдёт ИИ в Cloudflare')).toBeVisible();
+  expect(sent).toEqual([]); // сам по себе текст никуда не уходит
+  await button(page, 'Разобрать точнее').click();
+  await expect(page.getByRole('checkbox')).toHaveCount(3);
+  expect(sent).toEqual([text]);
+  await expect(row(page, 'Гости')).toContainText('16 января · в 15:00 · !!!высокий');
+
+  // Поправили список от ИИ — свой текст всё ещё можно вернуть.
+  await button(page, 'Править текст').click();
+  await field(page).press('End');
+  await field(page).pressSequentially(' и шары\n- Сок');
+  await button(page, 'Вернуть мой текст').click();
+  await expect(field(page)).toHaveValue(text);
+  // Дописанное после ИИ не стёрто насовсем: список тоже возвращается.
+  await settle(page);
+  await button(page, 'Вернуть').click();
+  await expect(field(page)).toHaveValue(/^- Торт и шары\n- Сок\n/);
+  await settle(page);
+  await button(page, 'Вернуть мой текст').click();
+  await expect(field(page)).toHaveValue(text);
+  await settle(page);
+
+  await button(page, 'Разобрать точнее').click();
+  await page.getByRole('checkbox', { name: 'Свечи' }).click();
+  await button(page, 'В задачи · 2').click();
+  await expect(page.getByText('Создано 2 дела')).toBeVisible();
+  expect((await tasks(page)).map((x) => [x.title, x.dueDate, x.dueTime])).toEqual([
+    ['Гости', '2027-01-16', '15:00'],
+    ['Торт', null, null],
+  ]);
+});
+
+test('«Вернуть мой текст» остаётся и у текста, набранного поверх прежнего', async ({ page }) => {
+  await page.route('**/ai/chat', (route) =>
+    route.fulfill({ contentType: 'application/json', json: { content: '- Сдать отчёт начальнику до конца дня\n- Помыть машину\n- Заправить машину\n- Корм коту', model: 'm', usage: {} } }),
+  );
+  await openCapture(page, { shared: SPEECH });
+  await button(page, 'Одно дело').click();
+  const text = 'Отчёт сдать до конца дня начальнику\nМашину помыть и заправить перед дачей\nКоту корм';
+  await field(page).fill(text);
+  await button(page, 'Разобрать точнее').click();
+  await expect(page.getByRole('checkbox')).toHaveCount(4);
+  await settle(page);
+  await button(page, 'Править текст').click();
+  await field(page).press('End');
+  await field(page).pressSequentially('у');
+  await settle(page);
+  await button(page, 'Вернуть мой текст').click();
+  await expect(row(page, 'Машину помыть и заправить перед дачей')).toBeVisible();
+});
+
+test('«Разобрать точнее» не вышло: сказано почему, разбор телефона на месте', async ({ page }) => {
+  let fail: 'quota' | 'network' = 'quota';
+  await page.route('**/ai/chat', (route) =>
+    fail === 'quota' ? route.fulfill({ status: 429, contentType: 'application/json', json: { error: 'quota', message: 'limit' } }) : route.abort(),
+  );
+  await openCapture(page, { shared: SPEECH });
+  await button(page, 'Разобрать точнее').click();
+  await expect(page.getByText(/Бесплатный лимит на сегодня исчерпан.*Остался разбор на телефоне/)).toBeVisible();
+  for (const title of SPOKEN) await expect(page.getByRole('checkbox', { name: title, exact: true })).toBeChecked();
+
+  fail = 'network';
+  await button(page, 'Разобрать точнее').click();
+  await expect(page.getByText('Нет связи с сервером. Остался разбор на телефоне')).toBeVisible();
+  await expect(button(page, 'В задачи · 5')).toBeEnabled();
+});
+
+test('«Разобрать точнее» без согласия: сначала окно, отказ — и текст никуда не ушёл', async ({ page }) => {
+  let sent = 0;
+  await page.route('**/ai/chat', (route) => {
+    sent++;
+    return route.abort();
+  });
+  await openCapture(page, { shared: SPEECH });
+  await page.evaluate(async () => {
+    const { db } = await import('/src/db/db.ts');
+    const { setConsentFlag } = await import('/src/lib/consent.ts');
+    await db.settings.update('app', { consentAt: undefined, consentAskedAt: new Date().toISOString() });
+    setConsentFlag(false);
+  });
+  await button(page, 'Разобрать точнее').click();
+  await expect(page.getByRole('heading', { name: 'Ассистенту нужно согласие' })).toBeVisible();
+  await button(page, 'Не сейчас').click();
+  await expect(page.getByRole('checkbox')).toHaveCount(5);
+  expect(sent).toBe(0);
+});
