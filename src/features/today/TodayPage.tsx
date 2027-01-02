@@ -2,8 +2,7 @@ import { useMemo, useState, type ReactNode } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useLoaded } from '../../hooks/useLoaded';
 import { useDayRollover } from '../../hooks/useDayRollover';
-import { GFaCalendar, GFaChevronRight, GFaMagnifyingGlass } from '../../components/ui/glyphs';
-import { useToast } from '../../components/ui/toastContext';
+import { GFaChevronRight, GFaMagnifyingGlass } from '../../components/ui/glyphs';
 import { db } from '../../db/db';
 import { alive } from '../../db/repo';
 import type { Project, Task } from '../../db/types';
@@ -18,7 +17,10 @@ import { CycleTodayLine } from '../cycle/CycleTodayLine';
 import { DRAG_CANCEL_MOVE } from '../tasks/dragTuning';
 import { TaskItem } from '../tasks/TaskItem';
 import { TaskEditSheet } from '../tasks/TaskEditSheet';
-import { moveToToday, repeatsByRule } from '../tasks/taskActions';
+import { MoveAllButton } from '../tasks/MoveAllButton';
+import { repeatsByRule } from '../tasks/taskActions';
+import { useMoveAll } from '../tasks/useMoveAll';
+import { WeekTodayLine } from '../stats/WeekLine';
 import { DayBand } from './DayBand';
 import { HiddenPlatesRow, TodayPlate } from './TodayPlate';
 import { useDayOpenSnapshot } from './useDayOpenSnapshot';
@@ -87,7 +89,7 @@ function TaskList({
   projectById: Map<string, Project>;
   onEdit: (t: Task) => void;
 }) {
-  const toast = useToast();
+  const { still, moveAll } = useMoveAll();
   const movable = overdue.filter((task) => !repeatsByRule(task)).length;
   // Больше трёх просроченных — одной строкой (канва design/today-overdue, А):
   // шестнадцать старых дел уводили сегодняшние под экран. Свернулись — строка
@@ -95,24 +97,9 @@ function TaskList({
   // список под пальцем.
   const [fold, setFold] = useState<'none' | 'closed' | 'open'>('none');
   if (fold === 'none' && overdue.length > 3) setFold('closed');
-  // Пока переносим и ещё 0,6 с карточка нажатий не берёт: под пальцем вместо
-  // кнопки встаёт чужое дело, и второй тап двойного касания его отмечал.
-  const [still, setStill] = useState(false);
   // Перенесли — сворачиваем, чтобы было видно, куда дела встали. В той же
   // отрисовке, где они уехали: раньше — карточка на кадр схлопывалась.
   if (still && fold === 'open' && movable === 0) setFold('closed');
-
-  async function moveAll() {
-    setStill(true);
-    try {
-      const undo = await moveToToday(overdue);
-      toast(t('Перенесено на сегодня: {n}', { n: movable }), {
-        action: { label: t('Вернуть'), onClick: () => void undo() },
-      });
-    } finally {
-      setTimeout(() => setStill(false), 600);
-    }
-  }
 
   // Макет: все задачи дня — в ОДНОЙ карточке через разделители; просроченные
   // сверху (их выделяет красная полоса и подпись срока в самой строке),
@@ -125,7 +112,7 @@ function TaskList({
           movable={movable}
           open={fold === 'open'}
           onToggle={() => setFold(fold === 'open' ? 'closed' : 'open')}
-          onMove={() => void moveAll()}
+          onMove={() => void moveAll(overdue)}
         />
       )}
       {[...(fold === 'closed' ? [] : overdue), ...tasks].map((t) => (
@@ -180,21 +167,7 @@ function OverdueHead({
       {open && (
         <div className="-mx-4">
           {movable > 0 ? (
-            <button
-              type="button"
-              onClick={onMove}
-              className="flex w-full items-start gap-3 py-3 pr-3 pl-4 text-left leading-snug active:opacity-70"
-            >
-              <span className="mt-0.5 flex w-[22px] shrink-0 justify-center text-lh-accent">
-                <GFaCalendar size={ICON.action} />
-              </span>
-              <span>
-                <span className="block font-medium text-lh-accent">{t('Перенести всё на сегодня')}</span>
-                {movable < total && (
-                  <span className="mt-0.5 block text-xs text-lh-text-secondary">{t('Кроме повторяющихся')}</span>
-                )}
-              </span>
-            </button>
+            <MoveAllButton label={t('Перенести всё на сегодня')} exceptRepeating={movable < total} onClick={onMove} />
           ) : (
             <p className="py-3 pr-3 pl-12.5 text-xs text-lh-text-secondary">{t('Отметьте или пропустите каждую')}</p>
           )}
@@ -348,6 +321,7 @@ export function TodayPage() {
           экран заполнен — она пустая, и лента идёт подряд. Распорка в общем
           списке, а не две обёртки: блок, перенесённый через задачи, иначе
           пересоздавался бы и моргал. */}
+      <WeekTodayLine />
       {order.flatMap((id) => [
         <DragBlock
           key={id}

@@ -38,6 +38,7 @@ import { PlacesPage } from './features/places/PlacesPage';
 import { SearchPage } from './features/search/SearchPage';
 import { SharePage } from './features/share/SharePage';
 import { StatsPage } from './features/stats/StatsPage';
+import { WeekPage } from './features/stats/WeekPage';
 import { NotFoundPage } from './features/NotFoundPage';
 import { CalendarPage } from './features/calendar/CalendarPage';
 import { CyclePage } from './features/cycle/CyclePage';
@@ -260,6 +261,7 @@ export default function App() {
                 <Route path="/search" element={<SearchPage />} />
                 <Route path="/share" element={<SharePage />} />
                 <Route path="/stats" element={<StatsPage />} />
+                <Route path="/stats/week" element={<WeekPage />} />
                 <Route path="/calendar" element={<CalendarPage />} />
                 <Route path="/tasks" element={<TasksPage />} />
                 <Route path="/more/trash" element={<TrashPage />} />

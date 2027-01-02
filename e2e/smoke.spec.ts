@@ -15,6 +15,7 @@ const ROUTES = [
   ['/calendar', 'Календарь'],
   ['/goals', 'Цели'],
   ['/stats', 'Статистика'],
+  ['/stats/week', 'Итог недели'],
   ['/home', 'Ещё'],
   ['/more/finance', 'Финансы'],
   ['/more/focus', 'Фокус'],

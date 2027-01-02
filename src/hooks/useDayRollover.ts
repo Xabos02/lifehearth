@@ -46,6 +46,11 @@ function subscribe(listener: () => void) {
   };
 }
 
-export function useDayRollover(): string {
-  return useSyncExternalStore(subscribe, todayKey);
+/** То, что зависит от часов, — теми же таймерами: пересчитывается раз в минуту,
+ *  в полночь и при возврате в приложение. snapshot — примитив и одна и та же
+ *  функция между отрисовками. */
+export function useClock<T extends string | null>(snapshot: () => T): T {
+  return useSyncExternalStore(subscribe, snapshot);
 }
+
+export const useDayRollover = (): string => useClock(todayKey);

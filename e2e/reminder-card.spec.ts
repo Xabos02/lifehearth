@@ -122,6 +122,16 @@ test('карточка простояла через полночь: «Завт�
   expect(sent.at(-1)!.body.fireAt).toBe(new Date('2026-12-16T14:15:00').getTime());
 });
 
+test('«Завтра» в воскресенье уводит дело на другую неделю — «Итог недели» об этом узнаёт', async ({ page }) => {
+  await start(page);
+  await tap(page, 'r1');
+  await expect(button(page, /^Завтра/)).toBeVisible();
+  await page.clock.setSystemTime(new Date('2026-12-20T08:00:00'));
+  await button(page, /^Завтра/).click();
+  await expect(page.getByText('Перенесено на завтра · напоминание в 14:15')).toBeVisible();
+  expect(await row(page, 'tasks', 'r1')).toMatchObject({ dueDate: '2026-12-21', movedWeeks: [{ from: '2026-12-14', to: '2026-12-14' }] });
+});
+
 test('«Вечером» на карточке, простоявшей до ночи, не притворяется отложенным', async ({ page }) => {
   const sent = await start(page);
   await tap(page, 'r1');

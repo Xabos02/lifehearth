@@ -2,7 +2,7 @@ import type { Priority, Recurrence, Task } from '../../db/types';
 import { db } from '../../db/db';
 import { create, now, remove, uid, update, updateMany } from '../../db/repo';
 import { nextOccurrence } from '../../lib/recurrence';
-import { nextWindowStart } from '../../lib/taskDates';
+import { nextWindowStart, withMove } from '../../lib/taskDates';
 import { todayKey } from '../../lib/dates';
 import { cancelReminder, scheduleReminder } from '../../lib/push';
 import { orderUnderHigh, renumberUnderHigh } from '../../lib/taskOrder';
@@ -214,7 +214,7 @@ export async function skipTask(task: Task): Promise<void> {
   // Повторяющаяся уносит окно с собой; разовая переносится на сегодня точкой —
   // её окно уже прожито.
   const nextStart = rec ? windowStart(task, nextDue) : null;
-  await update(db.tasks, task.id, { dueDate: nextDue, startDate: nextStart, skippedCount });
+  await update(db.tasks, task.id, withMove(task, { dueDate: nextDue, startDate: nextStart, skippedCount }));
   void scheduleReminder({ ...task, dueDate: nextDue });
 }
 
@@ -222,12 +222,13 @@ export async function skipTask(task: Task): Promise<void> {
 export const repeatsByRule = (task: Task): boolean => Boolean(task.recurrence && task.recurrence.type !== 'manual');
 
 /**
- * Перенести просроченные на сегодня разом (канва design/today-overdue, А).
+ * Перенести дела на день day разом: просроченные — на сегодня (канва
+ * design/today-overdue, А), незакрытое за неделю — на понедельник («Итог недели»).
  * Повторяющиеся по расписанию не трогаем: их срок ведёт правило. Пропуском
  * перенос не считается, окно «с — по», как и в skipTask, уже прожито.
- * Возвращает отмену для «Вернуть»: прежние сроки, окна и напоминания.
+ * Возвращает отмену для «Вернуть»: прежние сроки, окна, недели и напоминания.
  */
-export async function moveToToday(tasks: Task[]): Promise<() => Promise<void>> {
+export async function moveToDay(tasks: Task[], day = todayKey()): Promise<() => Promise<void>> {
   const before = tasks.filter((t) => !repeatsByRule(t));
   // По очереди: на медленной сети снятие от «Вернуть» обгоняло бы постановку, и
   // отменённое напоминание оставалось на сервере. Уходит то, что в базе сейчас:
@@ -240,15 +241,14 @@ export async function moveToToday(tasks: Task[]): Promise<() => Promise<void>> {
     await (waits ? scheduleReminder(t) : cancelReminder(id));
   };
   const write = async (rows: Task[]) => {
-    await updateMany(db.tasks, rows.map(({ id, dueDate, startDate }) => ({ id, changes: { dueDate, startDate } })));
+    await updateMany(db.tasks, rows.map(({ id, dueDate, startDate, movedWeeks }) => ({ id, changes: { dueDate, startDate, movedWeeks } })));
     sent = sent.then(() => Promise.all(rows.filter((t) => t.remindBefore != null).map(send)));
   };
-  const today = todayKey();
-  await write(before.map((t) => ({ ...t, dueDate: today, startDate: null })));
+  await write(before.map((t) => ({ ...t, ...withMove(t, { dueDate: day, startDate: null }) })));
   return async () => {
     // Срок с тех пор поменяли — это уже решение человека, его не трогаем.
     const now = await db.tasks.bulkGet(before.map((t) => t.id));
-    await write(before.filter((_, i) => now[i]?.dueDate === today && !now[i].startDate));
+    await write(before.filter((_, i) => now[i]?.dueDate === day && !now[i].startDate));
   };
 }
 

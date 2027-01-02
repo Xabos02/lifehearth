@@ -58,7 +58,7 @@ import { MAX_FILE_BYTES, formatFileSize, groupTaskAttachments, planTaskFileChunk
 import { NoteAttachments } from '../notes/NoteAttachments';
 import { HIT_SLOP_44, HIT_SLOP_44_POSITIONED } from '../../components/ui/hitSlop';
 import { formatDuration } from '../../lib/duration';
-import { addMinutesToTime } from '../../lib/taskDates';
+import { addMinutesToTime, withMove } from '../../lib/taskDates';
 import { t } from '../../lib/i18n';
 import { useAutoCapitalizeTextarea } from '../../lib/useAutoCapitalizeTextarea';
 import { usePomodoroActions } from '../focus/pomodoro';
@@ -436,7 +436,7 @@ function TaskEditForm({ onClose, onCreated, task, defaults }: TaskEditProps) {
       // Высокий приоритет выбрали только что — задача встаёт наверх списка.
       const changes =
         priority === 3 && task.priority !== 3 ? { ...data, sortOrder: newSortOrder() } : data;
-      await update(db.tasks, task.id, changes);
+      await update(db.tasks, task.id, withMove(current, changes));
       savedId = task.id;
       // Спящую ручную задачу перевели на расписание: она уже сделана —
       // следующий круг заводим сразу, как сделала бы отметка. Копия берёт

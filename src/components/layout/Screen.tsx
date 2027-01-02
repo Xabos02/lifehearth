@@ -87,6 +87,7 @@ const PARENT_LABELS: Record<string, string> = {
   '/tasks': 'Задачи',
   '/notes': 'Заметки',
   '/goals': 'Цели',
+  '/stats': 'Статистика',
   '/more/family': 'Семья',
   '/more/cycle': 'Женские дни',
   '/more/cycle/settings': 'Настройки раздела',

@@ -24,6 +24,7 @@ const EMPTY_TEXTS = [
   'Пока нет способов',
   'Пока пусто',
   'Первая тренировка',
+  'За эту неделю записей нет',
 ];
 
 const SCREENS = [
@@ -31,6 +32,7 @@ const SCREENS = [
   ['/tasks', 'Задачи'],
   ['/notes', 'Заметки'],
   ['/stats', 'Статистика'],
+  ['/stats/week', 'Итог недели'],
   ['/more/finance', 'Финансы'],
   ['/more/habits', 'Привычки'],
   ['/more/energy', 'Энергия'],
@@ -73,6 +75,11 @@ for (const [path, title] of SCREENS) {
       });
       await db.workouts.put({
         ...base('w-load'), date: today, type: 'run', minutes: 30, distanceKm: 5, effort: null, note: '', source: 'manual',
+      });
+      // В понедельник «Итог недели» открывает прошедшую неделю: и в ней нужна запись.
+      await db.workouts.put({
+        ...base('w-week'), date: new Date(Date.now() - 7 * 864e5).toISOString().slice(0, 10), type: 'run', minutes: 30, distanceKm: 5, effort: null,
+        note: '', source: 'manual',
       });
     });
 

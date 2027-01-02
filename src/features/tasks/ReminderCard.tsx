@@ -16,7 +16,7 @@ import { dayInPhrase, formatDueDate, toKey, todayKey } from '../../lib/dates';
 import { toggleFamilyTask, updateFamilyTask } from '../../lib/family/familyRepo';
 import { t } from '../../lib/i18n';
 import { pushEndpoint, reminderFireAt, snoozeAt, snoozeReminder, type Snooze } from '../../lib/push';
-import { formatDueRange, toTomorrow } from '../../lib/taskDates';
+import { formatDueRange, toTomorrow, withMove } from '../../lib/taskDates';
 import { TaskEditSheet } from './TaskEditSheet';
 import { toggleTask } from './taskActions';
 
@@ -121,7 +121,7 @@ export function ReminderCard({ id, top, onClose }: { id: string; top: boolean; o
         ? () =>
             family
               ? updateFamilyTask(family.familyId, id, { dueDate: dates.dueDate })
-              : update(db.tasks, id, dates)
+              : update(db.tasks, id, withMove(task, dates))
         : undefined,
     );
     toast(
