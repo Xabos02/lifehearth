@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { format } from 'date-fns';
 import { Haptic } from '../../components/ui/Haptic';
-import { GFaCheck, GFaSnowflake } from '../../components/ui/glyphs';
+import { GFaCheck, GFaSnowflake, GFaXmark } from '../../components/ui/glyphs';
 import { HIT_SLOP_44 } from '../../components/ui/hitSlop';
 import { ICON } from '../../components/ui/icons';
 import type { Habit } from '../../db/types';
@@ -71,6 +71,7 @@ export function HabitWeek({ habit, marks, done, today, onMark }: { habit: Habit;
         let face: ReactNode = text;
         if (state === 'done' && !text) face = <GFaCheck size={key === today ? ICON.action : ICON.inline} />;
         else if (state === 'part') face = <><Arc part={value! / habit.target!} /><span>{text}</span></>;
+        else if (state === 'slip') face = <GFaXmark size={ICON.inline} />;
         else if (state === 'frozen') face = <GFaSnowflake size={ICON.base} className="text-frost" />;
         else if (state === 'off' || state === 'before') face = <span className="size-1.5 rounded-full bg-lh-text-secondary" />;
         return (
