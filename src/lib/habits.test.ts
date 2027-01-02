@@ -256,6 +256,8 @@ describe('привычка «N раз в неделю»', () => {
     expect(count(jan(12), '2027-01-18', { createdAt: '2027-01-12T12:00:00' })).toEqual({ done: 1, planned: 1 }); // завели во вторник
     expect(count(jan(11), '2027-01-18', { frozenRanges: [{ from: '2027-01-12', to: '2027-01-14', origin: 'manual' }] })).toEqual({ done: 1, planned: 1 });
     // Неделя, влезшая в окно не целиком, и отдельный день счёта не дают.
+    // Отметка с телефона, где уже суббота: в пятницу это не пропуск.
+    expect(count(jan(16), '2027-01-15')).toEqual({ done: 0, planned: 0 });
     expect(countDays(gym(), jan(11, 13), ['2027-01-11'], '2027-01-18')).toEqual({ done: 0, planned: 0 });
     expect(countDays(gym(), jan(11, 13), week('2027-01-12'), '2027-01-25')).toEqual({ done: 0, planned: 0 });
   });

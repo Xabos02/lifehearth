@@ -125,7 +125,9 @@ function Month({ habit, marks, done, today, onMark }: Omit<Props, 'onEdit'>) {
           const can = canMark(habit, key, since, today);
           const now = key === today && !habit.archivedAt;
           // В закрытой неделе день без отметки — просто число: серое кольцо на ленте сливается.
-          const { className, style } = dayCircle(habit, weekly && band.has(key) && state !== 'done' ? 'off' : state);
+          // Дуга «меньше цели» — тоже: своим цветом на своей ленте ей не хватает контраста, значение есть под днём.
+          const bare = weekly && band.has(key) && state !== 'done';
+          const { className, style } = dayCircle(habit, bare ? 'off' : state);
           const left = band.has(key) && (weekly || band.has(addDaysKey(key, -1)));
           const right = band.has(key) && (weekly || band.has(addDaysKey(key, 1)));
           const plain = state === 'off' || state === 'before' || state === 'future';
@@ -136,7 +138,7 @@ function Month({ habit, marks, done, today, onMark }: Omit<Props, 'onEdit'>) {
             <>
               {(left || right) && <span className={`absolute top-1 h-9 ${bandClass(habit.color)} ${left ? 'left-0' : 'left-1/2'} ${right ? 'right-0' : 'right-1/2'}`} />}
               <span className={`relative size-9 ${className} ${state === 'frozen' ? 'flex-col text-2xs' : 'text-sm'} ${plain && !left && !right ? 'text-lh-text-secondary' : ''}`} style={style}>
-                {state === 'part' && <Arc part={value / habit.target!} />}
+                {state === 'part' && !bare && <Arc part={value / habit.target!} />}
                 <span className={state === 'frozen' ? 'leading-none' : now && (counted || closed) && state !== 'done' ? `font-semibold ${closed ? '' : 'text-lh-accent'}` : ''}>{number}</span>
                 {state === 'frozen' && <GFaSnowflake size={ICON.inline} className="mt-0.5 text-frost" />}
               </span>

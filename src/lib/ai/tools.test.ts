@@ -5,7 +5,7 @@
 // модель строит ответ. Соврёт инструмент — соврёт и ответ.
 
 import 'fake-indexeddb/auto';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const { db } = await import('../../db/db');
 const { runTool, toolsSystemPrompt, noDataSystemPrompt, TOOL_DEFS } = await import('./tools');
@@ -218,5 +218,22 @@ describe('устойчивость', () => {
   it('неизвестный инструмент — ошибка в content, не исключение', async () => {
     const r = await runTool('take_over_the_world', '{}');
     expect(JSON.parse(r.text)).toMatchObject({ error: expect.stringContaining('неизвестный') });
+  });
+});
+
+describe('list_habits', () => {
+  afterEach(() => void vi.useRealTimers());
+
+  it('«N раз в неделю» — сколько сделано с понедельника, как на «Сегодня»', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2027-01-20T12:00:00')); // среда
+    const habit = { ...base, emoji: '', color: '#fff', target: 30, unit: 'мин', goalId: null, archivedAt: null, sortOrder: 0 };
+    await db.habits.bulkAdd([
+      { ...habit, id: 'gym', name: 'Зал', schedule: { type: 'timesPerWeek', times: 3 } },
+      { ...habit, id: 'run', name: 'Бег', schedule: { type: 'daily' } },
+    ] as never[]);
+    await db.habitLogs.bulkAdd([['2027-01-15', 30], ['2027-01-17', 30], ['2027-01-18', 30], ['2027-01-19', 5]].map(([date, value]) => ({ ...base, id: `l${date}`, habitId: 'gym', date, value })) as never[]);
+    const { habits } = JSON.parse((await runTool('list_habits', '{}')).text) as { habits: { name: string; doneThisWeek?: number }[] };
+    expect(Object.fromEntries(habits.map((h) => [h.name, h.doneThisWeek]))).toEqual({ 'Зал': 1, 'Бег': undefined });
   });
 });

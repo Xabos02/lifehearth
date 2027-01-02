@@ -212,6 +212,44 @@ test('«Сегодня»: «2 из 3 на этой неделе», закрыт�
   }
 });
 
+test('«Сегодня»: окно счётчика держит набранное, хотя привычка со списка уже ушла', async ({ page }) => {
+  await open(page, [{ id: 'h1', name: 'Вода', target: 8, schedule: { type: 'timesPerWeek', times: 2 }, marks: { from: '2027-01-25', to: '2027-01-25', value: 8 } }], '/');
+  await page.getByRole('button', { name: 'Ввести значение' }).click();
+  const field = page.getByRole('dialog').getByRole('textbox');
+  await field.fill('12');
+  // С другого телефона пришёл вторник: норму закрыли прежние дни, строки больше нет.
+  await page.evaluate(async () => {
+    const { db } = await import('/src/db/db.ts');
+    const at = '2027-01-26T09:00:00.000Z';
+    await db.habitLogs.put({ id: 'far', createdAt: at, updatedAt: at, deletedAt: null, habitId: 'h1', date: '2027-01-26', value: 8 } as never);
+  });
+  await expect(page.getByText('2 из 2 на этой неделе')).toHaveCount(0);
+  await expect(page.getByText('1 из 2 на этой неделе')).toHaveCount(0);
+  await expect(field).toHaveValue('12');
+  // Полночь: окно пишет в день, в который его открыли.
+  await page.clock.setFixedTime(new Date('2027-01-28T00:00:30'));
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await expect(page.getByRole('dialog')).toContainText('27 января');
+  await expect(field).toHaveValue('12');
+  await page.getByRole('dialog').getByRole('button', { name: 'Сохранить', exact: true }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  expect(await marksFrom(page, 'h1', '2027-01-27')).toEqual([['2027-01-27', 12]]);
+});
+
+test('закрытая неделя счётчика: день «меньше цели» — число и значение, без дуги на ленте', async ({ page }) => {
+  await open(page, [{ id: 'h1', name: 'Бег', target: 5, unit: 'км', schedule: { type: 'timesPerWeek', times: 2 }, marks: { from: '2027-01-18', to: '2027-01-19', value: 5 } }], '/more/habits?id=h1');
+  await expect(month(page)).toBeVisible();
+  await page.evaluate(async () => {
+    const { db } = await import('/src/db/db.ts');
+    const at = '2027-01-26T09:00:00.000Z';
+    for (const date of ['2027-01-21', '2027-01-26']) await db.habitLogs.put({ id: date, createdAt: at, updatedAt: at, deletedAt: null, habitId: 'h1', date, value: 3 } as never);
+  });
+  const day = (name: string) => month(page).getByRole('button', { name });
+  await expect(day('Вторник, 26 января, 3 из 5 км').locator('svg')).toHaveCount(1);
+  await expect(day('Четверг, 21 января, 3 из 5 км')).toContainText('3');
+  await expect(day('Четверг, 21 января, 3 из 5 км').locator('svg')).toHaveCount(0);
+});
+
 test('список и месяц: серия неделями, лента под закрытыми неделями, счёт — сколько раз', async ({ page }) => {
   await open(page, [{ ...GYM, marks: gymWeeks }]);
   const habit = row(page, 'Зал');

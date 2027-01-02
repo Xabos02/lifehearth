@@ -16,6 +16,7 @@ import { db } from '../../db/db';
 import { alive } from '../../db/repo';
 import { toKey } from '../dates';
 import { monthlyAmount, roundRub } from '../finance';
+import { doneDates, weekMarks } from '../habits';
 import { goalProgress, goalProgressLabel } from '../progress';
 import { goalSaved } from '../savings';
 import { searchQuery, searchText } from '../searchText';
@@ -400,6 +401,7 @@ async function runListHabits(): Promise<ToolResult> {
         target: h.target ? `${h.target} ${h.unit}`.trim() : undefined,
         done7: mine.filter((l) => l.date >= week).length,
         done28: mine.filter((l) => l.date >= month).length,
+        doneThisWeek: h.schedule.type === 'timesPerWeek' ? weekMarks(doneDates(h, mine), todayKey(), todayKey()).length : undefined,
         frozen: frozenNow || undefined,
       };
     });

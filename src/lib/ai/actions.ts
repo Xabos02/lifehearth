@@ -393,9 +393,12 @@ async function createHabit(args: Record<string, unknown>): Promise<WriteResult> 
   if (!name) throw new ArgError('нет названия привычки');
   const days = (Array.isArray(args.days) ? args.days : []).map(num).filter((d): d is number => d !== null && d >= 1 && d <= 7);
   const times = Math.round(num(args.times_per_week) ?? 0);
-  const schedule: HabitSchedule = days.length
-    ? { type: 'weekdays', weekdays: [...new Set(days)].sort((a, b) => a - b) }
-    : times >= 1 && times <= 6
+  const weekly = times >= 1 && times <= 6;
+  const weekdays = [...new Set(days)].sort((a, b) => a - b);
+  // Все семь дней рядом с числом — это «дни любые», а не «каждый день».
+  const schedule: HabitSchedule = weekdays.length && !(weekly && weekdays.length === 7)
+    ? { type: 'weekdays', weekdays }
+    : weekly
       ? { type: 'timesPerWeek', times }
       : { type: 'daily' };
   const target = num(args.target);

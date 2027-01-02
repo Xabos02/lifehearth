@@ -262,7 +262,7 @@ export function countDays(habit: Habit, done: Set<string>, days: string[], today
       const made = Math.min(habit.schedule.times, weekMarks(done, monday, today).length);
       const week = weekOf(monday);
       const whole = since <= monday && !week.some((d) => isFrozenOn(habit, d));
-      const ahead = week.filter((d) => d >= today && !done.has(d)).length;
+      const ahead = week.filter((d) => d > today || (d === today && !done.has(d))).length;
       count.done += made;
       count.planned += made + (whole ? Math.max(0, habit.schedule.times - made - ahead) : 0);
     }
