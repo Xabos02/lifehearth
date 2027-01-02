@@ -60,8 +60,11 @@ export function holdRange(root: HTMLElement, range: Range): () => Range {
   upTo.setStart(root, 0);
   const end = upTo.toString().length;
   const start = end - range.toString().length;
+  if (start === end) return () => range; // выделено одно фото
   return () => {
-    const held = rangeAtOffset(root, start);
+    // От первого знака, а не от места перед ним: то место — ещё и конец прежней строки.
+    const held = rangeAtOffset(root, start + 1);
+    held.setStart(held.startContainer, held.startOffset - 1);
     const { startContainer, startOffset } = rangeAtOffset(root, end);
     held.setEnd(startContainer, startOffset);
     return held;

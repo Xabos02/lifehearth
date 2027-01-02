@@ -423,7 +423,7 @@ function TaskEditForm({ onClose, onCreated, task, defaults }: TaskEditProps) {
     const data = {
       title: title.trim(),
       // Не правили — пишем как было: на прежней версии могли дописать и после ссылки.
-      notes: notes === ownNotes && fromNote === savedLink ? (task?.notes ?? '').trim() : withNoteLink(notes.trim(), fromNote),
+      notes: notes === ownNotes && fromNote === savedLink ? (task?.notes ?? '') : withNoteLink(notes.trim(), fromNote),
       projectId,
       goalId,
       priority,

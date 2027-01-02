@@ -94,8 +94,14 @@ const seedPhoto = (page: Page, done: boolean) =>
     { noteId: NOTE, fileId: PHOTO_ID, data: photo('jpeg'), done },
   );
 
+/** Окно доехало: на въезде нажатия внутри него гасятся (Sheet.tsx). */
+const arrived = async (page: Page) => {
+  await expect(page.getByRole('dialog')).toBeVisible();
+  await page.waitForFunction(() => !document.getAnimations().some((a) => (a as CSSAnimation).animationName === 'sheet-up'));
+};
 const menu = async (page: Page) => {
   await page.getByRole('button', { name: 'Ещё', exact: true }).click();
+  await arrived(page);
   return page.getByRole('dialog', { name: 'Меню' });
 };
 const share = async (page: Page) => (await menu(page)).getByRole('button', { name: 'Поделиться' }).click();
@@ -184,7 +190,7 @@ test('чужая разметка: отметка, зачёркнутое, сс�
   await start(page, '/notes');
   await seedNote(
     page,
-    'Дача<ul class="cl"><li><br>Хлеб</li></ul><div>Цена <strike>1000</strike> 900</div>' +
+    'Дача<ul class="cl"><li><br>Хлеб</li><li><br></li></ul><div>Цена <strike>10<b>00</b></strike> 900, скидка~~~~</div>' +
       '<div><a href="https://a.example/1">Каб</a><a href="https://a.example/1"><b>ель</b></a></div>' +
       '<div><a href="https://a.example/2">Смета<br></a></div>' +
       `<div>Было тут: ${new URL(`/life-hub/notes/${OTHER}`, page.url()).href}</div>` +
@@ -193,11 +199,22 @@ test('чужая разметка: отметка, зачёркнутое, сс�
   );
   await share(page);
   expect(await phone(page, (p) => p.shared.pop())).toEqual({
-    text: 'Дача\n- [ ] Хлеб\nЦена ~~1000~~ 900\nКабель (https://a.example/1)\nСмета\n(https://a.example/2)\nБыло тут:\n1. один\n2. два\n3. три',
+    text: 'Дача\n- [ ] Хлеб\nЦена ~~1000~~ 900, скидка~~~~\nКабель (https://a.example/1)\nСмета\n(https://a.example/2)\nБыло тут:\n1. один\n2. два\n3. три',
     files: [],
     tapped: true,
   });
-  // Номера у выделенного — те же, что на экране.
+  // В пустом пункте строки нет — остаётся заголовок.
+  await page.evaluate(() => {
+    document.querySelector<HTMLElement>('.note-editor')!.focus();
+    getSelection()!.collapse(document.querySelectorAll('.cl li')[1], 0);
+  });
+  await expect(await toTask(page)).toContainText('Дача');
+  await page.keyboard.press('Escape');
+  // Выделение дошло до края ссылки, но её не взяло — адреса нет. Номера — те же, что на экране.
+  await caret(page, 'скидка', 'скидка');
+  await page.evaluate(() => getSelection()!.extend(document.querySelector('.note-editor a')!.firstChild!, 0));
+  await expect(await toTask(page)).toHaveText('Сделать задачейскидка~~~~без срока');
+  await page.keyboard.press('Escape');
   await caret(page, 'два', 'три');
   await (await toTask(page)).click();
   await expect(page.getByRole('status')).toContainText('Задача добавлена');
@@ -231,6 +248,18 @@ test('адрес последним словом становится ссылк
   await row.click();
   await expect(page.getByRole('status')).toContainText('Задача добавлена');
   expect((await tasks(page))[0].notes).toMatch(/^https:\/\/shop.example\/kley\nСмета https:\/\/shop.example\/smeta\n\nИз заметки/);
+});
+
+test('тройное нажатие по строке с новым адресом берёт её одну, без ссылки из прежней строки', async ({ page }) => {
+  await start(page, '/notes');
+  await seedNote(page, 'Дача<div><a href="https://shop.example/plitka">Магазин</a></div><div>Клей</div>', 'Дача');
+  const line = page.locator('.note-editor div').last();
+  await line.click();
+  await page.keyboard.press('End');
+  await page.keyboard.type(' https://shop.example/kley');
+  await line.click({ clickCount: 3, position: { x: 12, y: 10 } });
+  await expect(await toTask(page)).toHaveText('Сделать задачейКлей https://shop.example/kleyбез срока');
+  await expect(page.locator('.note-editor a')).toHaveCount(2);
 });
 
 test('устройство не умеет отправлять файлы — уходит текст, и про фото сказано до и после', async ({ page }) => {
@@ -350,7 +379,10 @@ test('в деле — ряд «Из заметки»: открывает её, �
 
   // В списке дел адреса нет.
   await page.goto('/tasks');
-  const open = () => page.getByText('Чек у мастера', { exact: true }).click();
+  const open = async () => {
+    await page.getByText('Чек у мастера', { exact: true }).click();
+    await arrived(page);
+  };
   const form = page.getByRole('dialog', { name: 'Задача' });
   const from = form.getByRole('button', { name: /^Из заметки/ });
   await expect(page.getByText('Чек у мастера', { exact: true })).toBeVisible();
@@ -405,7 +437,7 @@ test('дело открыли и сохранили как есть — заме
   await seedNote(page, 'Длинный абзац '.repeat(20), 'Длинный абзац');
   const link = (name: string, id: string) => `Из заметки «${name}» ${new URL(`/notes/${id}`, page.url()).href}`;
   // Такое оставляет прежняя версия: дописали после ссылки, вставили строку другого дела.
-  const notes = `Взять рулетку\n${link('Дача', OTHER)}\n${link('Ремонт', NOTE)}\nи карандаш`;
+  const notes = `  - рулетка\n${link('Дача', OTHER)}\n${link('Ремонт', NOTE)}\nи карандаш`;
   await page.evaluate(async (notes) => {
     const { db } = await import('/src/db/db.ts');
     const ts = new Date().toISOString();
@@ -416,8 +448,9 @@ test('дело открыли и сохранили как есть — заме
   }, notes);
   await page.goto('/tasks');
   await page.getByText('Полка', { exact: true }).click();
+  await arrived(page);
   const form = page.getByRole('dialog', { name: 'Задача' });
-  await expect(form.getByLabel('Заметки', { exact: true })).toHaveValue(`Взять рулетку\n${link('Дача', OTHER)}\n\nи карандаш`);
+  await expect(form.getByLabel('Заметки', { exact: true })).toHaveValue(`  - рулетка\n${link('Дача', OTHER)}\n\nи карандаш`);
   const from = form.getByRole('button', { name: /^Из заметки/ });
   await expect(from).toContainText('Длинный абзац');
   expect((await from.boundingBox())!.height).toBeLessThan(90);

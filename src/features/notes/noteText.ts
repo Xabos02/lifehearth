@@ -15,6 +15,8 @@ interface Line {
   nodes: Node[];
 }
 
+/** Край зачёркнутого, пока строка собирается: набранные человеком «~~» — его текст. */
+const CUT = '\uE000';
 const BLOCKS = new Set(['DIV', 'P', 'H1', 'H2', 'BLOCKQUOTE', 'UL', 'OL', 'LI', 'IMG']);
 
 /** Адрес как его пишут: без протокола, пробелов и дефисов телефона, кириллица буквами. */
@@ -41,12 +43,14 @@ function noteLines(root: Node, part?: Range): Line[] {
   const out: Line[] = [];
   const numbers = new Map<Element, number>();
   let cur: Line = { mark: '', text: '', nodes: [] };
+  let taken = 0; // сколько кусков текста и фото вошло: край выделения сам ссылку не берёт
   const end = () => {
     // Складываемые пробелы — как на экране; неразрывные держат отступ, их не трогаем.
     const text = dropOwnLinks(cur.text)
       .replace(/[ \t\n\r\f]+/g, ' ')
       .replace(/^ | $/g, '')
-      .replace(/~~( ?)~~/g, '$1')
+      .replace(new RegExp(`${CUT}( ?)${CUT}`, 'g'), '$1')
+      .replaceAll(CUT, '~~')
       .replace(/\u00A0/g, ' ')
       .trimEnd();
     if (text || !cur.mark) out.push({ ...cur, text }); // пустой пункт — не строка
@@ -69,8 +73,11 @@ function noteLines(root: Node, part?: Range): Line[] {
       const from = node === part?.startContainer ? part.startOffset : 0;
       const to = node === part?.endContainer ? part.endOffset : undefined;
       const text = node.data.slice(from, to);
-      if (/[^ \t\n\r\f]/.test(text)) cur.nodes.push(node);
-      if (cur.nodes.length) cur.text += node.parentElement?.closest('s, strike') ? text.replace(/\S(?:[^]*\S)?/, '~~$&~~') : text;
+      if (/[^ \t\n\r\f]/.test(text)) {
+        cur.nodes.push(node);
+        taken += 1;
+      }
+      if (cur.nodes.length) cur.text += node.parentElement?.closest('s, strike') ? text.replace(/\S(?:[^]*\S)?/, `${CUT}$&${CUT}`) : text;
       return;
     }
     if (!(node instanceof Element)) return;
@@ -80,11 +87,13 @@ function noteLines(root: Node, part?: Range): Line[] {
       end();
       return;
     }
+    if (node.tagName === 'IMG' && (!part || part.intersectsNode(node))) taken += 1;
     const block = BLOCKS.has(node.tagName);
+    const before = taken;
     if (block && cur.nodes.length) end();
     if (node.tagName === 'LI') cur.mark = markOf(node);
     node.childNodes.forEach(walk);
-    if (node.tagName === 'A' && (!part || part.intersectsNode(node))) {
+    if (node.tagName === 'A' && taken > before) {
       const url = hiddenUrl(node);
       // Ссылка кончилась переносом или состоит из фото: её строка уже закрыта.
       const alone = url && !cur.nodes.length;
@@ -120,7 +129,7 @@ function pickedText(root: HTMLElement, lines: Line[], at: Range | null): string 
   const line =
     lines.find((l) => l.nodes.some((n) => node.contains(n))) ??
     // Пробел между словами сам строки не держит — берём ту, что перед ним.
-    lines.findLast((l) => l.nodes[0].compareDocumentPosition(node) & Node.DOCUMENT_POSITION_FOLLOWING);
+    (node instanceof Text ? lines.findLast((l) => l.nodes[0].compareDocumentPosition(node) & Node.DOCUMENT_POSITION_FOLLOWING) : undefined);
   return line?.text || title;
 }
 
