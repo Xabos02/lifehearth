@@ -1,18 +1,16 @@
-import { useMemo, useState } from 'react';
-import { useLiveQuery } from 'dexie-react-hooks';
-import { db } from '../../db/db';
-import { alive } from '../../db/repo';
+import { useState } from 'react';
 import { TaskCheck } from '../../components/ui/Checkbox';
 import { ProgressRing } from '../../components/ui/ProgressRing';
 import { todayKey } from '../../lib/dates';
-import { isActiveOn, isLogDone } from '../../lib/habits';
 import { useNavLayout } from '../../hooks/useNavLayout';
 import { decimal } from '../health/workoutText';
 import { toggleHabitDone } from './habitRepo';
 import { HabitLogSheet } from './HabitLogSheet';
-import type { Habit, HabitLog } from '../../db/types';
+import { useTodayHabits } from './useTodayHabits';
+import type { Habit } from '../../db/types';
 import { t } from '../../lib/i18n';
 import { HIT_SLOP_44 } from '../../components/ui/hitSlop';
+import { weekText } from './dayCircle';
 
 /** Блок на «Сегодня»: запланированные на сегодня привычки с быстрой отметкой.
  *  Если на сегодня привычек нет — блок скрывается целиком (return null).
@@ -21,33 +19,13 @@ import { HIT_SLOP_44 } from '../../components/ui/hitSlop';
  *  разделов (выгорание, отпуск, «отстаньте все»), не должен каждый день
  *  видеть чек-лист на «Сегодня». Выключение раздела заодно замораживает все
  *  привычки разом (см. freezeAllForSection в habitRepo) — за паузу серии не
- *  сгорают, а isActiveOn ниже дополнительно прячет с «Сегодня» и привычки,
- *  замороженные вручную из шита. */
+ *  сгорают, а todayHabits дополнительно прячет с «Сегодня» и привычки,
+ *  замороженные вручную из шита, и закрытую неделю у «N раз в неделю». */
 export function HabitsToday({ collapsed = false }: { collapsed?: boolean }) {
   const { hidden } = useNavLayout();
   const today = todayKey();
   const [logHabit, setLogHabit] = useState<Habit | null>(null);
-  const habits = alive(useLiveQuery(() => db.habits.toArray(), []) ?? []).filter(
-    (h) => !h.archivedAt,
-  );
-  const logs = alive(useLiveQuery(() => db.habitLogs.toArray(), []) ?? []);
-
-  const todayLogByHabit = useMemo(() => {
-    const m = new Map<string, HabitLog>();
-    for (const l of logs) if (l.date === today) m.set(l.habitId, l);
-    return m;
-  }, [logs, today]);
-
-  const planned = habits
-    .filter((h) => isActiveOn(h, today))
-    .sort((a, b) => a.sortOrder - b.sortOrder);
-
-
-  const isDone = (h: Habit) => {
-    const log = todayLogByHabit.get(h.id);
-    return log ? isLogDone(h, log.value) : false;
-  };
-  const doneCount = planned.filter(isDone).length;
+  const { planned, doneCount, allDone } = useTodayHabits();
 
   // После хуков, не раньше: порядок хуков в React не может зависеть от условия.
   if (hidden.includes('habits')) return null;
@@ -59,8 +37,8 @@ export function HabitsToday({ collapsed = false }: { collapsed?: boolean }) {
   // Но только если список был закрыт УЖЕ при открытии экрана: снять галочку,
   // поставленную по ошибке, надо там же, где её поставили, а не после
   // разворачивания. Решение приходит сверху, от общего снимка дня.
-  if (collapsed && doneCount === planned.length) return null;
-  const logValue = logHabit ? (todayLogByHabit.get(logHabit.id)?.value ?? 0) : 0;
+  if (collapsed && allDone) return null;
+  const logValue = planned.find((p) => p.habit.id === logHabit?.id)?.value ?? 0;
 
   return (
     <section className="mb-5">
@@ -71,11 +49,10 @@ export function HabitsToday({ collapsed = false }: { collapsed?: boolean }) {
         </span>
       </h2>
       <div className="card divide-y divide-lh-border px-4">
-        {planned.map((h) => {
+        {planned.map(({ habit: h, value: mark, done, week }) => {
           const counted = h.target != null;
           const target = h.target ?? 0;
-          const value = todayLogByHabit.get(h.id)?.value ?? 0;
-          const done = isDone(h);
+          const value = mark ?? 0;
           const pct = counted && target > 0 ? Math.min(100, (value / target) * 100) : 0;
           return (
             <div
@@ -98,6 +75,9 @@ export function HabitsToday({ collapsed = false }: { collapsed?: boolean }) {
                     {decimal(value, 3)}/{decimal(target, 3)}
                     {h.unit ? ` ${h.unit}` : ''}
                   </p>
+                )}
+                {h.schedule.type === 'timesPerWeek' && (
+                  <p className="mt-0.5 text-xs text-lh-text-secondary">{weekText(week, h.schedule.times)}</p>
                 )}
               </div>
               {counted ? (

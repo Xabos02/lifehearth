@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import type { Habit } from '../db/types';
+import type { Habit, HabitLog } from '../db/types';
 import { addDaysKey, isoWeekday } from './dates';
-import { canMark, countDays, dayState, habitSince, habitStats, isFrozenOn, streakDays } from './habits';
+import {
+  canMark, countDays, dayState, habitSince, habitStats, isActiveOn, isDueOn, isFrozenOn, scheduleLabel, streakDays, todayHabits,
+} from './habits';
 
 // Конструктор минимальной привычки: тестам важны schedule и frozenRanges,
 // остальные поля BaseEntity — шум, заполняем один раз здесь (как в
@@ -185,5 +187,114 @@ describe('прошлые дни привычки', () => {
     // Одинокий день — не серия, а выходной после последней отметки ленту не тянет.
     expect(streakDays(h, new Set(['2027-01-23']), since, TODAY).size).toBe(0);
     expect(streakDays(h, new Set(['2027-01-22', '2027-01-23']), since, '2027-01-24').has('2027-01-24')).toBe(false);
+  });
+});
+
+// «Три раза в неделю, когда получится». Недели января 2027: 4–10, 11–17, 18–24,
+// 25–31, понедельник — первый день.
+describe('привычка «N раз в неделю»', () => {
+  const gym = (over: Partial<Habit> = {}) =>
+    habit({ createdAt: '2026-12-01T12:00:00', schedule: { type: 'timesPerWeek', times: 3 }, ...over });
+  const jan = (...days: number[]) => new Set(days.map((d) => `2027-01-${String(d).padStart(2, '0')}`));
+  const week = (monday: string) => Array.from({ length: 7 }, (_, i) => addDaysKey(monday, i));
+  const streak = (done: Set<string>, today: string, over: Partial<Habit> = {}) => {
+    const { current, best } = habitStats(gym(over), done, today);
+    return { current, best };
+  };
+
+  it('пн, ср, вс — неделя закрыта, серия плюс одна; серия считается неделями', () => {
+    expect(streak(jan(4, 6, 10), '2027-01-10')).toEqual({ current: 1, best: 1 });
+    expect(streak(jan(4, 6, 10, 12, 13, 14, 15), '2027-01-17')).toEqual({ current: 2, best: 2 });
+  });
+
+  it('две отметки: до конца воскресенья серия цела, в понедельник прервана', () => {
+    const done = jan(4, 6, 8, 11, 13);
+    expect(streak(done, '2027-01-17')).toEqual({ current: 1, best: 1 });
+    expect(streak(done, '2027-01-18')).toEqual({ current: 0, best: 1 });
+  });
+
+  it('неделя с заморозкой без нормы серию не рвёт и не прибавляет, с нормой — прибавляет', () => {
+    const frozenRanges: Habit['frozenRanges'] = [{ from: '2027-01-12', to: '2027-01-20', origin: 'manual' }];
+    const done = jan(4, 5, 6, 11, 21, 22, 23);
+    expect(streak(done, '2027-01-25', { frozenRanges })).toEqual({ current: 2, best: 2 });
+    expect(habitStats(gym({ frozenRanges }), done, '2027-01-25').frozenInCurrent).toBe(9);
+    expect(streak(done, '2027-01-25')).toEqual({ current: 1, best: 1 }); // без заморозки — пропуск
+  });
+
+  it('счётчик: в норму идёт только день, где цель добрана', () => {
+    const h = gym({ target: 30 });
+    const log = (date: string, value: number) => ({ id: date, habitId: h.id, date, value, createdAt: '', updatedAt: '', deletedAt: null }) as HabitLog;
+    const [row] = todayHabits([h], [log('2027-01-11', 30), log('2027-01-12', 20), log('2027-01-13', 35)], '2027-01-13');
+    expect(row).toMatchObject({ week: 2, done: true });
+  });
+
+  it('сегодня просит отметки, пока норма не закрыта прежними днями; своя отметка строку не прячет', () => {
+    const today = '2027-01-15';
+    expect(isDueOn(gym(), today, jan(11, 13))).toBe(true);
+    expect(isDueOn(gym(), today, jan(11, 13, 15))).toBe(true); // закрыли сегодня — снять можно там же
+    expect(isDueOn(gym(), today, jan(11, 13, 14))).toBe(false);
+    expect(isDueOn(gym(), today, jan(11, 13, 14, 15))).toBe(false);
+    expect(isDueOn(gym(), '2027-01-18', jan(11, 13, 14))).toBe(true); // новая неделя
+    expect(isDueOn(gym({ frozenRanges: [{ from: today, origin: 'manual' }] }), today, jan())).toBe(false);
+  });
+
+  it('обещана неделя, а не день: в долю дня не входит, но отметить можно любой', () => {
+    const since = '2026-12-01';
+    expect(isActiveOn(gym(), '2027-01-12')).toBe(false);
+    expect(canMark(gym(), '2027-01-12', since, '2027-01-15')).toBe(true);
+    expect(canMark(gym({ frozenRanges: [{ from: '2027-01-12', to: '2027-01-12', origin: 'manual' }] }), '2027-01-12', since, '2027-01-15')).toBe(false);
+    expect(dayState(gym(), '2027-01-12', undefined, since, '2027-01-15')).toBe('miss');
+  });
+
+  it('счёт за неделю: пропуск — только то, чего уже не успеть', () => {
+    const count = (done: Set<string>, today: string, over: Partial<Habit> = {}) => countDays(gym(over), done, week('2027-01-11'), today);
+    expect(count(jan(11, 13), '2027-01-18')).toEqual({ done: 2, planned: 3 });
+    expect(count(jan(11, 12, 13, 14), '2027-01-18')).toEqual({ done: 3, planned: 3 }); // сверх нормы — не больше нормы
+    expect(count(jan(11), '2027-01-13')).toEqual({ done: 1, planned: 1 });
+    expect(count(jan(), '2027-01-15')).toEqual({ done: 0, planned: 0 }); // пт, сб, вс ещё впереди
+    expect(count(jan(), '2027-01-16')).toEqual({ done: 0, planned: 1 });
+    expect(count(jan(12), '2027-01-18', { createdAt: '2027-01-12T12:00:00' })).toEqual({ done: 1, planned: 1 }); // завели во вторник
+    expect(count(jan(11), '2027-01-18', { frozenRanges: [{ from: '2027-01-12', to: '2027-01-14', origin: 'manual' }] })).toEqual({ done: 1, planned: 1 });
+    // Неделя, влезшая в окно не целиком, и отдельный день счёта не дают.
+    expect(countDays(gym(), jan(11, 13), ['2027-01-11'], '2027-01-18')).toEqual({ done: 0, planned: 0 });
+    expect(countDays(gym(), jan(11, 13), week('2027-01-12'), '2027-01-25')).toEqual({ done: 0, planned: 0 });
+  });
+
+  it('при норме 7 счёт и правило «сегодня» те же, что у «каждый день»', () => {
+    const all = gym({ schedule: { type: 'timesPerWeek', times: 7 } });
+    const daily = gym({ schedule: { type: 'daily' } });
+    for (let mask = 0; mask < 128; mask++) {
+      const days = week('2027-01-11');
+      for (const today of [...days, '2027-01-18']) {
+        const done = new Set(days.filter((d, i) => mask & (1 << i) && d <= today));
+        expect(countDays(all, done, days, today)).toEqual(countDays(daily, done, days, today));
+        expect(isDueOn(all, today, done)).toBe(isDueOn(daily, today, done));
+      }
+    }
+  });
+
+  it('лента месяца — закрытые недели целиком, с понедельника по воскресенье', () => {
+    const band = streakDays(gym(), jan(4, 6, 8, 11, 13, 19, 20, 21), '2026-12-01', '2027-01-22');
+    expect([...band]).toEqual([...week('2027-01-04'), ...week('2027-01-18')]);
+  });
+
+  it('подпись склоняется', () => {
+    expect([1, 3, 5].map((times) => scheduleLabel({ type: 'timesPerWeek', times }))).toEqual(['1 раз в неделю', '3 раза в неделю', '5 раз в неделю']);
+  });
+});
+
+describe('todayHabits — привычки дня', () => {
+  it('порядок свой, архив, заморозка и день не по плану не просятся; отметка — за сегодня', () => {
+    const today = '2027-01-15'; // пятница
+    const list = [
+      habit({ id: 'b', sortOrder: 2 }),
+      habit({ id: 'a', sortOrder: 1, target: 8 }),
+      habit({ id: 'mon', schedule: { type: 'weekdays', weekdays: [1] } }),
+      habit({ id: 'arch', archivedAt: '2027-01-01T00:00:00.000Z' }),
+      habit({ id: 'ice', frozenRanges: [{ from: today, origin: 'manual' }] }),
+    ];
+    const log = (habitId: string, date: string, value: number | null) => ({ id: habitId + date, habitId, date, value }) as HabitLog;
+    const rows = todayHabits(list, [log('a', today, 5), log('b', today, null), log('a', '2027-01-14', 8)], today);
+    expect(rows.map((r) => [r.habit.id, r.value, r.done])).toEqual([['a', 5, false], ['b', null, true]]);
   });
 });

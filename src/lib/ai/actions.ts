@@ -392,7 +392,12 @@ async function createHabit(args: Record<string, unknown>): Promise<WriteResult> 
   const name = str(args.name);
   if (!name) throw new ArgError('нет названия привычки');
   const days = (Array.isArray(args.days) ? args.days : []).map(num).filter((d): d is number => d !== null && d >= 1 && d <= 7);
-  const schedule: HabitSchedule = days.length ? { type: 'weekdays', weekdays: [...new Set(days)].sort((a, b) => a - b) } : { type: 'daily' };
+  const times = Math.round(num(args.times_per_week) ?? 0);
+  const schedule: HabitSchedule = days.length
+    ? { type: 'weekdays', weekdays: [...new Set(days)].sort((a, b) => a - b) }
+    : times >= 1 && times <= 6
+      ? { type: 'timesPerWeek', times }
+      : { type: 'daily' };
   const target = num(args.target);
   const habit = await create(db.habits, {
     name,
@@ -749,8 +754,9 @@ export const WRITE_TOOL_DEFS = [
   fn('create_habit', 'Создать привычку.', {
     name: S(),
     emoji: S(),
-    days: { type: 'array', items: { type: 'integer' }, description: '1=Пн … 7=Вс; нет — каждый день' },
-    target: N('число за день для счётчика; нет — галочка'),
+    days: { type: 'array', items: { type: 'integer' }, description: '1=Пн…7=Вс, нет — ежедневно' },
+    times_per_week: N(),
+    target: N('число за день; нет — галочка'),
     unit: S(),
   }, ['name']),
   fn('create_goal', 'Создать цель.', { title: S(), description: S(), due: S('YYYY-MM-DD'), target: N('числовая цель'), unit: S() }, ['title']),

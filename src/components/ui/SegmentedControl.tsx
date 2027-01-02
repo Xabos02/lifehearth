@@ -10,7 +10,8 @@ interface Props<T extends string> {
   value: T;
   onChange: (value: T) => void;
   /** Сетка в N столбцов вместо одной строки — когда сегменты в строку не
-   *  помещаются на узком экране. */
+   *  помещаются на узком экране. В двух столбцах нечётный последний — во всю
+   *  ширину, без дыры рядом. */
   columns?: number;
 }
 
@@ -31,7 +32,7 @@ export function SegmentedControl<T extends string>({ options, value, onChange, c
           type="button"
           aria-pressed={value === o.value}
           onClick={() => onChange(o.value)}
-          className={`min-h-11 flex-1 whitespace-nowrap rounded-lh-sm px-1 py-2.5 text-sm transition-all duration-200 ${
+          className={`min-h-11 flex-1 ${columns === 2 ? 'last:odd:col-span-2' : ''} whitespace-nowrap rounded-lh-sm px-1 py-2.5 text-sm transition-all duration-200 ${
             value === o.value
               ? 'bg-lh-accent font-semibold text-lh-bg'
               : 'text-lh-text-secondary active:text-lh-text-primary'

@@ -11,11 +11,11 @@ import { db } from '../../db/db';
 import { alive } from '../../db/repo';
 import type { Habit } from '../../db/types';
 import { formatRu } from '../../lib/dates';
-import { habitStats, isActiveOn, isFrozenNow, isLogDone, scheduleLabel } from '../../lib/habits';
-import { t } from '../../lib/i18n';
+import { habitStats, isFrozenNow, isLogDone, isPlannedOn, scheduleLabel, weekMarks } from '../../lib/habits';
+import { t, tPlur } from '../../lib/i18n';
 import { decimal } from '../health/workoutText';
 import { toggleHabitDone } from './habitRepo';
-import type { Marks } from './dayCircle';
+import { WEEKS, weekText, type Marks } from './dayCircle';
 import { HabitPage } from './HabitPage';
 import { HabitSheet } from './HabitSheet';
 import { HabitLogSheet } from './HabitLogSheet';
@@ -197,20 +197,22 @@ function HabitMeta({ habit, marks, done, today }: { habit: Habit; marks: Marks; 
   const frozen = habit.frozenRanges?.find((r) => r.to === undefined);
   if (frozen) return <p className={text}>{t('Заморожена с {date}', { date: formatRu(frozen.from) })}</p>;
   const { current, best } = habitStats(habit, done, today);
+  const weekly = habit.schedule.type === 'timesPerWeek' ? habit.schedule.times : 0;
   const parts: ReactNode[] = [];
   if (habit.archivedAt) parts.push(scheduleLabel(habit.schedule));
+  else if (weekly) parts.push(weekText(weekMarks(done, today, today).length, weekly));
   if (habit.target != null) {
     const goal = `${decimal(habit.target, 3)} ${habit.unit}`.trim();
-    parts.push(!habit.archivedAt && isActiveOn(habit, today) ? t('{a} из {b}', { a: decimal(marks.get(today) ?? 0, 3), b: goal }) : goal);
+    parts.push(!habit.archivedAt && isPlannedOn(habit.schedule, today) ? t('{a} из {b}', { a: decimal(marks.get(today) ?? 0, 3), b: goal }) : goal);
   }
   if (current > 0) {
     parts.push(
       <span className="whitespace-nowrap">
-        <GFaFire size={ICON.inline} className="inline-block align-[-2px] text-lh-accent" /> {current}
+        <GFaFire size={ICON.inline} className="inline-block align-[-2px] text-lh-accent" /> {weekly ? tPlur(current, WEEKS) : current}
       </span>,
     );
   }
-  if (best > 1) parts.push(<span className="whitespace-nowrap">{t('рекорд {n}', { n: best })}</span>);
+  if (best > 1) parts.push(<span className="whitespace-nowrap">{t('рекорд {n}', { n: weekly && !current ? tPlur(best, WEEKS) : best })}</span>);
   if (parts.length === 0) return null;
   return (
     <p className={text}>

@@ -1,18 +1,17 @@
 import type { Habit, HabitLog, HabitSchedule } from '../db/types';
-import { addDaysKey, isoWeekday, todayKey, toKey, WEEKDAY_LABELS } from './dates';
-import { t } from './i18n';
+import { addDaysKey, isoWeekday, todayKey, toKey, WEEKDAY_LABELS, weekStartKey } from './dates';
+import { t, tPlur } from './i18n';
 
 // Логика привычек — чистые функции над множеством дат-отметок (ключи 'YYYY-MM-DD').
 // Даты-строки сравниваются лексикографически = хронологически (нулевые паддинги).
 
-/** Запланирована ли привычка на этот день по её расписанию. */
+/** Подходит ли день расписанию. У «N раз в неделю» подходит любой. */
 export function isPlannedOn(schedule: HabitSchedule, key: string): boolean {
   switch (schedule.type) {
     case 'daily':
       return true;
     case 'weekdays':
       return schedule.weekdays.includes(isoWeekday(key));
-    // MVP не создаёт timesPerWeek; трактуем как ежедневно, чтобы не падать.
     case 'timesPerWeek':
       return true;
     default:
@@ -36,12 +35,34 @@ export function isFrozenNow(habit: Habit): boolean {
 
 /** Единая точка «этот день считается»: запланирован по расписанию И не
  *  заморожен. Именно на неё опираются серии — заморозка не рвёт стрик,
- *  ровно как непланируемый по расписанию день не рвёт его. */
+ *  ровно как непланируемый по расписанию день не рвёт его.
+ *
+ *  У «N раз в неделю» обещана неделя, а не день: ни один день сам по себе не
+ *  считается, иначе день без отметки стал бы пропуском там, где его не было. */
 export function isActiveOn(habit: Habit, date: string): boolean {
-  return isPlannedOn(habit.schedule, date) && !isFrozenOn(habit, date);
+  return habit.schedule.type !== 'timesPerWeek' && isPlannedOn(habit.schedule, date) && !isFrozenOn(habit, date);
 }
 
-/** Человекочитаемая подпись расписания: «Каждый день» / «Пн, Ср, Пт». */
+/** Семь дней недели (пн — вс), в которую входит день. */
+function weekOf(key: string): string[] {
+  const monday = weekStartKey(key);
+  return Array.from({ length: 7 }, (_, i) => addDaysKey(monday, i));
+}
+
+/** Отмеченные дни этой недели, не позже today. */
+export function weekMarks(done: Set<string>, key: string, today: string): string[] {
+  return weekOf(key).filter((d) => d <= today && done.has(d));
+}
+
+/** Просит ли привычка отметки в этот день. «N раз в неделю» — пока норму не
+ *  закрыли прежние дни недели. Отметка самого дня ответа не меняет: строка не
+ *  исчезает из-под пальца, и снять её можно там же. */
+export function isDueOn(habit: Habit, key: string, done: Set<string>): boolean {
+  if (habit.schedule.type !== 'timesPerWeek') return isActiveOn(habit, key);
+  return !isFrozenOn(habit, key) && weekMarks(done, key, key).filter((d) => d !== key).length < habit.schedule.times;
+}
+
+/** Человекочитаемая подпись расписания: «Каждый день» / «Пн, Ср, Пт» / «3 раза в неделю». */
 export function scheduleLabel(schedule: HabitSchedule): string {
   switch (schedule.type) {
     case 'daily':
@@ -55,7 +76,7 @@ export function scheduleLabel(schedule: HabitSchedule): string {
         .map((d) => t(WEEKDAY_LABELS[d - 1]))
         .join(', ');
     case 'timesPerWeek':
-      return t('{n}× в неделю', { n: schedule.times });
+      return t('{times} в неделю', { times: tPlur(schedule.times, ['раз', 'раза', 'раз']) });
     default:
       return '';
   }
@@ -76,8 +97,35 @@ export function doneDates(habit: Habit, logs: HabitLog[]): Set<string> {
   return s;
 }
 
+export interface TodayHabit {
+  habit: Habit;
+  /** Значение отметки за сегодня; undefined — отметки нет. */
+  value: number | null | undefined;
+  done: boolean;
+  /** Сколько дней сделано на этой неделе. */
+  week: number;
+}
+
+/** Привычки, которые сегодня просят отметки, в своём порядке. Один расчёт на
+ *  список «Сегодня», полосу дня и снимок при открытии: разойдись они, человек
+ *  увидел бы «2 из 3» при трёх галочках. habits и logs — живые. */
+export function todayHabits(habits: Habit[], logs: HabitLog[], today: string): TodayHabit[] {
+  const monday = weekStartKey(today);
+  const week = logs.filter((l) => l.date >= monday && l.date <= today);
+  return habits
+    .filter((h) => !h.archivedAt)
+    .sort((a, b) => a.sortOrder - b.sortOrder)
+    .flatMap((habit) => {
+      const own = week.filter((l) => l.habitId === habit.id);
+      const done = doneDates(habit, own);
+      if (!isDueOn(habit, today, done)) return [];
+      return [{ habit, value: own.find((l) => l.date === today)?.value, done: done.has(today), week: done.size }];
+    });
+}
+
 export interface HabitStats {
-  /** Текущая серия: последовательные выполненные запланированные дни до сегодня. */
+  /** Текущая серия: последовательные выполненные запланированные дни до сегодня.
+   *  У «N раз в неделю» current и best — недели с закрытой нормой. */
   current: number;
   /** Рекордная серия за всю историю. */
   best: number;
@@ -115,6 +163,10 @@ export function habitStats(
   let earliest = today;
   for (const d of done) if (d < earliest) earliest = d;
 
+  if (habit.schedule.type === 'timesPerWeek') {
+    return { ...weekRuns(habit, habit.schedule.times, done, earliest, today), doneToday, plannedToday };
+  }
+
   // Текущая серия — идём назад от сегодня. streakStart — её самая ранняя
   // отметка: по нему считается frozenInCurrent, и заморозка до начала серии в
   // неё не попадает.
@@ -135,14 +187,7 @@ export function habitStats(
     cursor = addDaysKey(cursor, -1);
   }
 
-  let frozenInCurrent = 0;
-  if (current > 0) {
-    let d = streakStart;
-    while (d <= today) {
-      if (isPlannedOn(habit.schedule, d) && isFrozenOn(habit, d)) frozenInCurrent++;
-      d = addDaysKey(d, 1);
-    }
-  }
+  const frozenInCurrent = current > 0 ? frozenDays(habit, streakStart, today) : 0;
 
   // Рекорд — идём вперёд от первой отметки до сегодня.
   let best = 0;
@@ -163,6 +208,34 @@ export function habitStats(
   return { current, best, doneToday, plannedToday, frozenInCurrent };
 }
 
+/** Замороженные дни по расписанию от from до to включительно. */
+function frozenDays(habit: Habit, from: string, to: string): number {
+  let n = 0;
+  for (let d = from; d <= to; d = addDaysKey(d, 1)) if (isPlannedOn(habit.schedule, d) && isFrozenOn(habit, d)) n++;
+  return n;
+}
+
+/** Серии «N раз в неделю» — в неделях. Закрытая неделя прибавляет, текущая
+ *  незакрытая ждёт воскресенья. Неделя с заморозкой, где нормы нет, серию не
+ *  рвёт и не прибавляет: заморозка — не пропуск, даже если норму можно было
+ *  успеть в остальные дни. */
+function weekRuns(habit: Habit, times: number, done: Set<string>, earliest: string, today: string) {
+  let current = 0;
+  let best = 0;
+  let start = today;
+  for (let monday = weekStartKey(earliest); monday <= today; monday = addDaysKey(monday, 7)) {
+    const marks = weekMarks(done, monday, today);
+    if (marks.length >= times) {
+      if (current === 0) start = marks[0];
+      current++;
+      best = Math.max(best, current);
+    } else if (addDaysKey(monday, 6) < today && !weekOf(monday).some((d) => isFrozenOn(habit, d))) {
+      current = 0;
+    }
+  }
+  return { current, best, frozenInCurrent: current > 0 ? frozenDays(habit, start, today) : 0 };
+}
+
 /** Начало привычки: день, когда её завели, или самая ранняя отметка до него.
  *  Дни раньше начала — не пропуски. */
 export function habitSince(habit: Habit, done: Set<string>): string {
@@ -172,13 +245,29 @@ export function habitSince(habit: Habit, done: Set<string>): string {
 /** Можно ли отметить этот день. Раньше начала — нельзя: одно касание далёкого
  *  дня сдвинуло бы начало, и всё между ними стало бы пропусками. */
 export function canMark(habit: Habit, key: string, since: string, today: string): boolean {
-  return !habit.archivedAt && key >= since && key <= today && isActiveOn(habit, key);
+  return !habit.archivedAt && key >= since && key <= today && isPlannedOn(habit.schedule, key) && !isFrozenOn(habit, key);
 }
 
 /** Сделано из запланированного: без заморозки, дней не по плану и дней до
- *  начала привычки. Сегодня входит, только когда отмечено: день не кончился. */
+ *  начала привычки. Сегодня входит, только когда отмечено: день не кончился.
+ *
+ *  У «N раз в неделю» считаются недели, вошедшие в days целиком: сделано — не
+ *  больше нормы, пропуск — только то, чего до воскресенья уже не успеть. Неделя
+ *  с заморозкой или началом привычки посередине пропусков не даёт. */
 export function countDays(habit: Habit, done: Set<string>, days: string[], today: string) {
   const since = habitSince(habit, done);
+  if (habit.schedule.type === 'timesPerWeek') {
+    const count = { planned: 0, done: 0 };
+    for (const monday of days.filter((d) => isoWeekday(d) === 1 && days.includes(addDaysKey(d, 6)))) {
+      const made = Math.min(habit.schedule.times, weekMarks(done, monday, today).length);
+      const week = weekOf(monday);
+      const whole = since <= monday && !week.some((d) => isFrozenOn(habit, d));
+      const ahead = week.filter((d) => d >= today && !done.has(d)).length;
+      count.done += made;
+      count.planned += made + (whole ? Math.max(0, habit.schedule.times - made - ahead) : 0);
+    }
+    return count;
+  }
   const planned = days.filter((d) => d >= since && d <= today && isActiveOn(habit, d) && (d !== today || done.has(d)));
   return { planned: planned.length, done: planned.filter((d) => done.has(d)).length };
 }
@@ -186,13 +275,15 @@ export function countDays(habit: Habit, done: Set<string>, days: string[], today
 export type DayState = 'done' | 'part' | 'open' | 'miss' | 'off' | 'frozen' | 'before' | 'future';
 
 /** Как показать день. value — значение живой отметки, undefined — отметки нет.
- *  Отметка главнее плана: сделанное и потом замороженное остаётся сделанным. */
+ *  Отметка главнее плана: сделанное и потом замороженное остаётся сделанным.
+ *  due — просит ли сегодняшний день отметки (isDueOn). */
 export function dayState(
   habit: Habit,
   key: string,
   value: number | null | undefined,
   since: string,
   today: string,
+  due = true,
 ): DayState {
   if (key > today) return 'future';
   if (value !== undefined && isLogDone(habit, value)) return 'done';
@@ -200,14 +291,21 @@ export function dayState(
   if (!isPlannedOn(habit.schedule, key)) return 'off';
   if (value) return 'part';
   // День архива не кончился и отметить его уже нельзя — как будущий.
-  if (key === today) return habit.archivedAt ? 'future' : 'open';
+  if (key === today) return habit.archivedAt ? 'future' : due ? 'open' : 'miss';
   return key < since ? 'before' : 'miss';
 }
 
 /** Дни всех серий длиннее одного дня — для ленты в месяце. Заморозка и день не
- *  по плану внутри серии в неё входят, после последней отметки — нет. */
+ *  по плану внутри серии в неё входят, после последней отметки — нет. У «N раз
+ *  в неделю» лента — закрытые недели целиком: строка месяца и есть неделя. */
 export function streakDays(habit: Habit, done: Set<string>, since: string, today: string): Set<string> {
   const band = new Set<string>();
+  if (habit.schedule.type === 'timesPerWeek') {
+    for (let monday = weekStartKey(since); monday <= today; monday = addDaysKey(monday, 7)) {
+      if (weekMarks(done, monday, today).length >= habit.schedule.times) weekOf(monday).forEach((d) => band.add(d));
+    }
+    return band;
+  }
   let run: string[] = [];
   let gap: string[] = [];
   const close = () => {
