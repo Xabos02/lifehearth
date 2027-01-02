@@ -209,6 +209,10 @@ test('«Сегодня»: «2 из 3 на этой неделе», закрыт�
     await expect(page.getByText('На сегодня задач нет')).toBeVisible();
     await expect(page.getByText('0 из 3 на этой неделе')).toHaveCount(shown ? 1 : 0);
     await expect(page.getByText('Зал', { exact: true })).toHaveCount(shown ? 1 : 0);
+    // В списке привычек сегодняшнее кольцо цветное, только пока отметки ждут.
+    await page.goto('/more/habits');
+    await expect(row(page, 'Зал').getByRole('button', { name: /Сегодня/ })).toHaveClass(shown ? /border-2/ : /border-lh-text-secondary/);
+    await page.goto('/');
   }
 });
 
@@ -231,6 +235,8 @@ test('«Сегодня»: окно счётчика держит набранн�
   await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
   await expect(page.getByRole('dialog')).toContainText('27 января');
   await expect(field).toHaveValue('12');
+  // На въезде окна нажатия внутри него гасятся (Sheet.tsx).
+  await page.waitForFunction(() => !document.getAnimations().some((a) => (a as CSSAnimation).animationName === 'sheet-up'));
   await page.getByRole('dialog').getByRole('button', { name: 'Сохранить', exact: true }).click();
   await expect(page.getByRole('dialog')).toHaveCount(0);
   expect(await marksFrom(page, 'h1', '2027-01-27')).toEqual([['2027-01-27', 12]]);

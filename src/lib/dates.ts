@@ -34,8 +34,13 @@ export function todayKey(): string {
   return toKey(new Date());
 }
 
+/** Без date-fns: «Бросаю» идёт по всем дням с начала, за годы их тысячи на
+ *  каждую отрисовку раздела. Строка из одной даты читается как полночь UTC,
+ *  поэтому ни пояс, ни перевод часов на сдвиг не влияют. */
 export function addDaysKey(key: string, days: number): string {
-  return toKey(addDays(fromKey(key), days));
+  const d = new Date(key);
+  d.setUTCDate(d.getUTCDate() + days);
+  return d.toISOString().slice(0, 10);
 }
 
 /** Понедельник недели, в которую входит дата. */
@@ -132,6 +137,11 @@ export function formatRangeToWord(fromKeyStr: string, word: string, fmt?: string
 /** «11 июня» / «June 11»; с явным fmt — как задано. */
 export function formatRu(key: string, fmt?: string): string {
   return format(fromKey(key), fmt ?? dayMonthFormat(), { locale: dateLocale() });
+}
+
+/** «11 июня 2026» / «June 11, 2026». */
+export function formatFullDate(key: string): string {
+  return formatRu(key, getLang() === 'ru' ? 'd MMMM yyyy' : 'MMMM d, yyyy');
 }
 
 /** Заголовок «Сегодня»: «Четверг, 12 июня» / «Thursday, June 12». */

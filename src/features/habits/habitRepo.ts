@@ -30,13 +30,21 @@ async function clearLog(habitId: string, date: string): Promise<void> {
 /** Простая привычка-галочка: отметить/снять день. */
 export async function toggleHabitDone(habitId: string, date: string, done: boolean): Promise<void> {
   // Число бывшего счётчика возвращается с отметкой: снял и поставил назад — цело.
-  if (done) await upsertLog(habitId, date, (await findLog(habitId, date))?.value ?? null);
+  // Ноль — срыв бывшей «бросаю», отметкой он не становится.
+  if (done) await upsertLog(habitId, date, (await findLog(habitId, date))?.value || null);
   else await clearLog(habitId, date);
 }
 
 /** Количественная привычка: записать значение за день (0 или меньше — снять отметку). */
 export async function setHabitValue(habitId: string, date: string, value: number): Promise<void> {
   if (value > 0) await upsertLog(habitId, date, value);
+  else await clearLog(habitId, date);
+}
+
+/** «Бросаю»: отметить или убрать срыв. Ноль, а не пустое значение: прежняя
+ *  версия (target = 1) не покажет такой день сделанным. */
+export async function setSlip(habitId: string, date: string, slipped: boolean): Promise<void> {
+  if (slipped) await upsertLog(habitId, date, 0);
   else await clearLog(habitId, date);
 }
 

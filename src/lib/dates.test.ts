@@ -1,10 +1,24 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { formatDayRange, formatRangeToWord } from './dates';
+import { addDaysKey, formatDayRange, formatRangeToWord } from './dates';
 import { setLang } from './i18n';
 
 // «_» в ожиданиях — неразрывный пробел: перенос строки допустим только после
 // тире, внутри дат и перед тире строка не рвётся.
 const nb = (s: string) => s.replace(/_/g, '\u00A0');
+
+describe('addDaysKey', () => {
+  it('стыки месяца и года, 29 февраля, перевод часов, недописанный год', () => {
+    expect(addDaysKey('2026-12-31', 1)).toBe('2027-01-01');
+    expect(addDaysKey('2024-02-28', 1)).toBe('2024-02-29');
+    expect(addDaysKey('2026-10-25', 1)).toBe('2026-10-26');
+    expect(addDaysKey('2027-01-01', -365)).toBe('2026-01-01');
+    expect(addDaysKey('0020-05-05', 1)).toBe('0020-05-06');
+  });
+
+  it('пустая и ненастоящая дата — ошибка, а не случайный день', () => {
+    for (const key of ['', 'abc', '2026-25-09']) expect(() => addDaysKey(key, 1)).toThrow(RangeError);
+  });
+});
 
 // Окно прогноза цикла (predict.ts: predictedStart ∓ d80) легко пересекает
 // границу месяца, а функция считала оба конца одним месяцем: на «Сегодня»

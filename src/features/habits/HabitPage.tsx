@@ -1,14 +1,17 @@
 import { useMemo, useState, type CSSProperties, type ReactNode } from 'react';
 import { addMonths, format, startOfMonth } from 'date-fns';
 import { Screen } from '../../components/layout/Screen';
+import { Button } from '../../components/ui/Button';
 import { Haptic } from '../../components/ui/Haptic';
-import { GFaChevronLeft, GFaChevronRight, GFaFire, GFaSnowflake } from '../../components/ui/glyphs';
+import { GFaChevronLeft, GFaChevronRight, GFaFire, GFaSnowflake, GFaXmark } from '../../components/ui/glyphs';
 import { ICON } from '../../components/ui/icons';
 import type { Habit } from '../../db/types';
+import { useSettings } from '../../hooks/useSettings';
 import { toneVars } from '../../lib/colors';
 import { addDaysKey, dateLocale, formatHeaderDate, formatRu, fromKey, monthGridKeys, toKey, WEEKDAY_LABELS } from '../../lib/dates';
-import { canMark, countDays, dayState, habitSince, habitStats, isFrozenNow, scheduleLabel, streakDays } from '../../lib/habits';
+import { canMark, countDays, dayState, habitSince, habitStats, isFrozenNow, planLabel, streakDays } from '../../lib/habits';
 import { t, tPlur, tPlural } from '../../lib/i18n';
+import { useTapGuard } from '../health/live/liveWorkout';
 import { decimal } from '../health/workoutText';
 import { bandClass, dayCircle, dayLabel, doneFill, shortValue, WEEKS, type Marks } from './dayCircle';
 import { Arc } from './HabitWeek';
@@ -25,13 +28,19 @@ interface Props {
 /** Экран привычки: серия, рекорд и месяц по дням. Нажатие на день ставит и
  *  снимает отметку; правка — в шапке. Канва design/habit-month (А). */
 export function HabitPage({ habit, marks, done, today, onMark, onEdit }: Props) {
-  const stats = habitStats(habit, done, today);
+  // У архивной месяцы кончаются днём архива: дальше её не ведут, это не пропуски.
+  const end = habit.archivedAt ? toKey(new Date(habit.archivedAt)) : today;
+  // И счётчик «бросаю»: «0 дней без срыва» говорил бы о срыве, которого не было.
+  const last = habit.quitSince ? end : today;
+  const stats = habitStats(habit, done, last, marks.get(last));
+  const pass = useTapGuard(String(marks.get(today) === 0));
+  const female = useSettings().gender === 'female';
   const frozenSince = isFrozenNow(habit) ? habit.frozenRanges!.find((r) => r.to === undefined)!.from : null;
   const plan = [
     habit.archivedAt && t('В архиве'),
     frozenSince && t('Заморожена с {date}', { date: formatRu(frozenSince) }),
     habit.target != null && `${decimal(habit.target, 3)} ${habit.unit}`.trim(),
-    scheduleLabel(habit.schedule),
+    planLabel(habit),
   ].filter(Boolean);
   return (
     <Screen
@@ -49,7 +58,7 @@ export function HabitPage({ habit, marks, done, today, onMark, onEdit }: Props) 
         <Stat
           label={
             <>
-              {t('{days} подряд', { days: tPlural(stats.current, habit.schedule.type === 'timesPerWeek' ? WEEKS : ['день', 'дня', 'дней']) })}
+              {t(habit.quitSince ? '{days} без срыва' : '{days} подряд', { days: tPlural(stats.current, habit.schedule.type === 'timesPerWeek' ? WEEKS : ['день', 'дня', 'дней']) })}
               {stats.frozenInCurrent > 0 && (
                 <span className="block text-2xs">
                   {t('в серии заморозка')} {tPlur(stats.frozenInCurrent, ['день', 'дня', 'дней'])}
@@ -63,8 +72,13 @@ export function HabitPage({ habit, marks, done, today, onMark, onEdit }: Props) 
         </Stat>
         <Stat label={t('рекорд')}>{stats.best}</Stat>
       </div>
-      {/* У архивной месяцы кончаются днём архива: дальше её не ведут, это не пропуски. */}
-      <Month habit={habit} marks={marks} done={done} today={habit.archivedAt ? toKey(new Date(habit.archivedAt)) : today} onMark={onMark} />
+      {habit.quitSince && !habit.archivedAt && (
+        <Button variant="secondary" className="mt-3 w-full" onClick={() => pass() && onMark(today)}>
+          {marks.get(today) === 0 ? t('Убрать сегодняшний срыв') : female ? t('Сорвалась') : t('Сорвался')}
+          <Haptic />
+        </Button>
+      )}
+      <Month habit={habit} marks={marks} done={done} today={end} onMark={onMark} />
     </Screen>
   );
 }
@@ -84,7 +98,7 @@ function Month({ habit, marks, done, today, onMark }: Omit<Props, 'onEdit'>) {
   const band = useMemo(() => streakDays(habit, done, since, today), [habit, done, since, today]);
   const days = monthGridKeys(anchor);
   const own = days.filter((d) => d.inMonth).map((d) => d.key);
-  const count = countDays(habit, done, own, today);
+  const count = countDays(habit, done, own, today, marks.get(today));
   const weekly = habit.schedule.type === 'timesPerWeek';
   // Норма закрыта: строка недели — лентой, и отметки больше никто не просит.
   const closed = weekly && band.has(today);
@@ -104,7 +118,7 @@ function Month({ habit, marks, done, today, onMark }: Omit<Props, 'onEdit'>) {
             {/* Неделя на стыке месяцев ничья, поэтому у «N раз в неделю» — просто сколько раз. */}
             {weekly && tPlur(own.filter((d) => d <= today && done.has(d)).length, ['раз', 'раза', 'раз'])}
             {!weekly && (count.planned > 0
-              ? t('{done} из {n} {days}', { done: count.done, n: count.planned, days: tPlural(count.planned, ['дня', 'дней', 'дней']) })
+              ? t(habit.quitSince ? '{done} из {n} {days} без срыва' : '{done} из {n} {days}', { done: count.done, n: count.planned, days: tPlural(count.planned, ['дня', 'дней', 'дней']) })
               : t('считать пока нечего'))}
           </p>
         </div>
@@ -137,9 +151,10 @@ function Month({ habit, marks, done, today, onMark }: Omit<Props, 'onEdit'>) {
           const face = (
             <>
               {(left || right) && <span className={`absolute top-1 h-9 ${bandClass(habit.color)} ${left ? 'left-0' : 'left-1/2'} ${right ? 'right-0' : 'right-1/2'}`} />}
-              <span className={`relative size-9 ${className} ${state === 'frozen' ? 'flex-col text-2xs' : 'text-sm'} ${plain && !left && !right ? 'text-lh-text-secondary' : ''}`} style={style}>
+              <span className={`relative size-9 ${className} ${state === 'frozen' || state === 'slip' ? 'flex-col text-2xs' : 'text-sm'} ${plain && !left && !right ? 'text-lh-text-secondary' : ''}`} style={style}>
                 {state === 'part' && !bare && <Arc part={value / habit.target!} />}
-                <span className={state === 'frozen' ? 'leading-none' : now && (counted || closed) && state !== 'done' ? `font-semibold ${closed ? '' : 'text-lh-accent'}` : ''}>{number}</span>
+                <span className={state === 'frozen' || state === 'slip' ? 'leading-none' : now && (counted || closed) && state !== 'done' ? `font-semibold ${closed ? '' : 'text-lh-accent'}` : ''}>{number}</span>
+                {state === 'slip' && <GFaXmark size={ICON.inline} className="mt-0.5" />}
                 {state === 'frozen' && <GFaSnowflake size={ICON.inline} className="mt-0.5 text-frost" />}
               </span>
               {counted && <span className="relative mt-0.5 h-4 text-xs text-lh-text-secondary tabular-nums max-[359px]:text-2xs">{shortValue(value)}</span>}
@@ -166,8 +181,8 @@ function Month({ habit, marks, done, today, onMark }: Omit<Props, 'onEdit'>) {
 function Legend({ habit }: { habit: Habit }) {
   const dot = 'relative size-3 rounded-full';
   const items: [string, ReactNode][] = [
-    [t('Сделано'), <span className={dot} style={doneFill(habit.color)} />],
-    [t('Нет отметки'), <span className={`${dot} border border-lh-text-secondary`} />],
+    [habit.quitSince ? t('Без срыва') : t('Сделано'), <span className={dot} style={doneFill(habit.color)} />],
+    habit.quitSince ? [t('Срыв'), <GFaXmark size={ICON.inline} />] : [t('Нет отметки'), <span className={`${dot} border border-lh-text-secondary`} />],
   ];
   if (habit.target != null) items.splice(1, 0, [t('Меньше цели'), <span className={`${dot} border border-lh-text-secondary`}><Arc part={0.6} width={6} /></span>]);
   if (habit.frozenRanges?.length) items.push([t('Заморозка'), <GFaSnowflake size={ICON.inline} className="text-frost" />]);

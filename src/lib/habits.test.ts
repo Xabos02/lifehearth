@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { Habit, HabitLog } from '../db/types';
 import { addDaysKey, isoWeekday } from './dates';
 import {
-  canMark, countDays, dayState, habitSince, habitStats, isActiveOn, isDueOn, isFrozenOn, scheduleLabel, streakDays, todayHabits,
+  canMark, countDays, dayState, habitSince, habitStats, isActiveOn, isDueOn, isFrozenOn, isLogDone, isQuit, quitView, scheduleLabel, streakDays, todayHabits,
 } from './habits';
 
 // Конструктор минимальной привычки: тестам важны schedule и frozenRanges,
@@ -298,5 +298,84 @@ describe('todayHabits — привычки дня', () => {
     const log = (habitId: string, date: string, value: number | null) => ({ id: habitId + date, habitId, date, value }) as HabitLog;
     const rows = todayHabits(list, [log('a', today, 5), log('b', today, null), log('a', '2027-01-14', 8)], today);
     expect(rows.map((r) => [r.habit.id, r.value, r.done])).toEqual([['a', 5, false], ['b', null, true]]);
+  });
+});
+
+// «Бросаю»: отмечаются только срывы (значение 0), дни без срыва считаются сами.
+describe('привычка «бросаю»', () => {
+  const TODAY = '2027-01-27';
+  const smoke = (over: Partial<Habit> = {}) =>
+    habit({ createdAt: '2027-01-20T12:00:00', quitSince: '2027-01-10', schedule: { type: 'weekdays', weekdays: [] }, target: 1, ...over });
+  const slips = (...days: number[]) => new Map<string, number | null>(days.map((d) => [`2027-01-${d}`, 0]));
+  const stats = (slipped: Map<string, number | null>, today = TODAY, over: Partial<Habit> = {}) => {
+    const { habit: h, marks, done } = quitView(smoke(over), slipped, today);
+    const { current, best } = habitStats(h, done, today, marks.get(today));
+    return { current, best };
+  };
+
+  it('счётчик растёт сам: прожитые дни с начала, сегодня ещё идёт', () => {
+    expect(stats(slips(), '2027-01-10')).toEqual({ current: 0, best: 0 });
+    expect(stats(slips(), '2027-01-11')).toEqual({ current: 1, best: 1 });
+    expect(stats(slips())).toEqual({ current: 17, best: 17 });
+  });
+
+  it('срыв обнуляет счётчик, рекорд остаётся и от отметки не падает', () => {
+    expect(stats(slips(27))).toEqual({ current: 0, best: 17 });
+    expect(stats(slips(27), '2027-01-28')).toEqual({ current: 0, best: 17 });
+    expect(stats(slips(27), '2027-01-29')).toEqual({ current: 1, best: 17 });
+    expect(stats(slips(15, 16))).toEqual({ current: 10, best: 10 });
+  });
+
+  it('прежние отметки галочкой и заморозка счёт не меняют, срыв до начала — не в счёт', () => {
+    const old = new Map<string, number | null>([['2027-01-12', null], ['2027-01-13', 1], ['2027-01-05', 0]]);
+    expect(stats(old)).toEqual({ current: 17, best: 17 });
+    expect(stats(slips(), TODAY, { frozenRanges: [{ from: '2027-01-15', origin: 'section' }] })).toEqual({ current: 17, best: 17 });
+  });
+
+  it('вид дня и нажатие: срыв — только за прошедший день, за сегодня — кнопкой', () => {
+    const { habit: h, marks, done } = quitView(smoke(), slips(15), TODAY);
+    const since = habitSince(h, done);
+    expect(since).toBe('2027-01-10');
+    const day = (d: number | string) => [dayState(h, `2027-01-${d}`, marks.get(`2027-01-${d}`), since, TODAY), canMark(h, `2027-01-${d}`, since, TODAY)];
+    expect(['09', 10, 15, 26, 27, 28].map(day)).toEqual([
+      ['before', false], ['done', true], ['slip', true], ['done', true], ['open', false], ['future', false],
+    ]);
+    expect(dayState(h, TODAY, 0, since, TODAY)).toBe('slip');
+    expect(countDays(h, done, ['2027-01-14', '2027-01-15', '2027-01-16', TODAY], TODAY)).toEqual({ done: 2, planned: 3 });
+    // Сорвался сегодня — день решён, он уже в счёте.
+    expect(countDays(h, done, ['2027-01-26', TODAY], TODAY, 0)).toEqual({ done: 1, planned: 2 });
+  });
+
+  it('в прежней версии её сделали обычной: срывы — не отметки, счёт — с её начала, а не с quitSince', () => {
+    const plain = smoke({ schedule: { type: 'daily' }, target: null, quitSince: '2027-01-25' });
+    expect(isQuit(plain)).toBe(false);
+    expect(isLogDone(plain, 0)).toBe(false);
+    const done = new Set(['2027-01-21', '2027-01-26']);
+    expect(habitSince(plain, done)).toBe('2027-01-20');
+    expect(countDays(plain, done, ['2027-01-20', '2027-01-21', '2027-01-26'], TODAY)).toEqual({ done: 2, planned: 3 });
+    // Дни недели выбраны — тоже обычная.
+    expect(isQuit(smoke({ schedule: { type: 'weekdays', weekdays: [1, 3] } }))).toBe(false);
+    // Раздел показывает её без quitSince: ноль — просто день без отметки, сегодня ещё можно успеть.
+    const shown = { ...plain, quitSince: undefined };
+    expect(habitStats(shown, done, TODAY, 0).current).toBe(1);
+    expect(countDays(shown, done, ['2027-01-26', TODAY], TODAY, 0)).toEqual({ done: 1, planned: 1 });
+    expect(dayState(shown, '2027-01-25', 0, '2027-01-20', TODAY)).toBe('miss');
+  });
+
+  it('архив останавливает счёт: дни после него не прибавляются', () => {
+    const { done } = quitView(smoke({ archivedAt: '2027-01-20T12:00:00' }), slips(15), TODAY);
+    expect([...done].sort().at(-1)).toBe('2027-01-19');
+  });
+
+  // Прежняя версия знает только эти поля и считает по ним: target и расписание.
+  it('в базе срыв не похож на сделанное, сама привычка отметки не просит и в доли дня не входит', () => {
+    expect(isLogDone(smoke(), 0)).toBe(false);
+    expect(isQuit(smoke())).toBe(true);
+    // Год не дописан («27», «202») — счёт от времён Рима повесил бы раздел.
+    // Лишняя цифра («20261») роняла его совсем.
+    for (const quitSince of ['0027-01-10', '20261-01-15', '2026-02-31', '']) expect(isQuit(smoke({ quitSince }))).toBe(false);
+    expect(isActiveOn(smoke(), TODAY)).toBe(false);
+    expect(todayHabits([smoke()], [], TODAY)).toEqual([]);
+    expect(countDays(smoke(), new Set(), [TODAY, '2027-01-26'], TODAY)).toEqual({ done: 0, planned: 0 });
   });
 });

@@ -96,6 +96,23 @@ describe('отчёт по всем разделам', () => {
     ]);
   });
 
+  it('«бросаю»: дни без срыва за 30 дней; срыв сегодня уже в счёте', async () => {
+    const quit = { schedule: { type: 'weekdays', weekdays: [] }, target: 1 };
+    await db.habits.bulkPut([
+      habit('Курение', { ...quit, quitSince: '2026-01-10' }),
+      habit('Сладкое', { ...quit, quitSince: '2026-12-20', sortOrder: 1 }),
+      habit('Кофе', { ...quit, quitSince: TODAY, sortOrder: 2 }),
+    ] as never[]);
+    await db.habitLogs.bulkPut([habitLog('Курение', '2026-12-10', { value: 0 }), habitLog('Сладкое', TODAY, { value: 0 })] as never[]);
+    expect(section((await buildReport()).text, 'Привычки (за 30 дней)')).toEqual([
+      '- **Курение** — бросаю с 10 января 2026, 28 из 29 дней без срыва',
+      '- **Сладкое** — бросаю с 20 декабря 2026, 7 из 8 дней без срыва',
+      '- **Кофе** — бросаю с 27 декабря 2026',
+    ]);
+    setLang('en');
+    expect((await buildReport()).text).toContain('- **Курение** — quitting since January 10, 2026, 28 of 29 days without a slip');
+  });
+
   it('тренировки: занятий и время за 30 дней, строкой на вид; старые и будущие не в счёт', async () => {
     await db.workouts.bulkPut([
       workout('w1', { distanceKm: 5.2 }),
