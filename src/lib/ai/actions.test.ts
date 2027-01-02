@@ -108,7 +108,11 @@ describe('задачи', () => {
     expect((await run('create_task', { title: 'Врач', due: '2020-12-01', time: '10:00' })).json.reminder).toContain('время уже прошло');
     const plain = await run('create_task', { title: 'Врач', due: '2099-12-01' });
     expect(plain.json).not.toHaveProperty('reminder');
-    expect((await db.tasks.toArray()).find((x) => x.id.startsWith(String(plain.json.id)))!.remindBefore).toBeNull();
+    const silent = async () => (await db.tasks.toArray()).find((x) => x.id.startsWith(String(plain.json.id)))!.remindBefore;
+    expect(await silent()).toBeNull();
+    // Час уже записанному делу напоминания не ставит — и модель его не обещает.
+    expect((await run('update_task', { id: plain.json.id, time: '10:00' })).json.reminder).toContain('не придёт');
+    expect(await silent()).toBeNull();
 
     // «Отменить» снимает и напоминание.
     await saved(later.actions!);

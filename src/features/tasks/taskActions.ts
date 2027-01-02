@@ -4,7 +4,7 @@ import { create, now, remove, uid, update, updateMany } from '../../db/repo';
 import { nextOccurrence } from '../../lib/recurrence';
 import { nextWindowStart, withMove } from '../../lib/taskDates';
 import { todayKey } from '../../lib/dates';
-import { cancelReminder, scheduleReminder } from '../../lib/push';
+import { cancelReminder, scheduleReminder, scheduleReminders } from '../../lib/push';
 import { orderUnderHigh, renumberUnderHigh } from '../../lib/taskOrder';
 import { unlinkDeadProjects } from './projectTree';
 
@@ -283,4 +283,13 @@ export async function unfreezeTask(task: Task): Promise<void> {
 export async function unfreezeAll(): Promise<void> {
   const frozen = (await db.tasks.toArray()).filter((t) => !t.deletedAt && t.frozenAt);
   for (const t of frozen) await unfreezeTask(t);
+}
+
+/** Дело вернули после удаления («Вернуть», «Корзина»): удаление сняло и напоминание,
+ *  gone — снятие, ещё бывшее в пути. Дело читаем после него: за это время его могли
+ *  отметить, перенести или снова удалить. */
+export async function remindAgain(id: string, gone?: Promise<void>): Promise<void> {
+  await gone;
+  const task = await db.tasks.get(id);
+  if (task && !task.deletedAt && !task.completedAt && !task.frozenAt) await scheduleReminders([task]);
 }

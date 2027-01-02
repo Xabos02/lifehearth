@@ -63,7 +63,7 @@ import { t } from '../../lib/i18n';
 import { useAutoCapitalizeTextarea } from '../../lib/useAutoCapitalizeTextarea';
 import { usePomodoroActions } from '../focus/pomodoro';
 import { ICON } from '../../components/ui/icons';
-import { isSleeping, newSortOrder, newTaskSortOrder, scheduleNext, toggleTask } from './taskActions';
+import { isSleeping, newSortOrder, newTaskSortOrder, remindAgain, scheduleNext, toggleTask } from './taskActions';
 import { confirmAction } from '../../components/ui/confirmStore';
 import { useUnsaved } from '../../components/ui/unsaved';
 import { Haptic } from '../../components/ui/Haptic';
@@ -484,10 +484,10 @@ function TaskEditForm({ onClose, onCreated, task, defaults }: TaskEditProps) {
     if (savingRef.current) return; // защита от дабл-тапа: не плодим дубликаты
     savingRef.current = true;
     try {
-      // Задачу могли отметить, пока форма открыта (в списке, на другом
-      // устройстве), — выполненной напоминание не ставим.
+      // Задачу могли отметить или удалить, пока форма открыта (в списке, на другом
+      // устройстве), — такой напоминание не ставим. И замороженной: разморозят — встанет.
       const current = task ? await db.tasks.get(task.id) : undefined;
-      const savedId = await persist(!current?.completedAt);
+      const savedId = await persist(!current?.completedAt && !current?.deletedAt && !current?.frozenAt);
       onClose();
       if (!task) onCreated?.(savedId);
     } finally {
@@ -497,10 +497,10 @@ function TaskEditForm({ onClose, onCreated, task, defaults }: TaskEditProps) {
 
   const handleDelete = async () => {
     if (!task) return;
-    void cancelReminder(task.id, task.remindBefore != null);
+    const gone = cancelReminder(task.id, task.remindBefore != null);
     await remove(db.tasks, task.id);
     onClose();
-    toast(t('Задача удалена'), { action: { label: t('Вернуть'), onClick: () => void restore(db.tasks, task.id) } });
+    toast(t('Задача удалена'), { action: { label: t('Вернуть'), onClick: () => void restore(db.tasks, task.id).then(() => remindAgain(task.id, gone)) } });
   };
 
   const handleCreateProject = async () => {
