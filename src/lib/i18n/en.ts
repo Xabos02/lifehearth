@@ -2881,4 +2881,16 @@ export const EN: Record<string, string> = {
   'время уже прошло': 'this time has passed',
   'Уведомления выключены — не\u00A0напомню': 'Notifications are off — no reminder',
   'Уведомления на паузе — не\u00A0напомню': 'Notifications are paused — no reminder',
+
+  // Напоминание о привычке, пока не отмечена (lichnoe-1)
+  'Напомнить в': 'Remind me at',
+  'Час не выбран, напоминания нет.': 'No time set, no reminder.',
+  'На этом устройстве не\u00A0напомню.': 'No reminder on this device.',
+  'Не напоминать здесь': "Don't remind me here",
+  'Напоминать здесь': 'Remind me here',
+  'Пока привычка заморожена или в архиве, не\u00A0напомню.': 'No reminders while the habit is frozen or archived.',
+  'Напомню в дни без отметки, пока норма недели не закрыта.': "I'll remind you on unmarked days until the weekly goal is met.",
+  'Напомню, только если ещё не отмечено.': "I'll remind you only if it isn't marked yet.",
+  'Осталось: {list}': 'Left: {list}',
+  'Привычки за вчера': "Yesterday's habits",
 };

@@ -3,6 +3,7 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { flushSyncNow, runSync } from '../lib/sync';
 import { kickSyncLive, startSyncLive, stopSyncLive } from '../lib/syncLive';
 import { ensurePushRegistered, retryPendingReminders } from '../lib/push';
+import { syncHabitReminders, watchHabitReminders } from '../lib/habitReminders';
 import { useConsent } from '../lib/consent';
 import { getSyncConfig } from '../lib/syncState';
 import { db } from '../db/db';
@@ -60,6 +61,9 @@ export function SyncRunner() {
             remindBefore: t.remindBefore ?? null,
           }));
       }).catch(() => {});
+      // Новый день, прошлая неудача, вернувшаяся сеть: запас напоминаний о
+      // привычках — снова на две недели.
+      void syncHabitReminders();
     };
     // Возврат в приложение приходит парой событий подряд (visibilitychange и
     // focus), а теперь каждый вызов обмена во время идущего круга даёт ещё
@@ -85,6 +89,7 @@ export function SyncRunner() {
       flushSyncNow();
     };
     sync(); // при запуске
+    const unwatchHabits = watchHabitReminders();
     document.addEventListener('visibilitychange', onVisibility);
     window.addEventListener('focus', onReturn);
     window.addEventListener('online', onReturn);
@@ -94,6 +99,7 @@ export function SyncRunner() {
       window.removeEventListener('focus', onReturn);
       window.removeEventListener('online', onReturn);
       clearInterval(id);
+      unwatchHabits();
       if (returnTimer) clearTimeout(returnTimer);
     };
   }, [consent]);
