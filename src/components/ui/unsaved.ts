@@ -7,6 +7,17 @@ let dirtyForms = 0;
 /** Открыта форма, в которой есть что терять: уводить с экрана нельзя. */
 export const hasUnsaved = () => dirtyForms > 0;
 
+/** Форма считает «есть что терять» сама (шторка с `dirty`, тренировка, шаблон). */
+export function useDirtyForm(dirty: boolean): void {
+  useEffect(() => {
+    if (!dirty) return;
+    dirtyForms++;
+    return () => {
+      dirtyForms--;
+    };
+  }, [dirty]);
+}
+
 /** Поля формы внутри шторки. Отличаются от тех, с которыми форма открылась, —
  *  крестик, свайп и тап мимо сначала спросят «Закрыть без сохранения?».
  *  «Сохранить» и «Удалить» зовут onClose формы напрямую, их не спрашивают.
@@ -17,13 +28,7 @@ export function useUnsaved(values: unknown): boolean {
   const now = JSON.stringify(values);
   const [initial] = useState(now);
   const dirty = now !== initial;
-  useEffect(() => {
-    if (!dirty) return;
-    dirtyForms++;
-    return () => {
-      dirtyForms--;
-    };
-  }, [dirty]);
+  useDirtyForm(dirty);
   useEffect(() => {
     if (!guardRef) return;
     guardRef.current = dirty;

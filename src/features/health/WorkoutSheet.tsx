@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ChangeEvent } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { Sheet } from '../../components/ui/Sheet';
+import { useDirtyForm } from '../../components/ui/unsaved';
 import { Chip } from '../../components/ui/Chip';
 import { Button } from '../../components/ui/Button';
 import { Field, Input } from '../../components/ui/Input';
@@ -174,6 +175,7 @@ function WorkoutForm({
   const itemsTouched = itemsSnap !== base.items || kindPending(items) || missing;
   const dirty = itemsTouched || day !== base.day || effort !== base.effort || note !== base.note;
   useEffect(() => onDirty(dirty), [dirty, onDirty]);
+  useDirtyForm(dirty);
 
   // Минуты по желанию (задача 38): вид без времени — тоже тренировка.
   const validDay = /^\d{4}-\d{2}-\d{2}$/.test(day) && day <= todayKey();
