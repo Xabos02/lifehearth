@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { FamilyConfig, FamilyMember } from '../../db/types';
 import { awaitingPartner, partnerOf, previewWhen, splitChats } from './chats';
 
@@ -40,6 +40,14 @@ describe('список чатов', () => {
     const { groups, pairs } = splitChats([cfg('mom', true), cfg('fam')], members);
     expect(groups.map((c) => c.familyId)).toEqual(['fam']);
     expect(pairs.map((c) => c.familyId)).toEqual(['mom']);
+  });
+
+  it('личный чат без пометки, который назвали «Семья», остаётся группой: в нём ведут общие задачи', () => {
+    vi.stubGlobal('localStorage', { getItem: () => '{"fam":"Жена"}' }); // начат кнопкой «Начать чат»
+    const { groups, pairs } = splitChats([cfg('fam'), cfg('bro')], [mem('fam', 'me-fam'), mem('fam', 'Жена'), mem('bro', 'me-bro'), mem('bro', 'Брат')]);
+    vi.unstubAllGlobals();
+    expect(groups.map((c) => c.familyId)).toEqual(['fam']);
+    expect(pairs.map((c) => c.familyId)).toEqual(['bro']);
   });
 
   it('исключённые и ушедшие не держат группу общей и не становятся собеседником', () => {

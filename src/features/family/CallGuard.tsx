@@ -19,11 +19,12 @@ const KNOB = 56;
  */
 export function CallGuard({
   peerName,
-  elapsed,
+  status,
   onUnlock,
 }: {
   peerName: string;
-  elapsed: string;
+  /** «На связи · 1:05» или «Восстанавливаю связь…» — собирает CallOverlay. */
+  status: string;
   onUnlock: () => void;
 }) {
   const trackRef = useRef<HTMLDivElement>(null);
@@ -60,7 +61,7 @@ export function CallGuard({
           <Lock size={ICON.accent} />
         </span>
         <p className="text-lg font-light">{peerName}</p>
-        <p className="text-sm text-lh-text-secondary">{t('На связи')} · {elapsed}</p>
+        <p className="text-sm text-lh-text-secondary">{status}</p>
         <p className="mt-1 text-sm text-lh-text-secondary">{t('Экран заблокирован, чтобы не нажать щекой')}</p>
       </div>
 

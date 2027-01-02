@@ -97,6 +97,15 @@ const READ_WINDOW = 400;
 
 // Ближе этого к концу ленты человек «внизу»: новое доскролливается и видно.
 const NEAR_BOTTOM = 120;
+const nearBottom = (el: HTMLElement) => el.scrollHeight - el.scrollTop - el.clientHeight < NEAR_BOTTOM;
+
+/** scrollTop, при котором сообщение стоит чуть ниже верхнего края ленты (иначе
+ *  метка над ним упирается в шапку). Нет сообщения — низ; дальше низа браузер
+ *  не прокрутит сам. */
+function feedTop(el: HTMLElement, id?: string | null): number {
+  const mark = id ? el.querySelector<HTMLElement>(`[data-msg-id="${CSS.escape(id)}"]`) : null;
+  return mark ? Math.max(0, mark.offsetTop - el.offsetTop - 56) : el.scrollHeight;
+}
 
 // Знак раздела «Задачи» — из реестра (PROTOCOL §20).
 const TasksIcon = SECTION_BY_ID.get('tasks')!.icon;
@@ -886,6 +895,7 @@ export function ChatTab({ familyId, onNewTask }: { familyId: string; onNewTask: 
   const [highlightId, setHighlightId] = useState<string | null>(null);
   const [showJump, setShowJump] = useState(false);
   const [atBottom, setAtBottom] = useState(true);
+  const wasAtBottom = useRef(true); // то же для докрутки: ей нужно значение, а не перерисовка
   const [viewImage, setViewImage] = useState<string | null>(null);
   const [reads, setReadsState] = useState<Record<string, number>>({});
   useEffect(() => subscribeReads(familyId, setReadsState), [familyId]);
@@ -1015,28 +1025,58 @@ export function ChatTab({ familyId, onNewTask }: { familyId: string; onNewTask: 
   // scrollIntoView — тот прокручивает ВСЕХ предков, что в паре вложенных
   // overflow-контейнеров устраивало «войну скроллов» (заморозка на iOS).
   const didInitialScroll = useRef(false);
-  useEffect(() => {
+  // По последнему сообщению, а не по числу: в переписке длиннее окна ленты
+  // новое вытесняет самое старое, и число не меняется. И по последнему с
+  // номером: пока моё отправляется, оно стоит последним, чужие — перед ним.
+  const lastId = list.at(-1)?.clientMsgId;
+  const lastSeq = list.reduce((mx, m) => Math.max(mx, m.seq ?? 0), 0);
+  const shownSeq = useRef(0);
+  const shownId = useRef<string | undefined>(undefined);
+  const feedGoal = useRef<string | null | undefined>(null); // куда крутили в последний раз
+  // Где лента стояла. Низ уезжает и сам — раскрылось фото, пришла реакция, — и
+  // событие прокрутки застаёт его уехавшим. Ушёл человек или нет, видно по
+  // другому: вверх ленту двигает только он.
+  const lastTop = useRef(0);
+  const scrollFeed = (el: HTMLElement, top: number) => {
+    el.scrollTop = top;
+    lastTop.current = el.scrollTop;
+  };
+  // Слой, а не эффект после кадра: сообщения приходят подряд, и событие
+  // прокрутки от прошлого успевало встать между новым и докруткой — низ уже
+  // уехал, и лента решала, что человек ушёл вверх.
+  useLayoutEffect(() => {
     const el = scrollRef.current;
-    if (!el || list.length === 0) return;
+    if (!el || !lastId) return;
+    const before = shownSeq.current;
+    const lastIsNew = shownId.current !== lastId;
+    shownSeq.current = lastSeq;
+    shownId.current = lastId;
     // Первый показ ленты. Если есть непрочитанное — встаём на границу, чтобы
     // читать с того места, где остановились, а не отлистывать назад вручную.
-    // Метку ставим чуть выше верхнего края, иначе она упирается в шапку.
     if (!didInitialScroll.current) {
       didInitialScroll.current = true;
-      const mark = firstUnreadId
-        ? el.querySelector<HTMLElement>(`[data-msg-id="${CSS.escape(firstUnreadId)}"]`)
-        : null;
-      el.scrollTop = mark ? Math.max(0, mark.offsetTop - el.offsetTop - 56) : el.scrollHeight;
+      feedGoal.current = firstUnreadId;
+      scrollFeed(el, feedTop(el, firstUnreadId));
+      // Граница на самом верху — прокрутки нет, и события о ней тоже.
+      wasAtBottom.current = nearBottom(el);
       return;
     }
-    // Дальше — доскролл к низу при новом сообщении, только если уже у низа.
-    const nearBottom = el.scrollHeight - el.scrollTop - el.clientHeight < NEAR_BOTTOM;
-    if (nearBottom) {
-      requestAnimationFrame(() => {
-        el.scrollTop = el.scrollHeight;
-      });
+    // Дальше — доскролл к низу при новом сообщении, только если человек был у
+    // низа ДО него: мерить сейчас поздно, высокое сообщение само отодвинуло низ.
+    // Пришло больше экрана (вернулись в приложение) — встаём на первое чужое из
+    // новых, а не мимо него.
+    // Сервер лишь подтвердил моё — нового нет, и лента стоит.
+    const firstNew = list.find((m) => m.seq != null && m.seq > before && m.senderMemberId !== selfId)?.clientMsgId;
+    if (wasAtBottom.current && (lastIsNew || firstNew)) {
+      feedGoal.current = firstNew;
+      scrollFeed(el, feedTop(el, firstNew));
+      wasAtBottom.current = nearBottom(el);
+      feedBox.current = readFeedBox(el);
     }
-  }, [list.length, firstUnreadId]);
+    // list и selfId — того же рендера, что lastId и lastSeq; сами по себе
+    // (реакция, правка, отметка о прочтении) ленту не двигают.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [lastId, lastSeq, firstUnreadId]);
 
   // Лента сменила высоту. Человек у самого низа — последнее сообщение остаётся
   // над полем ввода; листает — читаемое место стоит на экране: сдвигаем на
@@ -1052,7 +1092,8 @@ export function ChatTab({ familyId, onNewTask }: { familyId: string; onNewTask: 
       const now = (feedBox.current = readFeedBox(el));
       const shrunk = Math.max(0, was.height - now.height);
       const below = el.scrollHeight - el.scrollTop - el.clientHeight;
-      el.scrollTop += below - shrunk <= 1 ? shrunk : now.top - was.top;
+      scrollFeed(el, el.scrollTop + (below - shrunk <= 1 ? shrunk : now.top - was.top));
+      if (nearBottom(el)) wasAtBottom.current = true; // высота сменилась без события прокрутки
     });
     ro.observe(el);
     return () => ro.disconnect();
@@ -1406,10 +1447,20 @@ export function ChatTab({ familyId, onNewTask }: { familyId: string; onNewTask: 
       <div className="relative min-h-0 flex-1">
         <div
           ref={scrollRef}
+          // Фото занимает место, только когда раскрылось, — уже после докрутки:
+          // дотягиваемся до той же цели, вверх не уходим. load не всплывает,
+          // поэтому ловим на пути вниз.
+          onLoadCapture={(e) => {
+            const el = e.currentTarget;
+            if (wasAtBottom.current) scrollFeed(el, Math.max(el.scrollTop, feedTop(el, feedGoal.current)));
+          }}
           onScroll={(e) => {
             const el = e.currentTarget;
             const below = el.scrollHeight - el.scrollTop - el.clientHeight;
             setShowJump(below > 320);
+            if (below < NEAR_BOTTOM) wasAtBottom.current = true;
+            else if (el.scrollTop < lastTop.current) wasAtBottom.current = false;
+            lastTop.current = el.scrollTop;
             setAtBottom(below < NEAR_BOTTOM);
             // Дошли до верха окна — доливаем предыдущую страницу переписки.
             // Высоту запоминаем ДО дорисовки: восстановлением позиции займётся
@@ -1473,7 +1524,7 @@ export function ChatTab({ familyId, onNewTask }: { familyId: string; onNewTask: 
                   ) : null;
                 if (m.system) {
                   return (
-                    <div key={m.clientMsgId} className="mt-2">
+                    <div key={m.clientMsgId} data-msg-id={m.clientMsgId} className="mt-2">
                       {divider}
                       {unreadMark}
                       {/* Полупрозрачная плашка: служебные события не должны
@@ -1555,6 +1606,7 @@ export function ChatTab({ familyId, onNewTask }: { familyId: string; onNewTask: 
             aria-label={t('К последним сообщениям')}
             onClick={() => {
               const el = scrollRef.current;
+              feedGoal.current = null; // дотягиваться теперь до низа, а не до первого нового
               if (el) el.scrollTop = el.scrollHeight;
             }}
             className={`absolute bottom-3 right-2 flex size-10 items-center justify-center rounded-full border border-lh-border-strong bg-lh-surface-2/95 text-lh-text-secondary shadow-lg shadow-black/20 active:scale-95 ${HIT_SLOP_44_POSITIONED}`}

@@ -12,7 +12,7 @@ import { noteUndecrypted } from './undecrypted';
 import { decryptBatch } from './decryptBatch';
 import type { FamilyConfig, FamilyMessage, FamilySystemEvent, FamilyTask, FamilyMember } from '../../db/types';
 import { getPushSubscription, pushEndpoint } from '../push';
-import { getFamilyConfig, patchFamilyConfig, listFamilyConfigs } from './familyState';
+import { getFamilyConfig, patchFamilyConfig, listFamilyConfigs, markPair } from './familyState';
 import { assembleFile, splitDataUrl } from './fileTransfer';
 import { PRESET_COLORS } from '../colors';
 import { systemEventText } from './systemMessage';
@@ -1298,6 +1298,8 @@ class FamilyEngine {
     await db.family.update(this.familyId, (c) => {
       if (c.unsentName && c.unsentName === c.familyName && c.unsentName !== name) unsent = c.unsentName;
       else if (name) {
+        // Старый личный чат узнаём по названию — запоминаем, пока оно прежнее.
+        if (markPair(c).pair) c.pair = true;
         c.familyName = name;
         delete c.unsentName;
       }

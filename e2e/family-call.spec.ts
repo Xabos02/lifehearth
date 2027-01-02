@@ -288,3 +288,56 @@ test.describe('свёрнутое приложение говорит серве
     await expect.poll(() => s.frames).toEqual(['away']);
   });
 });
+
+// Связь пропала посреди разговора. Таймер при этом продолжал идти — на экране,
+// на замке «к уху» и на свёрнутой плашке, — и человек говорил в пустоту, не
+// зная об этом. Признак reconnecting был, его просто никто не показывал:
+// прежний тест проверял признак, а не экран.
+test('связь пропала посреди разговора — вместо времени «Восстанавливаю связь…», вернулась — снова время', async ({ page }) => {
+  await openApp(page, '/');
+  const set = (p: object) =>
+    page.evaluate(async (p) => {
+      const { callManager } = await import('/src/lib/family/familyCall.ts');
+      (callManager as unknown as { set(p: object): void }).set(p);
+    }, p);
+  const lost = page.getByText('Восстанавливаю связь…', { exact: true });
+  const time = page.getByText(/\d+:\d{2}$/);
+  await set({ status: 'active', familyId: 'f1', peerId: 'mom', peerName: 'Мама', startedAt: Date.now() - 65_000, speakerOn: true });
+  await expect(time).toHaveText(/^1:\d{2}$/);
+  await expect(time).toHaveClass(/text-success/);
+
+  // Экран звонка: вместе со временем гаснут зелёный цвет и точка.
+  await set({ reconnecting: true });
+  await expect(lost).toBeVisible();
+  await expect(time).toHaveCount(0);
+  await expect(lost).not.toHaveClass(/text-success/);
+  await expect(lost.locator('span')).toHaveCount(0);
+  await set({ reconnecting: false });
+  await expect(lost).toHaveCount(0);
+  await expect(time).toHaveText(/^1:\d{2}$/); // счёт разговора не начался заново
+
+  // Свёрнутая плашка.
+  await page.getByRole('button', { name: 'Свернуть звонок' }).click();
+  await expect(time).toBeVisible();
+  await set({ reconnecting: true });
+  await expect(lost).toBeVisible();
+  await expect(time).toHaveCount(0);
+  // Слова длиннее времени: на узком экране место уступает имя, а не край плашки.
+  await page.setViewportSize({ width: 320, height: 640 });
+  await set({ peerName: 'Константин Константинович' });
+  const bar = (await page.getByRole('button', { name: /Развернуть звонок/ }).boundingBox())!;
+  const words = (await lost.boundingBox())!;
+  expect(bar.x).toBeGreaterThanOrEqual(12);
+  expect(words.x + words.width).toBeLessThanOrEqual(bar.x + bar.width);
+  expect(bar.x + bar.width).toBeLessThanOrEqual(308);
+  await page.getByRole('button', { name: /Развернуть звонок/ }).click();
+  await set({ reconnecting: false });
+
+  // Замок «к уху».
+  await set({ speakerOn: false });
+  const guard = page.getByText('Экран заблокирован, чтобы не нажать щекой').locator('..');
+  await expect(guard).toContainText(/На связи · 1:\d{2}/);
+  await set({ reconnecting: true });
+  await expect(guard).toContainText('Восстанавливаю связь…');
+  await expect(guard).not.toContainText(/На связи|\d:\d{2}/);
+});

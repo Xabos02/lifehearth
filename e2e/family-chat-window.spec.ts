@@ -115,3 +115,202 @@ test('подъём уходит глубже предела чтения из б
     )
     .toBe(true);
 });
+
+// Докрутка к новому: человек стоял у низа — видит пришедшее, не трогая ленту.
+// Переписка 300 длиннее окна ленты (60): пришло новое — ушло самое старое, и
+// число сообщений на экране не меняется. 20 — короче окна.
+const feed = (page: Page) => page.locator('[class*="overscroll-contain"]').first();
+const below = (page: Page) => feed(page).evaluate((el) => Math.round(el.scrollHeight - el.scrollTop - el.clientHeight));
+const atBottom = (page: Page) => expect.poll(() => below(page)).toBeLessThanOrEqual(1);
+
+async function openChat(page: Page, count: number) {
+  await openApp(page, '/more/family', { seenHints: ['chat-gestures'] });
+  await seedChat(page, count);
+  await expect(page.getByText(`Сообщение ${count - 1}`, { exact: true })).toBeVisible();
+  await atBottom(page);
+}
+
+/** Записать сообщения одной пачкой; seq null — моё ещё отправляется. */
+type Row = { id: string; seq: number | null; from: 'me' | 'p1'; text?: string; image?: string; system?: boolean; reaction?: { targetId: string; emoji: string } };
+const put = (page: Page, rows: Row[]) =>
+  page.evaluate(async (rows) => {
+    const { db } = await import('/src/db/db.ts');
+    await db.familyMessages.bulkPut(
+      rows.map((m) => ({
+        clientMsgId: m.id, familyId: 'f1', seq: m.seq, senderMemberId: m.from, text: m.text ?? '', image: m.image, system: m.system, reaction: m.reaction,
+        createdAt: new Date().toISOString(), deliveryState: m.seq === null ? 'pending' : 'sent',
+      })) as never[],
+    );
+  }, rows);
+
+/** Высокий снимок для сообщения с фото. */
+const snapshot = (page: Page) =>
+  page.evaluate(() => {
+    const c = document.createElement('canvas');
+    [c.width, c.height] = [900, 1200];
+    c.getContext('2d')!.fillRect(0, 0, 900, 1200);
+    return c.toDataURL('image/jpeg');
+  });
+
+/** Сообщение стоит у верха ленты: 56 — место под метку «Непрочитанные». */
+const atTop = (page: Page, id: string) =>
+  expect.poll(async () => {
+    const [m, box] = [await page.locator(`[data-msg-id="${id}"]`).boundingBox(), (await feed(page).boundingBox())!];
+    return m ? Math.abs(m.y - box.y - 56) : Infinity;
+  }).toBeLessThanOrEqual(1);
+
+/** Гонка Safari наверняка: событие прокрутки приходит, когда фото уже
+ *  раскрылось и отодвинуло низ, а лента его ещё не догнала. */
+const scrollEventOnPhoto = () =>
+  document.addEventListener('load', (e) => {
+    if (e.target instanceof HTMLImageElement) document.querySelector('[class*="overscroll-contain"]')?.dispatchEvent(new Event('scroll'));
+  }, true);
+
+const tall = Array.from({ length: 9 }, (_, i) => `строка ${i + 1}`).join('\n');
+
+for (const count of [20, 300]) {
+  for (const own of [true, false]) {
+    test(`высокое новое сообщение видно до конца: в переписке ${count}, ${own ? 'своё' : 'чужое'}`, async ({ page }) => {
+      await openChat(page, count);
+      await put(page, [{ id: 'tall', seq: count + 1, from: own ? 'me' : 'p1', text: tall }]);
+      await expect(page.getByText(/строка 9/)).toBeVisible();
+      await atBottom(page);
+    });
+  }
+
+  test(`моё ещё отправляется, а чужие приходят перед ним — лента идёт за ними: в переписке ${count}`, async ({ page }) => {
+    await openChat(page, count);
+    await put(page, [{ id: 'mine', seq: null, from: 'me', text: 'моё, отправляется' }]);
+    await expect(page.getByText('моё, отправляется')).toBeVisible();
+    await atBottom(page);
+    for (const k of [1, 2, 3]) {
+      await put(page, [{ id: `his${k}`, seq: count + k, from: 'p1', text: `ответ ${k}\n${tall}` }]);
+      await expect(page.getByText(new RegExp(`ответ ${k}`))).toBeVisible();
+      await atBottom(page);
+    }
+  });
+}
+
+test('событие прокрутки попало между новым сообщением и докруткой — лента всё равно доезжает', async ({ page }) => {
+  await openChat(page, 20);
+  // Сообщения подряд: прокрутка от прошлого сообщает о себе, когда новое уже в
+  // разметке. Ловим этот миг наверняка — сразу за изменением разметки.
+  await feed(page).evaluate((el) => {
+    new MutationObserver(() => el.dispatchEvent(new Event('scroll'))).observe(el, { childList: true, subtree: true });
+  });
+  await put(page, [{ id: 'tall', seq: 21, from: 'p1', text: tall }]);
+  await expect(page.getByText(/строка 9/)).toBeVisible();
+  await atBottom(page);
+});
+
+test('новое фото видно целиком: низ уезжает, когда оно раскрылось', async ({ page }) => {
+  await openChat(page, 300);
+  for (const k of [1, 2, 3]) {
+    await put(page, [{ id: `ph${k}`, seq: 300 + k, from: k % 2 ? 'me' : 'p1', image: await snapshot(page) }]);
+    const photo = page.locator(`[data-msg-id="ph${k}"] img`);
+    await expect.poll(async () => (await photo.boundingBox())?.height ?? 0).toBeGreaterThan(200);
+    await atBottom(page);
+  }
+});
+
+test('пришло больше экрана разом — лента встаёт на первое новое, а не мимо него', async ({ page }) => {
+  await openChat(page, 300);
+  await put(page, Array.from({ length: 15 }, (_, i) => ({ id: `n${i}`, seq: 301 + i, from: 'p1' as const, text: `Новое ${i}\nвторая строка` })));
+  await atTop(page, 'n0');
+  expect(await below(page)).toBeGreaterThan(300);
+});
+
+test('пачка началась со служебной строки — лента встаёт на неё, а не мимо всех новых', async ({ page }) => {
+  await openChat(page, 300);
+  await put(page, [
+    { id: 'sys', seq: 301, from: 'p1', text: 'Пропущенный звонок', system: true },
+    ...Array.from({ length: 15 }, (_, i) => ({ id: `n${i}`, seq: 302 + i, from: 'p1' as const, text: `Новое ${i}\nвторая строка` })),
+  ]);
+  await expect(page.getByText('Новое 0')).toBeInViewport();
+  await atTop(page, 'sys');
+});
+
+test('вход в чат, где внизу фото: лента у низа, когда они раскрылись', async ({ page }) => {
+  await openChat(page, 300);
+  const image = await snapshot(page);
+  await put(page, [1, 2, 3].map((k) => ({ id: `ph${k}`, seq: 300 + k, from: 'me', image })));
+  await page.addInitScript(scrollEventOnPhoto);
+  await page.goto('/more/family?g=f1');
+  await expect.poll(async () => (await page.locator('[data-msg-id="ph3"] img').boundingBox())?.height ?? 0).toBeGreaterThan(200);
+  await atBottom(page);
+});
+
+test('пришло несколько фото разом — лента стоит на первом, когда они раскрылись', async ({ page }) => {
+  await openChat(page, 300);
+  const image = await snapshot(page);
+  await page.evaluate(scrollEventOnPhoto);
+  await put(page, [1, 2, 3, 4].map((k) => ({ id: `ph${k}`, seq: 300 + k, from: 'p1', image })));
+  await expect.poll(async () => (await page.locator('[data-msg-id="ph1"] img').boundingBox())?.height ?? 0).toBeGreaterThan(200);
+  await atTop(page, 'ph1');
+});
+
+test('«К последним сообщениям» доводит до самого низа, даже если там нераскрытое фото', async ({ page }) => {
+  await openChat(page, 300);
+  await put(page, [
+    ...Array.from({ length: 15 }, (_, i) => ({ id: `n${i}`, seq: 301 + i, from: 'p1' as const, text: `Новое ${i}\n${tall}` })),
+    { id: 'ph', seq: 316, from: 'p1', image: await snapshot(page) },
+  ]);
+  await atTop(page, 'n0');
+  await page.getByRole('button', { name: 'К последним сообщениям' }).click();
+  await expect.poll(async () => (await page.locator('[data-msg-id="ph"] img').boundingBox())?.height ?? 0).toBeGreaterThan(200);
+  await atBottom(page);
+});
+
+test('сервер подтвердил моё сообщение — чуть приподнятая лента стоит на месте', async ({ page }) => {
+  await openChat(page, 300);
+  await put(page, [{ id: 'mine', seq: null, from: 'me', text: 'моё' }]);
+  await expect(page.getByText('моё', { exact: true })).toBeVisible();
+  await atBottom(page);
+  await feed(page).evaluate((el) => { el.scrollTop -= 100; });
+  await page.waitForTimeout(300); // кадр на событие прокрутки
+  await put(page, [{ id: 'mine', seq: 301, from: 'me', text: 'моё' }]);
+  await page.waitForTimeout(300);
+  expect(Math.abs((await below(page)) - 100)).toBeLessThanOrEqual(1);
+});
+
+test('последнему сообщению поставили реакцию, открыли клавиатуру — отправленное видно', async ({ page }) => {
+  await openChat(page, 20);
+  await put(page, [{ id: 'like', seq: 21, from: 'p1', reaction: { targetId: 'm19', emoji: '❤️' } }]);
+  await expect(page.getByText('❤️')).toBeVisible();
+  const { width, height } = page.viewportSize()!;
+  await page.setViewportSize({ width, height: height - 300 });
+  await page.waitForTimeout(300); // кадр на смену высоты
+  await put(page, [{ id: 'mine', seq: null, from: 'me', text: 'моё' }]);
+  await expect(page.getByText('моё', { exact: true })).toBeInViewport();
+  await atBottom(page);
+});
+
+test('клавиатура закрылась, и человек снова у низа — новое сообщение видно', async ({ page }) => {
+  await openChat(page, 20);
+  const { width, height } = page.viewportSize()!;
+  await page.setViewportSize({ width, height: height - 300 });
+  await atBottom(page);
+  await feed(page).evaluate((el) => { el.scrollTop -= 330; });
+  await expect.poll(() => below(page)).toBeGreaterThan(300);
+  await page.waitForTimeout(300); // кадр на событие прокрутки: лента узнала, что низ ушёл
+  await page.setViewportSize({ width, height });
+  await expect.poll(() => below(page)).toBeLessThan(120);
+  await put(page, [{ id: 'new', seq: 21, from: 'p1', text: tall }]);
+  await expect(page.getByText(/строка 9/)).toBeVisible();
+  await atBottom(page);
+});
+
+test('листаешь старое — новое сообщение ленту не двигает', async ({ page }) => {
+  await openChat(page, 300);
+  await feed(page).evaluate((el) => {
+    el.scrollTop = el.scrollHeight - el.clientHeight - 900;
+  });
+  const seen = page.getByText('Сообщение 280', { exact: true });
+  const y = async () => Math.round((await seen.boundingBox())!.y);
+  await page.waitForTimeout(300); // кадр на событие прокрутки: лента должна узнать, что низ ушёл
+  const was = await y();
+  await put(page, [{ id: 'tall', seq: 301, from: 'p1', text: 'новое\n'.repeat(9) }]);
+  await expect(page.getByText(/^новое/)).toHaveCount(1);
+  await page.waitForTimeout(300);
+  expect(Math.abs((await y()) - was)).toBeLessThanOrEqual(1);
+});
