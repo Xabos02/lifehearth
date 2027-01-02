@@ -14,8 +14,10 @@ import { useToast } from '../../components/ui/toastContext';
 import { db } from '../../db/db';
 import { create, remove } from '../../db/repo';
 import type { Task } from '../../db/types';
+import { PushOff } from '../../components/PushOff';
 import { useDayRollover } from '../../hooks/useDayRollover';
 import { useKeyboardInset } from '../../hooks/useKeyboardInset';
+import { usePush } from '../../hooks/usePush';
 import { TaskEditSheet } from '../tasks/TaskEditSheet';
 import { newTaskSortOrder, tasksOf } from '../tasks/taskActions';
 import { aiErrorText } from '../../lib/ai/aiClient';
@@ -36,6 +38,7 @@ import {
 import { askConsent } from '../../lib/consent';
 import { loadDraft, saveDraft } from '../../lib/family/draft';
 import { describeParsed } from '../../lib/nlDate';
+import { autoRemind, cancelReminders, remindNote, remindsAhead, scheduleReminders } from '../../lib/push';
 // Тот же разбор, что у вставки в редакторе заметок: своя копия здесь не знала
 // про переносы Windows (\r\n), табуляцию между колонками и отступы — текст,
 // пойманный на iPhone «Вставить из буфера», приезжал слипшимся.
@@ -178,7 +181,7 @@ async function createTasks(items: CaptureItem[]): Promise<Task[]> {
         startDate,
         dueTime,
         duration: null,
-        remindBefore: null,
+        remindBefore: autoRemind(dueTime),
         completedAt: null,
         checklist: [],
         recurrence,
@@ -257,6 +260,7 @@ export function SharePage() {
   );
   const chosen = items.filter((it) => it.on);
   const inList = many && !typing;
+  const push = usePush();
   // Срок письма прилипает над кнопками: у длинного он уходил под них. С клавиатурой
   // и на лежачем телефоне остаётся на месте: он закрыл бы сам текст.
   const pinned = useKeyboardInset() === 0;
@@ -394,12 +398,13 @@ export function SharePage() {
     try {
       stopAi();
       const made = await createTasks(chosen);
+      const sent = scheduleReminders(made);
       // Набранное, пока дела записывались, не стираем.
       change((c) => (c.text === value ? EMPTY : c));
       if (many) {
         toast(t('Создано {tasks}', { tasks: tPlur(made.length, ['дело', 'дела', 'дел']) }), {
           tone: 'success',
-          action: { label: t('Вернуть'), onClick: () => void undo(made, capture) },
+          action: { label: t('Вернуть'), onClick: () => void undo(made, capture, sent) },
         });
       } else {
         toast(t('Создано'), {
@@ -435,15 +440,16 @@ export function SharePage() {
   }
 
   /** «Вернуть»: созданные дела — в «Корзину», текст с правками — обратно. */
-  async function undo(made: Task[], was: Capture) {
+  async function undo(made: Task[], was: Capture, sent: Promise<void>) {
     try {
       await db.transaction('rw', db.tasks, async () => {
         for (const { id } of made) await remove(db.tasks, id);
       });
+      void cancelReminders(made, sent);
       change((cur) => putBack(was, cur));
     } catch {
       toast(t('Не удалось вернуть. Попробуйте ещё раз'), {
-        action: { label: t('Вернуть'), onClick: () => void undo(made, was) },
+        action: { label: t('Вернуть'), onClick: () => void undo(made, was, sent) },
       });
     }
   }
@@ -489,6 +495,7 @@ export function SharePage() {
                   key={i}
                   item={it}
                   on={it.on}
+                  reminds={push.on}
                   onToggle={() => mark(i, { on: !it.on })}
                   onDue={() => setDueOf(i)}
                 />
@@ -515,9 +522,12 @@ export function SharePage() {
               }`}
             >
               {/* У письма первая строка и так перед глазами — здесь её одной строкой. */}
-              <ItemText item={items[0]} title={n > 1 || describeParsed(items[0]) !== null} clamp={n > 1 ? 'line-clamp-1' : undefined} />
+              <ItemText item={items[0]} reminds={push.on} title={n > 1 || describeParsed(items[0]) !== null} clamp={n > 1 ? 'line-clamp-1' : undefined} />
               <GFaCalendar size={ICON.action} className="shrink-0 text-lh-text-secondary" />
             </button>
+          )}
+          {!push.on && (inList || !many) && chosen.some((it) => remindsAhead({ ...it, remindBefore: autoRemind(it.dueTime) })) && (
+            <PushOff onEnable={push.enable} className="border-t border-lh-border px-4 py-1.5" />
           )}
           <div
             className={`flex items-center justify-between gap-3 border-t border-lh-border px-4 py-1.5 ${
@@ -656,16 +666,19 @@ export function SharePage() {
 /** Что получится: название, срок и сколько строк уйдёт в заметки дела. */
 function ItemText({
   item,
+  reminds,
   title = true,
   muted = false,
   clamp = 'line-clamp-3',
 }: {
   item: CaptureItem;
+  /** Уведомления включены: дело с часом напомнит само. */
+  reminds: boolean;
   title?: boolean;
   muted?: boolean;
   clamp?: string;
 }) {
-  const when = describeParsed(item);
+  const when = [describeParsed(item), remindNote(item, reminds)].filter(Boolean).join(' · ');
   const rest = captureLines(item.notes).length;
   return (
     <span className="min-w-0 flex-1">
@@ -673,7 +686,7 @@ function ItemText({
         <span className={`${clamp} text-base wrap-anywhere ${muted ? 'text-lh-text-secondary' : ''}`}>{item.title}</span>
       )}
       <span className={`block text-xs ${when && !muted ? 'text-lh-accent' : 'text-lh-text-secondary'}`}>
-        {when ?? t('без срока')}
+        {when || t('без срока')}
       </span>
       {rest > 0 && (
         <span className="block text-xs text-lh-text-secondary">
@@ -691,11 +704,13 @@ function ItemText({
 function CaptureRow({
   item,
   on,
+  reminds,
   onToggle,
   onDue,
 }: {
   item: CaptureItem;
   on: boolean;
+  reminds: boolean;
   onToggle: () => void;
   onDue: () => void;
 }) {
@@ -719,7 +734,7 @@ function CaptureRow({
         onClick={onDue}
         className="flex min-h-11 min-w-0 flex-1 items-center gap-3 text-left active:opacity-60"
       >
-        <ItemText item={item} muted={!on} />
+        <ItemText item={item} reminds={reminds && on} muted={!on} />
         <GFaCalendar size={ICON.action} className="shrink-0 text-lh-text-secondary" />
       </button>
     </li>

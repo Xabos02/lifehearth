@@ -556,9 +556,13 @@ test('«Разобрать точнее»: список от ИИ — те же 
   await expect(row(page, 'Гости')).toContainText('16 января · в 15:00 · !!!высокий');
 
   // Поправили список от ИИ — свой текст всё ещё можно вернуть.
+  // Строка про выключенные уведомления сдвигает кнопки: каждая следующая встаёт на место
+  // прежней, а человек столько и читает.
+  await settle(page);
   await button(page, 'Править текст').click();
   await field(page).press('End');
   await field(page).pressSequentially(' и шары\n- Сок');
+  await settle(page);
   await button(page, 'Вернуть мой текст').click();
   await expect(field(page)).toHaveValue(text);
   // Дописанное после ИИ не стёрто насовсем: список тоже возвращается.

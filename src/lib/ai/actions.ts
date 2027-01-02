@@ -41,7 +41,7 @@ import { PRESET_COLORS } from '../colors';
 import { isDateKey, todayKey } from '../dates';
 import { withMove } from '../taskDates';
 import { formatRub } from '../finance';
-import { cancelReminder, scheduleReminder } from '../push';
+import { autoRemind, cancelReminder, pushEnabled, remindsAhead, scheduleReminder, scheduleReminders } from '../push';
 import { goalSaved } from '../savings';
 import { t, tPlur } from '../i18n';
 
@@ -216,15 +216,22 @@ async function createTask(args: Record<string, unknown>): Promise<WriteResult> {
     startDate: start,
     dueTime: time,
     duration: null,
-    remindBefore: null,
+    remindBefore: autoRemind(time),
     completedAt: null,
     checklist: capped(strList(args.checklist), MAX_CHECKLIST, 'чек-лист').map((text) => ({ id: uid(), text, done: false })),
     recurrence,
     tags: strList(args.tags),
     sortOrder: await newTaskSortOrder(projectId, priority),
   });
+  void scheduleReminders([task]);
   actions.push({ op: 'create', kind: 'task', ids: [task.id], title, state: 'done' });
-  return done(actions, { id: shortId(task.id) });
+  // Модели — как есть: иначе она обещает напоминание, которого не будет.
+  const reminder = !remindsAhead(task)
+    ? 'не придёт: время уже прошло'
+    : pushEnabled()
+      ? 'придёт ровно в срок'
+      : 'не придёт: уведомления на этом устройстве выключены; «Включить» — под ответом';
+  return done(actions, { id: shortId(task.id), ...(time && { reminder }) });
 }
 
 /** Правка задачи: меняется только то, что модель передала. Пустая строка

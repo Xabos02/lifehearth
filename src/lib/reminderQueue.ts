@@ -38,8 +38,9 @@ function write(ids: string[]) {
 export function queueReminderRetry(taskId: string): void {
   const ids = read();
   if (ids.includes(taskId)) return;
-  // Потолок на случай долгого офлайна: очередь не должна расти без предела.
-  write([...ids, taskId].slice(-200));
+  // Потолок на случай долгого офлайна: очередь не должна расти без предела. Но и не
+  // впритык к длинному списку из «Захвата»: лишнее выпадает молча.
+  write([...ids, taskId].slice(-1000));
 }
 
 /** Задача больше не ждёт повтора: напоминание поставлено или снято. */

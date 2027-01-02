@@ -624,6 +624,18 @@ test('карточка напоминания: кнопки, время и за�
   expect(bad, `пар ниже порога: ${bad.length}`).toEqual([]);
 });
 
+test('дело с часом при выключенных уведомлениях: предупреждение и «Включить» — AA в обеих темах', async ({ page }) => {
+  await openApp(page, '/tasks', { seenHints: ['tasks-quick-add', 'tasks-gestures'] });
+  const bad: string[] = [];
+  for (const path of ['/tasks', `/share?text=${encodeURIComponent('- Забрать посылку завтра в 18\n- Помыть окна')}`]) {
+    await page.goto(path);
+    if (path === '/tasks') await page.getByPlaceholder('Что нужно сделать?').fill('Забрать посылку завтра в 18');
+    await expect(page.getByText('Уведомления выключены — не напомню')).toBeVisible();
+    bad.push(...(await scanThemes(page, path.split('?')[0])));
+  }
+  expect(bad, `пар ниже порога: ${bad.length}`).toEqual([]);
+});
+
 test('задачи: цель переноса — AA в обеих темах', async ({ page }) => {
   // Без подсказки и баннера установки: в облике Abacus (20.11.2026) список
   // выше, и с ними наведение на «Пробежку» прокручивало «Бизнес» за верх

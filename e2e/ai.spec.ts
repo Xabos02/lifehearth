@@ -1,29 +1,9 @@
-import type { Page } from '@playwright/test';
-import { openApp, test, expect } from './fixtures';
+import { openApp, seedSyncAccount, test, expect } from './fixtures';
 
 // Раздел «ИИ». Воркер в изоляции недоступен, поэтому эндпоинт /ai/chat
 // мокается на уровне сети — готовым JSON (формат echoReply) или SSE-потоком.
 
 const GEMMA = '@cf/google/gemma-4-26b-a4b-it';
-
-/** Синк-конфиг напрямую в Dexie: с ним ассистент авторизуется аккаунтом
- *  синхронизации, без него — ключом устройства. */
-async function seedSyncAccount(page: Page) {
-  await page.evaluate(async () => {
-    const { db } = await import('/src/db/db.ts');
-    const { generateKey } = await import('/src/lib/crypto.ts');
-    await db.sync.put({
-      id: 'config',
-      accountId: 'acc-e2e',
-      authToken: 'tok-e2e',
-      key: await generateKey(),
-      enabled: true,
-      lastPullAt: '',
-      lastPushAt: '',
-      lastSyncedAt: '',
-    });
-  });
-}
 
 test('раздел «ИИ» есть на «Главной» без всяких настроек', async ({ page }) => {
   await openApp(page, '/home');

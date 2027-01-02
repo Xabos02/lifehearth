@@ -2857,4 +2857,10 @@ export const EN: Record<string, string> = {
   'Самочувствие: {v}': 'Feeling: {v}',
   'Воды с собой: {v}': 'Water taken: {v}',
   'Подходов: {done} из {total}': 'Sets: {done} of {total}',
+
+  // Дело с часом напоминает само (den-2)
+  'напомню': "I'll remind you",
+  'время уже прошло': 'this time has passed',
+  'Уведомления выключены — не напомню': 'Notifications are off — no reminder',
+  'Уведомления на паузе — не напомню': 'Notifications are paused — no reminder',
 };

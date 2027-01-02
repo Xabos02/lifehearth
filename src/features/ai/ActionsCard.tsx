@@ -1,7 +1,12 @@
+import { useLiveQuery } from 'dexie-react-hooks';
 import { Link } from 'react-router';
+import { PushOff } from '../../components/PushOff';
+import { db } from '../../db/db';
 import type { AiAction, AiActionKind } from '../../db/types';
 import { GFaCheck } from '../../components/ui/glyphs';
 import { ICON } from '../../components/ui/icons';
+import { usePush } from '../../hooks/usePush';
+import { remindsAhead } from '../../lib/push';
 import { SECTION_BY_ID } from '../../lib/sections';
 import { t } from '../../lib/i18n';
 
@@ -119,6 +124,14 @@ function RowControls({ a, i, onUndo, onConfirm, onKeep }: { a: AiAction; i: numb
 /** Карточка-список: каждая запись строкой со своей отменой; тап по записи
  *  ведёт в её раздел. */
 export function ActionsCard({ actions, ...h }: ActionsCardProps) {
+  const push = usePush();
+  // Новые дела, о которых напоминание ещё впереди, — живьём: срок сменят или дело
+  // отметят, и обещание уйдёт.
+  const made = actions.flatMap((a) => (a.op === 'create' && a.kind === 'task' && a.state === 'done' && a.ids.length === 1 ? a.ids : []));
+  const ahead = useLiveQuery(
+    async () => (await db.tasks.bulkGet(made)).flatMap((x) => (x && !x.deletedAt && !x.completedAt && !x.frozenAt && remindsAhead(x) ? [x.id] : [])),
+    [made.join()],
+  ) ?? [];
   return (
     <div data-ai-actions className="overflow-hidden rounded-[12px] border border-lh-border bg-lh-surface">
       <p className="px-3.5 pt-2.5 text-2xs font-semibold tracking-wide text-lh-text-secondary uppercase">
@@ -135,6 +148,7 @@ export function ActionsCard({ actions, ...h }: ActionsCardProps) {
                   <span className={`block text-sm font-medium ${pending ? 'break-words' : 'truncate'} ${a.state === 'undone' ? 'text-lh-text-secondary line-through' : ''}`}>{a.title}</span>
                   <span className={`block truncate text-xs ${pending ? 'text-danger' : 'text-lh-text-secondary'}`}>
                     {pending ? t(CONFIRM_LABELS[a.kind] ?? 'Удалить?') : actionLabel(a)}
+                    {push.on && a.op === 'create' && ahead.includes(a.ids[0]) && ` · ${t('напомню')}`}
                   </span>
                 </span>
               </Link>
@@ -143,6 +157,7 @@ export function ActionsCard({ actions, ...h }: ActionsCardProps) {
           );
         })}
       </ul>
+      {!push.on && ahead.length > 0 && <PushOff onEnable={push.enable} className="border-t border-lh-border px-3.5" />}
     </div>
   );
 }

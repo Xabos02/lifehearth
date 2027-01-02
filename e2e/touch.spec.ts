@@ -1136,6 +1136,21 @@ test('карточка напоминания на 320px: не меньше 44 �
   expect((await label.boundingBox())!.height).toBeLessThan(80); // с переносом — 94
 });
 
+// «Включить» встаёт под строкой ввода между «+», стрелкой и списком (den-2): на
+// 320px подпись рядом с ней занимает три строки.
+test('«Уведомления выключены» у дела с часом на 320px: не меньше 44 и не налезает', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  await openApp(page, '/tasks', { seenHints: ['tasks-quick-add', 'tasks-gestures'] });
+  const bad: string[] = [];
+  for (const path of ['/tasks', `/share?text=${encodeURIComponent('- Забрать посылку завтра в 18\n- Помыть окна')}`]) {
+    await page.goto(path);
+    if (path === '/tasks') await page.getByPlaceholder('Что нужно сделать?').fill('Забрать посылку завтра в 18');
+    await expect(page.getByRole('button', { name: 'Включить', exact: true })).toBeVisible();
+    bad.push(...(await small(page)), ...(await overlapsOn(page)));
+  }
+  expect(bad).toEqual([]);
+});
+
 // История замеров (telo-9): нажимается вся карточка, а «+ замер» лежит поверх
 // неё; список дней, цель и формы открываются только отсюда. На 320px ряды с
 // длинной подписью и числом спорят за ширину сильнее всего.
