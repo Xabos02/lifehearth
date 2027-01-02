@@ -2,17 +2,11 @@ import { useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { useLiveQuery } from 'dexie-react-hooks';
 import type { ComponentType } from 'react';
-import {
-  DataIllo,
-  FamilyIllo,
-  GoalsIllo,
-  NotesIllo,
-  SimpleIllo,
-  TasksIllo,
-  TodayIllo,
-} from './illustrations';
+import { FirstTask } from './FirstTask';
+import { FamilyIllo } from './illustrations';
 import { db } from '../../db/db';
 import { now } from '../../db/repo';
+import { installStart } from '../../hooks/useInstallBanner';
 import { updateSettings } from '../../hooks/useSettings';
 import { REINSTALL_NOTICE_VERSION } from '../../lib/appInstall';
 import { t } from '../../lib/i18n';
@@ -21,16 +15,12 @@ import { GFaArrowRight } from '../../components/ui/glyphs';
 
 // Тексты слайдов — 11-16 слов каждый, одна мысль на слайд.
 //
-// До 11.09.2026 на слайде стояло 35-45 слов: «тихий центр жизни», «второй
-// мозг», «мечты становятся ближе». Владелец: «текст неравномерно распределён,
-// нанесён абы как, всё сливается, трудно понять, что происходит». Для
-// человека, который видит приложение впервые, это стена. Теперь заголовок
-// говорит, ЧТО это, текст — что с этим делать; у семьи свой слайд, как
-// просил владелец.
-// Картинки — задача 13 (пункты 2, 5, 6): на первом слайде иконка приложения
-// крупно, дальше рисованные иллюстрации в одном стиле (illustrations.tsx).
-// Плитка с иконкой раздела, которая стояла тут раньше, была служебной, а не
-// картинкой: 80px на весь экран, и одна и та же на всех восьми слайдах.
+// До 11.09.2026 на слайде стояло 35-45 слов, до 31.12.2026 слайдов было восемь:
+// до первого своего дела человек проходил одиннадцать экранов. Остались два — что
+// это и чем оно полезно вместе с близкими; остальное видно в самих разделах, а
+// вместо рассказа о задачах — первая задача (FirstTask).
+// Картинки: на первом слайде иконка приложения крупно, дальше — рисованная
+// иллюстрация (illustrations.tsx).
 const SLIDES: { art: ComponentType | 'app-icon'; title: string; text: string }[] = [
   {
     art: 'app-icon',
@@ -38,57 +28,38 @@ const SLIDES: { art: ComponentType | 'app-icon'; title: string; text: string }[]
     text: 'Задачи, заметки, цели, деньги и семья. Работает без интернета, всё хранится у вас на телефоне.',
   },
   {
-    art: TodayIllo,
-    title: 'Сегодня',
-    text: 'Один экран на день: что сделать, что запланировано, как вы себя чувствуете. Ничего лишнего.',
-  },
-  {
-    art: TasksIllo,
-    title: 'Задачи',
-    text: 'Запишите и отпустите. Приложение напомнит вовремя — заранее или утром в день задачи.',
-  },
-  {
-    art: NotesIllo,
-    title: 'Заметки',
-    text: 'Начните писать — первая строка станет названием. Фото и файлы прикрепляются прямо в заметку.',
-  },
-  {
-    art: GoalsIllo,
-    title: 'Цели',
-    text: 'Поставьте цель и отмечайте шаги. Прогресс виден сразу — и по деньгам, и по делам.',
-  },
-  {
     art: FamilyIllo,
     title: 'Семья',
     text: 'Общий чат, звонки и задачи на всех. Переписка зашифрована — её видят только участники.',
   },
-  {
-    art: DataIllo,
-    title: 'Ваши данные',
-    text: 'Всё хранится на телефоне. Включите синхронизацию — записи появятся на всех устройствах и переживут потерю телефона.',
-  },
-  {
-    art: SimpleIllo,
-    title: 'Дальше — просто',
-    text: 'Подсказки появятся сами, когда пригодятся. Ненужные разделы можно спрятать в настройках.',
-  },
 ];
 
 /**
- * Вводный тур по разделам для нового пользователя. Показывается поверх всего
- * приложения, пока в настройках не проставлен onboardingDone (кнопки «Начать»
- * или «Пропустить»). Повторный показ — из Настроек («Показать обучение»).
+ * Знакомство для нового пользователя: два слайда и сразу первое дело. Показывается
+ * поверх всего приложения, пока в настройках не проставлен onboardingDone.
+ * Повторный показ — из Настроек («Обучение»).
  */
 export function OnboardingOverlay() {
   const settings = useLiveQuery(() => db.settings.get('app'), []);
-  const [step, setStep] = useState(0);
-  const swipeStart = useRef<{ x: number; y: number } | null>(null);
-  const navigate = useNavigate();
   // Пока настройки не загрузились — не мигаем туром; пройден — не показываем.
   if (!settings || settings.onboardingDone) return null;
+  return <Tour />;
+}
+
+/** Отдельный компонент: повторный показ начинается с первого слайда, а дела
+ *  считаются, только пока знакомство открыто. */
+function Tour() {
+  const [step, setStep] = useState(0);
+  const [task, setTask] = useState(false);
+  const [draft, setDraft] = useState({ text: '', tomorrow: false }); // «Назад» не стирает набранное
+  const swipeStart = useRef<{ x: number; y: number } | null>(null);
+  const navigate = useNavigate();
+  const tasks = useLiveQuery(() => db.tasks.count(), []);
+  // Первое дело — тому, у кого их нет. И не во вкладке Safari на iPhone: туда,
+  // где приложение будет жить, оно не перенесётся.
+  const ask = tasks === 0 && installStart() === null;
 
   const finish = () => {
-    setStep(0); // повторный запуск из Настроек начнётся с первого слайда
     // reinstallNoticeSeen проставляем сразу текущей версией: тот, кто ставит
     // приложение сейчас, уже получил актуальный значок — окно о переустановке
     // ему не нужно.
@@ -96,7 +67,7 @@ export function OnboardingOverlay() {
   };
 
   /** Человек ставит приложение НЕ с нуля: телефон заменили, данные лежат в
-   *  облаке под его ключом. Раньше он проходил восемь слайдов и оказывался на
+   *  облаке под его ключом. Раньше он проходил всё знакомство и оказывался на
    *  пустом экране без единой подсказки, откуда возвращать своё, — путь начинался
    *  в настройках, куда ещё надо догадаться зайти. */
   const restore = () => {
@@ -109,6 +80,11 @@ export function OnboardingOverlay() {
   const slide = SLIDES[step];
   const Art = slide.art;
   const last = step === SLIDES.length - 1;
+  const more = !last || ask; // впереди ещё экран знакомства
+  const leave = ask ? () => setTask(true) : finish;
+  const next = last ? leave : () => setStep((s) => s + 1);
+
+  if (task) return <FirstTask draft={draft} setDraft={setDraft} onBack={() => setTask(false)} onDone={finish} />;
 
   return (
     <div className="fixed inset-0 z-[80] flex flex-col overflow-y-auto bg-lh-bg">
@@ -121,7 +97,7 @@ export function OnboardingOverlay() {
           </span>
           <button
             type="button"
-            onClick={finish}
+            onClick={leave}
             className="-mr-3 flex h-11 items-center px-3 text-sm text-lh-text-secondary active:opacity-60"
           >
             {t('Пропустить')}
@@ -146,7 +122,7 @@ export function OnboardingOverlay() {
             const dx = e.clientX - from.x;
             const dy = e.clientY - from.y;
             if (Math.abs(dx) < 48 || Math.abs(dy) > Math.abs(dx)) return;
-            if (dx < 0 && !last) setStep((s) => s + 1);
+            if (dx < 0 && more) next();
             if (dx > 0 && step > 0) setStep((s) => s - 1);
           }}
           style={{ touchAction: 'pan-y' }}
@@ -171,13 +147,9 @@ export function OnboardingOverlay() {
           <p className="mt-2.5 text-base leading-normal text-lh-text-secondary">{t(slide.text)}</p>
         </div>
 
-        {/* Точки — только индикатор, не кнопки. Кнопками они не помещаются:
-            центры соседних кнопок не ближе 44px (PROTOCOL §5.1), и восемь
-            точек с таким шагом занимают 24 + 7×6 + 7×38 = 332px, а колонка
-            на 375px — 327px, на 320px — 272px. При gap-4 зоны 44×44 налезали
-            бы друг на друга на 22px, и тап уходил соседней точке. Шаг
-            называет строка «Шаг N из 8» сверху (поэтому ряд aria-hidden),
-            листают «Назад»/«Далее» и свайп. */}
+        {/* Точки — только индикатор, не кнопки: зоны касания 44×44 (PROTOCOL
+            §5.1) у соседних точек налезали бы друг на друга. Шаг называет строка
+            сверху (поэтому ряд aria-hidden), листают «Назад»/«Далее» и свайп. */}
         <div aria-hidden className="mt-6 flex items-center gap-4 pl-1">
           {SLIDES.map((_, i) => (
             <span
@@ -203,25 +175,20 @@ export function OnboardingOverlay() {
             )}
             <button
               type="button"
-              onClick={last ? finish : () => setStep((s) => s + 1)}
+              onClick={next}
               className="flex h-[52px] flex-1 items-center justify-center gap-2 rounded-xl bg-lh-accent text-base font-semibold text-lh-bg active:opacity-80"
             >
-              {last ? t('Начать') : t('Далее')}
-              {!last && <GFaArrowRight size={ICON.inline} />}
+              {more ? t('Далее') : t('Начать')}
+              {more && <GFaArrowRight size={ICON.inline} />}
             </button>
           </div>
 
-          {/* Развилка для того, кто переезжает, а не начинает: на первом шаге
-              и на последнем. Человек с новым телефоном не хочет смотреть
-              семь слайдов, ему надо вернуть свои записи; новичку же вход
-              первым экраном — стена. На средних слайдах строка прячется
-              (invisible, а не удаляется — кнопки не прыгают). */}
+          {/* Развилка для того, кто переезжает, а не начинает: ему надо вернуть
+              свои записи, а не смотреть слайды. */}
           <button
             type="button"
             onClick={restore}
-            className={`mt-3 flex h-11 w-full items-center justify-center text-sm text-lh-accent active:opacity-60 ${
-              step === 0 || last ? '' : 'invisible'
-            }`}
+            className="mt-3 flex h-11 w-full items-center justify-center text-sm text-lh-accent active:opacity-60"
           >
             {t('У меня уже были данные — восстановить')}
           </button>

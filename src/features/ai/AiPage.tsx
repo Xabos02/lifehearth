@@ -439,16 +439,16 @@ function AssistantBlock({
       {failed ? (
         // Ошибка — карточка с действием, а не строка мелким шрифтом:
         // видно, что случилось, и что можно сделать прямо здесь.
-        <div className="rounded-[12px] border border-danger/25 bg-danger/10 px-3.5 py-3">
+        <div className="rounded-[12px] border border-danger/25 bg-danger/10 light:border-lh-border light:bg-lh-surface-2 px-3.5 py-3">
           <p className="flex items-start gap-2 text-sm">
             <GFaCircleExclamation size={ICON.action} className="mt-0.5 shrink-0 text-danger" />
             <span className="min-w-0">{message.error}</span>
           </p>
-          {/* Обводка, а не своя подложка: подложка поверх красной карточки
-              темнее одной, и красный текст на ней шёл на 3.45. */}
+          {/* Обводка, а не своя подложка: в тёмной теме подложка поверх красной
+              карточки темнее одной, и красный текст на ней шёл на 3.45. */}
           {onRetry && (
             <button
-              className="mt-2 inline-flex h-11 items-center gap-1.5 rounded-[8px] border border-danger/30 px-3 text-sm font-medium text-danger active:opacity-70 disabled:opacity-40"
+              className="mt-2 inline-flex h-11 items-center gap-1.5 rounded-[8px] border border-danger/30 light:border-lh-border-strong px-3 text-sm font-medium text-danger active:opacity-70 disabled:opacity-40 light:disabled:text-lh-text-secondary"
               disabled={busy}
               onClick={onRetry}
             >
@@ -551,7 +551,7 @@ function AssistantHead({
         aria-hidden
         className={`flex size-6 shrink-0 items-center justify-center rounded-full border ${
           failed
-            ? 'border-danger/35 bg-danger/15 text-danger'
+            ? 'border-danger/35 bg-danger/15 text-danger light:border-lh-border light:bg-lh-surface-2'
             : 'border-lh-accent-border bg-lh-accent-dim text-lh-accent'
         } ${pulse ? 'animate-pulse' : ''}`}
       >

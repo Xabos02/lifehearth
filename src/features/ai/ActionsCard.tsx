@@ -78,7 +78,7 @@ function KindIcon({ a, tone = 'accent' }: { a: AiAction; tone?: 'accent' | 'dang
   const Icon = SECTION_BY_ID.get(SECTION_OF[a.kind])?.icon ?? GFaCheck;
   const cls =
     tone === 'danger'
-      ? 'border-danger/30 bg-danger/10 text-danger'
+      ? 'border-danger/30 bg-danger/10 text-danger light:border-lh-border light:bg-lh-surface-2'
       : tone === 'muted'
         ? 'border-lh-border bg-lh-surface-2 text-lh-text-secondary'
         : 'border-lh-accent-border bg-lh-accent-dim text-lh-accent';
@@ -100,7 +100,7 @@ function RowControls({ a, i, onUndo, onConfirm, onKeep }: { a: AiAction; i: numb
         <button className={`${textBtn} text-lh-text`} onClick={() => onKeep(i)}>
           {t('Оставить')}
         </button>
-        <button className={`${textBtn} border border-danger/30 text-danger`} onClick={() => onConfirm(i)}>
+        <button className={`${textBtn} border border-danger/30 text-danger light:border-lh-border light:bg-lh-surface-2`} onClick={() => onConfirm(i)}>
           {t('Удалить')}
         </button>
       </div>

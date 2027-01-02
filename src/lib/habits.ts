@@ -1,5 +1,5 @@
 import type { Habit, HabitLog, HabitSchedule } from '../db/types';
-import { addDaysKey, isoWeekday, todayKey, WEEKDAY_LABELS } from './dates';
+import { addDaysKey, isoWeekday, todayKey, toKey, WEEKDAY_LABELS } from './dates';
 import { t } from './i18n';
 
 // Логика привычек — чистые функции над множеством дат-отметок (ключи 'YYYY-MM-DD').
@@ -161,4 +161,69 @@ export function habitStats(
   }
 
   return { current, best, doneToday, plannedToday, frozenInCurrent };
+}
+
+/** Начало привычки: день, когда её завели, или самая ранняя отметка до него.
+ *  Дни раньше начала — не пропуски. */
+export function habitSince(habit: Habit, done: Set<string>): string {
+  return [...done, toKey(new Date(habit.createdAt))].reduce((a, b) => (a < b ? a : b));
+}
+
+/** Можно ли отметить этот день. Раньше начала — нельзя: одно касание далёкого
+ *  дня сдвинуло бы начало, и всё между ними стало бы пропусками. */
+export function canMark(habit: Habit, key: string, since: string, today: string): boolean {
+  return !habit.archivedAt && key >= since && key <= today && isActiveOn(habit, key);
+}
+
+/** Сделано из запланированного: без заморозки, дней не по плану и дней до
+ *  начала привычки. Сегодня входит, только когда отмечено: день не кончился. */
+export function countDays(habit: Habit, done: Set<string>, days: string[], today: string) {
+  const since = habitSince(habit, done);
+  const planned = days.filter((d) => d >= since && d <= today && isActiveOn(habit, d) && (d !== today || done.has(d)));
+  return { planned: planned.length, done: planned.filter((d) => done.has(d)).length };
+}
+
+export type DayState = 'done' | 'part' | 'open' | 'miss' | 'off' | 'frozen' | 'before' | 'future';
+
+/** Как показать день. value — значение живой отметки, undefined — отметки нет.
+ *  Отметка главнее плана: сделанное и потом замороженное остаётся сделанным. */
+export function dayState(
+  habit: Habit,
+  key: string,
+  value: number | null | undefined,
+  since: string,
+  today: string,
+): DayState {
+  if (key > today) return 'future';
+  if (value !== undefined && isLogDone(habit, value)) return 'done';
+  if (isFrozenOn(habit, key)) return 'frozen';
+  if (!isPlannedOn(habit.schedule, key)) return 'off';
+  if (value) return 'part';
+  // День архива не кончился и отметить его уже нельзя — как будущий.
+  if (key === today) return habit.archivedAt ? 'future' : 'open';
+  return key < since ? 'before' : 'miss';
+}
+
+/** Дни всех серий длиннее одного дня — для ленты в месяце. Заморозка и день не
+ *  по плану внутри серии в неё входят, после последней отметки — нет. */
+export function streakDays(habit: Habit, done: Set<string>, since: string, today: string): Set<string> {
+  const band = new Set<string>();
+  let run: string[] = [];
+  let gap: string[] = [];
+  const close = () => {
+    if (run.length > 1) run.forEach((d) => band.add(d));
+    run = [];
+    gap = [];
+  };
+  for (let d = since; d <= today; d = addDaysKey(d, 1)) {
+    // Отметка в день не по плану серию не считает — как и в habitStats.
+    if (!isActiveOn(habit, d)) {
+      if (run.length > 0) gap.push(d);
+    } else if (done.has(d)) {
+      run.push(...gap, d);
+      gap = [];
+    } else close();
+  }
+  close();
+  return band;
 }

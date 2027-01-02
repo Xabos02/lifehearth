@@ -131,7 +131,7 @@ export function ChatSettingsSheet({ open, chat, onClose, onRemoved }: Props) {
             {t('Сохранить')}
           </Button>
           <button
-            className="min-h-11 w-full text-center text-sm text-danger active:opacity-60"
+            className="min-h-11 w-full text-center text-sm text-danger active:opacity-60 light:active:opacity-80"
             onClick={() => void handleRemove()}
           >
             <GFaTrashCan size={ICON.inline} className="mr-1.5 inline-block align-[-2px]" />
