@@ -6,13 +6,25 @@ import { dataUrlToBlob } from './notePhotos';
 // iPhone открывает его только сразу после нажатия, поэтому файлы собирают заранее,
 // а navigator.share зовётся первым делом, до любого ожидания.
 
-/** Снимки — файлами. Имя по порядку: номер записи наружу не уходит. */
+/** Текст без адресов записей самого приложения: другому человеку они ничего не откроют.
+ *  Раздел в адресе любой — прежний (/life-hub/) тоже свой. */
+export const dropOwnLinks = (text: string): string =>
+  text.replace(new RegExp(`${location.origin}/[^\\s,;)»]*?[0-9a-f]{8}-[0-9a-f-]{27}[\\w/?#=&-]*`, 'gi'), '');
+
+/** Снимки — файлами. Имя по порядку: номер записи наружу не уходит. Битый снимок
+ *  (его и на экране не видно) не мешает остальным. */
 export function photoFiles(photos: string[]): File[] {
-  return photos.map((photo, i) => {
-    const blob = dataUrlToBlob(photo);
-    const name = `${t('Фото')} ${i + 1}.${blob.type.slice(6).replace('jpeg', 'jpg')}`;
-    return new File([blob], name, { type: blob.type });
-  });
+  const files: File[] = [];
+  for (const photo of photos) {
+    try {
+      const blob = dataUrlToBlob(photo);
+      const name = `${t('Фото')} ${files.length + 1}.${blob.type.slice(6).replace('jpeg', 'jpg')}`;
+      files.push(new File([blob], name, { type: blob.type }));
+    } catch {
+      // пропускаем
+    }
+  }
+  return files;
 }
 
 /** Умеет ли это устройство отправлять такие файлы. */

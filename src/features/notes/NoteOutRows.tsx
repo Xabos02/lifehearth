@@ -44,11 +44,11 @@ export function NoteOutRows({
   const push = usePush();
 
   // Файлы готовы до нажатия: iPhone ждать их после него не даёт.
-  const files = useMemo(
-    () => photoFiles(out.photos.map((p) => (p.id ? photos.get(p.id) : p.src)).filter((src) => src !== undefined)),
-    [out, photos],
-  );
-  const late = out.photos.length - files.length;
+  const [files, late] = useMemo(() => {
+    const full = out.photos.map((p) => (p.id ? photos.get(p.id) : p.src));
+    const here = full.filter((src) => src !== undefined);
+    return [photoFiles(here), full.length - here.length];
+  }, [out, photos]);
   const withFiles = canShareFiles(files);
   const why = [
     files.length > 0 && !withFiles && t('без фото'),

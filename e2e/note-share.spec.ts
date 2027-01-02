@@ -8,8 +8,10 @@ import { answerConfirm, collectErrors, expect, openApp, test, WORKER_MATCH } fro
 const NOTE = '11111111-2222-4333-8444-555555555555';
 const OTHER = '99999999-2222-4333-8444-555555555555';
 const PHOTO_ID = `p-${'a'.repeat(40)}`;
-const DOT = 'R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
-const photo = (mime: string) => `data:image/${mime};base64,${DOT}`;
+const PIC = 'iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAIAAAAmkwkpAAAAFElEQVR4nGNMK+9ggAEmBiSAmwMARpwBbRtKMmUAAAAASUVORK5CYII=';
+const photo = (mime: string) => `data:image/${mime};base64,${PIC}`;
+/** Точка 1×1, какую страницы ставят вместо ещё не загруженного снимка. */
+const DOT = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
 
 interface Shared {
   text?: string;
@@ -84,7 +86,7 @@ const seedPhoto = (page: Page, done: boolean) =>
       for (const idx of done ? [0, 1] : [0]) {
         const half = data.length / 2;
         await db.noteFiles.put({
-          id: `${fileId}_${idx}`, noteId, fileId, idx, total: 2, name: 'Фото 1.jpg', mime: 'image/jpeg', size: 42,
+          id: `${fileId}_${idx}`, noteId, fileId, idx, total: 2, name: 'Фото 1.jpg', mime: 'image/jpeg', size: 77,
           data: idx ? data.slice(half) : data.slice(0, half), createdAt: ts, updatedAt: ts, deletedAt: null,
         } as never);
       }
@@ -133,7 +135,8 @@ const RICH =
   `<div><img src="${photo('jpeg')}" alt=""></div>` +
   '<ul class="cl"><li data-done="1">Купить клей</li><li>Вызвать мастера завтра в 9</li><li><br></li></ul>' +
   '<ol start="3"><li>Снять старую</li><li>Грунт<ul><li>два слоя</li></ul></li></ol>' +
-  `<div><img src="${photo('png')}" alt=""></div><div>Чек у мастера</div>`;
+  // Со страниц картинка приходит и с процентами вместо знаков.
+  `<div><img src="${photo('png').replace(PIC, encodeURIComponent(PIC))}" alt=""></div><div>Чек у мастера</div>`;
 
 const RICH_TEXT = [
   'Ремонт',
@@ -160,8 +163,8 @@ test('заметка уходит текстом и двумя фото сраз
   const [sent] = await phone(page, (p) => p.shared);
   expect(sent.text).toBe(RICH_TEXT);
   expect(sent.files).toEqual([
-    { name: 'Фото 1.jpg', type: 'image/jpeg', size: 42 },
-    { name: 'Фото 2.png', type: 'image/png', size: 42 },
+    { name: 'Фото 1.jpg', type: 'image/jpeg', size: 77 },
+    { name: 'Фото 2.png', type: 'image/png', size: 77 },
   ]);
   expect(sent.tapped).toBe(true);
   expect(JSON.stringify(sent)).not.toMatch(/секрет|Тайная|data-|[0-9a-f]{8}-[0-9a-f]{4}/);
@@ -175,6 +178,59 @@ test('заметка уходит текстом и двумя фото сраз
   await share(page);
   await expect(page.getByRole('status')).toContainText('Не удалось поделиться. Попробуйте ещё раз');
   expect(errors).toEqual([]);
+});
+
+test('чужая разметка: отметка, зачёркнутое, ссылки и номера — как на экране; заглушка вместо снимка не уходит', async ({ page }) => {
+  await start(page, '/notes');
+  await seedNote(
+    page,
+    'Дача<ul class="cl"><li><br>Хлеб</li></ul><div>Цена <strike>1000</strike> 900</div>' +
+      '<div><a href="https://a.example/1">Каб</a><a href="https://a.example/1"><b>ель</b></a></div>' +
+      '<div><a href="https://a.example/2">Смета<br></a></div>' +
+      `<div>Было тут: ${new URL(`/life-hub/notes/${OTHER}`, page.url()).href}</div>` +
+      `<ol><li>один</li><li>два</li><li>три</li></ol><div><img src="${DOT}" alt=""></div>`,
+    'Дача',
+  );
+  await share(page);
+  expect(await phone(page, (p) => p.shared.pop())).toEqual({
+    text: 'Дача\n- [ ] Хлеб\nЦена ~~1000~~ 900\nКабель (https://a.example/1)\nСмета\n(https://a.example/2)\nБыло тут:\n1. один\n2. два\n3. три',
+    files: [],
+    tapped: true,
+  });
+  // Номера у выделенного — те же, что на экране.
+  await caret(page, 'два', 'три');
+  await (await toTask(page)).click();
+  await expect(page.getByRole('status')).toContainText('Задача добавлена');
+  expect((await tasks(page))[0]).toMatchObject({ title: 'два', notes: expect.stringMatching(/^3\. три\n\nИз заметки/) });
+});
+
+test('адрес последним словом становится ссылкой при уходе — выделение и строка с курсором те же', async ({ page }) => {
+  await start(page, '/notes/new');
+  const editor = page.locator('.note-editor');
+  await editor.click();
+  for (const line of ['Ремонт', 'Купить клей', 'https://shop.example/kley']) {
+    if (line !== 'Ремонт') await page.keyboard.press('Enter');
+    await page.keyboard.type(line);
+  }
+  await caret(page, 'shop.');
+  await page.keyboard.press('Home');
+  await expect(editor.locator('a')).toHaveCount(0);
+  await expect(await toTask(page)).toContainText('shop.example/kley');
+  await expect(editor.locator('a')).toHaveCount(1);
+  await page.keyboard.press('Escape');
+
+  // Второй адрес — в конце выделенного.
+  await caret(page, 'shop.');
+  await page.keyboard.press('End');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('Смета https://shop.example/smeta');
+  await caret(page, 'Купить', 'smeta');
+  const row = await toTask(page);
+  await expect(editor.locator('a')).toHaveCount(2);
+  await expect(row).toContainText('Купить клей');
+  await row.click();
+  await expect(page.getByRole('status')).toContainText('Задача добавлена');
+  expect((await tasks(page))[0].notes).toMatch(/^https:\/\/shop.example\/kley\nСмета https:\/\/shop.example\/smeta\n\nИз заметки/);
 });
 
 test('устройство не умеет отправлять файлы — уходит текст, и про фото сказано до и после', async ({ page }) => {
@@ -201,28 +257,28 @@ test('полное фото ещё не загрузилось — превью 
   await expect(open).toContainText('Текст и 1 фото');
   await open.getByRole('button', { name: 'Поделиться' }).click();
   expect(await phone(page, (p) => p.shared.pop())).toEqual({
-    text: 'Дача', files: [{ name: 'Фото 1.jpg', type: 'image/jpeg', size: 42 }], tapped: true,
+    text: 'Дача', files: [{ name: 'Фото 1.jpg', type: 'image/jpeg', size: 77 }], tapped: true,
   });
 });
 
 test('место уходит названием, описанием, адресом, ссылкой и фото — без «от кого», меток и «Хочу»', async ({ page }) => {
   await start(page, '/more/places');
-  await page.evaluate(async (photo) => {
+  await page.evaluate(async ({ photo, other }) => {
     const { db } = await import('/src/db/db.ts');
     const ts = new Date().toISOString();
     const place = {
       kind: 'food', source: 'Сосед', status: 'want', tags: ['секрет'], sortOrder: 2, createdAt: ts, updatedAt: ts, deletedAt: null,
     };
     await db.placeItems.bulkPut([
-      { ...place, id: 'p1', title: 'Пекарня', description: 'Берите ржаной', location: 'Лесная, 5', link: 'bakery.example', photo },
+      { ...place, id: 'p1', title: 'Пекарня', description: `Берите ржаной ${location.origin}/notes/${other}`, location: 'Лесная, 5', link: 'bakery.example', photo },
       { ...place, id: 'p2', title: 'Совет', description: '', location: '', link: '', photo: '', sortOrder: 1 },
     ] as never);
-  }, photo('jpeg'));
+  }, { photo: photo('jpeg'), other: OTHER });
   const card = (name: string) => page.getByRole('article').filter({ hasText: name });
   await card('Пекарня').getByRole('button', { name: 'Поделиться' }).click();
   expect(await phone(page, (p) => p.shared.pop())).toEqual({
     text: 'Пекарня\nБерите ржаной\nЛесная, 5\nhttps://bakery.example',
-    files: [{ name: 'Фото 1.jpg', type: 'image/jpeg', size: 42 }],
+    files: [{ name: 'Фото 1.jpg', type: 'image/jpeg', size: 77 }],
     tapped: true,
   });
   // Форма места под окном не открылась.
@@ -307,6 +363,7 @@ test('в деле — ряд «Из заметки»: открывает её, �
   await expect.poll(async () => (await tasks(page))[0].notes).toMatch(/^Спросить гарантию\n\nИз заметки «Ремонт» http\S+\/notes\/[0-9a-f-]{36}$/);
 
   // Несохранённое спрашивает и перед уходом в заметку.
+  await expect(form).toHaveCount(0);
   await open();
   await form.getByLabel('Заметки', { exact: true }).fill('Передумал');
   await from.click();
@@ -341,6 +398,34 @@ test('в деле — ряд «Из заметки»: открывает её, �
   await form.getByRole('button', { name: 'Сохранить' }).click();
   await expect.poll(async () => (await tasks(page))[0].notes).toBe('Спросить гарантию');
   expect(errors).toEqual([]);
+});
+
+test('дело открыли и сохранили как есть — заметки не меняются; абзац вместо названия формы не растягивает', async ({ page }) => {
+  await start(page, '/notes');
+  await seedNote(page, 'Длинный абзац '.repeat(20), 'Длинный абзац');
+  const link = (name: string, id: string) => `Из заметки «${name}» ${new URL(`/notes/${id}`, page.url()).href}`;
+  // Такое оставляет прежняя версия: дописали после ссылки, вставили строку другого дела.
+  const notes = `Взять рулетку\n${link('Дача', OTHER)}\n${link('Ремонт', NOTE)}\nи карандаш`;
+  await page.evaluate(async (notes) => {
+    const { db } = await import('/src/db/db.ts');
+    const ts = new Date().toISOString();
+    await db.tasks.put({
+      id: 't1', createdAt: ts, updatedAt: ts, deletedAt: null, title: 'Полка', notes, projectId: null, goalId: null, priority: 0,
+      dueDate: null, dueTime: null, duration: null, remindBefore: null, completedAt: null, checklist: [], recurrence: null, tags: [], sortOrder: 1,
+    } as never);
+  }, notes);
+  await page.goto('/tasks');
+  await page.getByText('Полка', { exact: true }).click();
+  const form = page.getByRole('dialog', { name: 'Задача' });
+  await expect(form.getByLabel('Заметки', { exact: true })).toHaveValue(`Взять рулетку\n${link('Дача', OTHER)}\n\nи карандаш`);
+  const from = form.getByRole('button', { name: /^Из заметки/ });
+  await expect(from).toContainText('Длинный абзац');
+  expect((await from.boundingBox())!.height).toBeLessThan(90);
+  const before = (await tasks(page))[0].updatedAt;
+  await page.clock.runFor(2000);
+  await form.getByRole('button', { name: 'Сохранить' }).click();
+  await expect.poll(async () => (await tasks(page))[0].updatedAt).not.toBe(before);
+  expect((await tasks(page))[0].notes).toBe(notes);
 });
 
 test('пустой заметкой не делятся и делом её не делают', async ({ page }) => {

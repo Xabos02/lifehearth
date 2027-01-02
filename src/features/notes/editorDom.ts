@@ -51,6 +51,23 @@ export function rangeAtOffset(root: HTMLElement, offset: number): Range {
   return range;
 }
 
+/** Запомнить выделение перед заменой узлов (linkifyIn); вызов после неё отдаёт его же. */
+export function holdRange(root: HTMLElement, range: Range): () => Range {
+  // Каретку браузер держит сам — у начала заменённого узла, то есть в своей строке.
+  // По смещению начало строки неотличимо от конца прежней.
+  if (range.collapsed) return () => range;
+  const upTo = range.cloneRange();
+  upTo.setStart(root, 0);
+  const end = upTo.toString().length;
+  const start = end - range.toString().length;
+  return () => {
+    const held = rangeAtOffset(root, start);
+    const { startContainer, startOffset } = rangeAtOffset(root, end);
+    held.setEnd(startContainer, startOffset);
+    return held;
+  };
+}
+
 /** Поставить каретку на смещение в тексте. */
 export function setCaretAtOffset(root: HTMLElement, offset: number): void {
   const sel = document.getSelection();

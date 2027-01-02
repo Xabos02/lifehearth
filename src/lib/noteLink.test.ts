@@ -31,8 +31,21 @@ describe('ссылка на заметку в тексте дела', () => {
     expect(withNoteLink(notes, link)).toBe(`${text}\n\n${link!.text}`);
   });
 
+  it('вторая такая строка — из другого дела — остаётся текстом', () => {
+    const own = noteLink(ID, 'Ремонт');
+    const other = noteLink(ID.replace('0f', '1f'), 'Дача').text;
+    const notes = withNoteLink(`Сверить\n${other}`, own);
+    expect(notes).toBe(`Сверить\n${other}\n\n${own.text}`);
+    expect(splitNoteLink(notes)).toEqual({ text: `Сверить\n${other}`, link: own });
+  });
+
+  it('отступ вложенного списка в первой строке цел', () => {
+    expect(withNoteLink('  - кран\n  - лампа\n', noteLink(ID, 'Дом'))).toMatch(/^ {2}- кран\n {2}- лампа\n\nИз/);
+  });
+
   it('обычный текст не трогаем', () => {
-    for (const notes of ['', 'Из заметки «Ремонт»', 'https://app.example/notes/1', '  с отступом\n']) {
+    const recipe = 'Из заметки «Рецепт» https://blog.example/notes/borsch';
+    for (const notes of ['', 'Из заметки «Ремонт»', 'https://app.example/notes/1', recipe, '  с отступом\n']) {
       expect(splitNoteLink(notes)).toEqual({ text: notes, link: null });
     }
     expect(withNoteLink('текст', null)).toBe('текст');

@@ -422,7 +422,8 @@ function TaskEditForm({ onClose, onCreated, task, defaults }: TaskEditProps) {
       remindBefore != null && !dueTime && !REMIND_PRESETS_ALLDAY.includes(remindBefore) ? null : remindBefore;
     const data = {
       title: title.trim(),
-      notes: withNoteLink(notes.trim(), fromNote),
+      // Не правили — пишем как было: на прежней версии могли дописать и после ссылки.
+      notes: notes === ownNotes && fromNote === savedLink ? (task?.notes ?? '').trim() : withNoteLink(notes.trim(), fromNote),
       projectId,
       goalId,
       priority,
@@ -728,6 +729,9 @@ function TaskEditForm({ onClose, onCreated, task, defaults }: TaskEditProps) {
     if (fromNote && (await requestClose())) navigate(`/notes/${fromNote.id}`);
   };
   const noteGone = source === null || Boolean(source?.deletedAt);
+  // Название — первая строка заметки, бывает абзацем: ряд из него занял бы весь экран.
+  const noteName = [...((!noteGone && source?.title) || fromNote?.title || '')];
+  const shortName = noteName.length > 40 ? `${noteName.slice(0, 40).join('').trimEnd()}…` : noteName.join('');
 
   const projectPath = (() => {
     const byId = new Map(projects.map((p) => [p.id, p]));
@@ -925,7 +929,7 @@ function TaskEditForm({ onClose, onCreated, task, defaults }: TaskEditProps) {
               <RowBody
                 icon={NotesIcon}
                 label={t('Из заметки')}
-                value={noteGone ? `${fromNote.title} · ${source ? t('удалена') : t('не найдена')}` : source?.title || fromNote.title}
+                value={noteGone ? `${shortName} · ${source ? t('удалена') : t('не найдена')}` : shortName}
                 accent={!noteGone}
               />
             </button>

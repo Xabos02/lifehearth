@@ -15,7 +15,7 @@ import { useToast } from '../../components/ui/toastContext';
 import { t } from '../../lib/i18n';
 import { ICON } from '../../components/ui/icons';
 import { APPLE_MAPS_URL } from '../../lib/consent';
-import { photoFiles, shareOut } from '../../lib/share';
+import { dropOwnLinks, photoFiles, shareOut } from '../../lib/share';
 import { findMatches, matchRanges, searchDoc, searchQuery, snippet } from '../../lib/searchText';
 import { Highlight } from '../search/Highlight';
 import { SimilarHeading } from '../search/SimilarHeading';
@@ -71,7 +71,7 @@ const linkUrl = (link: string) => (/^[a-z][a-z0-9+.-]*:/i.test(link) ? link : `h
  *  записи для себя, их не отправляем. */
 const placeText = (item: PlaceItem) =>
   [item.title, item.description, item.location, item.link && linkUrl(item.link)]
-    .map((part) => part?.trim())
+    .map((part) => dropOwnLinks(part ?? '').trim())
     .filter(Boolean)
     .join('\n');
 
@@ -84,10 +84,10 @@ const ACTION =
 
 function PlaceActions({ item }: { item: PlaceItem }) {
   const toast = useToast();
-  // Рядом с двумя кнопками слово не помещается в строку — остаётся значок.
+  // Рядом с двумя кнопками слово не помещается в строку — остаётся значок. Три в ряд — от 375px.
   const both = Boolean(item.location && item.link);
   return (
-    <div className="flex flex-wrap gap-2">
+    <div className="flex flex-wrap gap-1.5">
       {item.location && (
         <button
           type="button"

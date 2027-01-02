@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { photoFiles, shareOut } from './share';
+import { dropOwnLinks, photoFiles, shareOut } from './share';
 
 const PHOTO = `data:image/jpeg;base64,${btoa('снимок'.replace(/./g, 'x'))}`;
 const fail = (name: string) => async () => {
@@ -20,6 +20,21 @@ describe('«Поделиться»', () => {
     ]);
     expect(await shareOut('Дача', files)).toBeNull();
     expect(share).toHaveBeenCalledWith({ text: 'Дача', files });
+  });
+
+  it('снимок с процентами в адресе — файл как все, битый остальным не мешает', () => {
+    const files = photoFiles(['data:image/png;base64,%', PHOTO.replace(/=*$/, ''), 'data:image/gif;base64,%2Bw%3D%3D']);
+    expect(files.map((f) => [f.name, f.size])).toEqual([['Фото 1.jpg', 6], ['Фото 2.gif', 1]]);
+  });
+
+  it('адреса своих записей из текста уходят, прежний раздел сайта тоже; чужие и общие — на месте', () => {
+    phone({});
+    vi.stubGlobal('location', { origin: 'https://app.example' });
+    const id = '0f9d8c7b-1111-4222-8333-444455556666';
+    expect(dropOwnLinks(`Смета: https://app.example/old/notes/${id}, чек: https://app.example/new/?open=${id}#x.`)).toBe('Смета: , чек: .');
+    for (const text of [`https://shop.example/${id}`, 'https://app.example/new/', `https://app.example/,${id}`]) {
+      expect(dropOwnLinks(text)).toBe(text);
+    }
   });
 
   it('окно открывается в том же нажатии — до любого ожидания', () => {

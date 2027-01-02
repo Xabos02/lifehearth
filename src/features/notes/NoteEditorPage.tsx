@@ -45,6 +45,7 @@ import {
   caretAtLineStart,
   caretLineHasText,
   caretOffset,
+  holdRange,
   normalizeEditor,
   rangeAtOffset,
   setCaretAtOffset,
@@ -1021,6 +1022,8 @@ export function NoteEditorPage() {
   // же автосейв, что и обычный набор (touch → flush). Курсора не было —
   // своей строкой в конец. Фокус не забираем: он поднял бы клавиатуру.
   const blurCaretRef = useRef<Range | null>(null);
+  // Для «Сделать задачей» — выделение целиком, а не одно место.
+  const blurSelectionRef = useRef<Range | null>(null);
   const insertVoice = useCallback(
     (text: string) => {
       const el = editorRef.current;
@@ -1074,7 +1077,7 @@ export function NoteEditorPage() {
     // iPhone по тапу на «⋯» фокус не снимает — выделение ещё в тексте.
     const sel = document.getSelection();
     const live = document.activeElement === el && sel?.rangeCount;
-    setMenu(readOut(el, live ? sel.getRangeAt(0) : blurCaretRef.current));
+    setMenu(readOut(el, live ? sel.getRangeAt(0) : blurSelectionRef.current));
   };
 
   /** Выполнить блочную операцию, сохранив позицию каретки.
@@ -1395,11 +1398,14 @@ export function NoteEditorPage() {
           const at = el && caretOffset(el);
           // Диктовке (пункт «⋯», фокус уже не здесь) — место, где был курсор.
           blurCaretRef.current = at === null ? null : document.getSelection()!.getRangeAt(0).cloneRange();
+          const held = el && blurCaretRef.current && holdRange(el, blurCaretRef.current.cloneRange());
+          blurSelectionRef.current = blurCaretRef.current;
           if (el && linkifyIn(el)) {
             editsRef.current += 1;
             dirtyRef.current = true;
             // Обёрнутый в ссылку узел заменён — место снимаем заново.
             if (at !== null) blurCaretRef.current = rangeAtOffset(el, at);
+            if (held) blurSelectionRef.current = held();
           }
           void flush();
         }}

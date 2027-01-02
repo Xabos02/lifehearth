@@ -44,7 +44,8 @@ export function photoLinks(html: string): Set<string> {
 
 export function dataUrlToBlob(dataUrl: string): Blob {
   const [head, body] = dataUrl.split(',', 2);
-  const bin = atob(body);
+  // Со страниц снимок приходит и с процентами: «…CACDs%3D». Браузер его показывает.
+  const bin = atob(decodeURIComponent(body));
   const bytes = new Uint8Array(bin.length);
   for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
   return new Blob([bytes], { type: /^data:([^;]*)/.exec(head)?.[1] });
