@@ -252,14 +252,49 @@ describe('напоминания о привычках', () => {
     await open();
     expect(rows()).toEqual([]);
 
-    // Час убрали и поставили на другом устройстве — теперь звонит оно, а не оба.
+    // Восстановили копию, снятую до того, как поставили час, а обмен вернул его обратно.
     setRemindsHere(id, true);
     await open();
     await update(db.habits, id, { remindAt: null });
     await open();
     expect(rows()).toEqual([]);
     await update(db.habits, id, { remindAt: '21:00' });
+    await open();
+    expect(rows()).toHaveLength(14);
+  });
+
+  it('перелёт: прежний срок, который теперь ночью, снят, хотя новый час уже прошёл', async () => {
+    const zone = process.env.TZ;
+    try {
+      process.env.TZ = 'Europe/Moscow';
+      vi.setSystemTime(new Date('2027-01-11T18:00:00Z'));
+      await habit('Зарядка');
+      await open();
+      process.env.TZ = 'Asia/Vladivostok';
+      vi.setSystemTime(new Date('2027-01-12T10:10:00Z')); // 20:10, по Москве до срока ещё семь часов
+      await open();
+      expect([...rows()][0]).toBe('2027-01-13 20:00 Осталось: Зарядка');
+    } finally {
+      process.env.TZ = zone;
+      if (zone === undefined) delete process.env.TZ;
+    }
+  });
+
+  it('длинный список режется по буквам: смайлик на границе не ломается', async () => {
+    await habit(`${'а'.repeat(148)}🏃 бег`);
+    await open();
+    expect(on(TODAY)[0].endsWith('а🏃…')).toBe(true);
+  });
+
+  it('журнал не записался — не ставим: снять такие строки было бы нечем', async () => {
+    await habit('Зарядка');
+    const set = vi.spyOn(localStorage, 'setItem').mockImplementation(() => {
+      throw new DOMException('Нет места', 'QuotaExceededError');
+    });
     expect(await open()).toEqual([]);
+    set.mockRestore();
+    await open();
+    expect(rows()).toHaveLength(14);
   });
 
   it('нет согласия или уведомлений — на сервер ничего; появились — встаёт всё', async () => {
@@ -285,6 +320,22 @@ describe('напоминания о привычках', () => {
     expect(rows()).toHaveLength(60);
     expect(on(TODAY)).toHaveLength(9);
     expect(rows().at(-1)! < addDaysKey(TODAY, 7)).toBe(true);
+  });
+
+  it('много правок за час: предел сервера остаётся делам, дальние дни доходят в следующий час', async () => {
+    let sent = 0;
+    for (let i = 10; i < 25; i++) {
+      await habit(`П${i}`, { sortOrder: i });
+      sent += (await open()).length;
+    }
+    expect(sent).toBeLessThan(120);
+    // Ближайшие — точные сразу.
+    expect(on(TODAY)[0]).toContain('П23, П24');
+    expect(rows().at(-1)).not.toContain('П24');
+    at(`${TODAY}T15:01`);
+    await open();
+    expect(rows()).toHaveLength(14);
+    expect(rows().every((r) => r.endsWith('П23, П24'))).toBe(true);
   });
 
   // Последним: пауза после отказа живёт в памяти модуля.

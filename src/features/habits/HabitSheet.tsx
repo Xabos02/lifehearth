@@ -1,4 +1,5 @@
 import { useRef, useState, type ChangeEvent } from 'react';
+import { useLiveQuery } from 'dexie-react-hooks';
 import { PushOff } from '../../components/PushOff';
 import { Button } from '../../components/ui/Button';
 import { AutoGrowTextarea, Field, FIELD_CAPTION, Input } from '../../components/ui/Input';
@@ -14,6 +15,7 @@ import { parseDecimal } from '../../lib/decimal';
 import { remindsHere, setRemindsHere, syncHabitReminders } from '../../lib/habitReminders';
 import { isFrozenNow, isQuit, isQuitDate, QUIT_MIN } from '../../lib/habits';
 import { t } from '../../lib/i18n';
+import { getSyncConfig } from '../../lib/syncState';
 import { decimal } from '../health/workoutText';
 import { freezeHabit, unfreezeHabit } from './habitRepo';
 import type { Habit, HabitSchedule } from '../../db/types';
@@ -60,6 +62,7 @@ function HabitForm({ item, onClose }: { item: Habit | null; onClose: () => void 
   // Час общий для всех устройств, а звонит то, где его поставили.
   const [here, setHere] = useState(!item?.remindAt || remindsHere(item.id));
   const push = usePush();
+  const synced = useLiveQuery(() => getSyncConfig())?.enabled;
   useUnsaved([name, emoji, color, schedType, weekdays, times, mode, quitSince, targetRaw, unit, remindAt, here]);
 
   const toggleDay = (d: number) =>
@@ -273,32 +276,37 @@ function HabitForm({ item, onClose }: { item: Habit | null; onClose: () => void 
               )}
             </div>
           </Field>
-          {remindAt &&
-            (here && !push.on ? (
-              <PushOff onEnable={push.enable} className="px-1" />
-            ) : !here ? (
-              <div className="flex items-center justify-between gap-3 px-1">
-                <span className="text-xs text-lh-text-secondary">{t('Включено на другом устройстве')}</span>
+          {!remindAt ? (
+            // Safari на Mac рисует в пустом поле бледные «12:30» — говорим словами, что час не выбран.
+            <p className="px-1 py-2 text-xs text-lh-text-secondary">{t('Час не выбран, напоминания нет.')}</p>
+          ) : here && !push.on ? (
+            <PushOff onEnable={push.enable} className="px-1" />
+          ) : (
+            <div className="flex items-center justify-between gap-3 px-1">
+              <span className="py-2 text-xs text-lh-text-secondary">
+                {!here
+                  ? t('На этом устройстве не\u00A0напомню.')
+                  : frozen || item?.archivedAt
+                    ? t('Пока привычка заморожена или в архиве, не\u00A0напомню.')
+                    : schedType === 'timesPerWeek'
+                      ? t('Напомню в дни без отметки, пока норма недели не закрыта.')
+                      : t('Напомню, только если ещё не отмечено.')}
+              </span>
+              {/* Выключить только здесь — когда есть обмен, то есть где звонить ещё. */}
+              {(!here || (synced && item?.remindAt)) && (
                 <button
                   type="button"
                   onClick={() => {
-                    setHere(true);
-                    if (!push.on) void push.enable();
+                    setHere(!here);
+                    if (!here && !push.on) void push.enable();
                   }}
                   className="flex h-11 shrink-0 items-center px-1 text-sm font-semibold text-lh-accent active:opacity-60"
                 >
-                  {t('Напоминать здесь')}
+                  {here ? t('Не напоминать здесь') : t('Напоминать здесь')}
                 </button>
-              </div>
-            ) : (
-              <p className="mt-2 px-1 text-xs text-lh-text-secondary">
-                {frozen || item?.archivedAt
-                  ? t('Пока привычка заморожена или в архиве, не\u00A0напомню.')
-                  : schedType === 'timesPerWeek'
-                    ? t('Напомню в дни без отметки, пока норма недели не закрыта.')
-                    : t('Напомню, только если ещё не отмечено.')}
-              </p>
-            ))}
+              )}
+            </div>
+          )}
         </div>
       )}
 

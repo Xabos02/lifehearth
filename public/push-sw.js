@@ -163,7 +163,7 @@ self.addEventListener('push', (event) => {
         const open = await unseal(body);
         if (open) {
           // Телефон был без сети до утра: «Осталось: зарядка» — уже про вчера.
-          title = (open.day && open.day !== dayKey() && open.late) || open.t || title;
+          title = (open.day && open.day < dayKey() && open.late) || open.t || title;
           body = open.b || '';
           // Напоминание о привычках — не дело, карточки у него нет.
           if (open.url) url = appBase() + open.url;

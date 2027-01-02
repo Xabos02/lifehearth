@@ -157,13 +157,15 @@ describe('push-sw: текст напоминания сервер не види�
     const { sealReminderText } = await import('./reminderSeal');
     const { addDaysKey, todayKey } = await import('./dates');
     const sw = bootSw(SCOPE);
-    for (const day of [todayKey(), addDaysKey(todayKey(), -1)]) {
+    // Завтра — час 00:00: сервер шлёт и за полминуты до срока.
+    for (const day of [todayKey(), addDaysKey(todayKey(), -1), addDaysKey(todayKey(), 1)]) {
       const sealed = await sealReminderText('Привычки', 'Осталось: Зарядка', { url: 'more/habits', day, late: 'Привычки за вчера' });
       await sw.fire('push', pushOf({ title: 'Напоминание', body: sealed, taskId: 'b6c1' }));
     }
     expect(sw.shown.map((n) => [n.title, n.opts.data.url])).toEqual([
       ['Привычки', '/lifehearth/more/habits'],
       ['Привычки за вчера', '/lifehearth/more/habits'],
+      ['Привычки', '/lifehearth/more/habits'],
     ]);
   });
 

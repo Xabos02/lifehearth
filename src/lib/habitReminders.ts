@@ -19,6 +19,11 @@ import { cancelReminder, getPushSubscription, postSchedule } from './push';
  *  разных часов не должен съесть предел сервера у дел. */
 const DAYS = 14;
 const MAX = 60;
+/** Столько постановок в час, дальше — только на ближайшие двое суток, остальные
+ *  ждут следующего часа. Правка часа меняет текст сразу на все дни, и вечер
+ *  настройки съел бы предел, общий с делами, «Фокусом» и вторым телефоном. */
+const HOURLY = 80;
+const NEAR_MS = 48 * 3_600_000;
 /** Сколько запросов разом: между пачками сверка идёт заново, и отметка, сделанная
  *  посреди долгой постановки, снимает своё сразу, а не после всех. */
 const BATCH = 6;
@@ -38,6 +43,8 @@ const HERE_KEY = 'life-hub-habit-remind-here';
  *  ответа нет: строка там может и быть — повтор ляжет в неё же, а не второй. */
 const PLACED_KEY = 'life-hub-habit-reminders';
 type Placed = Record<string, { id: string; at: number; sig: string }>;
+/** Сколько поставлено за этот час: сервер считает часами по кругу, считаем так же. */
+const SPENT_KEY = 'life-hub-habit-reminders-hour';
 
 function read<T>(key: string, empty: T): T {
   try {
@@ -46,11 +53,13 @@ function read<T>(key: string, empty: T): T {
     return empty;
   }
 }
-function write(key: string, value: unknown) {
+/** Ложь — не записалось: приватный режим или кончилось место. */
+function write(key: string, value: unknown): boolean {
   try {
     localStorage.setItem(key, JSON.stringify(value));
+    return true;
   } catch {
-    /* приватный режим */
+    return false;
   }
 }
 
@@ -79,8 +88,8 @@ function plan(habits: Habit[], logs: HabitLog[], now: number): Map<string, { at:
       .sort(([, a], [, b]) => a.at - b.at)
       .slice(0, MAX)
       .map(([key, { at, names }]) => {
-        const list = names.join(', ');
-        return [key, { at, text: t('Осталось: {list}', { list: list.length > 150 ? `${list.slice(0, 149)}…` : list }) }];
+        const list = [...names.join(', ')]; // по буквам: иначе смайлик на границе разрежет пополам
+        return [key, { at, text: t('Осталось: {list}', { list: list.length > 150 ? `${list.slice(0, 149).join('')}…` : list.join('') }) }];
       }),
   );
 }
@@ -94,25 +103,24 @@ async function load(): Promise<[Habit[], HabitLog[]]> {
   return [habits.filter((h) => !h.deletedAt), logs.filter((l) => !l.deletedAt)];
 }
 
-/** Сервер ответил «предел» или текст не зашифровался: до этого времени не ставим,
- *  снимать можно. Повтор каждую минуту отнимал бы предел у дел. */
+/** Сервер ответил «предел», текст не зашифровался или журнал не записался: до этого
+ *  времени не ставим, снимать можно. Повтор каждую минуту отнимал бы предел у дел. */
 let pausedUntil = 0;
+const PAUSE_MS = 5 * 60_000;
 
 async function pass(): Promise<void> {
   for (;;) {
     const sub = getPushSubscription() as { endpoint?: string } | null;
     const placed = read<Placed>(PLACED_KEY, {});
-    const on = read<string[]>(HERE_KEY, []);
-    if (!sub || (!on.length && !Object.keys(placed).length)) return;
+    if (!sub || (!read<string[]>(HERE_KEY, []).length && !Object.keys(placed).length)) return;
     const [habits, logs] = await load();
     const now = Date.now();
-    // Час убрали, пусть и на другом устройстве: поставят заново — звонить будет то, где
-    // поставили. Список прочитан до базы, а форма пишет в него после: свежее не сотрём.
-    for (const h of habits) if (!h.remindAt && on.includes(h.id)) setRemindsHere(h.id, false);
     const want = plan(habits.filter((h) => remindsHere(h.id)), logs, now);
 
     for (const [key, { id, at }] of Object.entries(placed)) {
-      if (want.has(key)) continue;
+      const w = want.get(key);
+      // Сменился пояс: новый час уже прошёл, а прежний срок — ночью. Такую строку снимаем.
+      if (w && (w.at === at || w.at > now)) continue;
       delete placed[key];
       // В очередь повтора снятие встаёт само, и id больше не понадобится: вернётся
       // напоминание — с новым, и запоздалое снятие его не заденет.
@@ -121,27 +129,32 @@ async function pass(): Promise<void> {
     // Хвост адреса — в подписи: уведомления включили заново, и прежние строки
     // сервер слал бы в никуда.
     const sigOf = (w: { at: number; text: string }) => `${w.at} ${sub.endpoint?.slice(-12)} ${w.text}`;
+    const hour = Math.floor(now / 3_600_000);
+    const last = read(SPENT_KEY, { hour, n: 0 });
+    const spent = last.hour === hour ? last.n : 0;
     const next = now < pausedUntil ? [] : [...want].filter(([key, w]) => {
+      if (spent >= HOURLY && w.at > now + NEAR_MS) return false;
       const old = placed[key];
       // Сервер шлёт и за полминуты до срока: новый текст стал бы вторым звонком.
       return w.at > now + (old?.sig ? 30_000 : 0) && old?.sig !== sigOf(w);
     }).slice(0, BATCH);
     for (const [key, { at }] of next) placed[key] = { id: placed[key]?.id ?? crypto.randomUUID(), at, sig: '' };
-    write(PLACED_KEY, placed);
-    if (!next.length) return;
+    // Журнал не записался — не ставим: снять строку без её номера было бы нечем.
+    if (!write(PLACED_KEY, placed) || !next.length) return;
+    write(SPENT_KEY, { hour, n: spent + next.length });
 
     const sent = await Promise.all(
       next.map(async ([key, w]) => {
         const day = key.slice(0, 10);
         const more = { url: 'more/habits', day, late: t('Привычки за вчера') };
         const answer = await postSchedule(placed[key].id, w.at, t('Привычки'), w.text, more, AbortSignal.timeout?.(TIMEOUT_MS)).catch(() => null);
-        if (answer && (answer.res.status === 429 || !answer.sealed)) pausedUntil = now + 5 * 60_000;
+        if (answer && (answer.res.status === 429 || !answer.sealed)) pausedUntil = now + PAUSE_MS;
         const ok = Boolean(answer?.res.ok && answer.sealed);
         if (ok) placed[key].sig = sigOf(w);
         return ok;
       }),
     );
-    write(PLACED_KEY, placed);
+    if (!write(PLACED_KEY, placed)) pausedUntil = now + PAUSE_MS;
     // Не дошло — до следующей минуты, возврата в приложение или появления сети.
     if (sent.includes(false)) return;
   }

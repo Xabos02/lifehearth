@@ -59,7 +59,7 @@ async function add(page: Page, name: string, at?: string) {
 test('час в форме — напоминание на две недели; отметили до срока — сегодня тишина, сняли — снова стоит', async ({ page }) => {
   const { days, seen } = await start(page);
   await add(page, 'Зарядка');
-  await expect(sheet(page).getByText(/напомню/i)).toHaveCount(0);
+  await expect(sheet(page).getByText('Час не выбран, напоминания нет.')).toBeVisible();
   await time(page).fill('20:00');
   await expect(sheet(page).getByText('Напомню, только если ещё не отмечено.')).toBeVisible();
   await save(page);
@@ -73,11 +73,19 @@ test('час в форме — напоминание на две недели; 
   await today(page, 'Зарядка').click();
   await expect.poll(() => days()[0]).toBe(`${DAY} 20:00`);
 
-  // Тап по уведомлению при открытом приложении.
-  await page.goto('/');
-  await expect(page.locator('#app-frame')).toBeVisible();
-  await page.evaluate(() => navigator.serviceWorker.dispatchEvent(new MessageEvent('message', { data: { type: 'open-url', url: '/more/habits' } })));
+  // Тап по уведомлению при открытом приложении. Начатая форма остаётся на экране.
+  const tap = () => page.evaluate(() => navigator.serviceWorker.dispatchEvent(new MessageEvent('message', { data: { type: 'open-url', url: '/more/habits' } })));
+  await page.goto('/tasks');
+  await page.getByRole('button', { name: 'Добавить', exact: true }).click();
+  await page.getByRole('button', { name: 'Новая задача', exact: true }).click();
+  await page.getByLabel('Название').fill('Купить подарок');
+  await tap();
+  await page.clock.runFor(500);
+  await expect(page.getByLabel('Название')).toHaveValue('Купить подарок');
+  await save(page);
+  await tap();
   await edit(page, 'Зарядка');
+  await expect(sheet(page).getByRole('button', { name: 'Не напоминать здесь' })).toHaveCount(0); // обмена нет — и другого устройства нет
   await expect(time(page)).toHaveValue('20:00');
   await sheet(page).getByRole('button', { name: 'Убрать', exact: true }).click();
   await expect(time(page)).toHaveValue('');
@@ -176,7 +184,7 @@ test('два устройства: звонит только то, где вкл
   // На втором устройстве час виден, и можно включить его и здесь.
   await edit(mac.page, 'Зарядка');
   await expect(time(mac.page)).toHaveValue('20:00');
-  await expect(sheet(mac.page).getByText('Включено на другом устройстве')).toBeVisible();
+  await expect(sheet(mac.page).getByText('На этом устройстве не напомню.')).toBeVisible();
   await save(mac.page);
   await mac.page.clock.runFor(300);
   expect(mac.days()).toEqual([]);
@@ -184,5 +192,14 @@ test('два устройства: звонит только то, где вкл
   await sheet(mac.page).getByRole('button', { name: 'Напоминать здесь', exact: true }).click();
   await save(mac.page);
   await expect.poll(() => mac.days().length).toBe(13);
+  // И выключить только здесь: час и напоминания телефона остаются.
+  await mac.page.getByRole('button', { name: 'Изменить', exact: true }).click();
+  await sheet(mac.page).getByRole('button', { name: 'Не напоминать здесь', exact: true }).click();
+  await save(mac.page);
+  await expect.poll(mac.days).toEqual([]);
+  await mac.exchange();
+  await phone.exchange();
+  await phone.page.clock.runFor(300);
+  expect(phone.days()).toHaveLength(13);
   await Promise.all([phone, mac].map((d) => d.page.context().close()));
 });
