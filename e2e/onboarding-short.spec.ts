@@ -177,6 +177,9 @@ test('срок первого дела: кнопкой «Завтра» и сл�
   await button(page, 'Записать').click();
   await expect(heading(page, 'Запишите одно дело')).toHaveCount(0);
   expect(await tasks(page)).toEqual([['Полить цветы', 'завтра', '10:00']]);
+  // Час есть — напомнит само, как и из строки новой задачи.
+  await page.getByRole('link', { name: 'Задачи' }).click();
+  await expect(page.getByLabel('Напоминание включено')).toBeVisible();
 
   await again();
   await page.getByRole('radio', { name: 'Завтра' }).click();

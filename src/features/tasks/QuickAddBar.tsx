@@ -8,11 +8,14 @@ import { Input } from '../../components/ui/Input';
 import { MicButton } from '../../components/ui/MicButton';
 import { HIT_SLOP_44 } from '../../components/ui/Checkbox';
 import { Hint } from '../../components/ui/Hint';
+import { PushOff } from '../../components/PushOff';
 import { useToast } from '../../components/ui/toastContext';
 import { dismissHintOnUse } from '../../hooks/useHint';
+import { usePush } from '../../hooks/usePush';
 import { loadDraft, saveDraft } from '../../lib/family/draft';
 import { todayKey } from '../../lib/dates';
 import { describeParsed, parseQuickTask } from '../../lib/nlDate';
+import { autoRemind, remindNote, remindsAhead, scheduleReminders } from '../../lib/push';
 import { t } from '../../lib/i18n';
 import { ICON } from '../../components/ui/icons';
 import {
@@ -62,7 +65,8 @@ export function QuickAddBar({
   }, [draftKey, text]);
 
   const parsed = useMemo(() => (text.trim() ? parseQuickTask(text) : null), [text]);
-  const hint = parsed ? describeParsed(parsed) : null;
+  const push = usePush();
+  const hint = parsed && describeParsed(parsed, remindNote(parsed, push.on));
 
   async function submit() {
     const raw = text.trim();
@@ -84,7 +88,7 @@ export function QuickAddBar({
         startDate: p.startDate,
         dueTime: p.dueTime,
         duration: null,
-        remindBefore: null,
+        remindBefore: autoRemind(p.dueTime),
         completedAt: null,
         checklist: [],
         recurrence: p.recurrence,
@@ -96,6 +100,7 @@ export function QuickAddBar({
       setText((cur) => (cur ? `${raw} ${cur}` : raw));
       throw e;
     }
+    void scheduleReminders([created]);
     // Поле «Сегодня» — внизу экрана, список — наверху, а задача на другой день
     // сюда и вовсе не попадёт: без ответа непонятно, куда она делась.
     if (plate) {
@@ -181,6 +186,9 @@ export function QuickAddBar({
           )}
         </div>
         {hint && <p className={`pt-0.5 pb-1 text-xs text-lh-accent ${plate ? 'pl-10' : 'px-1'}`}>{hint}</p>}
+        {parsed && !push.on && remindsAhead({ ...parsed, remindBefore: autoRemind(parsed.dueTime) }) && (
+          <PushOff onEnable={push.enable} className={plate ? 'pl-10' : 'px-1'} />
+        )}
       </div>
       {!plate && <Hint
         id="tasks-quick-add"

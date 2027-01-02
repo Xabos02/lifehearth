@@ -513,6 +513,8 @@ test.describe('экран «Захват»', () => {
     await page.getByPlaceholder('Что сохранить?').fill('Заявка\r\nАнтенна\t2 шт\r\nКабель\t10 м');
     await page.getByRole('button', { name: 'В заметки' }).click();
     await expect(page).toHaveURL(/\/notes\/[0-9a-f-]{36}/, { timeout: 5000 });
+    // Поле встаёт на кадр раньше текста из базы (~20 мс): читали пустое.
+    await expect(page.locator('.note-editor')).not.toBeEmpty();
     expect(await lines(page)).toEqual(['Заявка', 'Антенна 2 шт', 'Кабель 10 м']);
   });
 });

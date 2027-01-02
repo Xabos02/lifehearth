@@ -1181,7 +1181,7 @@ const PRIORITY_HINT: Record<Priority, string> = { 0: '', 1: '!низкий', 2: 
 const lowerFirst = (s: string) => s.charAt(0).toLowerCase() + s.slice(1);
 
 /** Короткая подсказка под полем быстрого ввода — что распознано. */
-export function describeParsed(p: ParsedTask): string | null {
+export function describeParsed(p: ParsedTask, note?: string | null): string | null {
   const parts: string[] = [];
   if (p.dueDate) {
     const label = p.startDate
@@ -1195,6 +1195,8 @@ export function describeParsed(p: ParsedTask): string | null {
         (p.recurrence?.type === 'weekly' ? `, ${getLang() === 'en' ? weekday : weekday.toLowerCase()}` : ''),
     );
     if (p.dueTime) parts.push(t('в {time}', { time: p.dueTime }));
+    // «напомню» — про этот день и час, а не про каждый повтор: следующий встаёт после отметки.
+    if (note) parts.push(note);
   }
   // «17 августа, пн · каждую неделю», «… · каждую неделю по Вт, Чт», «… · каждый месяц 10-го числа».
   // Дни повтора — словами, когда по дате их не видно: их несколько или первый раз

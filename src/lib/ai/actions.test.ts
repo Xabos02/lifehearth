@@ -6,7 +6,10 @@ import 'fake-indexeddb/auto';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 // Напоминания ходят в воркер — в юните их не нужно.
-vi.mock('../push', () => ({
+vi.mock('../push', async (original) => ({
+  ...(await original<typeof import('../push')>()),
+  pushEnabled: vi.fn(() => true),
+  scheduleReminders: vi.fn(async () => {}),
   scheduleReminder: vi.fn(async () => {}),
   cancelReminder: vi.fn(async () => {}),
 }));
@@ -66,7 +69,7 @@ describe('задачи', () => {
       // День недели повтора — день срока (27.11.2026 — пятница), как в форме.
       recurrence: { type: 'weekly', interval: 1, weekdays: [5] },
       tags: ['магазин'],
-      remindBefore: null,
+      remindBefore: 0, // час есть — напоминание в срок само (den-2)
       completedAt: null,
     });
     expect(task.checklist.map((c) => [c.text, c.done])).toEqual([['вкус шоколад', false]]);
@@ -94,6 +97,23 @@ describe('задачи', () => {
     const bad = await run('create_task', { title: 'X', due: 'завтра' });
     expect(String(bad.json.error)).toContain('YYYY-MM-DD');
     expect(await db.tasks.count()).toBe(1);
+  });
+
+  it('create_task: дело с часом напоминает само, а модель узнаёт, придёт ли напоминание', async () => {
+    const later = await run('create_task', { title: 'Врач', due: '2099-12-01', time: '10:00' });
+    expect(later.json.reminder).toBe('придёт ровно в срок');
+    expect(push.scheduleReminders).toHaveBeenLastCalledWith([expect.objectContaining({ title: 'Врач', dueTime: '10:00', remindBefore: 0 })]);
+    vi.mocked(push.pushEnabled).mockReturnValueOnce(false);
+    expect((await run('create_task', { title: 'Врач', due: '2099-12-01', time: '10:00' })).json.reminder).toContain('уведомления на этом устройстве выключены');
+    expect((await run('create_task', { title: 'Врач', due: '2020-12-01', time: '10:00' })).json.reminder).toContain('время уже прошло');
+    const plain = await run('create_task', { title: 'Врач', due: '2099-12-01' });
+    expect(plain.json).not.toHaveProperty('reminder');
+    expect((await db.tasks.toArray()).find((x) => x.id.startsWith(String(plain.json.id)))!.remindBefore).toBeNull();
+
+    // «Отменить» снимает и напоминание.
+    await saved(later.actions!);
+    await settleAction('m1', 0, 'undo');
+    await vi.waitFor(() => expect(push.cancelReminder).toHaveBeenCalledWith(later.actions![0].ids[0], true));
   });
 
   it('update_task: меняет только переданное, по короткому id; отмена возвращает прежнее', async () => {

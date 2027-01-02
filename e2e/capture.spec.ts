@@ -264,7 +264,8 @@ test('второе касание не попадает в кнопку, вст�
 
 test('нарочное касание не глушится: день в шторке под пальцем и строка после прокрутки', async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 667 });
-  await openCapture(page, { shared: 'Позвонить маме завтра в 10' });
+  // Без часа: строка про выключенные уведомления подняла бы срок выше «Сегодня».
+  await openCapture(page, { shared: 'Позвонить маме завтра' });
   const due = (await button(page, /^Позвонить маме/).boundingBox())!;
   const at = [due.x + 40, due.y + due.height - 6] as const;
   await page.touchscreen.tap(...at);

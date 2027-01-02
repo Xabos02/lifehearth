@@ -1,7 +1,12 @@
+import { useLiveQuery } from 'dexie-react-hooks';
 import { Link } from 'react-router';
+import { PushOff } from '../../components/PushOff';
+import { db } from '../../db/db';
 import type { AiAction, AiActionKind } from '../../db/types';
 import { GFaCheck } from '../../components/ui/glyphs';
 import { ICON } from '../../components/ui/icons';
+import { usePush } from '../../hooks/usePush';
+import { remindsAhead } from '../../lib/push';
 import { SECTION_BY_ID } from '../../lib/sections';
 import { t } from '../../lib/i18n';
 
@@ -119,6 +124,12 @@ function RowControls({ a, i, onUndo, onConfirm, onKeep }: { a: AiAction; i: numb
 /** Карточка-список: каждая запись строкой со своей отменой; тап по записи
  *  ведёт в её раздел. */
 export function ActionsCard({ actions, ...h }: ActionsCardProps) {
+  const push = usePush();
+  // Новые дела, о которых напоминание ещё впереди, — живьём: срок сменят или дело
+  // отметят, и обещание уйдёт.
+  const made = actions.flatMap((a) => (a.op === 'create' && a.kind === 'task' && a.state === 'done' && a.ids.length === 1 ? a.ids : []));
+  const rows = useLiveQuery(() => db.tasks.bulkGet(made), [made.join()]) ?? [];
+  const ahead = rows.flatMap((x) => (x && !x.deletedAt && !x.completedAt && !x.frozenAt && remindsAhead(x) ? [x.id] : []));
   return (
     <div data-ai-actions className="overflow-hidden rounded-[12px] border border-lh-border bg-lh-surface">
       <p className="px-3.5 pt-2.5 text-2xs font-semibold tracking-wide text-lh-text-secondary uppercase">
@@ -127,14 +138,16 @@ export function ActionsCard({ actions, ...h }: ActionsCardProps) {
       <ul className="divide-y divide-lh-border">
         {actions.map((a, i) => {
           const pending = a.state === 'pending';
+          const reminds = push.on && a.op === 'create' && ahead.includes(a.ids[0]);
           return (
             <li key={i} className={`flex items-center gap-2 py-1.5 pr-1.5 pl-3.5 ${pending ? 'flex-wrap justify-end' : ''}`}>
               <Link to={actionLink(a)} className={`flex min-w-0 items-center gap-2.5 py-1 ${pending ? 'basis-full' : 'flex-1'}`}>
                 <KindIcon a={a} tone={pending ? 'danger' : a.state === 'undone' ? 'muted' : 'accent'} />
                 <span className="min-w-0">
                   <span className={`block text-sm font-medium ${pending ? 'break-words' : 'truncate'} ${a.state === 'undone' ? 'text-lh-text-secondary line-through' : ''}`}>{a.title}</span>
-                  <span className={`block truncate text-xs ${pending ? 'text-danger' : 'text-lh-text-secondary'}`}>
+                  <span className={`block text-xs ${reminds ? '' : 'truncate'} ${pending ? 'text-danger' : 'text-lh-text-secondary'}`}>
                     {pending ? t(CONFIRM_LABELS[a.kind] ?? 'Удалить?') : actionLabel(a)}
+                    {reminds && ` · ${t('напомню')}`}
                   </span>
                 </span>
               </Link>
@@ -143,6 +156,7 @@ export function ActionsCard({ actions, ...h }: ActionsCardProps) {
           );
         })}
       </ul>
+      {!push.on && ahead.length > 0 && <PushOff onEnable={push.enable} className="border-t border-lh-border px-3.5" />}
     </div>
   );
 }

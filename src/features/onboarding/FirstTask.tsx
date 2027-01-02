@@ -8,6 +8,7 @@ import { create } from '../../db/repo';
 import { addDaysKey, todayKey } from '../../lib/dates';
 import { getLang, t } from '../../lib/i18n';
 import { describeParsed, parseQuickTask } from '../../lib/nlDate';
+import { autoRemind, scheduleReminders } from '../../lib/push';
 import { newTaskSortOrder } from '../tasks/taskActions';
 
 type Draft = { text: string; tomorrow: boolean };
@@ -47,7 +48,7 @@ export function FirstTask({ draft, setDraft, onBack, onDone }: {
     if (!parsed || saving.current) return;
     saving.current = true; // второй тап не заводит второе дело, и после записи тоже
     try {
-      await create(db.tasks, {
+      const created = await create(db.tasks, {
         title: parsed.title,
         notes: '',
         projectId: null,
@@ -57,13 +58,14 @@ export function FirstTask({ draft, setDraft, onBack, onDone }: {
         startDate: parsed.startDate,
         dueTime: parsed.dueTime,
         duration: null,
-        remindBefore: null,
+        remindBefore: autoRemind(parsed.dueTime),
         completedAt: null,
         checklist: [],
         recurrence: parsed.recurrence,
         tags: parsed.tags,
         sortOrder: await newTaskSortOrder(null, parsed.priority),
       });
+      void scheduleReminders([created]);
       // Пауза с «Записано»: на месте кнопки сейчас встанут стрелки порядка
       // разделов, и второй тап двойного касания переставил бы их.
       setSaved(true);

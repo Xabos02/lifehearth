@@ -171,6 +171,25 @@ export async function seedReminder(page: Page, task: object = {}) {
   }, task);
 }
 
+/** Синк-конфиг напрямую в Dexie: с ним ассистент авторизуется аккаунтом
+ *  синхронизации, без него — ключом устройства. */
+export async function seedSyncAccount(page: Page) {
+  await page.evaluate(async () => {
+    const { db } = await import('/src/db/db.ts');
+    const { generateKey } = await import('/src/lib/crypto.ts');
+    await db.sync.put({
+      id: 'config',
+      accountId: 'acc-e2e',
+      authToken: 'tok-e2e',
+      key: await generateKey(),
+      enabled: true,
+      lastPullAt: '',
+      lastPushAt: '',
+      lastSyncedAt: '',
+    });
+  });
+}
+
 /** Папки «Заметок» — в шторке слева, за тремя полосками у заголовка (решение
  *  Влада 07.12.2026). Открывает шторку и ждёт, пока она доедет: на въезде
  *  клики по содержимому гасятся. */

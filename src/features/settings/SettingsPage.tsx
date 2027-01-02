@@ -1,5 +1,4 @@
 import { useLiveQuery } from 'dexie-react-hooks';
-import { useRef, useState } from 'react';
 import { Link } from 'react-router';
 import {
   GFaArrowDownWideShort,
@@ -20,11 +19,9 @@ import { RINGTONES, previewRingtone, type RingtoneKind } from '../../lib/family/
 import { Screen } from '../../components/layout/Screen';
 import { Select } from '../../components/ui/Input';
 import { Haptic } from '../../components/ui/Haptic';
-import { useToast } from '../../components/ui/toastContext';
 import { useSettings, updateSettings } from '../../hooks/useSettings';
-import { db } from '../../db/db';
-import { alive } from '../../db/repo';
-import { enablePush, isIOS, isStandalone, pushEnabled, pushPaused, pushSupported, rescheduleAll } from '../../lib/push';
+import { usePush } from '../../hooks/usePush';
+import { pushPaused } from '../../lib/push';
 import { showConsent, useConsent } from '../../lib/consent';
 import { EXTERNAL_LABELS, useExternalOn } from '../../hooks/useExternalOn';
 import { formatRu, toKey } from '../../lib/dates';
@@ -141,48 +138,7 @@ function ConsentPausedBanner() {
 
 export function SettingsPage() {
   const settings = useSettings();
-  const toast = useToast();
-  // Согласие — в зависимостях рендера: «Принимаю» возвращает «Включены» сразу.
-  useConsent();
-  const [pushOnLocal, setPushOn] = useState(false);
-  const pushOn = pushOnLocal || pushEnabled();
-  // Защита от повторного запуска async-операций при быстрых повторных кликах.
-  const pushingRef = useRef(false);
-  async function handleEnablePush() {
-    if (!pushSupported()) {
-      toast(t('Уведомления не поддерживаются этим браузером.'));
-      return;
-    }
-    if (isIOS() && !isStandalone()) {
-      toast(
-        t(
-          'На iPhone уведомления работают только в установленном приложении. Добавьте LifeHearth на экран «Домой» и откройте оттуда.',
-        ),
-      );
-      return;
-    }
-    if (pushingRef.current) return;
-    pushingRef.current = true;
-    try {
-      const res = await enablePush();
-      // Окно согласия закрыли без «Принимаю» — это ответ, а не сбой.
-      if (res.reason === 'consent') return;
-      if (!res.ok) {
-        toast(
-          res.reason === 'denied'
-            ? t('Разрешение не выдано. Включите его: Настройки iPhone → Уведомления → LifeHearth.')
-            : t('Не удалось включить уведомления.'),
-        );
-        return;
-      }
-      setPushOn(true);
-      const tasks = alive(await db.tasks.toArray()).filter((task) => !task.completedAt);
-      await rescheduleAll(tasks);
-      toast(t('Уведомления включены'));
-    } finally {
-      pushingRef.current = false;
-    }
-  }
+  const push = usePush();
 
   return (
     <Screen title={t('Настройки')} backTo="/home">
@@ -267,7 +223,7 @@ export function SettingsPage() {
         >
           <div className="card">
             <Row icon={GFaBellSolid} label={t('Уведомления')}>
-              {pushOn ? (
+              {push.on ? (
                 <span className="shrink-0 text-sm font-medium text-success">{t('Включены')}</span>
               ) : pushPaused() ? (
                 <span className="shrink-0 text-sm font-medium text-warning">{t('На паузе')}</span>
@@ -277,7 +233,7 @@ export function SettingsPage() {
                 // переключатель обещал бы обратимость, которой нет.
                 <button
                   type="button"
-                  onClick={() => void handleEnablePush()}
+                  onClick={() => void push.enable()}
                   className={`shrink-0 rounded-full bg-lh-accent px-3.5 py-2 text-sm font-semibold text-lh-bg active:opacity-80 ${HIT_SLOP_44}`}
                 >
                   {t('Включить')}

@@ -123,6 +123,14 @@ export async function enablePush(): Promise<{ ok: boolean; reason?: string }> {
     }
     localStorage.setItem(SUB_KEY, JSON.stringify(sub));
     void registerGlobalPush(sub); // в глобальный список — для рассылки об обновлении
+    // Напоминания дел, записанных, пока уведомления были выключены: час есть — есть
+    // и напоминание (autoRemind). Раньше их переставляли только «Настройки», а
+    // включённое из «Фокуса» и «Семьи» о них молчало. До «Семьи»: её сервер может
+    // не отвечать, а приложение — закрыться раньше.
+    void import('../db/db')
+      .then(({ db }) => db.tasks.toArray())
+      .then((all) => scheduleReminders(all.filter((t) => !t.deletedAt && !t.completedAt && !t.frozenAt)))
+      .catch(() => {});
     // И во все группы «Семьи» — из любого места, где включили (настройки,
     // «Фокус», баннер в «Семье»). Раньше это делал только баннер, а при живом
     // соединении регистрация ждала следующего переподключения: включил в
@@ -175,17 +183,33 @@ async function registerGlobalPush(sub: unknown): Promise<void> {
  *  не когда день уже прошёл. */
 export const ALLDAY_REMIND_TIME = '09:00';
 
+/** Дело с часом напоминает само, ровно в срок: записали его строкой, «Захватом»
+ *  или через ассистента — колокольчик ставить не надо. Раньше времени или никогда —
+ *  выбирают в самом деле. */
+export const autoRemind = (dueTime: string | null): number | null => (dueTime ? 0 : null);
+
 /** Абсолютное время срабатывания (epoch ms) или null, если задача не годится.
  *
  *  Экспортируется ради юнитов: тут арифметика дат и подстановка утреннего часа
  *  — ровно то место, где ошибка не видна глазом и всплывает уведомлением не в
  *  тот день. */
-export function reminderFireAt(t: ReminderTask): number | null {
+export function reminderFireAt(t: Omit<ReminderTask, 'id' | 'title'>): number | null {
   if (!t.dueDate || t.remindBefore == null) return null;
   // Локальный разбор: 'YYYY-MM-DDTHH:mm:00' трактуется как местное время.
   const start = new Date(`${t.dueDate}T${t.dueTime || ALLDAY_REMIND_TIME}:00`).getTime();
   if (Number.isNaN(start)) return null;
   return start - t.remindBefore * 60_000;
+}
+
+/** Напоминание ещё впереди. */
+export const remindsAhead = (t: Omit<ReminderTask, 'id' | 'title'>): boolean => (reminderFireAt(t) ?? 0) > Date.now();
+
+/** Что обещать делу с часом до сохранения: «напомню» — только когда это правда.
+ *  Об уведомлениях, которые выключены, говорит своя строка (PushOff). */
+export function remindNote(t: Pick<Task, 'dueDate' | 'dueTime'>, on: boolean): string | null {
+  if (!t.dueDate || !t.dueTime) return null;
+  if (!remindsAhead({ ...t, remindBefore: autoRemind(t.dueTime) })) return tr('время уже прошло');
+  return on ? tr('напомню') : null;
 }
 
 /** «Через сколько» словами. Минуты годятся до часа, часы — до суток, дальше
@@ -262,6 +286,9 @@ async function postSchedule(
   return { res, sealed: text !== '' };
 }
 
+/** Последняя постановка упёрлась в почасовой предел сервера (SCHEDULES_PER_HOUR). */
+let full = false;
+
 /** Ставит/обновляет напоминание задачи на Worker (или снимает, если не годится).
  *  true — сервер его принял. */
 export async function scheduleReminder(t: ReminderTask): Promise<boolean> {
@@ -293,6 +320,7 @@ export async function scheduleReminder(t: ReminderTask): Promise<boolean> {
   const mine = startRequest(t.id);
   try {
     const { res, sealed } = await postSchedule(t.id, fireAt, t.title, body);
+    full = res.status === 429;
     // Проверяем ответ, а не только отсутствие исключения: сервер мог ответить
     // отказом, и тогда напоминания тоже нет.
     if (!res.ok) throw new Error(`schedule ${res.status}`);
@@ -300,6 +328,9 @@ export async function scheduleReminder(t: ReminderTask): Promise<boolean> {
     // запечатает название, когда база оживёт.
     if (!sealed) throw new Error('schedule: not sealed');
     if (lastRequest.get(t.id) === mine) clearReminderRetry(t.id);
+    // Пока ответ шёл, дело отметили или поправили. Сервер мог принять запросы не по
+    // порядку — повтор перечитает дело и снимет или поставит верное.
+    else queueReminderRetry(t.id);
     return true;
   } catch {
     // Осталась в очереди. Раньше здесь стояло молчание с обещанием «переедет при
@@ -359,7 +390,7 @@ export async function cancelReminder(taskId: string, elsewhere = false): Promise
 }
 
 async function sendCancel(taskId: string, elsewhere = false): Promise<void> {
-  startRequest(taskId);
+  const mine = startRequest(taskId);
   clearReminderRetry(taskId);
   // Без согласия снятие не уходит (цена паузы, названная Владу: напомнит о
   // сделанном на паузе), но и не теряется: id — в очередь, и после
@@ -370,6 +401,10 @@ async function sendCancel(taskId: string, elsewhere = false): Promise<void> {
     return;
   }
   if (!elsewhere && !storedSub()) return;
+  // В очередь — до запроса, как постановка: приложение закрыли или оно обновилось, не
+  // дождавшись ответа, — и напоминание о сделанном снять было бы уже некому. Сигналов
+  // «Фокуса» (без elsewhere) это не касается: повтор снял бы следующий круг.
+  if (elsewhere) queueReminderRetry(taskId);
   try {
     const res = await fetch(`${WORKER_URL}/cancel`, {
       method: 'POST',
@@ -377,6 +412,7 @@ async function sendCancel(taskId: string, elsewhere = false): Promise<void> {
       body: JSON.stringify({ taskId }),
     });
     if (!res.ok) throw new Error(`cancel ${res.status}`);
+    if (lastRequest.get(taskId) === mine) clearReminderRetry(taskId);
   } catch {
     queueReminderRetry(taskId);
   }
@@ -474,13 +510,40 @@ export async function retryPendingReminders(
     if (t && (snoozeOf(t) ?? reminderFireAt(t) ?? 0) >= Date.now()) waiting.push(id);
     else await send(id, t);
   }
-  for (const id of waiting) await send(id, await read(id));
+  // Предел исчерпан — остальные ждут следующего раза: иначе длинный список
+  // стучался бы в сервер целиком каждую минуту до конца часа.
+  full = false;
+  for (const id of waiting) {
+    // Уже поставлено, пока шли по списку: пачка («Захват») отправила своё сама, а
+    // дубли съели бы предел у следующего дела.
+    if (!pendingReminderRetries().includes(id)) continue;
+    await send(id, await read(id));
+    if (full) break;
+  }
   return done;
 }
 
-/** После включения пушей — переставить напоминания всех будущих задач. */
-export async function rescheduleAll(tasks: ReminderTask[]): Promise<void> {
-  for (const t of tasks) {
-    if (t.remindBefore != null) await scheduleReminder(t);
+/** Поставить напоминания делам: только что записанным или всем, когда включили
+ *  уведомления. Разом, а не по очереди: id встаёт в очередь повтора до запроса, и
+ *  телефон, убранный сразу после «Сохранить», ничего не теряет. Ближайшие —
+ *  первыми: сервер принимает 200 в час с одного адреса. Прошедшее и дела без
+ *  напоминания на сервер не ходят: снимать там нечего. */
+export async function scheduleReminders(tasks: ReminderTask[]): Promise<void> {
+  const at = (t: ReminderTask) => snoozeOf(t) ?? reminderFireAt(t) ?? 0;
+  const ahead = tasks.filter((t) => at(t) > Date.now()).sort((a, b) => at(a) - at(b));
+  await Promise.all(ahead.map(scheduleReminder));
+}
+
+/** «Вернуть» сразу после сохранения: дел уже нет, а постановки (sent) ещё могут
+ *  быть в пути. Снимаем после них — иначе сервер примет их не по порядку и
+ *  напомнит об убранном. В очередь — сразу: приложение могут закрыть раньше, и поздний
+ *  ответ на постановку (startRequest) дело из неё уже не вычеркнет. */
+export async function cancelReminders(tasks: ReminderTask[], sent: Promise<void>): Promise<void> {
+  const ids = tasks.filter((t) => t.remindBefore != null).map((t) => t.id);
+  for (const id of ids) {
+    startRequest(id);
+    queueReminderRetry(id);
   }
+  await sent;
+  await Promise.all(ids.map((id) => cancelReminder(id, true)));
 }
