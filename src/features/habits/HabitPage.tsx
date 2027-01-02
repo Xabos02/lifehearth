@@ -10,7 +10,7 @@ import { addDaysKey, dateLocale, formatHeaderDate, formatRu, fromKey, monthGridK
 import { canMark, countDays, dayState, habitSince, habitStats, isFrozenNow, scheduleLabel, streakDays } from '../../lib/habits';
 import { t, tPlur, tPlural } from '../../lib/i18n';
 import { decimal } from '../health/workoutText';
-import { dayCircle, dayLabel, doneFill, shortValue, type Marks } from './dayCircle';
+import { bandClass, dayCircle, dayLabel, doneFill, shortValue, type Marks } from './dayCircle';
 import { Arc } from './HabitWeek';
 
 interface Props {
@@ -127,8 +127,7 @@ function Month({ habit, marks, done, today, onMark }: Omit<Props, 'onEdit'>) {
           const cell = 'relative flex min-h-11 flex-col items-center pt-1';
           const face = (
             <>
-              {/* Лента серии — 20% цвета: на 25% снежинка чёрной привычки уже ниже 3:1. */}
-              {(left || right) && <span className={`absolute top-1 h-9 bg-(--tone) opacity-20 ${left ? 'left-0' : 'left-1/2'} ${right ? 'right-0' : 'right-1/2'}`} />}
+              {(left || right) && <span className={`absolute top-1 h-9 ${bandClass(habit.color)} ${left ? 'left-0' : 'left-1/2'} ${right ? 'right-0' : 'right-1/2'}`} />}
               <span className={`relative size-9 ${className} ${state === 'frozen' ? 'flex-col text-2xs' : 'text-sm'} ${plain && !left && !right ? 'text-lh-text-secondary' : ''}`} style={style}>
                 {state === 'part' && <Arc part={value / habit.target!} />}
                 <span className={state === 'frozen' ? 'leading-none' : now && counted && state !== 'done' ? 'font-semibold text-lh-accent' : ''}>{number}</span>
@@ -163,7 +162,7 @@ function Legend({ habit }: { habit: Habit }) {
   ];
   if (habit.target != null) items.splice(1, 0, [t('Меньше цели'), <span className={`${dot} border border-lh-text-secondary`}><Arc part={0.6} width={6} /></span>]);
   if (habit.frozenRanges?.length) items.push([t('Заморозка'), <GFaSnowflake size={ICON.inline} className="text-frost" />]);
-  items.push([t('Серия'), <span className="h-3 w-5 bg-(--tone) opacity-20" />]);
+  items.push([t('Серия'), <span className={`h-3 w-5 ${bandClass(habit.color)}`} />]);
   return (
     <div className="user-tone mt-2 flex flex-wrap items-center gap-x-4 gap-y-1.5 border-t border-lh-border px-2 pt-3 text-2xs text-lh-text-secondary" style={toneVars(habit.color) as CSSProperties}>
       {items.map(([label, mark]) => (
