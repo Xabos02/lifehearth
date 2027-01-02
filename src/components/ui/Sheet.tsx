@@ -8,7 +8,7 @@ import { exitTiming, leave } from '../../lib/ui/motion';
 import { holdForSheet } from '../../lib/updateReload';
 import { confirmAction } from './confirmStore';
 import { HIT_SLOP_44 } from './hitSlop';
-import { UnsavedContext } from './unsaved';
+import { UnsavedContext, useDirtyForm } from './unsaved';
 import { ICON } from '../../components/ui/icons';
 
 interface Props {
@@ -67,6 +67,7 @@ export function Sheet({ open, onClose, title, label = title, subtitle, header, f
   const across = (e: PointerEvent<HTMLDivElement>) => (left ? e.clientY : e.clientX);
   const panelRef = useRef<HTMLDivElement>(null);
   const unsaved = useRef(false);
+  useDirtyForm(open && Boolean(dirty));
   // Клавиатура накрывала нижнюю часть панели: она прибита к низу
   // layout-вьюпорта, а клавиатура живёт поверх него. Под ней оказывались
   // последние поля и ряд кнопок — «Сохранить» нажать было нельзя, и

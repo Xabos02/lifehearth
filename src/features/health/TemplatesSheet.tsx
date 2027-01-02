@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ChangeEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { Sheet } from '../../components/ui/Sheet';
+import { useDirtyForm } from '../../components/ui/unsaved';
 import { Button } from '../../components/ui/Button';
 import { AutoGrowTextarea, Field, Input } from '../../components/ui/Input';
 import { GFaChevronDown, GFaChevronLeft, GFaPen, GFaPlus } from '../../components/ui/glyphs';
@@ -412,16 +413,16 @@ function TemplateEditor({
   // «Изменено» — по тому, что уйдёт в запись, а не по касаниям: раскрыл и
   // свернул строку — шаблон тот же, вопроса при закрытии нет.
   const snapshot = JSON.stringify(draft);
-  const initial = useRef(snapshot);
-  useEffect(() => {
-    onDirty(snapshot !== initial.current || missing);
-  }, [snapshot, missing, onDirty]);
+  const [initial] = useState(snapshot);
+  const dirty = snapshot !== initial || missing;
+  useEffect(() => onDirty(dirty), [dirty, onDirty]);
+  useDirtyForm(dirty);
 
   async function save() {
     if (!canSave || savingRef.current || refuse()) return;
     // Нетронутый шаблон — назад без записи: новая метка правки и лишний круг
     // синка ни к чему (аудит 1.64.0, H17).
-    if (template && snapshot === initial.current) return onDone();
+    if (template && snapshot === initial) return onDone();
     savingRef.current = true;
     try {
       if (!template) await addTemplate(draft);
