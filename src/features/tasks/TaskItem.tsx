@@ -14,6 +14,7 @@ import { describeRecurrence, nextOccurrence } from '../../lib/recurrence';
 import { getLang, t, tPlur } from '../../lib/i18n';
 import { isSleeping, launchTasks, remindAgain, skipTask, toggleTask } from './taskActions';
 import { taskText } from './taskText';
+import { splitNoteLink } from '../../lib/noteLink';
 import { ICON } from '../../components/ui/icons';
 import { buzz } from '../../lib/feedback';
 import {
@@ -107,6 +108,7 @@ export const TaskItem = memo(function TaskItem({
   // она подписана сама — иначе вчерашний срок после полуночи оставался «Сегодня».
   const today = useDayRollover();
   const done = Boolean(task.completedAt);
+  const notes = splitNoteLink(task.notes ?? '').text;
   // Спит: ручной повтор отмечен и ждёт, когда его запустят снова.
   const sleeping = launchable && isSleeping(task);
   // Где включён drag — глушим нативное выделение/лупу/callout iOS, иначе
@@ -551,9 +553,9 @@ export const TaskItem = memo(function TaskItem({
           >
             {task.title}
           </p>
-          {task.notes && (
+          {notes && (
             <p className="mt-1 whitespace-pre-line break-words text-xs leading-relaxed text-lh-text-secondary">
-              {task.notes}
+              {notes}
             </p>
           )}
           {(meta.length > 0 || bell) && (

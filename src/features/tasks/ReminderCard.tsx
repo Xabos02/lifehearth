@@ -15,6 +15,7 @@ import { askConsent, hasConsent } from '../../lib/consent';
 import { dayInPhrase, formatDueDate, toKey, todayKey } from '../../lib/dates';
 import { toggleFamilyTask, updateFamilyTask } from '../../lib/family/familyRepo';
 import { t } from '../../lib/i18n';
+import { splitNoteLink } from '../../lib/noteLink';
 import { pushEndpoint, reminderFireAt, snoozeAt, snoozeReminder, type Snooze } from '../../lib/push';
 import { formatDueRange, toTomorrow, withMove } from '../../lib/taskDates';
 import { TaskEditSheet } from './TaskEditSheet';
@@ -135,13 +136,14 @@ export function ReminderCard({ id, top, onClose }: { id: string; top: boolean; o
     );
   };
 
+  const notes = splitNoteLink(task.notes ?? '').text;
   const due = personal?.startDate && task.dueDate ? formatDueRange(personal.startDate, task.dueDate) : task.dueDate && formatDueDate(task.dueDate);
 
   return (
     <Sheet open onClose={onClose} title={task.title} subtitle={[family && t('Семья'), due, task.dueTime].filter(Boolean).join(' · ')}>
       <div data-over-toast className="space-y-2">
-        {task.notes && (
-          <p className="mb-4 line-clamp-4 text-sm wrap-anywhere whitespace-pre-line text-lh-text-secondary">{task.notes}</p>
+        {notes && (
+          <p className="mb-4 line-clamp-4 text-sm wrap-anywhere whitespace-pre-line text-lh-text-secondary">{notes}</p>
         )}
         <Button
           className="min-h-14 w-full"

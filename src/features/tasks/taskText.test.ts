@@ -21,6 +21,11 @@ describe('taskText — что попадает в буфер по иконке �
     expect(taskText({ title: 'Хлеб', notes: 'Свежий\n', checklist: [] })).toBe('Хлеб\n\nСвежий');
   });
 
+  it('ссылка на свою заметку в копию не попадает', () => {
+    const notes = 'Свежий\n\nИз заметки «Покупки» https://app.example/notes/0f9d8c7b-1111-4222-8333-444455556666';
+    expect(taskText({ title: 'Хлеб', notes, checklist: [] })).toBe('Хлеб\n\nСвежий');
+  });
+
   it('длинный текст не обрезается', () => {
     const notes = Array.from({ length: 2000 }, (_, i) => `Строка ${i}`).join('\n');
     expect(taskText({ title: 'Т', notes, checklist: [] })).toBe(`Т\n\n${notes}`);

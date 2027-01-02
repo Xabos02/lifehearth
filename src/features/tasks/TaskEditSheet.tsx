@@ -59,6 +59,8 @@ import { NoteAttachments } from '../notes/NoteAttachments';
 import { HIT_SLOP_44, HIT_SLOP_44_POSITIONED } from '../../components/ui/hitSlop';
 import { formatDuration } from '../../lib/duration';
 import { addMinutesToTime, withMove } from '../../lib/taskDates';
+import { splitNoteLink, withNoteLink } from '../../lib/noteLink';
+import { SECTION_BY_ID } from '../../lib/sections';
 import { t } from '../../lib/i18n';
 import { useAutoCapitalizeTextarea } from '../../lib/useAutoCapitalizeTextarea';
 import { usePomodoroActions } from '../focus/pomodoro';
@@ -67,6 +69,8 @@ import { isSleeping, newSortOrder, newTaskSortOrder, remindAgain, scheduleNext, 
 import { confirmAction } from '../../components/ui/confirmStore';
 import { useUnsaved } from '../../components/ui/unsaved';
 import { Haptic } from '../../components/ui/Haptic';
+
+const NotesIcon = SECTION_BY_ID.get('notes')!.icon;
 
 type RecType = 'none' | 'daily' | 'weekly' | 'monthly' | 'yearly' | 'manual';
 type PriorityStr = '0' | '1' | '2' | '3';
@@ -244,7 +248,13 @@ function TaskEditForm({ onClose, onCreated, task, defaults }: TaskEditProps) {
 
   const rec = task?.recurrence;
   const [title, setTitle] = useState(task?.title ?? '');
-  const [notes, setNotes] = useState(task?.notes ?? '');
+  // Ссылка на заметку, из которой вышло дело, лежит в его заметках строкой
+  // (lib/noteLink). В поле её нет: адрес человеку ни к чему, вместо него — ряд.
+  const [{ text: ownNotes, link: savedLink }] = useState(() => splitNoteLink(task?.notes ?? ''));
+  const [notes, setNotes] = useState(ownNotes);
+  const [fromNote, setFromNote] = useState(savedLink);
+  // undefined — ещё читаем, null — на этом устройстве такой заметки нет.
+  const source = useLiveQuery(async () => fromNote && ((await db.notes.get(fromNote.id)) ?? null), [fromNote]);
   const [tags, setTags] = useState<string[]>(task ? [...task.tags] : []);
   // Набираемый тег: null — поле свёрнуто в «+ тег».
   const [tagDraft, setTagDraft] = useState<string | null>(null);
@@ -412,7 +422,7 @@ function TaskEditForm({ onClose, onCreated, task, defaults }: TaskEditProps) {
       remindBefore != null && !dueTime && !REMIND_PRESETS_ALLDAY.includes(remindBefore) ? null : remindBefore;
     const data = {
       title: title.trim(),
-      notes: notes.trim(),
+      notes: withNoteLink(notes.trim(), fromNote),
       projectId,
       goalId,
       priority,
@@ -707,12 +717,17 @@ function TaskEditForm({ onClose, onCreated, task, defaults }: TaskEditProps) {
   const dirty = useUnsaved([
     title.trim(), notes.trim(), checklist, newItem.trim(), photos.map((p) => p.length), pendingFiles.length,
     projectId, goalId, priority, temporary, startDate, dueDate, dueTime, duration, remindBefore,
-    recType, recInterval, recWeekdays, recDayOfMonth, tags, (tagDraft ?? '').trim(),
+    recType, recInterval, recWeekdays, recDayOfMonth, tags, (tagDraft ?? '').trim(), fromNote?.id,
   ]);
   const requestClose = async () => {
-    if (dirty && !(await confirmAction({ title: t('Закрыть без сохранения?'), confirmLabel: t('Закрыть без сохранения') }))) return;
+    if (dirty && !(await confirmAction({ title: t('Закрыть без сохранения?'), confirmLabel: t('Закрыть без сохранения') }))) return false;
     onClose();
+    return true;
   };
+  const openNote = async () => {
+    if (fromNote && (await requestClose())) navigate(`/notes/${fromNote.id}`);
+  };
+  const noteGone = source === null || Boolean(source?.deletedAt);
 
   const projectPath = (() => {
     const byId = new Map(projects.map((p) => [p.id, p]));
@@ -792,7 +807,7 @@ function TaskEditForm({ onClose, onCreated, task, defaults }: TaskEditProps) {
   );
 
   return (
-    <Sheet open onClose={requestClose} label={t('Задача')} header={crumbs} footer={footer}>
+    <Sheet open onClose={() => void requestClose()} label={t('Задача')} header={crumbs} footer={footer}>
       <div className="flex flex-col gap-5 pb-4">
         {/* Верх: отметка, название, заметки, теги — без рамок, как в макете. */}
         <div className="flex items-start gap-3">
@@ -901,6 +916,29 @@ function TaskEditForm({ onClose, onCreated, task, defaults }: TaskEditProps) {
             </div>
           </div>
         </div>
+
+        {/* Заметка, из которой вышло дело. Удалили её — название остаётся, а
+            открывать нечего; вернут из «Корзины» — ряд оживёт сам. */}
+        {fromNote && (
+          <div className="flex items-center rounded-lh-card border border-lh-border bg-lh-surface-2">
+            <button type="button" disabled={noteGone} onClick={() => void openNote()} className={`${ROW} min-w-0 flex-1 enabled:active:opacity-60`}>
+              <RowBody
+                icon={NotesIcon}
+                label={t('Из заметки')}
+                value={noteGone ? `${fromNote.title} · ${source ? t('удалена') : t('не найдена')}` : source?.title || fromNote.title}
+                accent={!noteGone}
+              />
+            </button>
+            <button
+              type="button"
+              aria-label={t('Убрать ссылку на заметку')}
+              onClick={() => setFromNote(null)}
+              className="flex size-11 shrink-0 items-center justify-center text-lh-text-secondary active:opacity-60"
+            >
+              <GFaXmark size={ICON.inline} />
+            </button>
+          </div>
+        )}
 
         {/* Фото и файлы — сразу под текстом задачи, двумя крупными кнопками
             (канва design/task-attach, Б). Раньше они лежали в «Ещё» в самом низу
