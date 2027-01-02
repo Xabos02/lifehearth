@@ -17,7 +17,9 @@ export function photoFiles(photos: string[]): File[] {
   const files: File[] = [];
   for (const photo of photos) {
     try {
-      const blob = dataUrlToBlob(photo);
+      // Со страниц снимок приходит и с процентами: «…CACDs%3D». Браузер его показывает.
+      // В куски такой не переводим (dataUrlToBlob): прежняя версия заметку с ним не откроет.
+      const blob = dataUrlToBlob(decodeURIComponent(photo));
       const name = `${t('Фото')} ${files.length + 1}.${blob.type.slice(6).replace('jpeg', 'jpg')}`;
       files.push(new File([blob], name, { type: blob.type }));
     } catch {

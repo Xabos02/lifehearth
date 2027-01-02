@@ -44,8 +44,7 @@ export function photoLinks(html: string): Set<string> {
 
 export function dataUrlToBlob(dataUrl: string): Blob {
   const [head, body] = dataUrl.split(',', 2);
-  // Со страниц снимок приходит и с процентами: «…CACDs%3D». Браузер его показывает.
-  const bin = atob(decodeURIComponent(body));
+  const bin = atob(body);
   const bytes = new Uint8Array(bin.length);
   for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
   return new Blob([bytes], { type: /^data:([^;]*)/.exec(head)?.[1] });
@@ -59,8 +58,9 @@ export async function lightenHtml(noteId: string, html: string): Promise<{ conte
   for (const [tag] of html.matchAll(IMG)) {
     const full = SRC.exec(tag)?.[1];
     if (!full || photoLinks(tag).size || photos.has(full)) continue;
-    // Не открыть или мельче превью — остаётся в тексте как есть.
-    const preview = await compressImage(dataUrlToBlob(full) as File, PREVIEW_PX).catch(() => full);
+    // Не открыть или мельче превью — остаётся в тексте как есть. Не открыть и снимок со
+    // страницы, записанный с процентами («…%3D»): он не должен держать остальные.
+    const preview = await (async () => compressImage(dataUrlToBlob(full) as File, PREVIEW_PX))().catch(() => full);
     if (preview.length >= full.length) continue;
     photos.set(full, { id: `p-${(await sha256hex(`${noteId}\n${full}`)).slice(0, 40)}`, full, preview });
   }
