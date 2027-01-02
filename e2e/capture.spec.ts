@@ -491,6 +491,37 @@ test('наговорили одной фразой без сети: пять д�
   ]);
 });
 
+test('сняли галочку и договорили фразу — снятое не вернулось', async ({ page }) => {
+  await openCapture(page, { clip: 'Позвонить в банк. Оплатить интернет' });
+  await button(page, 'Вставить из буфера').click();
+  await page.getByRole('checkbox', { name: 'Позвонить в банк' }).click();
+  await button(page, 'Править текст').click();
+  await field(page).press('Control+End');
+  await field(page).pressSequentially(' до двадцатого января. В четверг собрание в шесть вечера');
+  await button(page, 'Готово').click();
+  await expect(page.getByRole('checkbox')).toHaveCount(3);
+  await expect(page.getByRole('checkbox', { name: 'Позвонить в банк' })).not.toBeChecked();
+  await expect(row(page, 'Собрание')).toContainText('14 января · в 18:00');
+});
+
+test('стёрли список и набрали другое — чужие галочка и срок не садятся, а срок посреди набора держится', async ({ page }) => {
+  await openCapture(page, { clip: '- Позвонить маме\n- Оплатить интернет завтра' });
+  await button(page, 'Вставить из буфера').click();
+  await page.getByRole('checkbox', { name: 'Позвонить маме' }).click();
+  await button(page, 'Править текст').click();
+  await field(page).fill('');
+  await field(page).pressSequentially('Позвонить врачу');
+  await button(page, /^Позвонить врачу/).click();
+  await page.getByRole('dialog', { name: 'Срок' }).getByLabel('Время начала').fill('15:00');
+  await page.getByRole('dialog', { name: 'Срок' }).getByRole('button', { name: 'Готово' }).click();
+  await field(page).press('End');
+  await field(page).pressSequentially(' про анализы\nОплатить парковку');
+  await button(page, 'Готово').click();
+  await expect(row(page, 'Позвонить врачу про анализы')).toContainText('сегодня · в 15:00');
+  await expect(row(page, 'Оплатить парковку')).toContainText('без срока');
+  await expect(page.getByRole('checkbox', { checked: true })).toHaveCount(2);
+});
+
 test('наговорённое одной строкой можно оставить одним делом', async ({ page }) => {
   await openCapture(page, { clip: 'забрать посылку потом заехать в аптеку' });
   await button(page, 'Вставить из буфера').click();
@@ -519,6 +550,10 @@ test('«Разобрать точнее»: список от ИИ — те же 
   expect(sent).toEqual([text]);
   await expect(row(page, 'Гости')).toContainText('16 января · в 15:00 · !!!высокий');
 
+  // Поправили список от ИИ — свой текст всё ещё можно вернуть.
+  await button(page, 'Править текст').click();
+  await field(page).press('End');
+  await field(page).pressSequentially(' и шары');
   await button(page, 'Вернуть мой текст').click();
   await expect(field(page)).toHaveValue(text);
 

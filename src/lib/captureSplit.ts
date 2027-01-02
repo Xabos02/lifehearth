@@ -1,4 +1,4 @@
-import { t } from './i18n';
+import { getLang, t } from './i18n';
 import { parseQuickTask, WEEKDAYS, WEEKDAYS_BY, WEEKDAYS_EN, type ParsedTask } from './nlDate';
 import { addDaysKey, isoWeekday, todayKey } from './dates';
 import { LETTER, speechSplit, type Piece } from './speechSplit';
@@ -62,14 +62,25 @@ const lines = (text: string) => text.split(/\r\n?|[\n\u2028\u2029]/);
 export const captureLines = (text: string): string[] =>
   lines(text).map((l) => l.trim()).filter((l) => !BLANK.test(l));
 
-/** Строки будущих дел; spoken — кусок наговорённой строки. Строка со значком — уже
+// За одно нажатие одну и ту же строку делят шесть раз — помним последние.
+const known = new Map<string, Piece[] | null>();
+function spokenDeeds(row: string): Piece[] | null {
+  const key = `${getLang()} ${todayKey()} ${row}`;
+  if (!known.has(key)) {
+    const pieces = MARK.test(row) || row.endsWith(':') ? null : speechSplit(row);
+    if (known.size > 50) known.clear();
+    known.set(key, pieces?.some((p) => onlyDue(bare(p.row))) ? null : pieces); // срок без дела — делили не там
+  }
+  return known.get(key)!;
+}
+
+/** Строки будущих дел; spoken — кусок наговорённой строки line. Строка со значком — уже
  *  пункт, с двоеточием — заголовок. Каждая делится сама по себе: допишут текст
  *  ниже — дела выше те же. */
-const split = (text: string): (Piece & { spoken: boolean })[] =>
-  captureLines(text).flatMap((row) => {
-    let pieces = MARK.test(row) || row.endsWith(':') ? null : speechSplit(row);
-    if (pieces?.some((p) => onlyDue(bare(p.row)))) pieces = null; // срок без дела — делили не там
-    return (pieces ?? [{ row, lead: '' }]).map((p) => ({ ...p, spoken: pieces !== null }));
+const split = (text: string): (Piece & { spoken: boolean; line: string })[] =>
+  captureLines(text).flatMap((line) => {
+    const pieces = spokenDeeds(line);
+    return (pieces ?? [{ row: line, lead: '' }]).map((p) => ({ ...p, spoken: pieces !== null, line }));
   });
 
 /** Строки, из которых могут выйти дела. */
@@ -146,7 +157,7 @@ const onlyHour = (line: string, p: ParsedTask): boolean =>
 
 /** Срок строки, в которой кроме него ничего нет: «Завтра», «пятница 19:00»,
  *  «Дела на завтра», «Время: 10:00». */
-function onlyDue(row: string): ParsedTask | null {
+export function onlyDue(row: string): ParsedTask | null {
   const line = row.replace(LABEL, '');
   const p = parseQuickTask(line);
   if (!p.dueDate) return null;
@@ -222,9 +233,11 @@ export function looksLikeList(text: string): boolean {
   if (body.length > 1 && rows.some((r) => LABEL.test(bare(r)) && onlyDue(bare(r)))) return false;
   const dated = () => body.some((r) => onlyDue(bare(r)) !== null);
   if (body.every((r) => MARK.test(r))) return day || MARK.test(rows[0]) || !dated();
-  // Наговорённое — дела любой длины, но не в чужом письме.
-  const spoken = !LETTER.test(text);
-  return all.every((x, i) => heads[i] || (x.spoken ? spoken : PLAIN(x.row))) && !dated();
+  // Наговорённое — дела любой длины, но не в чужом письме и не заметки под названием:
+  // «Рецепт борща / Сварить бульон. Обжарить лук.».
+  const letter = LETTER.test(text);
+  const spoken = (line: string) => !letter && (all[0].spoken || day || !/[.!?](?:\s|$)/.test(line));
+  return all.every((x, i) => heads[i] || (x.spoken ? spoken(x.line) || PLAIN(x.line) : PLAIN(x.row))) && !dated();
 }
 
 /** Весь текст — одно дело. Срок — из первой строки, иначе первый найденный ниже;
@@ -272,13 +285,20 @@ export function captureOne(text: string): CaptureItem {
 }
 
 /** Вслух дела называют по порядку: «в девять планёрка, в шесть забрать сына» — в 18,
- *  а «ночью проверить, утром написать» — уже завтра, если день не назван (free). */
-function inOrder(it: Row, prev: Pick<Due, 'dueDate' | 'dueTime'> | null, free: boolean) {
-  if (!it.dueTime || !prev?.dueTime || it.dueDate !== prev.dueDate || it.dueTime >= prev.dueTime) return;
-  if (/(?:^|\s)(?:до|перед|before)\s/i.test(it.title)) return;
+ *  «в семь вечера кино, в десять домой» — в 22, а «ночью проверить, утром написать» —
+ *  уже завтра, если день не назван (free). До early утра дел не начинают. */
+function inOrder(it: Row, prev: Pick<Due, 'dueDate' | 'dueTime'> & { title?: string }, free: boolean, early: string) {
+  if (!it.dueTime || !prev.dueTime || it.dueDate !== prev.dueDate || it.dueTime >= prev.dueTime) return;
+  if (/(?:^|\s)(?:до|перед|before)\s|^(?:встать|проснуться)(?:\s|$)/i.test(it.title)) return;
+  // «Самолёт в 10, выехать в 7» — до него, а «врач в 10, в 7 быть дома» — уже вечер.
+  const soon = parseInt(prev.dueTime) - parseInt(it.dueTime) < 3 || /самол|рейс|поезд|вылет|электрич/i.test(prev.title ?? '');
+  if (soon && /^(?:быть|выехать|выйти)(?:\s|$)/i.test(it.title)) return;
   if (/утр|morning/i.test(it.said)) {
     if (free) it.dueDate = addDaysKey(it.dueDate!, 1);
-  } else if (it.dueTime < '09' && !/ноч|\d:|am$/i.test(it.said)) it.dueTime = `${Number(it.dueTime.slice(0, 2)) + 12}${it.dueTime.slice(2)}`;
+    return;
+  }
+  const late = `${Number(it.dueTime.slice(0, 2)) + 12}${it.dueTime.slice(2)}`;
+  if ((it.dueTime < early || (it.dueTime < '12' && late > prev.dueTime && prev.dueTime >= '18')) && !/ноч|\d:|am$/i.test(it.said)) it.dueTime = late;
 }
 
 /** По делу на строку. День из заголовка («Завтра:») достаётся строкам под ним,
@@ -293,8 +313,9 @@ export function captureMany(text: string): CaptureItem[] {
   return all.map(({ row, lead, spoken }, i) => {
     const said = parse(row);
     const own = lead && (!said.dueDate || said.hourOnly) ? join(said, parse(lead)) : said;
-    if (spoken) inOrder(own, last ?? (said.hourOnly ? null : now), said.hourOnly);
-    last = own;
+    // «В половине девятого отвести сына», сказанное в девять, — утро, а «в шесть» — уже вечер.
+    if (spoken) inOrder(own, last ?? now, last !== null && said.hourOnly, last || !said.hourOnly ? '09' : '08');
+    if (own.dueTime) last = own;
     const item = { ...own, row, notes: '', heading: heads[i] };
     if (heads[i]) {
       const due = onlyDue(bare(row)) ?? own;

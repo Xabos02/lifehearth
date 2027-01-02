@@ -1,3 +1,4 @@
+import { onlyDue } from '../captureSplit';
 import { t } from '../i18n';
 import { AiError, requestChat } from './aiClient';
 import { DEFAULT_MODEL } from './models';
@@ -20,12 +21,20 @@ const PROMPT = `Раздели надиктованный текст на отд
 export const MAX_LENGTH = 4000;
 const TIMEOUT = 30_000;
 
-/** Строки дел из ответа модели; пояснения вокруг списка не в счёт. */
+const ITEM = /^\s*(?:[-–—*•]|\d{1,2}[.)])\s+/;
+
+/** Строки дел из ответа модели. Пояснения вокруг списка не в счёт, но внутри него не
+ *  пропадает ничего, а день перед ним («Завтра:») — заголовок. */
 export function deedsFrom(reply: string): string[] {
-  return reply
-    .split('\n')
-    .map((l) => /^\s*(?:[-–—*•]|\d{1,2}[.)])\s+(.+)$/.exec(l)?.[1].replace(/\*\*|__|`/g, '').replace(/[\s.;:,]+$/, '').trim() ?? '')
-    .filter((l) => /\p{L}/u.test(l) && l.length <= 300);
+  const rows = reply.replace(/\r/g, '').replace(/\n[ \t]+(?![-–—*•]|\d{1,2}[.)])(?=\S)/g, ' ').split('\n'); // перенос внутри пункта
+  const marked = rows.map((row) => ITEM.test(row));
+  const clean = rows.map((row, i) => {
+    const text = row.replace(ITEM, '').replace(/\*\*|__|`|^\s*#+\s/g, '').trim();
+    const deed = text.replace(/[\s.;:,]+$/, '');
+    // «Завтра:», «Без срока:» — заголовок, а не дело: двоеточие так и скажет «Захвату».
+    return !marked[i] && (text.endsWith(':') || onlyDue(deed)) ? `${deed}:` : deed;
+  });
+  return clean.filter((row, i) => /\p{L}/u.test(row) && i <= marked.lastIndexOf(true) && (i >= marked.indexOf(true) || onlyDue(row.replace(/:$/, ''))));
 }
 
 /** Текст «Захвата» — списком дел, по строке на дело. */
@@ -47,8 +56,8 @@ export async function captureParse(text: string, signal: AbortSignal): Promise<s
     });
     const deeds = deedsFrom(content);
     // Оборванный ответ — без последних дел: лучше прежний разбор, чем потеря.
-    if (!deeds.length || finishReason === 'length') throw new AiError('bad_request', t('Модель не смогла разобрать текст.'));
-    return deeds.length > 1 ? deeds.map((d) => `- ${d}`).join('\n') : deeds[0];
+    if (!deeds.length || finishReason === 'length' || finishReason === 'content_filter') throw new AiError('bad_request', t('Модель не смогла разобрать текст.'));
+    return deeds.length > 1 ? deeds.map((d) => (d.endsWith(':') ? d : `- ${d}`)).join('\n') : deeds[0];
   } catch (e) {
     throw late ? new AiError('busy', '') : e;
   } finally {

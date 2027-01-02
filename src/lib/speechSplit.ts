@@ -59,19 +59,19 @@ const word = (body: string) => new RegExp(`^(?:${body})$`, 'i');
 const RU: Lexicon = {
   tokens: [
     ['then', sticky('(?:(?:а|и|ну|но)\\s)?(?:потом|затем|после\\sэтого|дальше|далее)(?:\\sуже)?')],
-    ['also', sticky('(?:(?:а|и|да|ну)\\s){0,2}(?:(?:ещ[её]|также)(?!\\s(?:раз|один|одну|одно|бы|чуть|немного|больше)[\\s,.])|плюс|кстати|кроме\\sтого|заодно)')],
+    ['also', sticky('(?:(?:а|и|да|ну)\\s){0,2}(?:(?:плюс\\s)?(?:ещ[её]|также)(?!\\s(?:раз|один|одну|одно|бы|чуть|немного|больше)[\\s,.])|плюс(?![,.]|\\s(?:и|а|потом)\\s)|кстати|кроме\\sтого|заодно)')],
     ['day', sticky(`с\\s\\d{1,2}(?:\\s\\p{L}+|\\.\\d{1,2})?\\sпо\\s\\d{1,2}(?:\\s(?:числ[ао]|\\p{L}+[ая])|\\.\\d{1,2})?`)],
     ['day', sticky(`(?:(?:во?|на|ко?|до|со?|кажд(?:ый|ые|ую|ое|ого))\\s)?(?:(?:следующ|эт|ближайш)\\S+\\s)?(?:\\d{1,2}(?:-?го)?\\s)?${DATE_WORD}`)],
     ['day', sticky('на\\s(?:этой|следующей|той)\\sнеделе|на\\sвыходных|в\\sконце\\s(?:недели|месяца|года)|раз\\sв\\s(?:день|неделю|месяц|год)|(?:пн|вт|ср|чт|пт|сб)-(?:вт|ср|чт|пт|сб|вс)|кажд(?:ый|ое|ую)\\s(?:день|утро|вечер|неделю|месяц|год)|по\\s(?:понедельник|вторник|сред|четверг|пятниц|суббот|воскресень|утр|вечер|выходн|будн)(?:ам|ям|ым)|ежедневно')],
     ['hour', sticky('с\\s\\d{1,2}\\sдо\\s\\d{1,2}(?:\\s(?:утра|дня|вечера))?|(?:(?:в|к|до|с)\\s)?(?:[01]?\\d|2[0-3]):[0-5]\\d(?:\\s(?:утра|дня|вечера|ночи))?|(?:в|к)\\s(?:[01]?\\d|2[0-3])(?:\\s[0-5][05])?(?:\\sчас(?:а|ов|ам)?)?(?:\\s(?:утра|дня|вечера|ночи|утром|дн[её]м|вечером|ночью))?|в\\sполдень|через\\s(?:\\d+\\s)?(?:полчаса|минут[уы]?|час(?:а|ов)?)')],
     ['part', sticky('(?:рано\\s)?утром|дн[её]м|вечером|ночью|(?:до|после)\\sобеда')],
     ['prep', sticky('(?:после|до|перед)\\s(?:(?!этого)\\S+(?=\\s\\S*(?:ть|ти|чь)(?:ся|сь)?[\\s,.])|него|не[её]|них|ним|ней|ними)|до\\sэтого|перед\\sэтим|по\\s(?:дороге|пути)|обязательно|срочно|не(?=\\sзабыть)')],
-    ['skip', sticky('ну|так|блин|значит|короче|в\\sобщем|вот|слушай|ладно|итак|сначала|первым\\sделом|(?:мне\\s)?(?:надо|нужно|необходимо)(?:\\s(?:бы|будет|ещ[её]))*')],
+    ['skip', sticky('ну|так(?!\\sназываем)|блин|значит|короче|в\\sобщем|вот|слушай|ладно|итак|сначала|первым\\sделом|(?:мне\\s)?(?:надо|нужно|необходимо)(?:\\s(?:бы|будет|ещ[её](?!\\sраз)))*')],
     ['and', sticky('и|да\\sи')],
     ['but', sticky('а|но')],
   ],
   verb: (w) => VERB.test(` ${w} `),
-  leads: word('помочь|попросить|напомнить|сказать|поручить|научить|предложить|позвать|уговорить|договориться|решить|успеть|попробовать|постараться|начать|закончить|забыть|собраться|пойти|сходить|съездить|поехать|зайти|заехать|забежать|заскочить|выйти'),
+  leads: word('помочь|попросить|напомнить|сказать|поручить|научить|предложить|позвать|уговорить|договориться|решить|успеть|попробовать|постараться|начать|закончить|забыть|собраться|пойти|сходить|съездить|поехать|зайти|заехать|забежать|заскочить|выйти|научиться|учиться'),
   event: word('при(?:д|ед|вез|нес|лет)\\S*т|гости|поликлиника|больница|аптека|магазин|банк|почта|рынок|прогулка|репетиция|медосмотр|примерка|врач|доктор|стоматолог|зубной|логопед|педиатр|окулист|терапевт|невролог|ортодонт|ветеринар|психолог|массаж|при[её]м|прививка|анализы|узи|мрт|рентген|зал|тренировка|тренажерка|тренаж[её]рка|бассейн|йога|пилатес|плавание|танцы|футбол|хоккей|теннис|бег|пробежка|секция|кружок|рисование|музыка|шахматы|гимнастика|матч|урок|уроки|занятие|занятия|репетитор|лекция|семинар|пара|экзамен|зач[её]т|контрольная|консультация|встреча|собрание|созвон|совещание|план[её]рка|звонок|интервью|собеседование|презентация|переговоры|конференция|обед|ужин|завтрак|свидание|праздник|свадьба|юбилей|утренник|корпоратив|вечеринка|концерт|кино|театр|спектакль|выставка|экскурсия|фотограф|фотосессия|стрижка|маникюр|педикюр|парикмахер|барбер|косметолог|поезд|самол[её]т|рейс|смена|дежурство|доставка|курьер|мастер|сантехник|электрик|уборка|стирка|ремонт|шиномонтаж|техосмотр|сервис|дача|баня|рыбалка|отпуск|дедлайн|день\\sрождения|день|субботник'),
   adjective: /(?:ая|ое|ее|ый|ий|ой)$/i,
   preposition: word('со?|у|во?|на|ко?|до|за|по|из|от|для|об?|при|без|через|под|над|про|возле|около'),
@@ -137,7 +137,7 @@ function tokenize(line: string, lex: Lexicon): Token[] {
       if (!m) continue;
       const last = at + m[0].length >= line.replace(/[\s.,!?:;…]+$/, '').length;
       // «Оставить на потом», «позвонить потом» — слово самого дела, а не граница.
-      if ((k === 'then' || k === 'also') && (last || /^(?:на|не)$/i.test(out.at(-1)?.text ?? ''))) continue;
+      if ((k === 'then' || k === 'also') && (last || /^(?:на|не|яндекс)$/i.test(out.at(-1)?.text ?? ''))) continue;
       // «В 3 магазина», «в 5 кабинете» — не час, «1.5 кг» — не день; «с днём рождения» — не время.
       if ((k === 'hour' || k === 'day') && !VAGUE.test(m[0]) && !parseQuickTask(line.slice(at).split(/[.,:!;…]\s/)[0].split(' ').slice(0, 5).join(' '))[k === 'day' ? 'dueDate' : 'dueTime']) continue;
       if (k === 'part' && /^с$/i.test(out.at(-1)?.text ?? '')) continue;
@@ -152,7 +152,7 @@ function tokenize(line: string, lex: Lexicon): Token[] {
     at += dash.length;
     while (line[at] === ' ') at++;
     const stop = /[.!;…]/.test(tail) && !(kind === 'word' && tail === '.' && SHORT.test(clean));
-    const token: Token = { kind, text: clean, tail: tail + dash, end: stop ? '.' : dash || (tail && tail[0] !== '.') ? ',' : '' };
+    const token: Token = { kind, text: clean, tail: tail + dash, end: stop ? '.' : (dash && kind === 'word') || (tail && tail[0] !== '.' && !(tail === ':' && kind !== 'word' && out.length)) ? ',' : '' };
     // «Каждый вт, чт», «в понедельник и среду», «в пятницу 15 января» — один срок.
     const and = out.at(-1)?.kind === 'and';
     const prev = out.at(and ? -2 : -1);
@@ -168,10 +168,18 @@ function tokenize(line: string, lex: Lexicon): Token[] {
 const BARE = new RegExp(`^(?:\\d|[a-z]{3,9}\\s\\d|(?:${[WEEKDAYS, WEEKDAYS_BY, WEEKDAYS_EN].flatMap(Object.keys).join('|')})$)`, 'i');
 
 // Чужое письмо, ссылка или телефон: слова похожи, а дел для себя в них нет.
-export const LETTER = /https?:|www\.|\?|\+?\d[\d ()-]{8,}|(?:^|\s)(?:ваш|your\s|привет|здравствуй|добр(?:ый|ое|ого)\s|спасибо|уважаем|просим|просьба|сообщаем|напоминаем|приглашаем|(?:hi|hello|dear|thanks)[\s,.!])/i;
+export const LETTER = /(?:^|\n)коллеги\s*(?:[,!\n]|$)|https?:|www\.|\?|\+?\d[\d ()-]{8,}|(?:^|\s)(?:ваш|your\s|привет|здравствуй|добр(?:ый|ое|ого)\s|спасибо|уважаем|просим|просьба|сообщаем|напоминаем|приглашаем|прошу\s|с\sуважением|(?:hi|hello|dear|thanks)[\s,.!])/i;
 
 /** После этих слов мысль не закончена: «в субботу или воскресенье», «узнать, когда в среду врач». */
-const HANGS = /^(?:или|либо|бы|иногда|когда|если|что|чтобы|как|пока|котор\S+|сколько|кроме|начиная|по|не|or|when|if|that|until|except|starting|what)$/i;
+const HANGS = /^(?:или|либо|бы|иногда|когда|если|что|чтобы|как|пока|котор\S+|сколько|ли|где|куда|кто|кроме|начиная|по|не|or|when|if|that|until|except|starting|what)$/i;
+
+/** С этих слов мысль продолжается: «решить, что подарить», «узнать, где купить», «мастера, который починит». */
+const CLAUSE = /^(?:что|чтобы|чего|чему?|ч[её]м|как|где|куда|откуда|когда|кто|кого|кому?|кем|зачем|почему|сколько|ли|есть|если|можно|(?:котор|как)(?:ый|ой|ая|ую|ое|ие|ые|их|им|ого|ому))$/i;
+/** «Купить хлеб и быстро приготовить ужин»: слово после «и» — про следующий глагол. */
+const HOW = /^(?:быстро|вместе|сразу|там|туда|всем|вс[её]|все|ничего|хорошо|красиво|ещ[её]|его|е[её]|их|ей|ему|им|где|куда|что|как|когда|(?!вино|зерно|окно|кино|пшено)\S{2,}но)$/i;
+
+/** «Сколько стоит ремонт», «которую отдала в химчистку»: у придаточного уже есть своё сказуемое. */
+const SAID = /(?:[аеиоуюя]т|[аеиоуыя]л[аои]?)(?:ся|сь)?$/i;
 
 const DUE: Kind[] = ['day', 'hour', 'part'];
 const isDay = (t: Token) => t.kind === 'day' && !/^(?:ко?|до|со?|by|until|till|before|from)\s/i.test(t.text);
@@ -184,7 +192,11 @@ export function speechSplit(raw: string): Piece[] | null {
   const { text, restore } = spokenNumbers(raw.replace(/\s+/g, ' ').trim());
   const all = tokenize(text, lex);
   if (HANGS.test(all[0].text)) return null;
-  numbered(all);
+  numbered(all, lex);
+  if (all[0].kind === 'word' && all[0].tail.includes(':')) return null; // «Идея: …. …»
+  // «Дела на завтра: …» — заголовок в строке: день не у первого дела, а у всех.
+  const head = all.findIndex((t) => t.tail.includes(':'));
+  if (head > 0 && all[head].kind !== 'word' && all.slice(0, head).every((t) => t.kind === 'word' && !t.end)) return null;
   const event = (i: number) =>
     lex.event.test(all[i]?.text ?? '') || (lex.adjective.test(all[i]?.text ?? '') && !all[i].end && lex.event.test(all[i + 1]?.text ?? ''));
 
@@ -201,11 +213,12 @@ export function speechSplit(raw: string): Piece[] | null {
     part: boolean;
     strong: boolean;
     lead: string;
+    near: string; // день прошлого дела: «поезд в субботу, выехать в 6:30»
   }
-  const start = (from: number, strong: boolean, lead: string): Deed => ({ from, at: -1, words: 0, verb: false, event: false, waits: false, day: false, hour: false, part: false, strong, lead });
+  const start = (from: number, strong: boolean, lead: string, near: string): Deed => ({ from, at: -1, words: 0, verb: false, event: false, waits: false, day: false, hour: false, part: false, strong, lead, near });
   // «Завтра. Первое: …», «Завтра: …» — день всего списка.
   const headed = all[0].kind === 'day' && all[0].end !== '';
-  const deeds: Deed[] = [start(0, false, '')];
+  const deeds: Deed[] = [start(0, false, '', '')];
   let lead = '';
   let sure = false;
 
@@ -241,17 +254,20 @@ export function speechSplit(raw: string): Piece[] | null {
       for (let k = i; k < c; k++) take(k);
     } else {
       for (let k = i; k < at; k++) take(k);
-      // Новое предложение — новый день: «Завтра врач. Купить хлеб».
-      if (!headed && all.slice(i - 1, at).some((t) => t.end === '.')) lead = '';
+      const has = (...kinds: Kind[]) => bridge.some((t) => kinds.includes(t.kind));
+      // Новое предложение — новый день: «Завтра врач. Купить хлеб», но «Завтра врач. Потом аптека».
+      const dot = !headed && !has('then') && all.slice(i - 1, at).some((t) => t.end === '.');
+      if (dot) lead = '';
       // В тот же день: «в пять забрать сына, потом в аптеку», «перед ней прогон», «и заодно
       // померить давление», «врач в среду в 9 и в 12 обед».
-      const has = (...kinds: Kind[]) => bridge.some((t) => kinds.includes(t.kind));
       const after = deed.hour && (has('then') || bridge.some((t) => t.kind === 'prep' && /\s(?:не|ни|эт)/i.test(t.text)));
       const along = deed.date && !/^кажд/i.test(deed.date) && bridge.some((t) => /заодно/i.test(t.text));
       if (!lead && (after || along)) lead = deed.date ?? tr('Сегодня');
       const own = all.slice(at, c).map((t) => t.kind);
       if (deed.date && own[0] === 'and' && !own.includes('day') && (own.includes('hour') || own.includes('part'))) lead = deed.date;
-      deeds.push(start(at, has('then', 'also'), lead));
+      // «Торт на субботу, в пять забрать сына» — «на» не о том, когда делать.
+      const near = dot || /^(?:кажд|every|на\s|for\s)/i.test(deed.date ?? '') ? '' : (deed.date ?? deed.near);
+      deeds.push(start(at, has('then', 'also'), lead, near));
       for (let k = at; k < c; k++) take(k);
     }
     // День, с которого начали дело, — и для следующих: «завтра врач, потом аптека».
@@ -268,6 +284,12 @@ export function speechSplit(raw: string): Piece[] | null {
 
   /** Где начинается новое дело: номер слова от i до c или −1. */
   function cutAt(i: number, c: number, left: Deed, bridge: Token[]): number {
+    /** У глагола своё дополнение: «отправить счета», «позвонить». */
+    const own = (k: number) => {
+      const object = all[k + 1];
+      return lex.alone.test(all[k].text) || (object?.kind === 'word' && !all[k].end && !lex.preposition.test(object.text) && !lex.pronoun.test(object.text));
+    };
+    if (i === c && lex.preposition.test(all[i - 1].text)) return -1; // «для Насти», «до шести» — не глагол
     const need = bridge.findIndex((t) => t.kind === 'skip' && lex.need.test(t.text));
     const has = (...kinds: Kind[]) => bridge.some((t) => kinds.includes(t.kind));
     const place = (k: Kind) => i + bridge.findIndex((t) => t.kind === k);
@@ -285,16 +307,36 @@ export function speechSplit(raw: string): Piece[] | null {
       return at;
     };
 
-    if (has('then')) return yes(place('then'));
-    if (stop >= 0 && stops[stop] === '.') return yes(i + stop);
     if (HANGS.test(all[i - 1].text)) return -1;
+    // «Позвонить маме, а лучше заехать» — поправка.
+    if (/^(?:лучше|можно|только)$/i.test(all[i - 1].text) && all[i - 2]?.kind === 'but' && stop < 0 && !has('then', 'also', 'and', 'but')) return -1;
+    if (stop >= 0 && stops[stop] === '.') return yes(i + stop);
+    // «Починить велосипед: заменить цепь, подкачать колёса» — одно дело с пояснением.
+    const colon = (t: Token) => t.kind === 'word' && t.tail.includes(':');
+    if (colon(all[i - 1]) ? !due || verb : all.slice(left.from, i - 1).some(colon)) return -1;
+    // «А завтра не проспать», «а в субботу можно в кино»: назван новый срок — новое дело.
+    if (has('but') && !/^нет$/i.test(all[c].text) && all.slice(place('but'), c).some((t) => DUE.includes(t.kind))) return yes(place('but'));
+    if (CLAUSE.test(all[c].text) || (prep && CLAUSE.test(all[c + 1]?.text ?? ''))) return -1;
+    // «Чтобы он потом перезвонил», «узнать где можно починить»: у придаточного ещё нет глагола.
+    const hang = all.slice(left.from, i).map((t) => CLAUSE.test(t.text)).lastIndexOf(true);
+    const open = hang >= 0 && !all.slice(left.from + hang + 1, i).some((t, k, a) => lex.verb(t.text) || (k < a.length - 1 && SAID.test(t.text)));
+    if (open && stop < 0 && (has('then') ? !verb && !named && !ends : verb && !has('and', 'also', 'but'))) return -1;
+    // «Учить английский дальше по учебнику», «next meeting» — не граница.
+    if (has('then') && (verb || (named && lex.bare) || stop >= 0 || due || (!prep && lex.verb(all[n - 1].text)) || !/^(?:дальше|далее|next)$/i.test(all[place('then')].text))) return yes(place('then'));
     if (has('also')) {
       if (left.words === 1 && !left.verb && !left.event) return -1; // «молоко ещё купить»
       const list = prep && !due && left.words > 1 && /\s/.test(all[place('also')].text); // «…и ещё в банк»
       return verb || named || ends || (due && !prep) || list ? yes(place('also')) : -1;
     }
     if (left.event && lex.along.test(all[c].text) && !has('prep')) return -1;
+    // «А не завтра», «но лучше в среду» — поправка, а не дело.
+    if (has('but') && /^(?:не|нет|лучше|можно|только)$/i.test(all[c].text)) return -1;
     if (has('but')) return due || verb || named || ends ? yes(place('but')) : -1;
+    // «Купить хлеб, молоко, сыр помыть окна»: «сыр» — ещё из перечисления, граница — глагол.
+    const listed = left.verb && lex.verb(all[left.at].text) && all.slice(left.at, i - 1).some((t) => t.end === ',');
+    if (listed && !verb && !due && ends && !lex.verb(all[n - 1].text) && own(all.findIndex((t, k) => k >= c && lex.verb(t.text)))) return -1;
+    // «Встреча с Анной в 15, обсудить отпуск», «позвонить в школу, узнать про экскурсию».
+    if (stop >= 0 && !all.slice(i + stop, c).some((t) => DUE.includes(t.kind)) && (left.event || lex.call.test(all[left.at].text)) && /^(?:обсудить|узнать|уточнить|спросить)$/i.test(all[c].text) && !DUE.includes(all[n]?.kind)) return -1;
     if (stop >= 0) {
       const fits =
         verb ||
@@ -318,11 +360,8 @@ export function speechSplit(raw: string): Piece[] | null {
       const timed = left.hour || left.part || all.slice(i, place('and')).some((t) => t.kind === 'hour' || t.kind === 'part');
       const more = (left.day && bridge.some(isDay)) || (timed && !pair);
       if ((due && (verb || named || ends || (!prep && more))) || ((verb || ends) && has('prep')) || (ends && !verb && done)) return yes(place('and'));
-      const object = all[c + 1];
-      const alone = lex.alone.test(all[c].text);
-      const own = alone || (object?.kind === 'word' && !all[c].end && !lex.preposition.test(object.text) && !lex.pronoun.test(object.text));
       // «Сдать отчёт и отправить счета» — два дела, «собрать документы и отправить в банк» — одно.
-      return verb && own && full ? yes(place('and'), object?.kind === 'word') : -1;
+      return verb && own(c) && full ? yes(place('and'), all[c + 1]?.kind === 'word') : -1;
     }
     // Второй день или второй час — уже у другого дела. «Утром в 8» — один срок.
     const again = bridge.findIndex((t, k) => {
@@ -333,6 +372,12 @@ export function speechSplit(raw: string): Piece[] | null {
     if (ends && done && !verb && !prep) return yes(has('prep') ? place('prep') : again >= 0 ? i + again : c);
     // Без союза и запятой — только когда прежнее дело сказано целиком. «Анализы сдать» — одно.
     const object = bridge.length > 0 || left.verb || (all[c + 1]?.kind === 'word' && !all[c].end);
+    // «Ёлку убрать и игрушки сложить в коробку»: граница — «и», а не глагол; «и быстро приготовить» — одно.
+    const and = all.slice(0, i).map((t) => t.kind).lastIndexOf('and');
+    if (verb && lex.bare && full && and > left.at && i - and > 1 && i - and <= 4 && !all.slice(and, i).some((t) => t.end || lex.verb(t.text))) {
+      if (HOW.test(all[and + 1].text)) return -1;
+      if (!own(c) && !lex.whole.test(all[c].text)) return yes(and);
+    }
     const next =
       (verb && lex.bare && full && object) ||
       (due && named && full) ||
@@ -341,6 +386,11 @@ export function speechSplit(raw: string): Piece[] | null {
     if (!next) return -1;
     if (again >= 0) return yes(i + again);
     if (has('prep')) return yes(place('prep'));
+    // Свой такой же срок есть дальше — этот остаётся прежнему: «отчёт в пятницу обед в субботу».
+    const stopAt = all.findIndex((t, k) => k >= n && (t.end || ['then', 'also', 'and', 'but'].includes(t.kind)));
+    const last = all[stopAt < 0 ? all.length - 1 : all[stopAt].end ? stopAt : stopAt - 1];
+    const later = DUE.includes(all[n]?.kind) && DUE.includes(last.kind) ? all.slice(n, n + 2).map((t) => t.kind) : [];
+    if (left.verb && !all[n - 1].end && bridge.some((t) => DUE.includes(t.kind) && later.includes(t.kind))) return yes(c);
     // «Завтра позвонить маме купить хлеб в пятницу врач»: день впереди дел — и этот тоже.
     if (bridge.some(isDay) ? lead !== '' || (named && left.verb) : named && left.verb) return yes(i + bridge.findIndex((t) => t.kind !== 'skip'));
     return yes(c);
@@ -364,16 +414,17 @@ export function speechSplit(raw: string): Piece[] | null {
     const before = own.slice(0, first).filter((t) => [...DUE, 'prep'].includes(t.kind));
     const rest = own.slice(first).map((t, j, a) => t.text + (j < a.length - 1 ? t.tail : ''));
     const row = restore([...before.map((t) => t.text), ...(same ? [all[verb].text] : []), ...rest].join(' '));
-    return { row: row[0].toUpperCase() + row.slice(1), lead: deed.day ? '' : deed.lead };
+    return { row: row[0].toUpperCase() + row.slice(1), lead: deed.day ? '' : deed.lead || (deed.hour || deed.part ? deed.near : '') };
   });
   return pieces.every((p) => p !== null) ? pieces : null;
 }
 
 /** «Первое … второе … третье …»: счёт — те же «потом». */
-function numbered(all: Token[]) {
+function numbered(all: Token[], lex: Lexicon) {
   const one = /^(?:перв(?:ое|ым)|во-первых|first|one)$/i;
   const at = all.slice(0, 3).findIndex((t) => one.test(t.text));
-  if (at < 0) return;
+  // «Приготовить первое и второе» — обед, а не счёт.
+  if (at < 0 || all.slice(0, at).some((t) => lex.verb(t.text))) return;
   all[at].kind = 'skip';
   const next = /^(?:второе|во-вторых|третье|в-третьих|четв[её]ртое|пятое|шестое|седьмое|second|third|fourth|fifth)$/i;
   for (const t of all) if (t.kind === 'word' && next.test(t.text)) t.kind = 'then';

@@ -108,7 +108,8 @@ function putBack(was: Capture, cur: Capture): Capture {
         due: { dueDate, startDate, dueTime, recurrence },
       }),
     );
-  return { ...EMPTY, text: `${was.text}\n${cur.text}`, marks: [...shown(was), ...shown(cur)], many: true };
+  const before = was.before && { ...was.before, text: `${was.before.text}\n${cur.text}` };
+  return { ...EMPTY, text: `${was.text}\n${cur.text}`, marks: [...shown(was), ...shown(cur)], many: true, before };
 }
 
 /** Открытый сейчас «Захват». Плашка живёт дольше экрана: «Вернуть» и «Открыть»
@@ -285,15 +286,17 @@ export function SharePage() {
   const canAsk = value.length <= MAX_LENGTH && value.trim().split(/\s+/).length > 5 && lines.some((l) => !MARK.test(l));
 
   async function askAi() {
-    if (asked || !(await askConsent('ai'))) return;
+    if (asked) return;
     const ctrl = new AbortController();
     asking.current = ctrl;
+    // Ушли с экрана при открытом окне согласия — текст уже не отправляем.
+    if (!(await askConsent('ai')) || ctrl.signal.aborted) return;
     setAsked(true);
     try {
       const text = await captureParse(value, ctrl.signal);
       if (ctrl.signal.aborted) return;
       setDueOf(null);
-      setCapture((c) => (c.text === value ? { ...EMPTY, text, many: text.includes('\n'), before: c } : c));
+      setCapture((c) => (c.text === value ? { ...EMPTY, text, many: text.includes('\n') || (captureRows(text).length > 1 ? false : null), before: c } : c));
     } catch (e) {
       if (!ctrl.signal.aborted) toast(`${aiErrorText(e).replace(/\.$/, '')}. ${t('Остался разбор на телефоне')}`);
     } finally {
@@ -301,10 +304,21 @@ export function SharePage() {
     }
   }
 
+  // Список, с которого начали «Править текст»: посреди слова фраза на миг склеивается
+  // в одно дело, и правки, перенесённые по букве, пропадали.
+  const from = useRef<Capture | null>(null);
+  useEffect(() => {
+    if (!typing) from.current = null;
+  }, [typing]);
+
   function edit(text: string) {
     stopAi();
+    // Сколько дел вышло из фраз: стало меньше — склеилась, и список до этого ещё нужен.
+    const cut = (s: string) => captureRows(s).length - captureLines(s).length;
+    const base = from.current ?? capture;
+    from.current = text.trim().length > 1 && cut(text) < cut(base.text) ? base : null;
     setCapture((c) => {
-      const moved = follow(c.text, text, c.marks);
+      const moved = follow(base.text, text, base.marks);
       const single = captureRows(text).length === 1;
       return {
         text,
@@ -312,6 +326,7 @@ export function SharePage() {
         marks: single && moved && !byRow ? [c.one ?? moved[0]] : (moved ?? []),
         one: single ? null : moved && c.one,
         many: moved && c.many,
+        before: moved && captureLines(text).length <= captureLines(c.text).length ? c.before : undefined,
         // Вставили несколько строк — показываем, что получится. Набирают руками и
         // диктуют — поле остаётся: строки прибавляются по одной.
         typing: captureLines(text).filter((row) => !c.text.includes(row)).length < 2,
@@ -321,6 +336,7 @@ export function SharePage() {
   const setTyping = (on: boolean) => setCapture((c) => ({ ...c, typing: on }));
 
   function mark(i: number, patch: Pick<Mark, 'due' | 'on'>) {
+    from.current = null;
     const { row, said } = items[i];
     setCapture((c) => {
       const was = byRow ? c.marks[i] : (c.one ?? c.marks[0]);
@@ -356,7 +372,7 @@ export function SharePage() {
         return;
       }
       stopAi();
-      setCapture((c) => ({ ...c, before: undefined, text: c.text.trim() ? `${c.text}\n${text}` : text, typing: false }));
+      setCapture((c) => ({ ...c, before: c.before && { ...c.before, text: `${c.before.text}\n${text}` }, text: c.text.trim() ? `${c.text}\n${text}` : text, typing: false }));
     } catch {
       toast(t('Не удалось прочитать буфер обмена. Вставьте текст вручную'));
     }
@@ -366,9 +382,9 @@ export function SharePage() {
     if (!canCreate || busy || chosen.length === 0) return;
     setBusy(true);
     try {
+      stopAi();
       const made = await createTasks(chosen);
       // Набранное, пока дела записывались, не стираем.
-      stopAi();
       change((c) => (c.text === value ? EMPTY : c));
       if (many) {
         toast(t('Создано {tasks}', { tasks: tPlur(made.length, ['дело', 'дела', 'дел']) }), {
@@ -392,6 +408,7 @@ export function SharePage() {
     const raw = value.trim();
     if (!raw || busy) return;
     setBusy(true);
+    stopAi();
     try {
       const note = await create(db.notes, {
         title: firstLine(raw),
@@ -524,7 +541,9 @@ export function SharePage() {
           </div>
           {(canAsk || capture.before) && (
             <div className="flex items-center justify-between gap-3 border-t border-lh-border px-4 py-1.5">
+              {/* key: второе касание «Вернуть мой текст» не должно снова отправить текст. */}
               <button
+                key={capture.before ? 'back' : 'ask'}
                 type="button"
                 disabled={asked}
                 onClick={capture.before ? () => setCapture({ ...capture.before!, typing: false }) : () => void askAi()}

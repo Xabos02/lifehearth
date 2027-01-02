@@ -1,6 +1,7 @@
 import 'fake-indexeddb/auto';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { captureMany, looksLikeList } from '../captureSplit';
+import { addDaysKey, todayKey } from '../dates';
 import { AiError } from './aiClient';
 import { captureParse, deedsFrom } from './captureParse';
 
@@ -16,6 +17,16 @@ afterEach(() => {
 describe('«Разобрать точнее»', () => {
   it('из ответа берём только строки списка', () => {
     expect(deedsFrom('Вот список:\n- **Позвонить маме**\n* Врач в пятницу в 9:00.\n3. Хлеб;\n- \n\nГотово!')).toEqual(['Позвонить маме', 'Врач в пятницу в 9:00', 'Хлеб']);
+  });
+
+  it('внутри списка не пропадает ничего, день перед ним — заголовок', () => {
+    const long = `Забрать ${'очень '.repeat(60)}большую посылку`;
+    expect(deedsFrom(`**Завтра:**\r\n- Врач в 9:00\r\n- ${long}\nКупить хлеб\n- Отвезти коробки\n  на дачу\nГотово!`)).toEqual(['Завтра:', 'Врач в 9:00', long, 'Купить хлеб', 'Отвезти коробки на дачу']);
+  });
+
+  it('заголовок в середине — заголовок, а не дело, и день под ним свой', async () => {
+    reply('Завтра:\n- Врач в 9:00\n\nБез срока:\n- Позвонить маме\n\n### 20 января\n- Сдать отчёт');
+    expect(captureMany(await ask()).filter((x) => !x.heading).map((x) => [x.title, x.dueDate?.slice(5)])).toEqual([['Врач', addDaysKey(todayKey(), 1).slice(5)], ['Позвонить маме', undefined], ['Сдать отчёт', '01-20']]);
   });
 
   it('ответ становится обычным списком «Захвата», сроки считает телефон', async () => {
@@ -39,8 +50,8 @@ describe('«Разобрать точнее»', () => {
     await expect(ask()).rejects.toBeInstanceOf(AiError);
   });
 
-  it('оборванный ответ не берём: последних дел в нём нет', async () => {
-    const sse = 'data: {"choices":[{"delta":{"content":"- Позвонить"},"finish_reason":null}]}\n\ndata: {"choices":[{"delta":{},"finish_reason":"length"}]}\n\ndata: [DONE]\n\n';
+  it.each(['length', 'content_filter'])('оборванный ответ не берём, последних дел в нём нет: %s', async (why) => {
+    const sse = `data: {"choices":[{"delta":{"content":"- Позвонить"},"finish_reason":null}]}\n\ndata: {"choices":[{"delta":{},"finish_reason":"${why}"}]}\n\ndata: [DONE]\n\n`;
     vi.stubGlobal('fetch', vi.fn(async () => new Response(sse, { headers: { 'Content-Type': 'text/event-stream' } })));
     await expect(ask()).rejects.toBeInstanceOf(AiError);
   });
