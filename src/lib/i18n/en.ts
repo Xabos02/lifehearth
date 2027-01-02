@@ -1926,6 +1926,7 @@ export const EN: Record<string, string> = {
   'Разобрать точнее': 'Split more precisely',
   'Разбираю…': 'Splitting…',
   'Вернуть мой текст': 'Restore my text',
+  'Список от ИИ убран': 'AI list removed',
   'Текст уйдёт ИИ в Cloudflare': 'Text goes to AI at Cloudflare',
   'Список от ИИ — проверьте': 'List from AI — check it',
   'Остался разбор на телефоне': 'Your phone’s own version is still here',

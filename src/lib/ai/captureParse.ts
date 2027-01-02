@@ -1,4 +1,4 @@
-import { onlyDue } from '../captureSplit';
+import { MARK, onlyDue } from '../captureSplit';
 import { t } from '../i18n';
 import { AiError, requestChat } from './aiClient';
 import { DEFAULT_MODEL } from './models';
@@ -21,20 +21,53 @@ const PROMPT = `Раздели надиктованный текст на отд
 export const MAX_LENGTH = 4000;
 const TIMEOUT = 30_000;
 
-const ITEM = /^\s*(?:[-–—*•]|\d{1,2}[.)])\s+/;
+/** Так начинают список, а не дело: «Вот ваши дела», «# Покупки», «Список дел». */
+const INTRO = /^(?:#|\*+[^*]+\*+:?$|[☑✓✔✅]|(?:вот|ваш\p{L}*|here(?:['’]s)?|your)\s|(?:мой |ваш )?(?:список(?: дел)?|дела|задачи|план|(?:to-?do|task) list|tasks)$)/iu;
 
-/** Строки дел из ответа модели. Пояснения вокруг списка не в счёт, но внутри него не
- *  пропадает ничего, а день перед ним («Завтра:») — заголовок. */
-export function deedsFrom(reply: string): string[] {
-  const rows = reply.replace(/\r/g, '').replace(/\n[ \t]+(?![-–—*•]|\d{1,2}[.)])(?=\S)/g, ' ').split('\n'); // перенос внутри пункта
-  const marked = rows.map((row) => ITEM.test(row));
-  const clean = rows.map((row, i) => {
-    const text = row.replace(ITEM, '').replace(/\*\*|__|`|^\s*#+\s/g, '').trim();
-    const deed = text.replace(/[\s.;:,]+$/, '');
-    // «Завтра:», «Без срока:» — заголовок, а не дело: двоеточие так и скажет «Захвату».
-    return !marked[i] && (text.endsWith(':') || onlyDue(deed)) ? `${deed}:` : deed;
-  });
-  return clean.filter((row, i) => /\p{L}/u.test(row) && i <= marked.lastIndexOf(true) && (i >= marked.indexOf(true) || onlyDue(row.replace(/:$/, ''))));
+/** День из вступления: «Вот ваши дела на завтра» — «завтра». Если его же называет и дело
+ *  ниже, вступление — пересказ: у остальных дел дня нет. «На завтра и пятницу» — не один
+ *  день, а «на сегодня» модель пишет и от себя. */
+function dayIn(intro: string, text: string, below: string[]): string {
+  if (onlyDue(intro)) return intro;
+  const words = intro.split(/\s+/).slice(-6);
+  const k = words.findIndex((_, i) => onlyDue(words.slice(i).join(' ')));
+  if (k < 0 || words.slice(Math.max(0, k - 1)).some((w) => /^(?:и|and)$/i.test(w))) return '';
+  const day = words.slice(k).join(' ');
+  const word = day.toLowerCase().match(/\p{L}+/gu)?.pop() ?? '';
+  const has = (s: string) => s.toLowerCase().includes(word);
+  return below.some(has) || (/^(?:сегодня|today)$/.test(word) && !has(text)) ? '' : day[0].toUpperCase() + day.slice(1);
+}
+
+/** Строки дел из ответа модели на text. Пояснения вокруг списка не в счёт, но внутри него
+ *  не пропадает ничего, а день перед ним («Завтра:») — заголовок. */
+export function deedsFrom(reply: string, text: string): string[] {
+  const rows = reply
+    .replace(/\r/g, '')
+    .replace(/\n[ \t]+(\S.*)/g, (all, row: string) => (MARK.test(row) ? all : ` ${row}`)) // перенос внутри пункта
+    .split('\n')
+    .map((raw) => {
+      const row = raw.trim();
+      const marked = MARK.test(row) && !/^[☑✓✔✅]/.test(row); // «✅ Готово!» — не пункт
+      const line = row.replace(MARK, '').replace(/\*+|__|`|^#+\s/g, '').trim();
+      const name = line.replace(/[\s.;:,]+$/, '');
+      // «Завтра:», «Без срока:» — заголовок, а не дело: двоеточие так и скажет «Захвату».
+      const head = !marked && (line.endsWith(':') || onlyDue(name) !== null);
+      // Значок забыли: строка с краю списка и без точки на конце — тоже дело.
+      return { name, head, marked, bare: !marked && !head && /\p{L}/u.test(name) && !INTRO.test(row) && !/[.?]$|[^\s!]!$/.test(row) };
+    });
+  const marked = rows.map((row) => row.marked);
+  let [from, to] = [marked.indexOf(true), marked.lastIndexOf(true)];
+  if (from < 0) return [];
+  while (rows[from - 1]?.bare) from--; // над списком — только вплотную: там чаще вступление
+  for (let i = to + 1; i < rows.length && (rows[i].bare || rows[i].head || !/\p{L}/u.test(rows[i].name)); i++) if (rows[i].bare) to = i;
+  const names = rows.map((row) => row.name);
+  return rows
+    .slice(0, to + 1)
+    .map(({ name, head }, i) => {
+      const row = i >= from ? name : head ? dayIn(name, text, names.slice(from)) : '';
+      return head && row ? `${row}:` : row;
+    })
+    .filter((row) => /\p{L}/u.test(row));
 }
 
 /** Текст «Захвата» — списком дел, по строке на дело. */
@@ -54,7 +87,7 @@ export async function captureParse(text: string, signal: AbortSignal): Promise<s
       model: DEFAULT_MODEL,
       signal: ctrl.signal,
     });
-    const deeds = deedsFrom(content);
+    const deeds = deedsFrom(content, text);
     // Оборванный ответ — без последних дел: лучше прежний разбор, чем потеря.
     if (!deeds.length || finishReason === 'length' || finishReason === 'content_filter') throw new AiError('bad_request', t('Модель не смогла разобрать текст.'));
     return deeds.length > 1 ? deeds.map((d) => (d.endsWith(':') ? d : `- ${d}`)).join('\n') : deeds[0];

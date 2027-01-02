@@ -273,6 +273,22 @@ export function SharePage() {
   }, [covered]);
   const dueItem = dueOf === null ? undefined : items[dueOf];
 
+  /** «Вернуть мой текст». Список от ИИ могли дописать — его тоже можно вернуть. */
+  function restore() {
+    const [list, mine] = [capture, { ...capture.before!, typing: false }];
+    setCapture(mine);
+    toast(t('Список от ИИ убран'), {
+      action: { label: t('Вернуть'), onClick: () => change((c) => (c.text === mine.text ? list : putBack(list, c))) },
+    });
+  }
+
+  // Список, с которого начали «Править текст»: посреди слова фраза на миг склеивается
+  // в одно дело, и правки, перенесённые по букве, пропадали.
+  const from = useRef<Capture | null>(null);
+  useEffect(() => {
+    if (!typing) from.current = null;
+  }, [typing]);
+
   // «Разобрать точнее»: запрос, который сейчас идёт.
   const asking = useRef<AbortController | null>(null);
   const [asked, setAsked] = useState(false);
@@ -296,6 +312,7 @@ export function SharePage() {
       const text = await captureParse(value, ctrl.signal);
       if (ctrl.signal.aborted) return;
       setDueOf(null);
+      from.current = null; // правим уже другой список
       setCapture((c) => (c.text === value ? { ...EMPTY, text, many: text.includes('\n') || (captureRows(text).length > 1 ? false : null), before: c } : c));
     } catch (e) {
       if (!ctrl.signal.aborted) toast(`${aiErrorText(e).replace(/\.$/, '')}. ${t('Остался разбор на телефоне')}`);
@@ -303,13 +320,6 @@ export function SharePage() {
       if (asking.current === ctrl) setAsked(false);
     }
   }
-
-  // Список, с которого начали «Править текст»: посреди слова фраза на миг склеивается
-  // в одно дело, и правки, перенесённые по букве, пропадали.
-  const from = useRef<Capture | null>(null);
-  useEffect(() => {
-    if (!typing) from.current = null;
-  }, [typing]);
 
   function edit(text: string) {
     stopAi();
@@ -326,7 +336,7 @@ export function SharePage() {
         marks: single && moved && !byRow ? [c.one ?? moved[0]] : (moved ?? []),
         one: single ? null : moved && c.one,
         many: moved && c.many,
-        before: moved && captureLines(text).length <= captureLines(c.text).length ? c.before : undefined,
+        before: moved ? c.before : undefined,
         // Вставили несколько строк — показываем, что получится. Набирают руками и
         // диктуют — поле остаётся: строки прибавляются по одной.
         typing: captureLines(text).filter((row) => !c.text.includes(row)).length < 2,
@@ -546,7 +556,7 @@ export function SharePage() {
                 key={capture.before ? 'back' : 'ask'}
                 type="button"
                 disabled={asked}
-                onClick={capture.before ? () => setCapture({ ...capture.before!, typing: false }) : () => void askAi()}
+                onClick={capture.before ? restore : () => void askAi()}
                 className="flex h-11 shrink-0 items-center gap-2 px-1 text-sm text-lh-accent active:opacity-60"
               >
                 {asked ? (

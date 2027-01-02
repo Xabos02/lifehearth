@@ -534,6 +534,9 @@ test('наговорённое одной строкой можно остави
   expect((await tasks(page)).map((x) => x.title)).toEqual(['забрать посылку потом заехать в аптеку']);
 });
 
+/** Кнопка встала на место прежней: нажатие сразу считалось бы случайным вторым касанием. */
+const settle = (page: Page) => page.waitForTimeout(600);
+
 test('«Разобрать точнее»: список от ИИ — те же строки, «Вернуть мой текст» отменяет', async ({ page }) => {
   const sent: string[] = [];
   await page.route('**/ai/chat', async (route) => {
@@ -555,10 +558,17 @@ test('«Разобрать точнее»: список от ИИ — те же 
   // Поправили список от ИИ — свой текст всё ещё можно вернуть.
   await button(page, 'Править текст').click();
   await field(page).press('End');
-  await field(page).pressSequentially(' и шары');
+  await field(page).pressSequentially(' и шары\n- Сок');
   await button(page, 'Вернуть мой текст').click();
   await expect(field(page)).toHaveValue(text);
-  await page.waitForTimeout(600); // кнопка встала на место прежней: сразу — это случайное второе касание
+  // Дописанное после ИИ не стёрто насовсем: список тоже возвращается.
+  await settle(page);
+  await button(page, 'Вернуть').click();
+  await expect(field(page)).toHaveValue(/^- Торт и шары\n- Сок\n/);
+  await settle(page);
+  await button(page, 'Вернуть мой текст').click();
+  await expect(field(page)).toHaveValue(text);
+  await settle(page);
 
   await button(page, 'Разобрать точнее').click();
   await page.getByRole('checkbox', { name: 'Свечи' }).click();
@@ -568,6 +578,25 @@ test('«Разобрать точнее»: список от ИИ — те же 
     ['Гости', '2027-01-16', '15:00'],
     ['Торт', null, null],
   ]);
+});
+
+test('«Вернуть мой текст» остаётся и у текста, набранного поверх прежнего', async ({ page }) => {
+  await page.route('**/ai/chat', (route) =>
+    route.fulfill({ contentType: 'application/json', json: { content: '- Сдать отчёт начальнику до конца дня\n- Помыть машину\n- Заправить машину\n- Корм коту', model: 'm', usage: {} } }),
+  );
+  await openCapture(page, { shared: SPEECH });
+  await button(page, 'Одно дело').click();
+  const text = 'Отчёт сдать до конца дня начальнику\nМашину помыть и заправить перед дачей\nКоту корм';
+  await field(page).fill(text);
+  await button(page, 'Разобрать точнее').click();
+  await expect(page.getByRole('checkbox')).toHaveCount(4);
+  await settle(page);
+  await button(page, 'Править текст').click();
+  await field(page).press('End');
+  await field(page).pressSequentially('у');
+  await settle(page);
+  await button(page, 'Вернуть мой текст').click();
+  await expect(row(page, 'Машину помыть и заправить перед дачей')).toBeVisible();
 });
 
 test('«Разобрать точнее» не вышло: сказано почему, разбор телефона на месте', async ({ page }) => {
