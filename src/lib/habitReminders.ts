@@ -141,19 +141,21 @@ async function pass(): Promise<void> {
     for (const [key, { at }] of next) placed[key] = { id: placed[key]?.id ?? crypto.randomUUID(), at, sig: '' };
     // Журнал не записался — не ставим: снять строку без её номера было бы нечем.
     if (!write(PLACED_KEY, placed) || !next.length) return;
-    write(SPENT_KEY, { hour, n: spent + next.length });
 
+    let n = spent;
     const sent = await Promise.all(
       next.map(async ([key, w]) => {
         const day = key.slice(0, 10);
         const more = { url: 'more/habits', day, late: t('Привычки за вчера') };
         const answer = await postSchedule(placed[key].id, w.at, t('Привычки'), w.text, more, AbortSignal.timeout?.(TIMEOUT_MS)).catch(() => null);
+        if (answer) n++;
         if (answer && (answer.res.status === 429 || !answer.sealed)) pausedUntil = now + PAUSE_MS;
         const ok = Boolean(answer?.res.ok && answer.sealed);
         if (ok) placed[key].sig = sigOf(w);
         return ok;
       }),
     );
+    write(SPENT_KEY, { hour, n });
     if (!write(PLACED_KEY, placed)) pausedUntil = now + PAUSE_MS;
     // Не дошло — до следующей минуты, возврата в приложение или появления сети.
     if (sent.includes(false)) return;

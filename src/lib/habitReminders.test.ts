@@ -367,7 +367,14 @@ describe('напоминания о привычках', () => {
 
   it('много правок за час: предел сервера остаётся делам, дальние дни доходят в следующий час', async () => {
     let sent = 0;
-    for (let i = 10; i < 25; i++) {
+    // Попытки без сети не в счёт: сервер их не видел.
+    net = 'off';
+    await habit('П10', { sortOrder: 10 });
+    for (let i = 0; i < 20; i++) await open();
+    net = 'on';
+    await open();
+    expect(rows()).toHaveLength(14);
+    for (let i = 11; i < 25; i++) {
       await habit(`П${i}`, { sortOrder: i });
       sent += (await open()).length;
     }
