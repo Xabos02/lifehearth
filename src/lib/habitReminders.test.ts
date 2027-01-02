@@ -6,7 +6,14 @@ import 'fake-indexeddb/auto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Habit } from '../db/types';
 
-vi.mock('./reminderSeal', () => ({ sealReminderText: async (t: string, b: string, more: object) => JSON.stringify({ t, b, ...more }) }));
+/** Ложь — ключ не достался: текст уходит пустым (postSchedule в push.ts). */
+const seal = vi.hoisted(() => ({ ok: true }));
+vi.mock('./reminderSeal', () => ({
+  sealReminderText: async (t: string, b: string, more: object) => {
+    if (!seal.ok) throw new Error('нет ключа');
+    return JSON.stringify({ t, b, ...more });
+  },
+}));
 
 const store = new Map<string, string>();
 globalThis.localStorage = {
@@ -31,17 +38,19 @@ const { addDaysKey, todayKey } = await import('./dates');
 /** Строки на сервере: id → когда и что. */
 const server = new Map<string, { at: string; text: string }>();
 let calls: string[] = [];
-/** Как отвечает сеть: 'lost' — сервер принял, а ответ не дошёл, 'stuck' — постановка висит без ответа. */
-let net: 'on' | 'off' | 'lost' | 'full' | 'stuck' = 'on';
+/** Как отвечает сеть: 'lost' — сервер принял, а ответ не дошёл, 'stuck' — постановка висит без ответа,
+ *  'killed' — приложение закрыли раньше, чем что-то ушло. */
+let net: 'on' | 'off' | 'lost' | 'full' | 'stuck' | 'killed' = 'on';
 
 globalThis.fetch = (async (url: RequestInfo | URL, init?: RequestInit) => {
   const path = new URL(String(url)).pathname;
   const body = JSON.parse(String(init?.body ?? '{}'));
   calls.push(path);
   if (net === 'off') throw new TypeError('Failed to fetch');
+  if (net === 'killed') return new Promise(() => {});
   if (net === 'stuck' && path === '/schedule') return new Promise((_, no) => init?.signal?.addEventListener('abort', () => no(init.signal!.reason)));
   if (net === 'full' && path === '/schedule') return new Response('{}', { status: 429 });
-  if (path === '/schedule') server.set(body.taskId, { at: new Date(body.fireAt).toLocaleString('sv').slice(0, 16), text: JSON.parse(body.body).b });
+  if (path === '/schedule') server.set(body.taskId, { at: new Date(body.fireAt).toLocaleString('sv').slice(0, 16), text: body.body && JSON.parse(body.body).b });
   if (path === '/cancel') server.delete(body.taskId);
   if (net === 'lost') throw new TypeError('Load failed');
   return new Response('{"ok":true}', { status: 200 });
@@ -79,6 +88,7 @@ beforeEach(async () => {
   await Promise.all([db.habits.clear(), db.habitLogs.clear()]);
   server.clear();
   net = 'on';
+  seal.ok = true;
 });
 afterEach(() => vi.useRealTimers());
 
@@ -182,6 +192,39 @@ describe('напоминания о привычках', () => {
     await habit('Поздно', { remindAt: '20:30' });
     await open();
     expect(rows().filter((r) => r.includes('Поздно'))[0]).toContain('2027-01-13');
+  });
+
+  it('за полминуты до срока текст уже не меняем: сервер мог отправить, и вышел бы второй звонок', async () => {
+    const a = await habit('Зарядка', { sortOrder: 1 });
+    await habit('Вода', { sortOrder: 2 });
+    await open();
+    vi.setSystemTime(new Date(`${TODAY}T19:59:40`));
+    await mark(a);
+    expect(await open()).toEqual([]);
+  });
+
+  it('приложение закрыли, не дождавшись снятия, — его доделает следующий запуск', async () => {
+    const id = await habit('Зарядка');
+    await open();
+    await mark(id);
+    net = 'killed';
+    await syncHabitReminders();
+    expect(on(TODAY)).toHaveLength(1);
+    net = 'on';
+    await open();
+    expect(on(TODAY)).toEqual([]);
+  });
+
+  it('две вкладки разом — одна строка на час, а не две', async () => {
+    let tail: Promise<unknown> = Promise.resolve();
+    const locks = { request: (_: string, run: () => Promise<void>) => (tail = tail.then(run)) };
+    Object.defineProperty(navigator, 'locks', { value: locks, configurable: true });
+    await habit('Зарядка');
+    vi.resetModules();
+    const second = await import('./habitReminders');
+    await Promise.all([syncHabitReminders(), second.syncHabitReminders()]);
+    Object.defineProperty(navigator, 'locks', { value: undefined, configurable: true });
+    expect(rows()).toHaveLength(14);
   });
 
   it('без сети: поставлено — встанет, отмечено — снимется, когда связь вернётся', async () => {
@@ -338,7 +381,7 @@ describe('напоминания о привычках', () => {
     expect(rows().every((r) => r.endsWith('П23, П24'))).toBe(true);
   });
 
-  // Последним: пауза после отказа живёт в памяти модуля.
+  // Последними: пауза после отказа живёт в памяти модуля.
   it('предел сервера: не стучимся без толку, через пять минут продолжаем', async () => {
     await habit('Зарядка');
     net = 'full';
@@ -349,5 +392,18 @@ describe('напоминания о привычках', () => {
     at(`${TODAY}T14:21`);
     await open();
     expect(rows()).toHaveLength(14);
+  });
+
+  it('текст не зашифровался: строка не готова, через пять минут встанет заново с текстом', async () => {
+    at(`${TODAY}T15:15`);
+    await habit('Зарядка');
+    seal.ok = false;
+    expect((await open()).length).toBeLessThanOrEqual(6);
+    expect(await open()).toEqual([]);
+    seal.ok = true;
+    at(`${TODAY}T15:21`);
+    await open();
+    expect(rows()).toHaveLength(14);
+    expect(rows().every((r) => r.endsWith('Осталось: Зарядка'))).toBe(true);
   });
 });
