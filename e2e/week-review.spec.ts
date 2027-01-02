@@ -81,6 +81,18 @@ test('за пустую неделю строка не зовёт, а из «С�
   await open(page, `${SUN}T19:00:00`, '/', [{ title: 'На сегодня когда-нибудь', dueDate: null }]);
   await expect(page.getByText('На сегодня задач нет')).toBeVisible();
   await expect(line(page)).toHaveCount(0);
+  // Вернулись на «Сегодня» — строка не мигает и день не прыгает.
+  await page.evaluate(() => {
+    new MutationObserver(() => {
+      if (document.querySelector('a[href$="/stats/week"]')) document.body.dataset.flashed = '1';
+    }).observe(document.body, { childList: true, subtree: true });
+  });
+  await page.getByRole('link', { name: 'Задачи' }).first().click();
+  await expect(page).toHaveURL(/\/tasks$/);
+  await page.getByRole('link', { name: 'Сегодня' }).first().click();
+  await expect(page.getByText('На сегодня задач нет')).toBeVisible();
+  await expect(line(page)).toHaveCount(0);
+  await expect(page.locator('body')).not.toHaveAttribute('data-flashed');
   await page.goto('/stats');
   await line(page).click();
   await expect(page.getByText('За эту неделю записей нет')).toBeVisible();
@@ -101,6 +113,18 @@ test('плитки: граница недели, прошлая неделя р�
   });
   await expect(tile(page, 'Спорт')).toHaveText(/^Спорт0\sиз\s3было\s1\sиз\s3$/);
   await expect(tile(page, 'Энергия')).toHaveText(/^Энергия4,0 из 5$/);
+  // Неделя только началась: привычка на сегодня ещё не в счёте, и «0 из 0» не пишем.
+  await page.evaluate(async () => {
+    const { db } = await import('/src/db/db.ts');
+    const base = { createdAt: '2027-01-01T09:00:00.000Z', updatedAt: '', deletedAt: null };
+    await db.habits.put({ ...base, id: 'h', name: 'Вода', emoji: '', color: '#888', schedule: { type: 'daily' }, target: null, unit: '', goalId: null, archivedAt: null, sortOrder: 0 } as never);
+    await db.habitLogs.put({ ...base, id: 'hl', habitId: 'h', date: '2027-01-12', value: null } as never);
+  });
+  await clockTo(page, '2027-01-18T09:00:00');
+  await page.getByRole('button', { name: 'Неделей позже' }).click();
+  await expect(tile(page, 'Привычки')).toHaveText(/^Привычки—было\s1\sиз\s7$/);
+  await page.getByRole('button', { name: 'Неделей раньше' }).click();
+  await clockTo(page, `${SUN}T18:20:00`);
 
   await page.getByRole('button', { name: 'Неделей раньше' }).click();
   await expect(page.getByRole('heading', { name: '4–10 января' })).toBeVisible();
@@ -118,6 +142,119 @@ test('плитки: граница недели, прошлая неделя р�
   await expect(tile(page, 'Спорт')).toHaveCount(0);
   await expect(tile(page, 'Задачи')).toBeVisible();
 });
+
+test('записи только в скрытом разделе: чистого экрана нет, строка на него не зовёт', async ({ page }) => {
+  await open(page, `${SUN}T18:20:00`, '/', [{ title: 'Без срока' }], { navConfig: { bottom: [], more: [], hidden: ['health'] } });
+  await page.evaluate(async () => {
+    const { db } = await import('/src/db/db.ts');
+    await db.workouts.put({ id: 'w', createdAt: '', updatedAt: '', deletedAt: null, date: '2027-01-12', type: 'run', minutes: 30 } as never);
+  });
+  await expect(page.getByText('На сегодня задач нет')).toBeVisible();
+  await expect(line(page)).toHaveCount(0);
+  await page.goto('/stats/week');
+  await expect(page.getByText('За эту неделю записей нет')).toBeVisible();
+});
+
+test('итог стоял открытым, когда подошло его время, — на «Сегодня» уже не зовём', async ({ page }) => {
+  await open(page, `${SUN}T17:50:00`, '/stats/week', WEEK);
+  await expect(tile(page, 'Задачи')).toBeVisible();
+  await clockTo(page, `${SUN}T18:05:00`);
+  await expect.poll(() => page.evaluate(async () => (await (await import('/src/db/db.ts')).db.settings.get('app'))!.weekSeen)).toBe('2027-01-11');
+  await page.getByRole('link', { name: 'Сегодня' }).first().click();
+  await expect(page.locator('[data-task-id]').first()).toBeVisible();
+  await expect(line(page)).toHaveCount(0);
+});
+
+test('вход в «Статистике» есть и у того, кто отмечает только общие задачи', async ({ page }) => {
+  await open(page, '2027-01-19T12:00:00', '/home', []);
+  await page.evaluate(async () => {
+    const { db } = await import('/src/db/db.ts');
+    await db.familyTasks.put({ id: 'f', title: 'Общее', completedAt: null, completedBy: null, deletedAt: null } as never);
+  });
+  await page.goto('/stats');
+  await expect(line(page)).toBeVisible();
+});
+
+test('прошлая неделя в будний день: «Перенести всё» — на сегодня, а не на прошедший понедельник', async ({ page }) => {
+  await open(page, '2027-01-20T12:00:00', '/stats/week?week=2027-01-11', WEEK);
+  await page.getByRole('button', { name: 'Перенести всё на сегодня' }).click();
+  await expect(page.getByRole('status')).toContainText(/Перенесено на сегодня:\s2/);
+  await expect(titles(page, 'Переехало')).toHaveCount(2);
+  const after = await stored(page);
+  expect([after['Давнее'], after['На субботу']].map((s) => s.slice(0, 10))).toEqual(['2027-01-20', '2027-01-20']);
+});
+
+for (const theme of ['light', 'dark'] as const) {
+  test(`все сферы на 320 px: числа двух недель, контраст от 4.5, зоны от 44, ничего не вылезает — ${theme}`, async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 640 });
+    await open(page, `${SUN}T18:20:00`, '/stats/week', WEEK, { theme });
+    await page.evaluate(async () => {
+      const { db } = await import('/src/db/db.ts');
+      const base = (id: string) => ({ id, createdAt: '2027-01-01T09:00:00.000Z', updatedAt: '', deletedAt: null });
+      const on = (day: string) => new Date(`${day}T12:00:00`).toISOString();
+      const NOW = ['2027-01-12', '2027-01-13'];
+      const WAS = ['2027-01-05'];
+      const both = <T,>(make: (date: string, i: number) => T) => [...NOW, ...WAS].map(make) as never[];
+      await db.family.put({ id: 'f', familyId: 'f', familyName: 'Дом', selfMemberId: 'me', lastSeq: 0, lastReadSeq: 0, enabled: false, sortOrder: 0 } as never);
+      await db.familyTasks.bulkPut(both((d, i) => ({ id: `f${i}`, familyId: 'f', title: 'Общее', completedAt: on(d), completedBy: 'me', deletedAt: null })));
+      await db.habits.put({ ...base('h'), name: 'Вода', emoji: '', color: '#888', schedule: { type: 'daily' }, target: null, unit: '', goalId: null, archivedAt: null, sortOrder: 0 } as never);
+      await db.habitLogs.bulkPut(both((date, i) => ({ ...base(`h${i}`), habitId: 'h', date, value: null })));
+      await db.workouts.bulkPut(both((date, i) => ({ ...base(`w${i}`), date, type: 'run', minutes: 30 })));
+      await db.energyLogs.bulkPut(both((date, i) => ({ ...base(`e${i}`), date, level: [4, 5, 3][i] })));
+      await db.learningItems.put({ ...base('l'), title: 'Книга', kind: 'book', status: 'inProgress', goalId: null, progressUnit: 'pages', progressTarget: 100, progressCurrent: 1, notes: '' } as never);
+      await db.learningLogs.bulkPut(both((date, i) => ({ ...base(`l${i}`), itemId: 'l', date, amount: 1, minutes: [60, 75, null][i] })));
+      await db.savingsDeposits.bulkPut(both((date, i) => ({ ...base(`s${i}`), goalId: 's', date, amount: [1000, 234567, 500][i] })));
+      await db.goals.put({ ...base('g'), title: 'Разобрать кладовку и отвезти лишнее', progressMode: 'tasks', status: 'active', sortOrder: 0 } as never);
+      await db.tasks.where('id').anyOf('t2', 't4').modify({ goalId: 'g' });
+    });
+    const shown = { 'Общие задачи': '2было 1', Привычки: '2 из 6было 1 из 7', Спорт: '2 из 3было 1 из 3', Энергия: '4,5 из 5было 3,0',
+      Обучение: '2 ч 15 минбыло 1 день', Отложено: '235 567 ₽было 500 ₽', 'Цели сдвинулись': 'Разобрать кладовку и отвезти лишнее0 → 50%' };
+    for (const [name, text] of Object.entries(shown)) {
+      await expect.poll(async () => (await tile(page, name).textContent())!.replace(/\s/g, ' '), name).toBe(name + text);
+    }
+    // Столбики в ссылке читаются днями, а не россыпью цифр.
+    await expect(tile(page, 'Задачи').getByRole('img')).toHaveAccessibleName(/^Пн\s— 1, Вт\s— 0, Ср\s— 1/);
+
+    const bad = await page.evaluate(() => {
+      const ctx = document.createElement('canvas').getContext('2d', { willReadFrequently: true })!;
+      const rgba = (css: string) => {
+        ctx.clearRect(0, 0, 1, 1);
+        ctx.fillStyle = css;
+        ctx.fillRect(0, 0, 1, 1);
+        return [...ctx.getImageData(0, 0, 1, 1).data];
+      };
+      const lum = (css: string) => {
+        const [r, g, b] = rgba(css).map((c) => ((c /= 255) <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
+        return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+      };
+      const back = (el: Element | null): string => {
+        const css = el ? getComputedStyle(el).backgroundColor : getComputedStyle(document.body).backgroundColor;
+        return !el || rgba(css)[3] === 255 ? css : back(el.parentElement);
+      };
+      const root = document.querySelector('#app-scroll')!;
+      const out: string[] = [];
+      let texts = 0;
+      for (const el of root.querySelectorAll<HTMLElement>('h2, p, span, button')) {
+        const own = [...el.childNodes].some((n) => n.nodeType === 3 && n.textContent!.trim());
+        const box = el.getBoundingClientRect();
+        if (own && box.width) {
+          texts++;
+          const [a, b] = [getComputedStyle(el).color, back(el)].map(lum).sort((x, y) => y - x);
+          if ((a + 0.05) / (b + 0.05) < 4.5) out.push(`контраст ${((a + 0.05) / (b + 0.05)).toFixed(2)}: ${el.textContent}`);
+          if (box.right > 320.5 || box.left < -0.5) out.push(`вылезает: ${el.textContent}`);
+        }
+      }
+      return { out, texts };
+    });
+    expect(bad.out).toEqual([]);
+    expect(bad.texts).toBeGreaterThan(40);
+    // Строки дел общие со «Сегодня», их зоны мерит touch.spec; здесь — своё.
+    for (const button of [/^Неделей раньше/, /^Неделей позже/, /^Перенести всё/].map((name) => page.getByRole('button', { name }))) {
+      const box = (await button.boundingBox())!;
+      expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(44);
+    }
+  });
+}
 
 test('до воскресенья незакрытого нет; «Перенести всё» двигает разовые на понедельник, «Вернуть» — назад', async ({ page }) => {
   await open(page, '2027-01-16T12:00:00', '/stats/week', WEEK);

@@ -184,7 +184,11 @@ export function WeekBars({
   className?: string;
 }) {
   return (
-    <div className={`flex items-stretch gap-2.5 ${className}`}>
+    <div
+      role="img"
+      aria-label={days.map((d) => `${t(d.label)}\u00A0— ${format(d.value) || 0}`).join(', ')}
+      className={`flex items-stretch gap-2.5 ${className}`}
+    >
       {days.map((d, i) => (
         <div key={i} className="flex h-full min-w-0 flex-1 flex-col items-center gap-1.5">
           <span className="h-4 text-2xs tabular-nums text-lh-text-secondary">{format(d.value)}</span>
@@ -242,7 +246,7 @@ export function StatsPage() {
   // Этого на экране нет, но есть в отчёте: без проверки тот, кто ведёт только
   // привычки или заметки, видел бы «нет данных» и до отчёта не доходил.
   const hasOther = useLiveQuery(async () => {
-    const tables = [db.habits, db.workouts, db.metricLogs, db.notes, db.savingsGoals, db.placeItems] as Table<BaseEntity>[];
+    const tables = [db.habits, db.workouts, db.metricLogs, db.notes, db.savingsGoals, db.placeItems, db.familyTasks] as Table<BaseEntity>[];
     const rows = await Promise.all(tables.map((table) => table.filter((r) => !r.deletedAt).first()));
     return rows.some(Boolean);
   }, []);

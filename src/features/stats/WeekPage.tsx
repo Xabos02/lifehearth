@@ -6,15 +6,13 @@ import { GFaChevronLeft, GFaChevronRight } from '../../components/ui/glyphs';
 import { ICON } from '../../components/ui/icons';
 import { db } from '../../db/db';
 import type { Project, Task } from '../../db/types';
-import { useDayRollover } from '../../hooks/useDayRollover';
-import { useNavLayout } from '../../hooks/useNavLayout';
+import { useClock, useDayRollover } from '../../hooks/useDayRollover';
 import { updateSettings } from '../../hooks/useSettings';
 import { addDaysKey, formatDayRange, isDateKey, weekStartKey, WEEKDAY_LABELS } from '../../lib/dates';
 import { formatDuration } from '../../lib/duration';
 import { formatAvg } from '../../lib/energy';
 import { wrapRub } from '../../lib/finance';
-import { t } from '../../lib/i18n';
-import type { SectionId } from '../../lib/sections';
+import { t, tPlural } from '../../lib/i18n';
 import { dueWeek, leftOpen, loadWeek, movedOn, reviewWeek, weekEmpty, weekFacts, type WeekData, type WeekFacts } from '../../lib/weekSummary';
 import { MoveAllButton } from '../tasks/MoveAllButton';
 import { TaskEditSheet } from '../tasks/TaskEditSheet';
@@ -44,10 +42,12 @@ export function WeekPage() {
       return p;
     }, { replace: true, state });
 
-  // Открыли — строка на «Сегодня» своё дело сделала.
+  // Открыли — строка на «Сегодня» своё дело сделала. И тот, у кого итог стоял
+  // открытым, когда подошло её время, тоже уже всё видел.
+  const due = useClock(dueWeek);
   useEffect(() => {
-    if (dueWeek(new Date()) === start) void updateSettings({ weekSeen: start });
-  }, [start]);
+    if (due === start) void updateSettings({ weekSeen: start });
+  }, [due, start]);
 
   const data = useLiveQuery(loadWeek, []);
   const projects = useLiveQuery(() => db.projects.toArray(), []);
@@ -64,7 +64,7 @@ export function WeekPage() {
           <GFaChevronLeft size={ICON.inline} />
         </button>
         <div className="text-center" aria-live="polite">
-          <h2 className="font-semibold">{formatDayRange(start, end)}</h2>
+          <h2 className="font-semibold">{formatDayRange(start, end, { year: end < today.slice(0, 4) })}</h2>
           {today < end && start === now && <p className="text-xs text-lh-text-secondary">{t('неделя ещё идёт')}</p>}
         </div>
         <button
@@ -83,18 +83,17 @@ export function WeekPage() {
 }
 
 function Week({ data, projects, start, today }: { data: WeekData; projects: Project[]; start: string; today: string }) {
-  const { hidden } = useNavLayout();
   const week = weekFacts(data, start, today);
   const before = weekFacts(data, addDaysKey(start, -7), today);
   // Незакрытое — когда неделя кончилась или кончается: до воскресенья ещё успеется.
   const left = today >= addDaysKey(start, 6) ? leftOpen(data.tasks, start) : [];
   const moved = movedOn(data.tasks, start);
-  if (weekEmpty(week) && weekEmpty(before) && !week.habits.planned && !left.length && !moved.length) {
+  if (weekEmpty(week) && weekEmpty(before) && !week.goals.length && !left.length && !moved.length) {
     return <p className="py-10 text-center text-sm text-lh-text-secondary">{t('За эту неделю записей нет')}</p>;
   }
   return (
     <div className="flex flex-col gap-5">
-      <Tiles week={week} before={before} today={today} hidden={hidden} />
+      <Tiles week={week} before={before} today={today} />
       <Leftovers left={left} moved={moved} projects={projects} today={today} monday={addDaysKey(start, 7)} />
     </div>
   );
@@ -103,18 +102,21 @@ function Week({ data, projects, start, today }: { data: WeekData; projects: Proj
 /** «19 из 22» не рвётся. */
 const ratio = (done: number, total: number) => t('{done} из {total}', { done, total }).replace(/ /g, '\u00A0');
 
-function Tiles({ week: a, before: b, today, hidden }: { week: WeekFacts; before: WeekFacts; today: string; hidden: string[] }) {
+/** Время занятий; отмечали только страницы или уроки — число дней. */
+const studied = ({ minutes, days }: WeekFacts['learning']) =>
+  minutes || !days ? formatDuration(minutes) : `${days}\u00A0${tPlural(days, ['день', 'дня', 'дней'])}`;
+
+function Tiles({ week: a, before: b, today }: { week: WeekFacts; before: WeekFacts; today: string }) {
   const sum = (days: number[]) => days.reduce((s, n) => s + n, 0);
   const fresh = weekEmpty(b); // прошлой недели нет совсем: «было 0» говорило бы о том, чего не записывали
-  const shown = (id: SectionId, has: unknown) => Boolean(has) && !hidden.includes(id);
-  const tile = (id: SectionId, to: string, title: string, has: unknown, value: string, was: string | false, unit?: string) =>
-    shown(id, has) && (
+  const tile = (to: string, title: string, has: number, value: string, was: string | false, unit?: string) =>
+    has > 0 && (
       <SectionTile
         key={title}
         to={to}
         title={title}
         value={
-          <span className={value.length > 8 ? 'text-lg' : 'max-[359px]:text-xl'}>
+          <span className={value.length > 8 ? 'text-lg' : 'max-[359px]:text-lg'}>
             {value}
             {unit && <span className="text-sm text-lh-text-secondary"> {unit}</span>}
           </span>
@@ -127,7 +129,7 @@ function Tiles({ week: a, before: b, today, hidden }: { week: WeekFacts; before:
 
   return (
     <section className="grid grid-cols-2 gap-3">
-      {shown('tasks', done + doneBefore) && (
+      {done + doneBefore > 0 && (
         <Link to="/tasks" className="card col-span-2 p-4 active:opacity-70">
           <div className="flex items-end justify-between gap-3">
             <span>
@@ -146,28 +148,28 @@ function Tiles({ week: a, before: b, today, hidden }: { week: WeekFacts; before:
           />
         </Link>
       )}
-      {tile('family', '/more/family', t('Общие задачи'), a.family + b.family, String(a.family), String(b.family))}
+      {tile('/more/family', t('Общие задачи'), a.family + b.family, String(a.family), String(b.family))}
       {tile(
-        'habits', '/more/habits', t('Привычки'), a.habits.planned + b.habits.planned,
-        ratio(a.habits.done, a.habits.planned), b.habits.planned > 0 && ratio(b.habits.done, b.habits.planned),
+        '/more/habits', t('Привычки'), a.habits.done + b.habits.done,
+        a.habits.planned ? ratio(a.habits.done, a.habits.planned) : '—', b.habits.planned > 0 && ratio(b.habits.done, b.habits.planned),
       )}
       {tile(
-        'health', '/more/health', t('Спорт'), a.sport.done + b.sport.done,
+        '/more/health', t('Спорт'), a.sport.done + b.sport.done,
         ratio(a.sport.done, a.sport.goal), ratio(b.sport.done, b.sport.goal),
       )}
       {tile(
-        'energy', '/more/energy', t('Энергия'), a.energy.n + b.energy.n,
+        '/more/energy', t('Энергия'), a.energy.n + b.energy.n,
         formatAvg(a.energy.avg), b.energy.n > 0 && formatAvg(b.energy.avg), a.energy.n ? t('из 5') : undefined,
       )}
       {tile(
-        'learning', '/more/learning', t('Обучение'), a.learning + b.learning,
-        formatDuration(a.learning), b.learning > 0 && formatDuration(b.learning),
+        '/more/learning', t('Обучение'), a.learning.days + b.learning.days,
+        studied(a.learning), b.learning.days > 0 && studied(b.learning),
       )}
       {tile(
-        'finance', '/more/finance', t('Отложено'), a.saved.n + b.saved.n,
+        '/more/finance', t('Отложено'), a.saved.n + b.saved.n,
         wrapRub(a.saved.sum), b.saved.n > 0 && wrapRub(b.saved.sum),
       )}
-      {shown('goals', a.goals.length) && (
+      {a.goals.length > 0 && (
         <Link to="/goals" className="card col-span-2 p-4 active:opacity-70">
           <span className="lh-section block">{t('Цели сдвинулись')}</span>
           {a.goals.map((g) => (

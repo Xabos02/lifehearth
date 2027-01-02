@@ -27,21 +27,24 @@ export function WeekLine({ from, hint, className = '' }: { from?: '/'; hint: str
   );
 }
 
-const weekNow = () => dueWeek(new Date());
+/** Неделя, за которую записей не нашлось: возврат на «Сегодня» строкой не мигает. */
+let empty: string | null = null;
 
 /** Строка на «Сегодня»: с 18:00 воскресенья до конца понедельника, пока итог
  *  не открыли (Settings.weekSeen). За пустую неделю не зовёт. */
 export function WeekTodayLine() {
-  const week = useClock(weekNow);
+  const week = useClock(dueWeek);
   const { weekSeen } = useSettings();
   const due = week !== weekSeen ? week : null;
   const something = useLiveQuery(async () => {
     if (!due) return false;
     const data = await loadWeek();
-    return !weekEmpty(weekFacts(data, due, todayKey())) || leftOpen(data.tasks, due).length > 0;
+    const some = !weekEmpty(weekFacts(data, due, todayKey())) || leftOpen(data.tasks, due).length > 0;
+    empty = some ? null : due;
+    return some;
   }, [due]);
   // Пока база не ответила — показываем: иначе строка вставала бы кадром позже
   // дел и сдвигала их под пальцем.
-  if (!due || something === false) return null;
+  if (!due || !(something ?? empty !== due)) return null;
   return <WeekLine from="/" hint={formatDayRange(due, addDaysKey(due, 6))} className="mb-5" />;
 }

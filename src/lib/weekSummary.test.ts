@@ -2,6 +2,7 @@ import 'fake-indexeddb/auto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { db } from '../db/db';
 import type { Task } from '../db/types';
+import { goalProgress } from './progress';
 import { dueWeek, leftOpen, loadWeek, movedOn, reviewWeek, weekEmpty, weekFacts } from './weekSummary';
 
 // Неделя Пн 11 — Вс 17 января 2027; прошлая — 4–10.
@@ -94,7 +95,7 @@ describe('числа недели', () => {
     expect((await facts(PREV)).sport).toEqual({ done: 1, goal: 2 });
   });
 
-  it('силы — среднее по отмеченным дням, обучение — минуты живых материалов, отложено — вклады минус снятия', async () => {
+  it('силы — среднее по отмеченным дням, обучение — минуты и дни живых материалов, отложено — вклады минус снятия', async () => {
     await db.energyLogs.bulkPut([['2027-01-11', 2], ['2027-01-13', 5]].map(([date, level]) => ({ ...base(`${date}`), date, level })) as never[]);
     await db.learningItems.bulkPut([{ ...base('книга') }, { ...base('стёрта'), deletedAt: at(WEEK) }] as never[]);
     await db.learningLogs.bulkPut([
@@ -108,7 +109,7 @@ describe('числа недели', () => {
     ] as never[]);
     const f = await facts();
     expect(f.energy).toEqual({ avg: 3.5, n: 2 });
-    expect(f.learning).toBe(40);
+    expect(f.learning).toEqual({ minutes: 40, days: 2 });
     expect(f.saved).toEqual({ sum: 3500, n: 2 });
   });
 
@@ -121,6 +122,10 @@ describe('числа недели', () => {
       task('5', { goalId: 'стоит' }), task('6', { goalId: 'ручная', completedAt: at(WEEK) }),
     ]);
     expect((await facts()).goals).toEqual([{ id: 'ремонт', title: 'ремонт', from: 25, to: 50 }]);
+    // Дело «Женских дней» в «Задачи» не идёт, а процент цели — тот же, что на её карточке.
+    await db.tasks.put(task('7', { goalId: 'ремонт', completedAt: at(WEEK), origin: 'cycle' }));
+    const [card, linked] = [await db.goals.get('ремонт'), await db.tasks.where({ goalId: 'ремонт' }).toArray()];
+    expect((await facts(MON, MON)).goals[0].to).toBe(goalProgress(card!, linked));
   });
 
   it('пустая неделя — пустая и с целью тренировок, и с привычками без отметок', async () => {
@@ -129,6 +134,26 @@ describe('числа недели', () => {
     expect(weekEmpty(await facts())).toBe(true);
     await db.habitLogs.put({ ...base('1'), habitId: 'Вода', date: WEEK, value: null } as never);
     expect(weekEmpty(await facts())).toBe(false);
+  });
+
+  // Записи каждой сферы по отдельности: одной хватает, чтобы неделя не была пустой,
+  // а скрытый раздел молчит — иначе строка на «Сегодня» звала бы на чистый экран.
+  const one = { ...base('1'), date: WEEK };
+  const spheres: [string, string, () => Promise<unknown>][] = [
+    ['задача', 'tasks', () => db.tasks.put(task('1', { completedAt: at(WEEK) }))],
+    ['общая задача', 'family', () =>
+      Promise.all([db.family.put({ id: 'f', selfMemberId: 'я' } as never), db.familyTasks.put({ id: '1', completedAt: at(WEEK), completedBy: 'я', deletedAt: null } as never)])],
+    ['привычка', 'habits', () => Promise.all([db.habits.put(habit('Вода') as never), db.habitLogs.put({ ...one, habitId: 'Вода', value: null } as never)])],
+    ['тренировка', 'health', () => db.workouts.put(workout('1', WEEK) as never)],
+    ['силы', 'energy', () => db.energyLogs.put({ ...one, level: 3 } as never)],
+    ['страницы без времени', 'learning', () => Promise.all([db.learningItems.put(base('книга') as never), db.learningLogs.put({ ...one, itemId: 'книга', amount: 5 } as never)])],
+    ['вклад', 'finance', () => db.savingsDeposits.put({ ...one, goalId: 'g', amount: 100 } as never)],
+  ];
+  it.each(spheres)('%s: неделя не пуста, а со скрытым разделом — пуста', async (_, section, seed) => {
+    await seed();
+    expect(weekEmpty(await facts())).toBe(false);
+    await db.settings.update('app', { navConfig: { bottom: [], more: [], hidden: [section] } });
+    expect(weekEmpty(await facts())).toBe(true);
   });
 });
 
@@ -147,6 +172,7 @@ describe('не закрыто и переехало', () => {
     const list = [
       task('уехала', { ...left, dueDate: MON }), task('уехала и сделана', { ...left, dueDate: MON, completedAt: at(MON, '00:30') }),
       task('сделана в срок', { ...left, dueDate: MON, completedAt: at(SUN, '23:00') }), task('вернулась', { ...left, dueDate: SUN }),
+      task('вернулась и сделана позже', { ...left, dueDate: SUN, completedAt: at(MON) }),
       task('без срока', left), task('удалена', { ...left, dueDate: MON, deletedAt: at(MON) }), task('не уезжала', { dueDate: MON }),
     ];
     const ids = (start: string) => movedOn(list, start).map((t) => t.id);
