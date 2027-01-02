@@ -411,4 +411,48 @@ describe('напоминания пачке новых дел', () => {
     expect(placed.size).toBe(0);
     expect(pendingReminderRetries()).toEqual([]);
   });
+
+  it('«Вернуть» при плохой связи: один ответ пришёл, второй завис, приложение закрыли — снимет повтор', async () => {
+    let n = 0;
+    accept = () => (n++ ? new Promise<Response>(() => {}) : new Response('{}'));
+    const { cancelReminders, scheduleReminders } = await import('./push');
+    const tasks = list(1, 2);
+    void cancelReminders(tasks, scheduleReminders(tasks));
+    await new Promise((r) => setTimeout(r, 20));
+    expect([...placed]).toEqual(['t1']);
+    expect(pendingReminderRetries()).toEqual(['t1', 't2']);
+
+    vi.resetModules(); // открыли заново: дела уже в «Корзине»
+    await (await import('./push')).retryPendingReminders(async () => []);
+    expect(placed.size).toBe(0);
+    expect(pendingReminderRetries()).toEqual([]);
+  });
+
+  it('снятие не дождалось ответа — остаётся в очереди; опоздавшая постановка — тоже', async () => {
+    const [task] = list(1, 1);
+    let arrive = () => {};
+    const slow = new Promise<void>((r) => (arrive = r));
+    accept = () => slow.then(() => new Response('{}'));
+    const { cancelReminder, retryPendingReminders, scheduleReminder } = await import('./push');
+    const sent = scheduleReminder(task);
+    await new Promise((r) => setTimeout(r, 20));
+    const off = cancelReminder('t1', true); // отметили, пока постановка в пути
+    expect(pendingReminderRetries()).toEqual(['t1']);
+    await off;
+    arrive();
+    await sent;
+    expect([...placed]).toEqual(['t1']); // сервер принял их не по порядку
+    await retryPendingReminders(async () => []);
+    expect(placed.size).toBe(0);
+    expect(pendingReminderRetries()).toEqual([]);
+  });
+
+  it('повтор посреди пачки не шлёт второй раз то, что уже встало', async () => {
+    const tasks = list(1, 60);
+    accept = () => new Promise((r) => setTimeout(() => r(new Response('{}')), 20));
+    const { retryPendingReminders, scheduleReminders } = await import('./push');
+    await Promise.all([scheduleReminders(tasks), retryPendingReminders(async (ids) => tasks.filter((t) => ids.includes(t.id)))]);
+    expect(placed.size).toBe(60);
+    expect(calls.length).toBeLessThan(65);
+  });
 });

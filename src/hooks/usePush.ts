@@ -1,23 +1,25 @@
-import { useRef, useState } from 'react';
 import { useToast } from '../components/ui/toastContext';
 import { useConsent } from '../lib/consent';
 import { t } from '../lib/i18n';
 import { enablePush, isIOS, isStandalone, pushEnabled, pushSupported } from '../lib/push';
+import { notify, useClock } from './useDayRollover';
+
+/** Включены ли и который час: меняется раз в минуту («напомню» о прошедшем — уже неправда)
+ *  и сразу после «Включить» — у всех строк на экране. */
+const state = () => `${pushEnabled()} ${new Date().toISOString().slice(0, 16)}`;
+// Защита от повторного запуска при быстрых повторных нажатиях.
+let busy = false;
 
 /** Уведомления этого устройства: включены ли, и «Включить» с ответом человеку. */
 export function usePush(): { on: boolean; enable: () => Promise<void> } {
   const toast = useToast();
   // Согласие — в зависимостях рендера: «Принимаю» возвращает уведомления сразу.
   useConsent();
-  const [, setEnabled] = useState(false);
-  // Защита от повторного запуска при быстрых повторных нажатиях.
-  const busy = useRef(false);
+  useClock(state);
 
   async function enable() {
-    if (!pushSupported()) {
-      toast(t('Уведомления не поддерживаются этим браузером.'));
-      return;
-    }
+    // iPhone — первым: в обычной вкладке у него уведомлений нет вовсе, и вместо совета
+    // «добавьте на экран „Домой“» человек читал, что браузер их не поддерживает.
     if (isIOS() && !isStandalone()) {
       toast(
         t(
@@ -26,8 +28,12 @@ export function usePush(): { on: boolean; enable: () => Promise<void> } {
       );
       return;
     }
-    if (busy.current) return;
-    busy.current = true;
+    if (!pushSupported()) {
+      toast(t('Уведомления не поддерживаются этим браузером.'));
+      return;
+    }
+    if (busy) return;
+    busy = true;
     try {
       const res = await enablePush();
       // Окно согласия закрыли без «Принимаю» — это ответ, а не сбой.
@@ -40,10 +46,10 @@ export function usePush(): { on: boolean; enable: () => Promise<void> } {
         );
         return;
       }
-      setEnabled(true);
+      notify();
       toast(t('Уведомления включены'));
     } finally {
-      busy.current = false;
+      busy = false;
     }
   }
 

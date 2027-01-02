@@ -15,7 +15,8 @@ import { todayKey } from '../lib/dates';
 const listeners = new Set<() => void>();
 let poll = 0;
 let midnight = 0;
-const notify = () => listeners.forEach((l) => l());
+/** Пересчитать сейчас, не дожидаясь минуты. */
+export const notify = () => listeners.forEach((l) => l());
 
 /** Открытый экран меняет день ровно в полночь: с одним минутным опросом тап
  *  по привычке в 00:00:30 ещё снимал вчерашнюю отметку. Сработал на миг

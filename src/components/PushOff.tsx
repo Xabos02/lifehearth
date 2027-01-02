@@ -7,7 +7,7 @@ export function PushOff({ onEnable, className }: { onEnable: () => Promise<void>
   return (
     <div className={`flex items-center justify-between gap-3 ${className}`}>
       <span className="text-xs text-lh-text-secondary">
-        {pushPaused() ? t('Уведомления на паузе — не напомню') : t('Уведомления выключены — не напомню')}
+        {pushPaused() ? t('Уведомления на паузе — не\u00A0напомню') : t('Уведомления выключены — не\u00A0напомню')}
       </span>
       <button
         type="button"

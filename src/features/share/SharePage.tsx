@@ -261,12 +261,14 @@ export function SharePage() {
   const chosen = items.filter((it) => it.on);
   const inList = many && !typing;
   const push = usePush();
+  const silent = !push.on && (inList || !many) && chosen.some((it) => remindsAhead({ ...it, remindBefore: autoRemind(it.dueTime) }));
   // Срок письма прилипает над кнопками: у длинного он уходил под них. С клавиатурой
   // и на лежачем телефоне остаётся на месте: он закрыл бы сам текст.
   const pinned = useKeyboardInset() === 0;
   // Кнопки прилипают к низу ленты — курсор в длинном тексте не должен уходить под
-  // них: 104 кнопки, по 12 сверху и снизу, и просвет; над ними срок — до 128.
-  const covered = canCreate && (many || !pinned ? '132px' : 'min(260px, 50vh)');
+  // них: 104 кнопки, по 12 сверху и снизу, и просвет; над ними — «Уведомления выключены»
+  // (до 48) и срок (до 128).
+  const covered = canCreate && (many || !pinned ? (silent ? '180px' : '132px') : 'min(260px, 50vh)');
   useEffect(() => {
     const feed = document.querySelector<HTMLElement>('[data-app-scroll]');
     if (!feed || !covered) return;
@@ -518,16 +520,17 @@ export function SharePage() {
               type="button"
               onClick={() => setDueOf(0)}
               className={`mt-3 flex min-h-14 w-full items-center gap-3 border-t border-lh-border bg-lh-surface px-4 py-3 text-left active:bg-lh-surface-2 ${
-                pinned ? 'bottom-32 [@media(min-height:500px)]:sticky [body:has([role=status]_button)_&]:bottom-[calc(env(safe-area-inset-bottom)+190px)]' : ''
+                !pinned
+                  ? ''
+                  : silent
+                    ? 'bottom-44 [@media(min-height:500px)]:sticky [body:has([role=status]_button)_&]:bottom-[calc(env(safe-area-inset-bottom)+238px)]'
+                    : 'bottom-32 [@media(min-height:500px)]:sticky [body:has([role=status]_button)_&]:bottom-[calc(env(safe-area-inset-bottom)+190px)]'
               }`}
             >
               {/* У письма первая строка и так перед глазами — здесь её одной строкой. */}
               <ItemText item={items[0]} reminds={push.on} title={n > 1 || describeParsed(items[0]) !== null} clamp={n > 1 ? 'line-clamp-1' : undefined} />
               <GFaCalendar size={ICON.action} className="shrink-0 text-lh-text-secondary" />
             </button>
-          )}
-          {!push.on && (inList || !many) && chosen.some((it) => remindsAhead({ ...it, remindBefore: autoRemind(it.dueTime) })) && (
-            <PushOff onEnable={push.enable} className="border-t border-lh-border px-4 py-1.5" />
           )}
           <div
             className={`flex items-center justify-between gap-3 border-t border-lh-border px-4 py-1.5 ${
@@ -596,6 +599,8 @@ export function SharePage() {
               : 'flex flex-col gap-2'
           }
         >
+          {/* Здесь, а не под списком: там строка уходила под кнопки, и сохраняли, не узнав. */}
+          {silent && <PushOff onEnable={push.enable} className="px-1" />}
           <section className="grid grid-cols-2 gap-3">
             <button
               type="button"
@@ -678,7 +683,7 @@ function ItemText({
   muted?: boolean;
   clamp?: string;
 }) {
-  const when = [describeParsed(item), remindNote(item, reminds)].filter(Boolean).join(' · ');
+  const when = describeParsed(item, remindNote(item, reminds));
   const rest = captureLines(item.notes).length;
   return (
     <span className="min-w-0 flex-1">
@@ -686,7 +691,7 @@ function ItemText({
         <span className={`${clamp} text-base wrap-anywhere ${muted ? 'text-lh-text-secondary' : ''}`}>{item.title}</span>
       )}
       <span className={`block text-xs ${when && !muted ? 'text-lh-accent' : 'text-lh-text-secondary'}`}>
-        {when || t('без срока')}
+        {when ?? t('без срока')}
       </span>
       {rest > 0 && (
         <span className="block text-xs text-lh-text-secondary">

@@ -264,7 +264,8 @@ test('второе касание не попадает в кнопку, вст�
 
 test('нарочное касание не глушится: день в шторке под пальцем и строка после прокрутки', async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 667 });
-  await openCapture(page, { shared: 'Позвонить маме завтра в 10' });
+  // Без часа: строка про выключенные уведомления подняла бы срок выше «Сегодня».
+  await openCapture(page, { shared: 'Позвонить маме завтра' });
   const due = (await button(page, /^Позвонить маме/).boundingBox())!;
   const at = [due.x + 40, due.y + due.height - 6] as const;
   await page.touchscreen.tap(...at);
@@ -556,13 +557,9 @@ test('«Разобрать точнее»: список от ИИ — те же 
   await expect(row(page, 'Гости')).toContainText('16 января · в 15:00 · !!!высокий');
 
   // Поправили список от ИИ — свой текст всё ещё можно вернуть.
-  // Строка про выключенные уведомления сдвигает кнопки: каждая следующая встаёт на место
-  // прежней, а человек столько и читает.
-  await settle(page);
   await button(page, 'Править текст').click();
   await field(page).press('End');
   await field(page).pressSequentially(' и шары\n- Сок');
-  await settle(page);
   await button(page, 'Вернуть мой текст').click();
   await expect(field(page)).toHaveValue(text);
   // Дописанное после ИИ не стёрто насовсем: список тоже возвращается.

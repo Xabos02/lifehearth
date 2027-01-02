@@ -123,19 +123,20 @@ export async function enablePush(): Promise<{ ok: boolean; reason?: string }> {
     }
     localStorage.setItem(SUB_KEY, JSON.stringify(sub));
     void registerGlobalPush(sub); // в глобальный список — для рассылки об обновлении
+    // Напоминания дел, записанных, пока уведомления были выключены: час есть — есть
+    // и напоминание (autoRemind). Раньше их переставляли только «Настройки», а
+    // включённое из «Фокуса» и «Семьи» о них молчало. До «Семьи»: её сервер может
+    // не отвечать, а приложение — закрыться раньше.
+    void import('../db/db')
+      .then(({ db }) => db.tasks.toArray())
+      .then((all) => scheduleReminders(all.filter((t) => !t.deletedAt && !t.completedAt && !t.frozenAt)))
+      .catch(() => {});
     // И во все группы «Семьи» — из любого места, где включили (настройки,
     // «Фокус», баннер в «Семье»). Раньше это делал только баннер, а при живом
     // соединении регистрация ждала следующего переподключения: включил в
     // настройках, свернул — сообщения семьи не приходили. Импорт ленивый:
     // familyChat сам берёт подписку отсюда.
     await import('./family/familyChat').then((m) => m.registerAllFamilyPush()).catch(() => {});
-    // И напоминания дел, записанных, пока уведомления были выключены: час есть —
-    // есть и напоминание (autoRemind). Раньше их переставляли только «Настройки»,
-    // а включённое из «Фокуса» и «Семьи» о них молчало.
-    void import('../db/db')
-      .then(({ db }) => db.tasks.toArray())
-      .then((all) => scheduleReminders(all.filter((t) => !t.deletedAt && !t.completedAt && !t.frozenAt)))
-      .catch(() => {});
     return { ok: true };
   } catch (e) {
     return { ok: false, reason: String(e) };
@@ -327,6 +328,9 @@ export async function scheduleReminder(t: ReminderTask): Promise<boolean> {
     // запечатает название, когда база оживёт.
     if (!sealed) throw new Error('schedule: not sealed');
     if (lastRequest.get(t.id) === mine) clearReminderRetry(t.id);
+    // Пока ответ шёл, дело отметили или поправили. Сервер мог принять запросы не по
+    // порядку — повтор перечитает дело и снимет или поставит верное.
+    else queueReminderRetry(t.id);
     return true;
   } catch {
     // Осталась в очереди. Раньше здесь стояло молчание с обещанием «переедет при
@@ -386,7 +390,7 @@ export async function cancelReminder(taskId: string, elsewhere = false): Promise
 }
 
 async function sendCancel(taskId: string, elsewhere = false): Promise<void> {
-  startRequest(taskId);
+  const mine = startRequest(taskId);
   clearReminderRetry(taskId);
   // Без согласия снятие не уходит (цена паузы, названная Владу: напомнит о
   // сделанном на паузе), но и не теряется: id — в очередь, и после
@@ -397,6 +401,10 @@ async function sendCancel(taskId: string, elsewhere = false): Promise<void> {
     return;
   }
   if (!elsewhere && !storedSub()) return;
+  // В очередь — до запроса, как постановка: приложение закрыли или оно обновилось, не
+  // дождавшись ответа, — и напоминание о сделанном снять было бы уже некому. Сигналов
+  // «Фокуса» (без elsewhere) это не касается: повтор снял бы следующий круг.
+  if (elsewhere) queueReminderRetry(taskId);
   try {
     const res = await fetch(`${WORKER_URL}/cancel`, {
       method: 'POST',
@@ -404,6 +412,7 @@ async function sendCancel(taskId: string, elsewhere = false): Promise<void> {
       body: JSON.stringify({ taskId }),
     });
     if (!res.ok) throw new Error(`cancel ${res.status}`);
+    if (lastRequest.get(taskId) === mine) clearReminderRetry(taskId);
   } catch {
     queueReminderRetry(taskId);
   }
@@ -505,6 +514,9 @@ export async function retryPendingReminders(
   // стучался бы в сервер целиком каждую минуту до конца часа.
   full = false;
   for (const id of waiting) {
+    // Уже поставлено, пока шли по списку: пачка («Захват») отправила своё сама, а
+    // дубли съели бы предел у следующего дела.
+    if (!pendingReminderRetries().includes(id)) continue;
     await send(id, await read(id));
     if (full) break;
   }
@@ -524,10 +536,14 @@ export async function scheduleReminders(tasks: ReminderTask[]): Promise<void> {
 
 /** «Вернуть» сразу после сохранения: дел уже нет, а постановки (sent) ещё могут
  *  быть в пути. Снимаем после них — иначе сервер примет их не по порядку и
- *  напомнит об убранном. В очередь — сразу: приложение могут закрыть раньше. */
+ *  напомнит об убранном. В очередь — сразу: приложение могут закрыть раньше, и поздний
+ *  ответ на постановку (startRequest) дело из неё уже не вычеркнет. */
 export async function cancelReminders(tasks: ReminderTask[], sent: Promise<void>): Promise<void> {
   const ids = tasks.filter((t) => t.remindBefore != null).map((t) => t.id);
-  ids.forEach(queueReminderRetry);
+  for (const id of ids) {
+    startRequest(id);
+    queueReminderRetry(id);
+  }
   await sent;
   await Promise.all(ids.map((id) => cancelReminder(id, true)));
 }

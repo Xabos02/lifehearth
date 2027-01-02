@@ -85,6 +85,12 @@ test('без часа — как раньше, без напоминания; ч
     ['Проверить духовку', 0],
     ['Созвон', 0], // перенесут на завтра — напомнит
   ]);
+
+  // Написали и отвлеклись: минута прошла — обещания больше нет.
+  await quick(page).fill('Позвонить сегодня в 14:17');
+  await expect(page.getByText('сегодня · в 14:17 · напомню')).toBeVisible();
+  await page.clock.runFor(3 * 60_000);
+  await expect(page.getByText('сегодня · в 14:17 · время уже прошло')).toBeVisible();
 });
 
 test('уведомления выключены: честно сказано, «Включить» рядом — и записанное раньше тоже напомнит', async ({ page }) => {
@@ -150,6 +156,16 @@ test('«Захват» без уведомлений: одна строка на
   await start(page, shared(LIST), 'off');
   const off = page.getByText('Уведомления выключены — не напомню');
   await expect(off).toHaveCount(1);
+  // Видна до «В задачи» и на самом маленьком экране: под списком её закрывали кнопки.
+  const size = page.viewportSize()!;
+  await page.setViewportSize({ width: 320, height: 568 });
+  const seen = (el: Element) => {
+    const r = el.getBoundingClientRect();
+    return document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2) === el;
+  };
+  expect(await off.evaluate(seen)).toBe(true);
+  expect(await page.getByRole('button', { name: 'Включить', exact: true }).evaluate(seen)).toBe(true);
+  await page.setViewportSize(size);
   await expect(item(page, 'Забрать посылку')).not.toContainText('напомню');
   for (const title of ['Забрать посылку', 'Позвонить в сервис']) await page.getByRole('checkbox', { name: title }).click();
   await expect(off).toHaveCount(0);
@@ -165,7 +181,7 @@ test('ассистент: новое дело с часом — «напомню
   const bodies: string[] = [];
   await page.route('**/ai/chat', (route) => {
     bodies.push(route.request().postData() ?? '');
-    const round = bodies.length === 1
+    const round = bodies.length % 2
       ? [
           `data: ${JSON.stringify({ choices: [{ delta: { tool_calls: [{ index: 0, id: 'c', function: { name: 'create_task', arguments: args } }] }, finish_reason: null }] })}`,
           'data: {"choices":[{"delta":{},"finish_reason":"tool_calls"}]}',
@@ -177,16 +193,22 @@ test('ассистент: новое дело с часом — «напомню
   // Свой /ai/chat должен перехватывать раньше общей заглушки сервера — она на контексте.
   await seedSyncAccount(page);
   await page.getByRole('button', { name: 'Доступ к данным' }).click();
-  await page.getByPlaceholder('Сообщение…').fill('завтра в 10 позвонить маме');
-  await page.getByRole('button', { name: 'Отправить' }).click();
-  const card = page.locator('[data-ai-actions]');
+  const cards = page.locator('[data-ai-actions]');
+  for (const n of [1, 2]) {
+    await page.getByPlaceholder('Сообщение…').fill('завтра в 10 позвонить маме');
+    await page.getByRole('button', { name: 'Отправить' }).click();
+    await expect(cards).toHaveCount(n);
+  }
+  const card = cards.last();
   await expect(card).toContainText('Уведомления выключены — не напомню');
   // Модель знает то же, что человек, и не обещает лишнего.
   expect(JSON.parse(bodies[1]).messages.find((m: { role: string }) => m.role === 'tool').content).toContain('уведомления на этом устройстве выключены');
 
   await card.getByRole('button', { name: 'Включить', exact: true }).click();
   await expect(card).toContainText('Новая задача · напомню');
-  await expect.poll(() => sent).toMatchObject([{ path: '/schedule', at: '2027-01-13 10:00' }]);
+  await expect(cards.first()).toContainText('Новая задача · напомню'); // и в прежних ответах
+  const placed = { path: '/schedule', at: '2027-01-13 10:00' };
+  await expect.poll(() => sent).toMatchObject([placed, placed]);
   await card.getByRole('button', { name: 'Отменить' }).click();
   await expect(card).not.toContainText('напомню');
   await expect.poll(() => sent.at(-1)?.path).toBe('/cancel');

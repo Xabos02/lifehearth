@@ -66,7 +66,7 @@ export function QuickAddBar({
 
   const parsed = useMemo(() => (text.trim() ? parseQuickTask(text) : null), [text]);
   const push = usePush();
-  const hint = parsed && [describeParsed(parsed), remindNote(parsed, push.on)].filter(Boolean).join(' · ');
+  const hint = parsed && describeParsed(parsed, remindNote(parsed, push.on));
 
   async function submit() {
     const raw = text.trim();
